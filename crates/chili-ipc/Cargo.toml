@@ -1,0 +1,13 @@
+[package]
+name = "chili-ipc"
+description = "Messages exchanged between chili-d, chili and the QML shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1.0.157"
+

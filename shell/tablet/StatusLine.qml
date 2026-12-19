@@ -1,0 +1,58 @@
+import QtQuick
+import QtQuick.Layouts
+import qs.components
+import qs.services
+
+Item {
+    id: root
+
+    clip: true
+
+    RowLayout {
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: parent.top
+            leftMargin: 24
+            rightMargin: 24
+        }
+        height: Theme.statusHeight
+        spacing: 16
+
+        Label {
+            text: `${Time.hours}:${Time.minutes}`
+            font.family: Daemon.monoFont
+        }
+
+        Label {
+            Layout.fillWidth: true
+            text: Time.longDate
+            color: Theme.textDim
+        }
+
+        Icon {
+            text: SystemStatus.networkIcon
+        }
+
+        Icon {
+            visible: SystemStatus.hasBluetooth
+            text: SystemStatus.bluetoothIcon
+        }
+
+        Icon {
+            text: SystemStatus.volumeIcon
+        }
+
+        Icon {
+            visible: SystemStatus.hasBattery
+            text: SystemStatus.batteryIcon
+            filled: true
+            color: SystemStatus.batteryLow ? Theme.error : Theme.text
+        }
+
+        Label {
+            visible: SystemStatus.hasBattery
+            text: `${SystemStatus.batteryPercent}%`
+        }
+    }
+}

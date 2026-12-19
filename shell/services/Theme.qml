@@ -1,0 +1,48 @@
+pragma Singleton
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Singleton {
+    id: root
+
+    property var palette: ({})
+
+    readonly property color surface: role("surface", "#130d0b")
+    readonly property color surfaceContainer: role("surfaceContainer", "#221714")
+    readonly property color surfaceContainerHigh: role("surfaceContainerHigh", "#291d1a")
+    // Not named after the Material roles: QML takes "onSurface" for a signal handler.
+    readonly property color text: role("onSurface", "#f9e0da")
+    readonly property color textDim: role("onSurfaceVariant", "#bca6a1")
+    readonly property color primary: role("primary", "#f9b7a5")
+    readonly property color primaryText: role("onPrimary", "#613427")
+    readonly property color error: role("error", "#fa746f")
+    readonly property color success: role("success", "#b5ccba")
+
+    readonly property int barWidth: 60
+    readonly property int statusHeight: 44
+    readonly property int dockHeight: 84
+    readonly property int touchTarget: 60
+
+    readonly property int durationShort: 200
+    readonly property int durationLong: 450
+    readonly property list<real> emphasized: [0.05, 0.7, 0.1, 1, 1, 1]
+
+    function role(name: string, fallback: color): color {
+        return palette[name] ? `#${palette[name]}` : fallback;
+    }
+
+    FileView {
+        path: Daemon.scheme
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                root.palette = JSON.parse(text()).colours ?? {};
+            } catch (error) {
+                console.warn(`${path}: ${error.message}`);
+            }
+        }
+    }
+}

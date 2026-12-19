@@ -1,0 +1,143 @@
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub theme: Theme,
+    pub frame: Frame,
+    pub bar: Bar,
+    pub dock: Dock,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Theme {
+    /// Palette in the format of caelestia's `scheme.json`.
+    pub scheme: String,
+    pub font: String,
+    pub mono_font: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Frame {
+    pub thickness: u8,
+    pub rounding: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Bar {
+    pub autohide: bool,
+    pub workspaces: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Dock {
+    /// Desktop entry ids that stay in the dock when the app is closed.
+    pub apps: Vec<String>,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            scheme: "~/.local/state/caelestia/scheme.json".into(),
+            font: "Rubik".into(),
+            mono_font: "JetBrainsMono Nerd Font".into(),
+        }
+    }
+}
+
+impl Default for Frame {
+    fn default() -> Self {
+        Self {
+            thickness: 10,
+            rounding: 24,
+        }
+    }
+}
+
+impl Default for Bar {
+    fn default() -> Self {
+        Self {
+            autohide: false,
+            workspaces: 5,
+        }
+    }
+}
+
+impl Config {
+    /// A missing file is not an error: every setting has a default.
+    pub fn load(path: &Path) -> Result<Self> {
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) => {
+                return Err(error).with_context(|| format!("cannot read {}", path.display()));
+            }
+        };
+        Self::parse(&text).with_context(|| format!("invalid config {}", path.display()))
+    }
+
+    fn parse(text: &str) -> Result<Self> {
+        let mut config: Self = toml::from_str(text)?;
+        config.bar.workspaces = config.bar.workspaces.clamp(1, 10);
+        if let Some(rest) = config.theme.scheme.strip_prefix("~/") {
+            let home = env::home_dir().context("home directory is unknown")?;
+            config.theme.scheme = home.join(rest).to_string_lossy().into_owned();
+        }
+        Ok(config)
+    }
+}
+
+/// `$CHILI_CONFIG`, or `chili-shell/config.toml` in the user's config directory.
+pub fn path() -> Result<PathBuf> {
+    if let Some(path) = env::var_os("CHILI_CONFIG") {
+        return Ok(path.into());
+    }
+    let base = match env::var_os("XDG_CONFIG_HOME") {
+        Some(dir) => PathBuf::from(dir),
+        None => env::home_dir()
+            .context("home directory is unknown")?
+            .join(".config"),
+    };
+    Ok(base.join("chili-shell/config.toml"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_config_keeps_other_defaults() {
+        let config = Config::parse("[bar]\nautohide = true").unwrap();
+        assert!(config.bar.autohide);
+        assert_eq!(config.bar.workspaces, 5);
+        assert_eq!(config.frame, Frame::default());
+    }
+
+    #[test]
+    fn typos_are_reported() {
+        let error = Config::parse("[bar]\nautohid = true").unwrap_err();
+        assert!(error.to_string().contains("autohid"));
+    }
+
+    #[test]
+    fn home_is_expanded() {
+        let config = Config::parse("").unwrap();
+        assert!(config.theme.scheme.starts_with('/'));
+    }
+
+    #[test]
+    fn shipped_example_matches_the_defaults() {
+        let example = include_str!("../../../config.example.toml");
+        assert_eq!(Config::parse(example).unwrap(), Config::parse("").unwrap());
+    }
+}

@@ -1,0 +1,20 @@
+# ~/.config/chili-shell/config.toml
+# Changes apply on save. Everything below is the default.
+
+[theme]
+scheme = "~/.local/state/caelestia/scheme.json"
+font = "Rubik"
+mono_font = "JetBrainsMono Nerd Font"
+
+[frame]
+thickness = 10
+rounding = 24
+
+[bar]
+# Hide the laptop bar until the pointer touches the left edge.
+autohide = false
+workspaces = 5
+
+[dock]
+# Desktop entry ids, for example ["firefox", "kitty"]. Running apps are always shown.
+apps = []
