@@ -16,7 +16,11 @@ Singleton {
     readonly property string textField: state.text_field ?? ""
     readonly property bool rotationLocked: state.rotation_locked ?? false
     readonly property int brightness: state.brightness ?? -1
+    readonly property string wallpaper: config.wallpaper.enabled ? state.wallpaper ?? "" : ""
     readonly property var keyboard: config.keyboard
+    readonly property var lock: config.lock
+    readonly property var idle: config.idle
+    readonly property var notifications: config.notifications
     readonly property string language: config.language
 
     readonly property string scheme: config.theme.scheme
@@ -52,9 +56,29 @@ Singleton {
                 layouts: ["us", "ru"],
                 split: false,
                 scale: 1
+            },
+            wallpaper: {
+                enabled: true
+            },
+            lock: {
+                fingerprint: false
+            },
+            idle: {
+                lock: 0,
+                screen_off: 0,
+                sleep: 0,
+                sleep_on_battery: 0
+            },
+            notifications: {
+                timeout: 5
             }
         })
 
+    property bool greeted: false
+    property bool screenLocked: false
+
+    signal lockRequested(locked: bool)
+    signal lockLeftBehind
     signal panelRequested(panel: string, action: string)
     signal resultsReceived(kind: string, text: string, items: var)
 
@@ -67,18 +91,39 @@ Singleton {
         }
     }
 
+    function reportLock(locked: bool): void {
+        screenLocked = locked;
+        send({
+            cmd: "locked",
+            locked: locked
+        });
+    }
+
     function receive(line: string): void {
         const event = JSON.parse(line);
         if (event.type === "state")
-            state = event;
+            receiveState(event);
         else if (event.type === "config")
             config = event.config;
+        else if (event.type === "lock")
+            lockRequested(event.locked);
         else if (event.type === "panel")
             panelRequested(event.panel, event.action);
         else if (event.type === "results")
             resultsReceived(event.kind, event.text, event.items);
         else
             console.warn("chili-d:", event.message);
+    }
+
+    function receiveState(event: var): void {
+        state = event;
+        if (greeted)
+            return;
+        greeted = true;
+        if (event.locked && !screenLocked)
+            lockLeftBehind();
+        else if (!event.locked && screenLocked)
+            reportLock(true);
     }
 
     Socket {
@@ -90,6 +135,7 @@ Singleton {
             onRead: line => root.receive(line)
         }
         onConnectedChanged: {
+            root.greeted = false;
             if (connected)
                 root.send({
                     cmd: "subscribe"

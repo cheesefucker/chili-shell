@@ -5,10 +5,12 @@ import Quickshell.Wayland
 import qs.bar
 import qs.components
 import qs.keyboard
+import qs.notifications
 import qs.osd
 import qs.panels
 import qs.services
 import qs.tablet
+import qs.wallpaper
 
 Scope {
     id: root
@@ -17,11 +19,7 @@ Scope {
     readonly property int thickness: Daemon.frameThickness
     readonly property bool focused: (Hyprland.focusedMonitor?.name ?? modelData.name) === modelData.name
     readonly property bool keyboardOpen: Daemon.keyboardVisible && focused
-    readonly property real keyboardHeight: {
-        const landscape = modelData.width > modelData.height;
-        const size = landscape ? Math.min(426, modelData.height * 0.42) : Math.min(460, modelData.height * 0.27);
-        return Math.round(size * Daemon.keyboard.scale);
-    }
+    readonly property real keyboardHeight: Theme.keyboardHeight(modelData)
     readonly property bool dockOpen: Daemon.tablet && !keyboardOpen
 
     Reserve {
@@ -61,6 +59,20 @@ Scope {
         screen: root.modelData
         keyboardHeight: root.keyboardOpen ? root.keyboardHeight : 0
         dockHeight: root.dockOpen ? Theme.dockHeight : 0
+        topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
+    }
+
+    LazyLoader {
+        active: Daemon.wallpaper !== ""
+
+        Wallpaper {
+            screen: root.modelData
+        }
+    }
+
+    Popups {
+        screen: root.modelData
+        focused: root.focused
         topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
     }
 
@@ -107,6 +119,11 @@ Scope {
             Region {
                 item: dock
             }
+        }
+
+        IdleInhibitor {
+            window: window
+            enabled: Session.awake
         }
 
         Border {

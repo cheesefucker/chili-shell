@@ -69,6 +69,22 @@ Singleton {
             "No networks nearby": "Сетей рядом нет",
             "No devices nearby": "Устройств рядом нет",
             "Paired": "Сопряжено",
+            "Notifications": "Уведомления",
+            "No notifications": "Уведомлений нет",
+            "Clear": "Очистить",
+            "Reply": "Ответить",
+            "Do not disturb": "Не беспокоить",
+            "Keep awake": "Не засыпать",
+            "Lock": "Блокировка",
+            "Sleep": "Сон",
+            "Log out": "Выйти",
+            "Restart": "Перезагрузка",
+            "Shut down": "Выключение",
+            "Once more": "Ещё раз",
+            "Wrong password": "Неверный пароль",
+            "Cannot check the password": "Не удалось проверить пароль",
+            "Cancel": "Отмена",
+            "Allow": "Разрешить",
             "Nothing is playing": "Ничего не играет"
         })
 }

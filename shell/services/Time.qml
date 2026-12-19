@@ -15,11 +15,15 @@ Singleton {
     }
 
     function format(pattern: string): string {
-        return Tr.locale.toString(clock.date, pattern);
+        return Tr.locale.toString(now.date, pattern);
+    }
+
+    function clock(date: date): string {
+        return Tr.locale.toString(date, "HH:mm");
     }
 
     SystemClock {
-        id: clock
+        id: now
 
         precision: SystemClock.Minutes
     }

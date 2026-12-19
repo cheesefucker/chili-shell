@@ -34,6 +34,12 @@ Singleton {
     readonly property int durationLong: 450
     readonly property list<real> emphasized: [0.05, 0.7, 0.1, 1, 1, 1]
 
+    function keyboardHeight(screen: var): real {
+        const landscape = screen.width > screen.height;
+        const size = landscape ? Math.min(426, screen.height * 0.42) : Math.min(460, screen.height * 0.27);
+        return Math.round(size * Daemon.keyboard.scale);
+    }
+
     function role(name: string, fallback: color): color {
         return palette[name] ? `#${palette[name]}` : fallback;
     }

@@ -16,7 +16,7 @@ Group {
     spacing: 4
 
     function focus(id: int): void {
-        Hyprland.dispatch(Hyprland.usingLua ? `hl.dsp.focus({ workspace = "${id}" })` : `workspace ${id}`);
+        Compositor.focusWorkspace(id);
     }
 
     WheelHandler {

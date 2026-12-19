@@ -49,3 +49,23 @@ open = "xdg-terminal-exec"
 [clipboard]
 # Needs wl-clipboard and cliphist.
 history = true
+
+[wallpaper]
+# Set an image with `chili wallpaper`. Turn off to draw it with another program.
+enabled = true
+
+[lock]
+before_sleep = true
+# Also accept a finger. Needs fprintd.
+fingerprint = false
+
+# Seconds without input; 0 turns the action off.
+[idle]
+lock = 600
+screen_off = 660
+sleep = 0
+sleep_on_battery = 1200
+
+[notifications]
+# Seconds a notification stays on the screen unless it asks for other.
+timeout = 5

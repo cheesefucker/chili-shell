@@ -1,6 +1,9 @@
 use std::{
     io::{BufRead, BufReader, Write},
     os::unix::net::UnixStream,
+    path::PathBuf,
+    thread,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, bail};
@@ -8,6 +11,8 @@ use chili_ipc::{
     Event, Mode, ModeRequest, Panel, Request, RotationRequest, State, Visibility, socket_path,
 };
 use clap::{Parser, Subcommand, ValueEnum};
+
+const START_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Parser)]
 #[command(version, about = "Control chili-shell")]
@@ -50,6 +55,16 @@ enum Command {
     Toggle {
         panel: PanelArg,
     },
+    /// Lock the screen
+    Lock {
+        /// Wait for the shell to start, for use at login
+        #[arg(long)]
+        wait: bool,
+    },
+    /// Set the wallpaper
+    Wallpaper {
+        image: PathBuf,
+    },
     /// Set the brightness of the display in percent, or change it with +10 or -10
     #[command(allow_negative_numbers = true)]
     Brightness {
@@ -84,6 +99,8 @@ enum PanelArg {
     Emoji,
     /// Quick settings
     Control,
+    /// Sleep, log out, restart and shut down
+    Power,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -141,6 +158,18 @@ fn main() -> Result<()> {
         Command::Open { panel } => open(panel, Visibility::Show),
         Command::Close { panel } => open(panel, Visibility::Hide),
         Command::Toggle { panel } => open(panel, Visibility::Toggle),
+        Command::Lock { wait } => {
+            if wait {
+                wait_for_shell()?;
+            }
+            Request::Lock
+        }
+        Command::Wallpaper { image } => Request::Wallpaper {
+            path: std::path::absolute(image)?
+                .into_os_string()
+                .into_string()
+                .map_err(|path| anyhow::anyhow!("{} is not UTF-8", path.display()))?,
+        },
         Command::Brightness { percent } => Request::Brightness {
             percent: brightness(&percent)?,
         },
@@ -165,8 +194,21 @@ fn open(panel: PanelArg, action: Visibility) -> Request {
             PanelArg::Clipboard => Panel::Clipboard,
             PanelArg::Emoji => Panel::Emoji,
             PanelArg::Control => Panel::Control,
+            PanelArg::Power => Panel::Power,
         },
         action,
+    }
+}
+
+/// The shell is ready once it is able to lock the screen.
+fn wait_for_shell() -> Result<()> {
+    let started = Instant::now();
+    loop {
+        match send(Request::Lock) {
+            Ok(_) => return Ok(()),
+            Err(error) if started.elapsed() > START_TIMEOUT => return Err(error),
+            Err(_) => thread::sleep(Duration::from_millis(50)),
+        }
     }
 }
 

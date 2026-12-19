@@ -83,6 +83,7 @@ pub enum Panel {
     Clipboard,
     Emoji,
     Control,
+    Power,
 }
 
 /// What the launcher cannot find by itself.
@@ -154,6 +155,16 @@ pub enum Request {
     Brightness {
         percent: u8,
     },
+    /// Lock the screen.
+    Lock,
+    /// The shell reports that the screen is locked or unlocked.
+    Locked {
+        locked: bool,
+    },
+    /// Set the wallpaper to an image with an absolute path.
+    Wallpaper {
+        path: String,
+    },
     /// Read the config file again.
     Reload,
 }
@@ -184,6 +195,8 @@ pub struct State {
     pub transform: u8,
     /// Percent; `None` without a backlight.
     pub brightness: Option<u8>,
+    pub locked: bool,
+    pub wallpaper: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -199,6 +212,9 @@ pub enum Event<C> {
     Panel {
         panel: Panel,
         action: Visibility,
+    },
+    Lock {
+        locked: bool,
     },
     Results {
         kind: SearchKind,
@@ -245,7 +261,7 @@ mod tests {
         });
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
-            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null}"#
+            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null,"locked":false,"wallpaper":null}"#
         );
     }
 }

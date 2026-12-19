@@ -36,6 +36,11 @@ Item {
         }
 
         Icon {
+            visible: Notifications.silent || Notifications.count > 0
+            text: Notifications.silent ? "notifications_off" : "notifications"
+        }
+
+        Icon {
             text: SystemStatus.networkIcon
         }
 

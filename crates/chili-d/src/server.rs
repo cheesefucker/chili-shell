@@ -19,6 +19,7 @@ use crate::{
     projects::Projects,
     search,
     typing::Typist,
+    wallpaper,
 };
 
 const WRITE_TIMEOUT: Duration = Duration::from_millis(500);
@@ -137,6 +138,12 @@ impl Services {
                 self.backlight.send(percent)?;
                 hub.state()
             }
+            Request::Lock => {
+                hub.send(&Event::Lock { locked: true })?;
+                hub.state()
+            }
+            Request::Locked { locked } => hub.set_locked(locked),
+            Request::Wallpaper { path } => hub.set_wallpaper(Some(wallpaper::set(path.as_ref())?)),
             Request::Search { .. } => unreachable!("searches are answered separately"),
             Request::Reload => hub.set_config(Config::load(&self.config_path)?),
         })

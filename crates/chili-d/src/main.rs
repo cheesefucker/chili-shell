@@ -8,8 +8,10 @@ mod projects;
 mod search;
 mod sensors;
 mod server;
+mod session;
 mod tablet;
 mod typing;
+mod wallpaper;
 mod watch;
 
 use std::{path::Path, sync::Arc, thread};
@@ -37,6 +39,7 @@ fn main() -> Result<()> {
     })?;
     let hub = Arc::new(Hub::new(config));
 
+    hub.set_wallpaper(wallpaper::current());
     tablet::spawn(&hub);
     thread::spawn({
         let hub = hub.clone();
@@ -77,21 +80,21 @@ fn main() -> Result<()> {
 /// Runs everything that talks to D-Bus.
 fn watch_system(hub: Arc<Hub>, brightness: UnboundedReceiver<u8>) {
     let run = async {
-        let bus = zbus::Connection::system().await;
+        let bus = zbus::Connection::system().await.context("no system bus")?;
         let state = hub.watch();
-        let sensors = async {
-            let sensors = sensors::follow_accelerometer(bus.clone()?, hub.clone(), state.clone());
-            sensors.await
-        };
+        let sensors = sensors::follow_accelerometer(bus.clone(), hub.clone(), state.clone());
+        let rotation = sensors::apply_rotation(hub.clone(), state.clone());
         tokio::join!(
             report("rotation sensor", sensors),
+            report("rotation", rotation),
+            report("brightness", control_backlight(&hub, &bus, brightness)),
             report(
-                "rotation",
-                sensors::apply_rotation(hub.clone(), state.clone())
+                "sleep",
+                session::guard_sleep(bus.clone(), hub.clone(), state.clone())
             ),
             report(
-                "brightness",
-                control_backlight(&hub, bus.clone(), brightness)
+                "session",
+                session::follow_session(bus.clone(), hub.clone(), state)
             ),
         );
         anyhow::Ok(())
@@ -114,20 +117,19 @@ async fn report(name: &str, task: impl Future<Output = Result<()>>) {
 
 async fn control_backlight(
     hub: &Arc<Hub>,
-    bus: zbus::Result<zbus::Connection>,
+    bus: &zbus::Connection,
     mut requests: UnboundedReceiver<u8>,
 ) -> Result<()> {
     let Some(backlight) = Backlight::find(Path::new("/sys/class/backlight")) else {
         return Ok(());
     };
     backlight.follow(hub.clone());
-    let bus = bus?;
     while let Some(mut percent) = requests.recv().await {
         // Only the latest position of a dragged slider matters.
         while let Ok(newer) = requests.try_recv() {
             percent = newer;
         }
-        if let Err(error) = backlight.set(&bus, percent).await {
+        if let Err(error) = backlight.set(bus, percent).await {
             log::warn!("brightness: {error:#}");
         }
     }

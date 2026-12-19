@@ -4,6 +4,7 @@ import Quickshell.Wayland
 import qs.components
 import qs.control
 import qs.launcher
+import qs.power
 import qs.services
 
 // Holds the open panel. The window exists only while there is something to show.
@@ -111,6 +112,15 @@ Scope {
                     scale: 0.96 + 0.04 * window.progress
 
                     sourceComponent: TabletLauncher {}
+                }
+
+                Loader {
+                    active: root.panel === "power"
+                    focus: active
+                    x: (parent.width - width) / 2
+                    y: parent.height - height * window.progress
+
+                    sourceComponent: PowerMenu {}
                 }
 
                 Loader {

@@ -20,6 +20,10 @@ pub struct Config {
     pub rotation: Rotation,
     pub projects: Projects,
     pub clipboard: Clipboard,
+    pub wallpaper: Wallpaper,
+    pub lock: Lock,
+    pub idle: Idle,
+    pub notifications: Notifications,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -86,6 +90,70 @@ pub struct Projects {
 #[serde(default, deny_unknown_fields)]
 pub struct Clipboard {
     pub history: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Wallpaper {
+    /// Turn off to draw it with another program.
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Lock {
+    pub before_sleep: bool,
+    /// Also accept a finger. Needs fprintd.
+    pub fingerprint: bool,
+}
+
+/// Seconds without input; zero turns the action off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Idle {
+    pub lock: u32,
+    pub screen_off: u32,
+    pub sleep: u32,
+    pub sleep_on_battery: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Notifications {
+    /// Seconds a notification stays on the screen unless it asks for other.
+    pub timeout: u32,
+}
+
+impl Default for Wallpaper {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+impl Default for Lock {
+    fn default() -> Self {
+        Self {
+            before_sleep: true,
+            fingerprint: false,
+        }
+    }
+}
+
+impl Default for Idle {
+    fn default() -> Self {
+        Self {
+            lock: 600,
+            screen_off: 660,
+            sleep: 0,
+            sleep_on_battery: 1200,
+        }
+    }
+}
+
+impl Default for Notifications {
+    fn default() -> Self {
+        Self { timeout: 5 }
+    }
 }
 
 impl Default for Projects {

@@ -4,6 +4,7 @@ import Quickshell.Bluetooth
 import Quickshell.Networking
 import Quickshell.Services.UPower
 import qs.components
+import qs.notifications
 import qs.services
 
 // Quick settings. The panel grows out of the right border.
@@ -62,10 +63,28 @@ Rectangle {
         ColumnLayout {
             spacing: 14
 
-            Label {
+            RowLayout {
                 Layout.fillWidth: true
-                text: Time.fullDate
-                font.pixelSize: 22
+                spacing: 8
+
+                Label {
+                    Layout.fillWidth: true
+                    text: Time.fullDate
+                    font.pixelSize: 22
+                    elide: Text.ElideRight
+                }
+
+                IconButton {
+                    icon: "lock"
+                    size: 48
+                    onClicked: Session.lock()
+                }
+
+                IconButton {
+                    icon: "power_settings_new"
+                    size: 48
+                    onClicked: Panels.show("power")
+                }
             }
 
             GridLayout {
@@ -152,6 +171,22 @@ Rectangle {
                 }
 
                 Tile {
+                    icon: active ? "notifications_off" : "notifications"
+                    title: Tr.t("Do not disturb")
+                    detail: active ? Tr.t("On") : Tr.t("Off")
+                    active: Notifications.silent
+                    onClicked: Notifications.silent = !Notifications.silent
+                }
+
+                Tile {
+                    icon: "coffee"
+                    title: Tr.t("Keep awake")
+                    detail: active ? Tr.t("On") : Tr.t("Off")
+                    active: Session.awake
+                    onClicked: Session.awake = !Session.awake
+                }
+
+                Tile {
                     visible: Tools.nightLight
                     icon: "nightlight"
                     title: Tr.t("Night light")
@@ -201,8 +236,10 @@ Rectangle {
                 Layout.fillWidth: true
             }
 
-            Item {
+            NotificationList {
+                Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.topMargin: 4
             }
         }
     }

@@ -22,12 +22,22 @@ chili mode auto|laptop|tablet|toggle     # auto follows the tablet switch
 chili bar show|hide|toggle               # a hidden bar appears at the left edge
 chili keyboard show|hide|toggle          # opens by itself for text fields in tablet mode
 chili rotate auto|lock|normal|left|inverted|right
-chili toggle launcher|clipboard|emoji|control
+chili toggle launcher|clipboard|emoji|control|power
 chili brightness 60|+10|-10
+chili lock                               # --wait at login, until the shell starts
+chili wallpaper image.jpg
 chili reload
 ```
 
 In the launcher Enter opens, Ctrl+Enter opens the other way (the folder of a project, a command in a terminal), Tab switches the tabs and Delete removes a clipboard entry. Arithmetic is calculated as you type.
+
+## Lock screen
+
+`chili lock`, `loginctl lock-session`, sleep and the idle timer lock the screen. The password is checked through PAM with `shell/lock/pam/password`. The first time keep another TTY logged in.
+
+If the shell dies while the screen is locked, Hyprland keeps it locked. Set `misc:allow_session_lock_restore` to let a restarted shell take the lock over.
+
+Run only one shell at a time: notifications, polkit and the lock screen belong to whoever comes first.
 
 ## Configure
 

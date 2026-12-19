@@ -97,6 +97,12 @@ Item {
 
             Icon {
                 Layout.alignment: Qt.AlignHCenter
+                visible: Notifications.silent || Notifications.count > 0
+                text: Notifications.silent ? "notifications_off" : "notifications"
+            }
+
+            Icon {
+                Layout.alignment: Qt.AlignHCenter
                 text: SystemStatus.networkIcon
             }
 

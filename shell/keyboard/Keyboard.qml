@@ -13,18 +13,26 @@ Item {
     property int shift: 0 // 0 off, 1 for the next key, 2 locked
     property var mods: ({}) // modifier -> 1 for the next key, 2 locked
     property int languageIndex: 0
-    property bool tools: true
+    property bool tools: !local
 
     readonly property var languages: Daemon.keyboard.layouts
     readonly property string language: languages[languageIndex % languages.length]
-    readonly property var rows: Layouts.rows(language, page, languages.length > 1)
+    readonly property var rows: {
+        const all = Layouts.rows(language, page, languages.length > 1);
+        return local ? all.map(row => row.filter(key => !key.mod && !useless.includes(key.key))) : all;
+    }
+    readonly property list<string> useless: ["Tab", "Left", "Down", "Up", "Right"]
     readonly property real gap: 8
     readonly property real toolHeight: tools ? 48 : 0
     readonly property real rowHeight: (height - toolHeight - (rows.length - (tools ? 0 : 1)) * gap) / rows.length
     readonly property real hole: split && page !== "number" ? width * 0.26 : 0
     readonly property real keysWidth: page === "number" ? Math.min(width, rowHeight * 6.5) : width
 
+    // Reports the keys instead of pressing them in the focused window.
+    property bool local: false
+
     signal hideRequested
+    signal typed(key: string, action: string)
 
     function send(spec: var, action: string, char: string): void {
         const key = char || spec.key;
@@ -32,6 +40,10 @@ Item {
         const single = key.length === 1;
         // With Ctrl or Super held a shifted letter means the Shift key itself.
         const upper = shift > 0 && single && key.toUpperCase() !== key;
+        if (local) {
+            typed(upper ? key.toUpperCase() : key, action);
+            return;
+        }
         if (shift > 0 && !upper)
             active.push("shift");
         Daemon.send({
@@ -394,7 +406,8 @@ Item {
         readonly property var press: Object.values(touch.presses).find(p => !p.done && (p.spec.kind ?? "letter") === "letter") ?? null
         readonly property point origin: press ? press.key.mapToItem(root, 0, 0) : Qt.point(0, 0)
 
-        visible: press !== null && popup.press !== press
+        // Do not show a password to everyone around.
+        visible: press !== null && popup.press !== press && !root.local
         x: origin.x + ((press?.key.width ?? 0) - width) / 2
         y: origin.y - height - 6
         width: Math.max(64, press?.key.width ?? 0)

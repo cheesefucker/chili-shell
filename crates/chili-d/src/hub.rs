@@ -1,6 +1,7 @@
 use std::{
     io::Write,
     os::unix::net::UnixStream,
+    path::PathBuf,
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
@@ -26,6 +27,8 @@ struct Inner {
     orientation: u8,
     transform: u8,
     brightness: Option<u8>,
+    locked: bool,
+    wallpaper: Option<String>,
     config: Config,
     subscribers: Vec<UnixStream>,
     watch: watch::Sender<State>,
@@ -43,6 +46,8 @@ impl Hub {
             orientation: 0,
             transform: 0,
             brightness: None,
+            locked: false,
+            wallpaper: None,
             config,
             subscribers: Vec::new(),
             watch: watch::Sender::new(State::default()),
@@ -130,6 +135,15 @@ impl Hub {
         self.update(|inner| inner.brightness = percent);
     }
 
+    pub fn set_locked(&self, locked: bool) -> State {
+        self.update(|inner| inner.locked = locked)
+    }
+
+    pub fn set_wallpaper(&self, image: Option<PathBuf>) -> State {
+        let image = image.map(|path| path.to_string_lossy().into_owned());
+        self.update(|inner| inner.wallpaper = image)
+    }
+
     /// Passes an event on to the shell.
     pub fn send(&self, event: &Event<Config>) -> Result<()> {
         let mut inner = self.lock();
@@ -202,6 +216,8 @@ impl Inner {
             rotation_locked: self.rotation_locked,
             transform: self.transform,
             brightness: self.brightness,
+            locked: self.locked,
+            wallpaper: self.wallpaper.clone(),
         }
     }
 
