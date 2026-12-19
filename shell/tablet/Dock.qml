@@ -1,16 +1,17 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Shapes
 import Quickshell
 import Quickshell.Wayland
 import qs.components
 import qs.services
 
 // Grows out of the bottom border. Shows pinned apps first, then the other running ones.
-Item {
+BottomPanel {
     id: root
 
     readonly property var apps: {
+        // Looking an entry up does not subscribe to the list, which loads later.
+        DesktopEntries.applications.values;
         const windows = ToplevelManager.toplevels.values;
         const result = Daemon.dockApps.map(id => ({
                     id: id,
@@ -37,27 +38,16 @@ Item {
     width: row.implicitWidth + 2 * 16
     height: Theme.dockHeight
 
-    Rectangle {
-        anchors.fill: parent
-        topLeftRadius: 32
-        topRightRadius: 32
-        color: Theme.surface
-    }
-
-    Fillet {
-        x: -width
-    }
-
-    Fillet {
-        x: root.width
-        mirrored: true
-    }
-
     RowLayout {
         id: row
 
         anchors.centerIn: parent
         spacing: 12
+
+        DockButton {
+            icon: "apps"
+            onClicked: Panels.toggle("launcher")
+        }
 
         Repeater {
             model: root.apps
@@ -79,45 +69,6 @@ Item {
                 cmd: "keyboard",
                 keyboard: "show"
             })
-        }
-    }
-
-    // Rounds the inner corner between the dock and the border.
-    component Fillet: Shape {
-        id: fillet
-
-        property bool mirrored: false
-
-        width: Daemon.frameRounding
-        height: Daemon.frameRounding
-        y: root.height - Daemon.frameThickness - height
-        preferredRendererType: Shape.CurveRenderer
-        transform: Scale {
-            origin.x: fillet.width / 2
-            xScale: fillet.mirrored ? -1 : 1
-        }
-
-        ShapePath {
-            fillColor: Theme.surface
-            strokeColor: "transparent"
-            startX: fillet.width
-            startY: 0
-
-            PathLine {
-                x: fillet.width
-                y: fillet.height
-            }
-            PathLine {
-                x: 0
-                y: fillet.height
-            }
-            PathArc {
-                x: fillet.width
-                y: 0
-                radiusX: fillet.width
-                radiusY: fillet.height
-                direction: PathArc.Counterclockwise
-            }
         }
     }
 }

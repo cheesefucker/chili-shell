@@ -9,8 +9,13 @@ Singleton {
     readonly property string shortDate: format("ddd d")
     readonly property string longDate: format("ddd, d MMM")
 
+    readonly property string fullDate: {
+        const text = format(Tr.russian ? "dddd, d MMMM" : "dddd, MMMM d");
+        return text[0].toUpperCase() + text.slice(1);
+    }
+
     function format(pattern: string): string {
-        return Qt.locale().toString(clock.date, pattern);
+        return Tr.locale.toString(clock.date, pattern);
     }
 
     SystemClock {

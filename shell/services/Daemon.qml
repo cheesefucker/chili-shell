@@ -9,12 +9,15 @@ Singleton {
     id: root
 
     readonly property bool tablet: state.mode === "tablet"
+    readonly property bool modeForced: !!state.forced
     readonly property bool barVisible: state.bar_visible
 
     readonly property bool keyboardVisible: state.keyboard_visible ?? false
     readonly property string textField: state.text_field ?? ""
     readonly property bool rotationLocked: state.rotation_locked ?? false
+    readonly property int brightness: state.brightness ?? -1
     readonly property var keyboard: config.keyboard
+    readonly property string language: config.language
 
     readonly property string scheme: config.theme.scheme
     readonly property string font: config.theme.font
@@ -29,6 +32,7 @@ Singleton {
             bar_visible: true
         })
     property var config: ({
+            language: "",
             theme: {
                 scheme: `${Quickshell.env("HOME")}/.local/state/caelestia/scheme.json`,
                 font: "Rubik",
@@ -51,6 +55,9 @@ Singleton {
             }
         })
 
+    signal panelRequested(panel: string, action: string)
+    signal resultsReceived(kind: string, text: string, items: var)
+
     function send(request: var): void {
         if (socket.connected) {
             socket.write(JSON.stringify(request) + "\n");
@@ -66,6 +73,10 @@ Singleton {
             state = event;
         else if (event.type === "config")
             config = event.config;
+        else if (event.type === "panel")
+            panelRequested(event.panel, event.action);
+        else if (event.type === "results")
+            resultsReceived(event.kind, event.text, event.items);
         else
             console.warn("chili-d:", event.message);
     }

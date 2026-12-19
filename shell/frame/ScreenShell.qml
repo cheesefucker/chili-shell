@@ -5,6 +5,8 @@ import Quickshell.Wayland
 import qs.bar
 import qs.components
 import qs.keyboard
+import qs.osd
+import qs.panels
 import qs.services
 import qs.tablet
 
@@ -53,6 +55,17 @@ Scope {
             screen: root.modelData
             boardHeight: root.keyboardHeight
         }
+    }
+
+    PanelHost {
+        screen: root.modelData
+        keyboardHeight: root.keyboardOpen ? root.keyboardHeight : 0
+        dockHeight: root.dockOpen ? Theme.dockHeight : 0
+        topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
+    }
+
+    Osd {
+        screen: root.modelData
     }
 
     PanelWindow {

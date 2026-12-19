@@ -4,9 +4,10 @@ use std::{env, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
+    #[default]
     Laptop,
     Tablet,
 }
@@ -74,6 +75,50 @@ pub struct Key {
     pub layout: String,
 }
 
+/// Parts of the shell that open on request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Panel {
+    Launcher,
+    Clipboard,
+    Emoji,
+    Control,
+}
+
+/// What the launcher cannot find by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchKind {
+    Projects,
+    Clipboard,
+    Emoji,
+    Commands,
+}
+
+/// A search result.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Item {
+    pub id: String,
+    pub title: String,
+    pub detail: String,
+    /// Name of a Material symbol.
+    pub icon: String,
+    pub tag: String,
+    /// Uncommitted changes of a project; `None` without git.
+    pub count: Option<u32>,
+    pub image: Option<String>,
+    /// Shell commands that open the item.
+    pub run: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClipboardAction {
+    Copy,
+    Delete,
+    Wipe,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "lowercase")]
 pub enum Request {
@@ -93,6 +138,22 @@ pub enum Request {
         rotate: RotationRequest,
     },
     Key(Key),
+    Panel {
+        panel: Panel,
+        action: Visibility,
+    },
+    Search {
+        kind: SearchKind,
+        text: String,
+    },
+    Clipboard {
+        action: ClipboardAction,
+        #[serde(default)]
+        id: String,
+    },
+    Brightness {
+        percent: u8,
+    },
     /// Read the config file again.
     Reload,
 }
@@ -107,7 +168,7 @@ pub enum TextField {
     Terminal,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     pub mode: Mode,
     /// The mode forced by the user; `None` follows the switch.
@@ -121,14 +182,29 @@ pub struct State {
     pub rotation_locked: bool,
     /// Rotation of the built-in display in quarter turns, as in `wl_output.transform`.
     pub transform: u8,
+    /// Percent; `None` without a backlight.
+    pub brightness: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Event<C> {
     State(State),
-    Config { config: C },
-    Error { message: String },
+    Config {
+        config: C,
+    },
+    Error {
+        message: String,
+    },
+    Panel {
+        panel: Panel,
+        action: Visibility,
+    },
+    Results {
+        kind: SearchKind,
+        text: String,
+        items: Vec<Item>,
+    },
 }
 
 /// `$CHILI_SOCKET`, or `chili.sock` in the runtime directory.
@@ -163,18 +239,13 @@ mod tests {
     #[test]
     fn state_is_flat() {
         let event: Event<()> = Event::State(State {
-            mode: Mode::Laptop,
-            forced: None,
             switch: Some(Mode::Laptop),
             bar_visible: true,
-            keyboard_visible: false,
-            text_field: None,
-            rotation_locked: false,
-            transform: 0,
+            ..State::default()
         });
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
-            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0}"#
+            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null}"#
         );
     }
 }

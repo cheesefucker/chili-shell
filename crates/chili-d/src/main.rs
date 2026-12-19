@@ -1,19 +1,27 @@
+mod backlight;
+mod clipboard;
 mod config;
 mod hub;
 mod hyprland;
 mod keymap;
+mod projects;
+mod search;
 mod sensors;
 mod server;
 mod tablet;
 mod typing;
 mod watch;
 
-use std::{sync::Arc, thread};
+use std::{path::Path, sync::Arc, thread};
 
 use anyhow::{Context, Result};
 use env_logger::Env;
+use tokio::sync::mpsc::{self, UnboundedReceiver};
 
-use crate::{config::Config, hub::Hub, server::Services, typing::Typist};
+use crate::{
+    backlight::Backlight, clipboard::Clipboard, config::Config, hub::Hub, projects::Projects,
+    server::Services, typing::Typist,
+};
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(Env::default().default_filter_or("info")).init();
@@ -40,10 +48,13 @@ fn main() -> Result<()> {
         }
     });
 
+    let (backlight, brightness) = mpsc::unbounded_channel();
     thread::spawn({
         let hub = hub.clone();
-        move || watch_system(hub)
+        move || watch_system(hub, brightness)
     });
+    let clipboard = Clipboard::default();
+    clipboard.record(hub.config().clipboard.history);
     sensors::keep_rotation(hub.clone());
     let typist = Typist::start(&hub.config().keyboard.layouts, &hub)
         .inspect_err(|error| log::warn!("the on-screen keyboard cannot type: {error:#}"))
@@ -55,27 +66,35 @@ fn main() -> Result<()> {
         Services {
             hub,
             typist,
+            clipboard,
+            projects: Projects::default(),
+            backlight,
             config_path,
         },
     )
 }
 
 /// Runs everything that talks to D-Bus.
-fn watch_system(hub: Arc<Hub>) {
+fn watch_system(hub: Arc<Hub>, brightness: UnboundedReceiver<u8>) {
     let run = async {
+        let bus = zbus::Connection::system().await;
         let state = hub.watch();
         let sensors = async {
-            let bus = zbus::Connection::system().await?;
-            sensors::follow_accelerometer(bus, hub.clone(), state.clone()).await
+            let sensors = sensors::follow_accelerometer(bus.clone()?, hub.clone(), state.clone());
+            sensors.await
         };
-        let sensors = async {
-            if let Err(error) = sensors.await {
-                log::warn!("{error:#}");
-            }
-        };
-        let rotation = sensors::apply_rotation(hub.clone(), state.clone());
-        let (_, rotation) = tokio::join!(sensors, rotation);
-        rotation
+        tokio::join!(
+            report("rotation sensor", sensors),
+            report(
+                "rotation",
+                sensors::apply_rotation(hub.clone(), state.clone())
+            ),
+            report(
+                "brightness",
+                control_backlight(&hub, bus.clone(), brightness)
+            ),
+        );
+        anyhow::Ok(())
     };
     let result = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -85,4 +104,32 @@ fn watch_system(hub: Arc<Hub>) {
     if let Err(error) = result {
         log::error!("{error:#}");
     }
+}
+
+async fn report(name: &str, task: impl Future<Output = Result<()>>) {
+    if let Err(error) = task.await {
+        log::warn!("{name}: {error:#}");
+    }
+}
+
+async fn control_backlight(
+    hub: &Arc<Hub>,
+    bus: zbus::Result<zbus::Connection>,
+    mut requests: UnboundedReceiver<u8>,
+) -> Result<()> {
+    let Some(backlight) = Backlight::find(Path::new("/sys/class/backlight")) else {
+        return Ok(());
+    };
+    backlight.follow(hub.clone());
+    let bus = bus?;
+    while let Some(mut percent) = requests.recv().await {
+        // Only the latest position of a dragged slider matters.
+        while let Ok(newer) = requests.try_recv() {
+            percent = newer;
+        }
+        if let Err(error) = backlight.set(&bus, percent).await {
+            log::warn!("brightness: {error:#}");
+        }
+    }
+    Ok(())
 }

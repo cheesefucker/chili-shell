@@ -4,7 +4,7 @@ use std::{
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use chili_ipc::{Event, Mode, ModeRequest, RotationRequest, State, TextField, Visibility};
 use tokio::sync::watch;
 
@@ -25,6 +25,7 @@ struct Inner {
     /// Last reading of the accelerometer.
     orientation: u8,
     transform: u8,
+    brightness: Option<u8>,
     config: Config,
     subscribers: Vec<UnixStream>,
     watch: watch::Sender<State>,
@@ -41,18 +42,10 @@ impl Hub {
             rotation_locked: !config.rotation.auto,
             orientation: 0,
             transform: 0,
+            brightness: None,
             config,
             subscribers: Vec::new(),
-            watch: watch::Sender::new(State {
-                mode: Mode::Laptop,
-                forced: None,
-                switch: None,
-                bar_visible: true,
-                keyboard_visible: false,
-                text_field: None,
-                rotation_locked: false,
-                transform: 0,
-            }),
+            watch: watch::Sender::new(State::default()),
         };
         inner.watch.send_replace(inner.state());
         Self {
@@ -133,6 +126,25 @@ impl Hub {
         self.update(|inner| inner.switch = Some(position));
     }
 
+    pub fn set_brightness(&self, percent: Option<u8>) {
+        self.update(|inner| inner.brightness = percent);
+    }
+
+    /// Passes an event on to the shell.
+    pub fn send(&self, event: &Event<Config>) -> Result<()> {
+        let mut inner = self.lock();
+        inner.broadcast(event);
+        ensure!(!inner.subscribers.is_empty(), "the shell is not running");
+        Ok(())
+    }
+
+    /// Answers a subscriber without getting in the way of a broadcast.
+    pub fn reply(&self, stream: &mut UnixStream, event: &Event<Config>) -> Result<()> {
+        let _guard = self.lock();
+        stream.write_all(&line(event)?)?;
+        Ok(())
+    }
+
     pub fn set_config(&self, config: Config) -> State {
         self.update(|inner| {
             if inner.config.bar.autohide != config.bar.autohide {
@@ -189,6 +201,7 @@ impl Inner {
             text_field: self.text_field,
             rotation_locked: self.rotation_locked,
             transform: self.transform,
+            brightness: self.brightness,
         }
     }
 

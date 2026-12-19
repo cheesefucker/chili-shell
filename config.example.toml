@@ -1,6 +1,9 @@
 # ~/.config/chili-shell/config.toml
 # Changes apply on save. Everything below is the default.
 
+# "en", "ru", or empty to follow the locale.
+language = ""
+
 [theme]
 scheme = "~/.local/state/caelestia/scheme.json"
 font = "Rubik"
@@ -32,3 +35,17 @@ scale = 1.0
 auto = true
 # Output to rotate; empty for the built-in display.
 output = ""
+
+[projects]
+# Every directory inside these ones is a project.
+dirs = ["~/Projects"]
+# Shell command that opens a project, started in its directory.
+open = "xdg-terminal-exec"
+
+# Commands to open instead, by project name or kind: unity, rust, web, python, go.
+[projects.sets]
+# chili-shell = ["kitty nvim", "kitty", "xdg-open https://github.com"]
+
+[clipboard]
+# Needs wl-clipboard and cliphist.
+history = true

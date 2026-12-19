@@ -12,7 +12,7 @@ target/release/chili-d &
 qs -p shell
 ```
 
-The daemon reads the tablet switch from `/dev/input`, so your user has to be in the `input` group. Automatic rotation needs `iio-sensor-proxy`. Without the daemon the shell stays in the laptop layout.
+The daemon reads the tablet switch from `/dev/input`, so your user has to be in the `input` group. Automatic rotation needs `iio-sensor-proxy`. Clipboard history needs `wl-clipboard` and `cliphist`; `gpu-screen-recorder` and `hyprsunset` add their own quick settings. Without the daemon the shell stays in the laptop layout.
 
 ## Control
 
@@ -22,8 +22,12 @@ chili mode auto|laptop|tablet|toggle     # auto follows the tablet switch
 chili bar show|hide|toggle               # a hidden bar appears at the left edge
 chili keyboard show|hide|toggle          # opens by itself for text fields in tablet mode
 chili rotate auto|lock|normal|left|inverted|right
+chili toggle launcher|clipboard|emoji|control
+chili brightness 60|+10|-10
 chili reload
 ```
+
+In the launcher Enter opens, Ctrl+Enter opens the other way (the folder of a project, a command in a terminal), Tab switches the tabs and Delete removes a clipboard entry. Arithmetic is calculated as you type.
 
 ## Configure
 

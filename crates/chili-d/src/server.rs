@@ -9,11 +9,15 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use chili_ipc::{Event, Request, State};
+use chili_ipc::{Event, Item, Request, SearchKind, State};
+use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
+    clipboard::Clipboard,
     config::Config,
     hub::{Hub, line},
+    projects::Projects,
+    search,
     typing::Typist,
 };
 
@@ -37,6 +41,9 @@ pub fn bind(path: &Path) -> Result<UnixListener> {
 pub struct Services {
     pub hub: Arc<Hub>,
     pub typist: Option<Typist>,
+    pub clipboard: Clipboard,
+    pub projects: Projects,
+    pub backlight: UnboundedSender<u8>,
     pub config_path: PathBuf,
 }
 
@@ -53,7 +60,7 @@ pub fn run(listener: UnixListener, services: Services) -> Result<()> {
     }
 }
 
-fn serve(stream: UnixStream, services: &Services) -> Result<()> {
+fn serve(stream: UnixStream, services: &Arc<Services>) -> Result<()> {
     stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
     let mut writer = stream.try_clone()?;
     let mut subscribed = false;
@@ -62,6 +69,19 @@ fn serve(stream: UnixStream, services: &Services) -> Result<()> {
             Ok(Request::Subscribe) => {
                 services.hub.subscribe(writer.try_clone()?)?;
                 subscribed = true;
+                continue;
+            }
+            // A slow search must not hold up the keys typed meanwhile.
+            Ok(Request::Search { kind, text }) => {
+                let services = services.clone();
+                let mut writer = writer.try_clone()?;
+                thread::spawn(move || {
+                    let items = services.search(kind, &text);
+                    let event = Event::Results { kind, text, items };
+                    if let Err(error) = services.hub.reply(&mut writer, &event) {
+                        log::debug!("search: {error:#}");
+                    }
+                });
                 continue;
             }
             Ok(request) => services.handle(request),
@@ -81,6 +101,15 @@ fn serve(stream: UnixStream, services: &Services) -> Result<()> {
 }
 
 impl Services {
+    fn search(&self, kind: SearchKind, text: &str) -> Vec<Item> {
+        match kind {
+            SearchKind::Projects => self.projects.list(&self.hub.config().projects),
+            SearchKind::Clipboard => self.clipboard.list(),
+            SearchKind::Emoji => search::emoji(text),
+            SearchKind::Commands => search::commands(text),
+        }
+    }
+
     fn handle(&self, request: Request) -> Result<State> {
         let hub = &self.hub;
         Ok(match request {
@@ -96,6 +125,19 @@ impl Services {
                     .key(&key)?;
                 hub.state()
             }
+            Request::Panel { panel, action } => {
+                hub.send(&Event::Panel { panel, action })?;
+                hub.state()
+            }
+            Request::Clipboard { action, id } => {
+                self.clipboard.act(action, &id)?;
+                hub.state()
+            }
+            Request::Brightness { percent } => {
+                self.backlight.send(percent)?;
+                hub.state()
+            }
+            Request::Search { .. } => unreachable!("searches are answered separately"),
             Request::Reload => hub.set_config(Config::load(&self.config_path)?),
         })
     }

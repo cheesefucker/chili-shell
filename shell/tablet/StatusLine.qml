@@ -8,6 +8,11 @@ Item {
 
     clip: true
 
+    MouseArea {
+        anchors.fill: parent
+        onClicked: Panels.toggle("control")
+    }
+
     RowLayout {
         anchors {
             left: parent.left
@@ -40,6 +45,7 @@ Item {
         }
 
         Icon {
+            visible: SystemStatus.sink !== null
             text: SystemStatus.volumeIcon
         }
 

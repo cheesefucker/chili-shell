@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     env, fs, io,
     path::{Path, PathBuf},
 };
@@ -9,12 +10,16 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    /// `en`, `ru`, or empty to follow the locale.
+    pub language: String,
     pub theme: Theme,
     pub frame: Frame,
     pub bar: Bar,
     pub dock: Dock,
     pub keyboard: Keyboard,
     pub rotation: Rotation,
+    pub projects: Projects,
+    pub clipboard: Clipboard,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -64,6 +69,39 @@ pub struct Rotation {
     pub auto: bool,
     /// Output to rotate; empty for the built-in display.
     pub output: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Projects {
+    /// Every directory inside these ones is a project.
+    pub dirs: Vec<String>,
+    /// Shell command that opens a project, started in its directory.
+    pub open: String,
+    /// Commands to open instead, by project name or kind.
+    pub sets: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Clipboard {
+    pub history: bool,
+}
+
+impl Default for Projects {
+    fn default() -> Self {
+        Self {
+            dirs: vec!["~/Projects".into()],
+            open: "xdg-terminal-exec".into(),
+            sets: BTreeMap::new(),
+        }
+    }
+}
+
+impl Default for Clipboard {
+    fn default() -> Self {
+        Self { history: true }
+    }
 }
 
 impl Default for Keyboard {
@@ -134,11 +172,24 @@ impl Config {
         if config.keyboard.layouts.is_empty() {
             config.keyboard.layouts = Keyboard::default().layouts;
         }
-        if let Some(rest) = config.theme.scheme.strip_prefix("~/") {
-            let home = env::home_dir().context("home directory is unknown")?;
-            config.theme.scheme = home.join(rest).to_string_lossy().into_owned();
-        }
+        config.theme.scheme = expand_home(&config.theme.scheme)
+            .to_string_lossy()
+            .into_owned();
         Ok(config)
+    }
+}
+
+pub fn expand_home(path: &str) -> PathBuf {
+    match (path.strip_prefix("~/"), env::home_dir()) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => path.into(),
+    }
+}
+
+pub fn shorten_home(path: &Path) -> String {
+    match env::home_dir().and_then(|home| path.strip_prefix(home).ok().map(Path::to_owned)) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
     }
 }
 

@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use chili_ipc::{
-    Event, Mode, ModeRequest, Request, RotationRequest, State, Visibility, socket_path,
+    Event, Mode, ModeRequest, Panel, Request, RotationRequest, State, Visibility, socket_path,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -24,13 +24,37 @@ enum Command {
         json: bool,
     },
     /// Switch between the laptop and tablet layouts
-    Mode { mode: ModeArg },
+    Mode {
+        mode: ModeArg,
+    },
     /// Show or hide the laptop bar
-    Bar { action: VisibilityArg },
+    Bar {
+        action: VisibilityArg,
+    },
     /// Show or hide the on-screen keyboard
-    Keyboard { action: VisibilityArg },
+    Keyboard {
+        action: VisibilityArg,
+    },
     /// Rotate the built-in display
-    Rotate { rotation: RotationArg },
+    Rotate {
+        rotation: RotationArg,
+    },
+    /// Open a part of the shell
+    Open {
+        panel: PanelArg,
+    },
+    Close {
+        panel: PanelArg,
+    },
+    /// Open a part of the shell, or close it if it is open
+    Toggle {
+        panel: PanelArg,
+    },
+    /// Set the brightness of the display in percent, or change it with +10 or -10
+    #[command(allow_negative_numbers = true)]
+    Brightness {
+        percent: String,
+    },
     /// Read the config file again
     Reload,
 }
@@ -49,6 +73,17 @@ enum VisibilityArg {
     Show,
     Hide,
     Toggle,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum PanelArg {
+    Launcher,
+    /// Clipboard history in the launcher
+    Clipboard,
+    /// Emoji in the launcher
+    Emoji,
+    /// Quick settings
+    Control,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -75,6 +110,10 @@ impl From<VisibilityArg> for Visibility {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    let status = match cli.command {
+        Command::Status { json } => Some(json),
+        _ => None,
+    };
     let request = match cli.command {
         Command::Status { .. } => Request::Status,
         Command::Mode { mode } => Request::Mode {
@@ -99,11 +138,17 @@ fn main() -> Result<()> {
                 RotationArg::Right => RotationRequest::Right,
             },
         },
+        Command::Open { panel } => open(panel, Visibility::Show),
+        Command::Close { panel } => open(panel, Visibility::Hide),
+        Command::Toggle { panel } => open(panel, Visibility::Toggle),
+        Command::Brightness { percent } => Request::Brightness {
+            percent: brightness(&percent)?,
+        },
         Command::Reload => Request::Reload,
     };
 
     let state = send(request)?;
-    if let Command::Status { json } = cli.command {
+    if let Some(json) = status {
         if json {
             println!("{}", serde_json::to_string(&state)?);
         } else {
@@ -111,6 +156,34 @@ fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn open(panel: PanelArg, action: Visibility) -> Request {
+    Request::Panel {
+        panel: match panel {
+            PanelArg::Launcher => Panel::Launcher,
+            PanelArg::Clipboard => Panel::Clipboard,
+            PanelArg::Emoji => Panel::Emoji,
+            PanelArg::Control => Panel::Control,
+        },
+        action,
+    }
+}
+
+fn brightness(argument: &str) -> Result<u8> {
+    let number: i16 = argument
+        .trim_end_matches('%')
+        .parse()
+        .context("brightness is a number")?;
+    let percent = if argument.starts_with(['+', '-']) {
+        let current = send(Request::Status)?
+            .brightness
+            .context("the display has no backlight")?;
+        i16::from(current).saturating_add(number)
+    } else {
+        number
+    };
+    Ok(percent.clamp(1, 100) as u8)
 }
 
 fn send(request: Request) -> Result<State> {
@@ -126,7 +199,7 @@ fn send(request: Request) -> Result<State> {
     {
         Event::State(state) => Ok(state),
         Event::Error { message } => bail!(message),
-        Event::Config { .. } => bail!("unexpected reply from chili-d"),
+        _ => bail!("unexpected reply from chili-d"),
     }
 }
 

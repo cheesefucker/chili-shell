@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import Quickshell.Widgets
 import qs.services
 
@@ -25,7 +24,7 @@ Rectangle {
     // Launches the app, or goes through its windows one by one.
     function open(): void {
         if (windows.length === 0) {
-            modelData.entry.execute();
+            Apps.launch(modelData.entry);
             return;
         }
         const current = windows.findIndex(w => w.activated);
@@ -35,7 +34,7 @@ Rectangle {
     IconImage {
         anchors.centerIn: parent
         implicitSize: 38
-        source: Quickshell.iconPath(root.modelData.entry?.icon || root.modelData.id, "application-x-executable")
+        source: Apps.icon(root.modelData.entry, root.modelData.id)
     }
 
     Rectangle {

@@ -25,6 +25,8 @@ Item {
 
         Group {
             padding: 8
+            interactive: true
+            onClicked: Panels.toggle("launcher")
 
             Logo {
                 Layout.alignment: Qt.AlignHCenter
@@ -83,6 +85,9 @@ Item {
         }
 
         Group {
+            interactive: true
+            onClicked: Panels.toggle("control")
+
             Label {
                 Layout.alignment: Qt.AlignHCenter
                 visible: text !== ""
@@ -103,6 +108,7 @@ Item {
 
             Icon {
                 Layout.alignment: Qt.AlignHCenter
+                visible: SystemStatus.sink !== null
                 text: SystemStatus.volumeIcon
             }
 
