@@ -1,0 +1,102 @@
+<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><title>chili-shell mockups</title>
+<link rel="stylesheet" href="palette.css"><style>
+*{box-sizing:border-box;margin:0}
+body{font-family:"Mona Sans",sans-serif;color:var(--onSurface);width:100vw;height:100vh;overflow:hidden;position:relative;background:url(wallpaper.jpg) center/cover}
+.i{font-family:"Material Symbols Rounded";font-weight:400;font-size:22px;line-height:1;font-feature-settings:"liga";white-space:nowrap;display:inline-block}
+.f{font-variation-settings:"FILL" 1}
+.m{font-family:"JetBrains Mono",monospace}
+.abs{position:absolute}.row{display:flex;align-items:center}.col{display:flex;flex-direction:column}.grow{flex:1;min-width:0}
+.dim{color:var(--onSurfaceVariant)}
+.hole{position:absolute;border-radius:24px;box-shadow:0 0 0 200px var(--surface);pointer-events:none}
+.panel{position:absolute;background:var(--surface)}
+.cc{position:absolute;width:24px;height:24px}
+.cc.tl{background:radial-gradient(circle at 0 0,transparent 23.5px,var(--surface) 24px)}
+.cc.tr{background:radial-gradient(circle at 100% 0,transparent 23.5px,var(--surface) 24px)}
+.cc.bl{background:radial-gradient(circle at 0 100%,transparent 23.5px,var(--surface) 24px)}
+.win{position:absolute;border-radius:16px;overflow:hidden;background:var(--surfaceContainerLow);box-shadow:0 8px 24px #0006}
+.card{background:var(--surfaceContainer);border-radius:24px;padding:18px}
+.pill{border-radius:99px;display:flex;align-items:center;justify-content:center}
+.bar{position:absolute;left:0;top:0;bottom:0;width:60px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.grp{width:44px;background:var(--surfaceContainer);border-radius:22px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.ws{width:32px;height:32px;border-radius:99px;display:grid;place-items:center;font-size:13px;font-weight:600;color:var(--onSurfaceVariant)}
+.ws.on{background:var(--primary);color:var(--onPrimary);height:48px}
+.item{display:flex;align-items:center;gap:16px;padding:11px 16px;border-radius:20px}
+.item.on{background:var(--secondaryContainer)}
+.ic{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;background:var(--surfaceContainerHigh);color:var(--primary);flex:none}
+.tag{font-size:12px;font-weight:500;padding:5px 11px;border-radius:99px;background:var(--surfaceContainerHighest);color:var(--onSurfaceVariant)}
+.tag.p{background:var(--primary);color:var(--onPrimary)}
+.tile{border-radius:20px;background:var(--surfaceContainerHigh);padding:14px 16px;display:flex;gap:12px;align-items:center;font-size:14px;font-weight:600;min-width:0}
+.tile small{display:block;font-weight:400;font-size:12px;opacity:.8;margin-top:2px}
+.tile.on{background:var(--primary);color:var(--onPrimary);border-radius:28px}
+.sl{height:44px;border-radius:14px;background:var(--surfaceContainerHighest);display:flex;gap:5px;overflow:hidden}
+.sl>b{background:var(--primary);color:var(--onPrimary);display:flex;align-items:center;padding-left:13px;border-radius:14px 5px 5px 14px}
+.sl>u{width:4px;background:var(--primary);border-radius:4px}
+.key{flex:1;background:var(--surfaceContainerHigh);border-radius:14px;display:grid;place-items:center;font-size:25px;font-weight:500;position:relative}
+.key small{position:absolute;top:6px;right:10px;font-size:12px;color:var(--outline)}
+.key.s{background:var(--secondaryContainer);color:var(--onSecondaryContainer);font-size:17px}
+.key.p{background:var(--primary);color:var(--onPrimary)}
+.key.d{border-radius:30px;background:var(--primaryContainer);color:var(--onPrimaryContainer)}
+.app{display:flex;flex-direction:column;align-items:center;gap:12px;font-size:17px;font-weight:500}
+.app>div{width:104px;height:104px;border-radius:34px;background:var(--surfaceContainerHigh);color:var(--primary);display:grid;place-items:center}
+.app .i{font-size:48px}
+pre{font:14px/1.65 "JetBrains Mono",monospace}
+</style></head><body><script>
+const I=(n,c='',s='')=>`<span class="i ${c}" style="${s}">${n}</span>`
+const pep=(s)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none"><path d="M15.5 7.2c3.4-.6 5.2 1.3 4.6 4.3C19 17 13 21.300 4 20.600c-.9-.1-.9-1.100 0-1.300 5.200-1.300 7.600-4.100 8.300-8.300.3-2 1.300-3.500 3.200-3.800z" fill="var(--primary)"/><path d="M16.500 8c-.3-2 .4-3.800 2.300-4.900" stroke="var(--success)" stroke-width="2" stroke-linecap="round"/></svg>`
+const bar=`<div class="bar"><div class="grp" style="height:44px;justify-content:center">${pep(28)}</div>
+<div class="grp">${[1,2,3,4,5].map(n=>`<div class="ws ${n==2?'on':''}" ${n>3?'style="opacity:.45"':''}>${n}</div>`).join('')}</div>
+<div class="grp" style="color:var(--tertiary);gap:12px;padding:12px 0">${I('chat','','font-size:20px')}${I('music_note','f','font-size:20px')}</div>
+<div class="grow"></div>
+<div class="grp m" style="font-size:17px;font-weight:700;padding:12px 0;gap:0;color:var(--primary)"><span>16</span><span>42</span><span style="font-size:10px;font-weight:500;margin-top:6px;color:var(--onSurfaceVariant)">сб 19</span></div>
+<div class="grp" style="gap:13px;padding:13px 0"><span style="font-size:13px;font-weight:700">RU</span>${I('wifi','','font-size:20px')}${I('bluetooth','','font-size:20px')}${I('volume_up','','font-size:20px')}${I('battery_5_bar','f','font-size:20px')}</div>
+<div class="grp" style="height:44px;justify-content:center;color:var(--error)">${I('power_settings_new')}</div></div>`
+const hole=(l,t,r,b)=>`<div class="hole" style="left:${l}px;top:${t}px;right:${r}px;bottom:${b}px"></div>`
+const term=(st)=>`<div class="win" style="${st};padding:22px 26px"><pre><span style="color:var(--primary)">~/Projects/chili-shell</span> <span class="dim">main</span>
+❯ cargo run -p chili-d
+<span style="color:var(--success)">   Compiling</span> chili-d v0.1.0
+<span style="color:var(--success)">    Finished</span> dev profile
+<span style="color:var(--tertiary)">INFO</span> tablet switch: laptop
+<span style="color:var(--tertiary)">INFO</span> hinge: 112°
+<span style="color:var(--tertiary)">INFO</span> virtual keyboard: ready
+<span style="color:var(--primary)">▌</span></pre></div>`
+const files=(st)=>`<div class="win" style="${st};display:flex"><div style="width:190px;background:var(--surfaceContainer);padding:22px 14px;font-size:14px" class="col">${[['home','Домой',1],['download','Загрузки'],['image','Картинки'],['music_note','Музыка'],['folder','Проекты']].map(x=>`<div class="item" style="padding:9px 12px;gap:12px;border-radius:14px;${x[2]?'background:var(--secondaryContainer)':''}">${I(x[0],'','font-size:20px')}${x[1]}</div>`).join('')}</div><div class="grow" style="padding:30px;display:grid;grid-template-columns:repeat(auto-fill,120px);gap:26px;align-content:start;justify-content:space-around">${['Documents','Music','Pictures','Projects','UnityProjects','Videos','WebProjects','Downloads'].map(n=>`<div style="text-align:center;font-size:13px">${I('folder','f','font-size:76px;color:var(--primaryDim)')}<div>${n}</div></div>`).join('')}</div></div>`
+const sl=(ic,p)=>`<div class="sl"><b style="width:${p}%">${I(ic,'f')}</b><u></u></div>`
+const tiles=a=>a.map(t=>`<div class="tile ${t[3]?'on':''}">${I(t[0],t[3]?'f':'')}<div class="grow" style="white-space:nowrap">${t[1]}<small>${t[2]}</small></div></div>`).join('')
+const media=`<div class="card row" style="gap:16px;background:var(--primaryContainer);color:var(--onPrimaryContainer)"><div style="width:76px;height:76px;border-radius:20px;background:url(wallpaper.jpg) 85% 20%/600px"></div><div class="grow"><b style="font-size:16px">Название трека</b><div style="font-size:13px;opacity:.8;margin:3px 0 12px">Исполнитель · nia</div><svg width="100%" height="10" viewBox="0 0 200 10" preserveAspectRatio="none"><path d="M0 5 ${Array.from({length:11},(_,i)=>`q5 ${i%2?7:-7} 10 0`).join(' ')}" stroke="currentColor" stroke-width="3" fill="none"/><path d="M116 5H200" stroke="currentColor" stroke-width="3" opacity=".3"/></svg></div>${I('skip_previous','f','font-size:28px')}<div class="pill" style="width:52px;height:52px;border-radius:18px;background:var(--primary);color:var(--onPrimary)">${I('pause','f','font-size:28px')}</div>${I('skip_next','f','font-size:28px')}</div>`
+const notif=(ic,t,b,w,act='')=>`<div class="card row" style="gap:14px;align-items:flex-start;padding:16px"><div class="ic">${I(ic,'f')}</div><div class="grow"><div class="row" style="font-weight:600;font-size:14.500px"><span class="grow">${t}</span><span class="dim" style="font-weight:400;font-size:12px">${w}</span></div><div class="dim" style="font-size:13.500px;margin-top:4px;line-height:1.4">${b}</div>${act}</div></div>`
+const S={}
+S.laptop=()=>term('left:80px;top:20px;width:900px;bottom:20px')+files('left:996px;top:20px;right:20px;bottom:20px')+hole(60,10,10,10)+bar+
+`<div class="panel col" style="left:640px;width:700px;bottom:0;border-radius:32px 32px 0 0;padding:20px 20px 24px;gap:4px"><i class="cc tl" style="left:-24px;bottom:10px"></i><i class="cc tr" style="right:-24px;bottom:10px"></i>
+<div class="item on"><div class="ic">${I('rocket_launch','f')}</div><div class="grow"><b style="font-size:16px">chili-shell</b><div class="dim" style="font-size:13px;margin-top:3px">~/Projects · main · 3 изменения</div></div><span class="tag p">Открыть набор ↵</span></div>
+<div class="item"><div class="ic">${I('view_in_ar')}</div><div class="grow"><b style="font-size:16px">com.larje.character</b><div class="dim" style="font-size:13px;margin-top:3px">~/UnityPackages · main · чисто</div></div><span class="tag">Unity</span></div>
+<div class="item"><div class="ic">${I('folder_open')}</div><div class="grow"><b style="font-size:16px">Charts</b><div class="dim" style="font-size:13px;margin-top:3px">Папка · открыть в kamina</div></div></div>
+<div class="item"><div class="ic">${I('terminal')}</div><div class="grow"><b style="font-size:16px">chmod</b><div class="dim" style="font-size:13px;margin-top:3px">Выполнить команду</div></div></div>
+<div class="row" style="gap:8px;padding:12px 4px">${['Всё','Приложения','Проекты','Буфер','Эмодзи','Команды'].map((x,i)=>`<span class="tag ${i?'':'p'}" style="font-size:13px;padding:7px 14px">${x}</span>`).join('')}</div>
+<div class="row" style="background:var(--surfaceContainerHigh);border-radius:99px;height:58px;padding:0 22px;gap:14px;font-size:18px">${I('search','','color:var(--primary)')}<span>ch<span style="color:var(--primary)">|</span></span></div></div>`
+S.control=()=>files('left:80px;top:20px;right:490px;bottom:20px')+hole(60,10,470,10)+bar+
+`<div class="panel col" style="right:0;top:0;bottom:0;width:470px;padding:24px 20px;gap:14px">
+<div class="row" style="gap:8px"><b class="grow" style="font-size:22px">Суббота, 19 декабря</b><div class="ic pill" style="border-radius:99px">${I('settings')}</div></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${tiles([['wifi','Wi-Fi','Домашняя сеть',1],['bluetooth','Bluetooth','Выключен',0],['screen_rotation','Автоповорот','Как планшет',1],['keyboard','Клавиатура','Авто',1],['nightlight','Ночной свет','С 21:00',0],['do_not_disturb_on','Не беспокоить','Выключено',0],['speed','Питание','Баланс',0],['screen_record','Запись','Экран или окно',0]])}</div>
+${sl('volume_up',58)}${sl('light_mode',72)}${media}
+<div class="row" style="margin-top:4px"><b class="grow" style="font-size:16px">Уведомления</b><span class="tag">Очистить</span></div>
+${notif('chat','Чат','Новое сообщение','2 мин',`<div class="row" style="gap:8px;margin-top:12px"><span class="tag p">Ответить</span><span class="tag">Прочитано</span></div>`)}
+${notif('deployed_code','Unity','Сборка Android завершена','18 мин')}
+${notif('battery_alert','Батарея','Осталось 20%, подключи зарядку','1 ч')}</div>`
+const kb=()=>{const R=[['й','ц','у','к','е','н','г','ш','щ','з','х','ъ'],['ф','ы','в','а','п','р','о','л','д','ж','э'],['я','ч','с','м','и','т','ь','б','ю']]
+const k=(t,c='',f=1,h='')=>`<div class="key ${c}" style="flex:${f}">${t}${h?`<small>${h}</small>`:''}</div>`
+const r=x=>`<div class="row" style="gap:8px;height:78px;align-items:stretch">${x}</div>`
+return r(R[0].map((c,i)=>k(c,'',1,'1234567890-='[i])).join('')+k(I('backspace'),'s',1.4))+r(k('Tab','s',.8)+R[1].map(c=>k(c)).join('')+k(I('keyboard_return'),'p',1.6))+r(k(I('shift'),'s',1.5)+R[2].map(c=>k(c)).join('')+k(',','',1,'!')+k('.','',1,'?')+k(I('shift'),'s',1.4))+r(k('?123','s',1.2)+k('Ctrl','s')+k('Super','s')+k('Alt','s')+k(I('language'),'s')+k('Русский','',5)+k(I('arrow_back'),'s',.8)+k(I('arrow_downward'),'s',.8)+k(I('arrow_upward'),'s',.8)+k(I('arrow_forward'),'s',.8)+k(I('keyboard_hide'),'s'))}
+S.tablet=()=>`<div class="win col" style="left:20px;right:20px;top:54px;bottom:446px"><div class="row" style="padding:16px 26px;background:var(--surfaceContainer);gap:16px">${I('arrow_back')}<b class="grow" style="font-size:18px">Чат</b>${I('search')}${I('more_vert')}</div><div class="col grow" style="padding:24px 30px;gap:12px;justify-content:flex-end;font-size:18px"><div style="background:var(--surfaceContainerHighest);padding:14px 20px;border-radius:24px 24px 24px 8px;align-self:flex-start">Ну как, клавиатура работает?</div><div style="background:var(--primaryContainer);color:var(--onPrimaryContainer);padding:14px 20px;border-radius:24px 24px 8px 24px;align-self:flex-end">Да, прямо с неё и пишу</div></div><div class="row" style="margin:0 24px 20px;background:var(--surfaceContainerHigh);border-radius:99px;height:60px;padding:0 24px;font-size:18px;gap:14px;outline:2px solid var(--primary)"><span class="grow">Окно само поднялось над клавиатурой<span style="color:var(--primary)">|</span></span>${I('send','f','color:var(--primary)')}</div></div>`+hole(10,44,10,10)+
+`<div class="abs row" style="left:24px;right:24px;top:0;height:44px;gap:16px;font-size:15px;font-weight:600"><span class="m">16:42</span><span class="dim grow">сб, 19 дек</span>${I('screen_rotation','','font-size:20px')}${I('wifi','','font-size:20px')}${I('battery_5_bar','f','font-size:20px')}<span>64%</span></div>
+<div class="panel col" style="left:0;right:0;bottom:0;height:426px;border-radius:32px 32px 0 0;padding:14px 24px 20px;gap:8px"><div class="row" style="height:48px;gap:10px">${['клавиатурой','клавиатура','клавиатуры'].map((w,i)=>`<div class="pill grow" style="height:42px;font-size:17px;font-weight:500;background:${i?'transparent':'var(--surfaceContainerHigh)'}">${w}</div>`).join('')}<div class="pill ic" style="border-radius:99px">${I('content_paste')}</div><div class="pill ic" style="border-radius:99px">${I('splitscreen_left')}</div></div>${kb()}</div>`
+const apps=[['public','Браузер'],['send','Telegram'],['folder','Kamina'],['music_note','nia'],['terminal','Терминал'],['view_in_ar','Unity'],['deployed_code','Blender'],['sports_esports','Steam'],['draw','Заметка'],['image','Картинки'],['calculate','Калькулятор'],['settings','Настройки']]
+S.portrait=()=>`<div class="abs" style="inset:0;background:var(--surface);opacity:.82"></div>`+hole(10,48,10,10)+`<div class="abs row" style="left:28px;right:28px;top:0;height:48px;gap:16px;font-size:16px;font-weight:600"><span class="m grow">16:42</span>${I('wifi')}${I('battery_5_bar','f')}<span>64%</span></div>
+<div class="abs col" style="left:56px;right:56px;top:110px;gap:44px"><div class="row" style="background:var(--surfaceContainerHigh);border-radius:99px;height:76px;padding:0 30px;gap:18px;font-size:22px">${I('search','','font-size:30px;color:var(--primary)')}<span class="dim grow">Приложения, проекты, файлы</span>${I('mic','','font-size:28px')}</div>
+<div><b style="font-size:22px">Проекты</b><div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px">${[['rocket_launch','chili-shell','3 изменения'],['music_note','nia-player','чисто'],['folder','kamina-fm','чисто'],['view_in_ar','com.larje.core','Unity']].map((x,i)=>`<div class="card row" style="gap:18px;padding:22px;border-radius:32px;${i?'':'background:var(--primaryContainer);color:var(--onPrimaryContainer)'}">${I(x[0],'f','font-size:34px')}<div><b style="font-size:19px">${x[1]}</b><div style="font-size:15px;opacity:.75;margin-top:4px">${x[2]}</div></div></div>`).join('')}</div></div>
+<div><b style="font-size:22px">Приложения</b><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:44px 20px;margin-top:28px">${apps.map(a=>`<div class="app"><div>${I(a[0],'f')}</div>${a[1]}</div>`).join('')}</div></div></div>
+<div class="panel row" style="left:150px;right:150px;bottom:0;height:150px;border-radius:40px 40px 0 0;justify-content:space-around;padding:0 24px"><i class="cc tl" style="left:-24px;bottom:10px"></i><i class="cc tr" style="right:-24px;bottom:10px"></i>${['public','send','folder','music_note'].map((n,i)=>`<div class="pill" style="width:92px;height:92px;border-radius:30px;background:${i==1?'var(--primary)':'var(--surfaceContainerHigh)'};color:${i==1?'var(--onPrimary)':'var(--primary)'}">${I(n,'f','font-size:42px')}</div>`).join('')}<div style="width:2px;height:60px;background:var(--outlineVariant)"></div><div class="pill" style="width:92px;height:92px;border-radius:30px;background:var(--secondaryContainer)">${I('keyboard','','font-size:42px')}</div></div>`
+S.lock=()=>`<div class="abs" style="inset:-30px;background:url(wallpaper.jpg) center/cover;filter:blur(14px) brightness(.45)"></div>`+hole(10,10,10,10)+
+`<div class="abs col" style="left:170px;top:0;bottom:0;width:760px;justify-content:center;gap:34px"><div><div style="font-size:210px;font-weight:700;line-height:.9;color:var(--primary);letter-spacing:-6px">16:42</div><div style="font-size:30px;font-weight:500;margin-top:24px">Суббота, 19 декабря</div></div><div style="width:540px">${media}</div><div class="row" style="width:540px;gap:14px"><div class="card row grow" style="gap:12px">${I('battery_5_bar','f','color:var(--primary)')}64%</div><div class="card row grow" style="gap:12px">${I('notifications','f','color:var(--primary)')}3 новых</div></div></div>
+<div class="panel col" style="right:190px;top:130px;bottom:130px;width:520px;border-radius:48px;align-items:center;justify-content:center;gap:34px"><div style="font-size:22px;font-weight:600">Введи PIN</div><div class="row" style="gap:18px">${[1,1,0,0].map((x,i)=>`<div style="width:22px;height:22px;border-radius:${i%2?'7px':'99px'};background:${x?'var(--primary)':'var(--surfaceContainerHighest)'}"></div>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(3,112px);gap:16px">${[1,2,3,4,5,6,7,8,9,'b',0,'k'].map(n=>`<div class="key ${n==5?'p':''} ${isNaN(n)?'s':''}" style="height:104px;border-radius:${n==5?'30px':'52px'};font-size:36px">${n=='b'?I('backspace','','font-size:30px'):n=='k'?I('check','','font-size:32px'):n}</div>`).join('')}</div><span class="tag" style="font-size:15px;padding:10px 20px">Ввести пароль с клавиатуры</span></div>`
+document.body.insertAdjacentHTML('beforeend',(S[location.hash.slice(1)]||S.laptop)())
+</script></body></html>
