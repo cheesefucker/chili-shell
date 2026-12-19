@@ -89,15 +89,19 @@ Item {
         id: drag
 
         property point grab
+        // The speed is gone by the time of the release.
+        property vector2d speed
+        property real movedAt: 0
 
         target: null
         onActiveChanged: {
             if (active) {
                 grab = Qt.point(root.x, root.y);
+                speed = Qt.vector2d(0, 0);
                 return;
             }
             const workspace = root.overview.hovered;
-            const flicked = centroid.velocity.y < -900 && Math.abs(centroid.velocity.x) < -centroid.velocity.y;
+            const flicked = Date.now() - movedAt < 80 && speed.y < -900 && Math.abs(speed.x) < -speed.y;
             root.overview.hovered = 0;
             root.x = Qt.binding(() => root.homeX);
             root.y = Qt.binding(() => root.homeY);
@@ -109,6 +113,8 @@ Item {
         onActiveTranslationChanged: {
             if (!active)
                 return;
+            speed = centroid.velocity;
+            movedAt = Date.now();
             root.x = grab.x + activeTranslation.x;
             root.y = grab.y + activeTranslation.y;
             const middle = root.mapToItem(root.overview, root.width / 2, root.height / 2);
