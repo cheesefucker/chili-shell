@@ -23,6 +23,9 @@ Singleton {
     readonly property var notifications: config.notifications
     readonly property var pen: config.pen
     readonly property string niaServer: config.nia.server
+    readonly property var toasts: config.toasts
+    readonly property bool capsLock: state.caps_lock ?? false
+    readonly property bool numLock: state.num_lock ?? false
     readonly property bool penUsed: state.pen ?? false
     readonly property string language: config.language
 
@@ -75,6 +78,9 @@ Singleton {
             notifications: {
                 timeout: 5
             },
+            toasts: {
+                show: ["layout", "locks", "sound", "power", "connections", "modes"]
+            },
             pen: {
                 notes: "xournalpp"
             },
@@ -88,6 +94,7 @@ Singleton {
 
     signal lockRequested(locked: bool)
     signal lockLeftBehind
+    signal failed(message: string)
     signal screenshotRequested(area: string)
     signal panelRequested(panel: string, action: string)
     signal resultsReceived(kind: string, text: string, items: var)
@@ -123,8 +130,15 @@ Singleton {
             panelRequested(event.panel, event.action);
         else if (event.type === "results")
             resultsReceived(event.kind, event.text, event.items);
+        else if (event.type === "error")
+            fail(event.message);
         else
-            console.warn("chili-d:", event.message);
+            console.warn("chili-d sent an unknown event:", event.type);
+    }
+
+    function fail(message: string): void {
+        console.warn("chili-d:", message);
+        failed(message);
     }
 
     function receiveState(event: var): void {

@@ -5,6 +5,7 @@ mod folders;
 mod hub;
 mod hyprland;
 mod keymap;
+mod leds;
 mod palette;
 mod pen;
 mod projects;
@@ -46,6 +47,7 @@ fn main() -> Result<()> {
     palette::refresh(&hub);
     tablet::spawn(&hub);
     pen::spawn(&hub);
+    leds::spawn(&hub);
     thread::spawn({
         let hub = hub.clone();
         let path = config_path.clone();

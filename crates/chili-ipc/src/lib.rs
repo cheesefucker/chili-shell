@@ -216,6 +216,8 @@ pub struct State {
     pub locked: bool,
     /// A pen is in use.
     pub pen: bool,
+    pub caps_lock: bool,
+    pub num_lock: bool,
     pub wallpaper: Option<String>,
     /// File with the palette.
     pub scheme: Option<String>,
@@ -286,7 +288,7 @@ mod tests {
         });
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
-            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null,"locked":false,"pen":false,"wallpaper":null,"scheme":null}"#
+            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null,"locked":false,"pen":false,"caps_lock":false,"num_lock":false,"wallpaper":null,"scheme":null}"#
         );
     }
 }

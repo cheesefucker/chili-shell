@@ -49,6 +49,10 @@ Swipes work in tablet mode, from the very edge of the screen:
 
 In the overview drag a window to another workspace, or flick it up to close it. A button for pen tools appears in the dock while a pen is in use.
 
+### Toasts
+
+Short messages at the top of the screen tell about the keyboard layout, Caps Lock and Num Lock, the microphone, the charger and a low battery, Wi-Fi and Bluetooth, and the switches of the quick settings. `toasts.show` chooses which. The locks are read from the keyboard lights, which needs the `input` group; the kernel keeps the keys themselves from the daemon.
+
 ### Hyprland
 
 [contrib/hyprland.lua](contrib/hyprland.lua) has key bindings to start with.

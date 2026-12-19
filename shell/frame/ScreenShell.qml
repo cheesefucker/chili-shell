@@ -86,6 +86,12 @@ Scope {
         topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
     }
 
+    ToastPanel {
+        screen: root.modelData
+        focused: root.focused
+        topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
+    }
+
     Osd {
         screen: root.modelData
     }

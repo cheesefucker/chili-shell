@@ -87,6 +87,12 @@ FocusScope {
             text: Notifications.count
         }
 
+        Icon {
+            visible: Daemon.capsLock
+            text: "keyboard_capslock"
+            color: Theme.error
+        }
+
         Label {
             text: KeyboardLayout.layout
         }
@@ -183,7 +189,7 @@ FocusScope {
                 width: parent.width
                 visible: text !== ""
                 horizontalAlignment: Text.AlignHCenter
-                text: root.auth.message
+                text: root.auth.message || (Daemon.capsLock ? Tr.t("Caps Lock is on") : "")
                 textFormat: Text.PlainText
                 color: Theme.error
                 font.pixelSize: 14

@@ -190,6 +190,7 @@ dependencies = [
  "futures-util",
  "image",
  "inotify",
+ "libc",
  "log",
  "material-colors",
  "rustix",

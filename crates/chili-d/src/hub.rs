@@ -10,7 +10,7 @@ use anyhow::{Result, ensure};
 use chili_ipc::{Event, Mode, ModeRequest, RotationRequest, State, TextField, Visibility};
 use tokio::sync::watch;
 
-use crate::config::Config;
+use crate::{config::Config, leds::Locks};
 
 /// The time in which a window gets the focus back from a panel.
 const FOCUS_RETURN: Duration = Duration::from_millis(600);
@@ -36,6 +36,7 @@ struct Inner {
     brightness: Option<u8>,
     locked: bool,
     pen: bool,
+    locks: Locks,
     wallpaper: Option<String>,
     scheme: Option<String>,
     config: Config,
@@ -59,6 +60,7 @@ impl Hub {
             brightness: None,
             locked: false,
             pen: false,
+            locks: Locks::default(),
             wallpaper: None,
             scheme: None,
             config,
@@ -177,6 +179,10 @@ impl Hub {
         self.update(|inner| inner.pen = used)
     }
 
+    pub fn set_locks(&self, locks: Locks) {
+        self.update(|inner| inner.locks = locks);
+    }
+
     pub fn set_scheme(&self, file: Option<PathBuf>) -> State {
         let file = file.map(|path| path.to_string_lossy().into_owned());
         self.update(|inner| inner.scheme = file)
@@ -261,6 +267,8 @@ impl Inner {
             brightness: self.brightness,
             locked: self.locked,
             pen: self.pen,
+            caps_lock: self.locks.caps,
+            num_lock: self.locks.num,
             wallpaper: self.wallpaper.clone(),
             scheme: self.scheme.clone(),
         }

@@ -1,6 +1,7 @@
 use std::{collections::HashSet, ffi::OsString, fs, path::Path, sync::Arc};
 
 use anyhow::{Context, Result};
+use chili_ipc::Event;
 use inotify::{Inotify, WatchMask};
 
 use crate::{config::Config, hub::Hub, palette};
@@ -34,7 +35,13 @@ pub fn run(path: &Path, hub: &Arc<Hub>) -> Result<()> {
                     hub.set_config(config);
                     palette::refresh(hub);
                 }
-                Err(error) => log::error!("{error:#}; keeping the previous config"),
+                Err(error) => {
+                    log::error!("{error:#}; keeping the previous config");
+                    let message = format!("{error:#}");
+                    if let Err(error) = hub.send(&Event::Error { message }) {
+                        log::debug!("{error}");
+                    }
+                }
             }
         }
     }

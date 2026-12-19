@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -24,6 +24,7 @@ pub struct Config {
     pub lock: Lock,
     pub idle: Idle,
     pub notifications: Notifications,
+    pub toasts: Toasts,
     pub pen: Pen,
     pub nia: Nia,
 }
@@ -161,6 +162,39 @@ pub struct Nia {
     pub server: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Toasts {
+    pub show: Vec<Toast>,
+}
+
+/// What short messages tell about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Toast {
+    Layout,
+    Locks,
+    Sound,
+    Power,
+    Connections,
+    Modes,
+}
+
+impl Default for Toasts {
+    fn default() -> Self {
+        Self {
+            show: vec![
+                Toast::Layout,
+                Toast::Locks,
+                Toast::Sound,
+                Toast::Power,
+                Toast::Connections,
+                Toast::Modes,
+            ],
+        }
+    }
+}
+
 impl Default for Nia {
     fn default() -> Self {
         Self {
@@ -286,11 +320,11 @@ impl Config {
                 return Err(error).with_context(|| format!("cannot read {}", path.display()));
             }
         };
-        Self::parse(&text).with_context(|| format!("invalid config {}", path.display()))
+        Self::parse(&text).with_context(|| format!("cannot use {}", shorten_home(path)))
     }
 
     fn parse(text: &str) -> Result<Self> {
-        let mut config: Self = toml::from_str(text)?;
+        let mut config: Self = toml::from_str(text).map_err(|error| explain(&error, text))?;
         config.bar.workspaces = config.bar.workspaces.clamp(1, 10);
         config.keyboard.scale = config.keyboard.scale.clamp(0.6, 1.6);
         if config.keyboard.layouts.is_empty() {
@@ -300,6 +334,18 @@ impl Config {
             .to_string_lossy()
             .into_owned();
         Ok(config)
+    }
+}
+
+/// Fits into a toast, unlike the original message with a piece of the file.
+fn explain(error: &toml::de::Error, text: &str) -> anyhow::Error {
+    let before = error.span().and_then(|span| text.get(..span.start));
+    match before {
+        Some(before) => {
+            let line = before.matches('\n').count() + 1;
+            anyhow!("line {line}: {}", error.message())
+        }
+        None => anyhow!("{}", error.message()),
     }
 }
 
@@ -346,7 +392,11 @@ mod tests {
     #[test]
     fn typos_are_reported() {
         let error = Config::parse("[bar]\nautohid = true").unwrap_err();
-        assert!(error.to_string().contains("autohid"));
+        assert!(
+            error
+                .to_string()
+                .starts_with("line 2: unknown field `autohid`")
+        );
     }
 
     #[test]

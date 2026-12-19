@@ -43,6 +43,7 @@ Singleton {
     }
 
     readonly property PwNode sink: Pipewire.defaultAudioSink
+    readonly property PwNode source: Pipewire.defaultAudioSource
     readonly property string volumeIcon: {
         const audio = sink?.audio;
         if (!audio || audio.muted)
@@ -53,6 +54,6 @@ Singleton {
     }
 
     PwObjectTracker {
-        objects: [root.sink]
+        objects: [root.sink, root.source]
     }
 }
