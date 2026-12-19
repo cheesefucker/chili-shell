@@ -64,6 +64,17 @@ BottomPanel {
         }
 
         DockButton {
+            icon: "stylus"
+            visible: Daemon.penUsed
+            onClicked: Panels.toggle("pen")
+        }
+
+        DockButton {
+            icon: "select_window"
+            onClicked: Panels.toggle("overview")
+        }
+
+        DockButton {
             icon: "keyboard"
             onClicked: Daemon.send({
                 cmd: "keyboard",

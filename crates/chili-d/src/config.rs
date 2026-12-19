@@ -24,6 +24,7 @@ pub struct Config {
     pub lock: Lock,
     pub idle: Idle,
     pub notifications: Notifications,
+    pub pen: Pen,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -122,6 +123,21 @@ pub struct Idle {
 pub struct Notifications {
     /// Seconds a notification stays on the screen unless it asks for other.
     pub timeout: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Pen {
+    /// Command for handwritten notes.
+    pub notes: String,
+}
+
+impl Default for Pen {
+    fn default() -> Self {
+        Self {
+            notes: "xournalpp".into(),
+        }
+    }
 }
 
 impl Default for Wallpaper {

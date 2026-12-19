@@ -142,6 +142,11 @@ impl Services {
                 hub.send(&Event::Lock { locked: true })?;
                 hub.state()
             }
+            Request::Screenshot { area } => {
+                hub.send(&Event::Screenshot { area })?;
+                hub.state()
+            }
+            Request::Shown { shown } => hub.set_panel_shown(shown),
             Request::Locked { locked } => hub.set_locked(locked),
             Request::Wallpaper { path } => hub.set_wallpaper(Some(wallpaper::set(path.as_ref())?)),
             Request::Search { .. } => unreachable!("searches are answered separately"),

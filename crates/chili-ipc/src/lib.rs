@@ -84,6 +84,15 @@ pub enum Panel {
     Emoji,
     Control,
     Power,
+    Overview,
+    Pen,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Area {
+    Screen,
+    Region,
 }
 
 /// What the launcher cannot find by itself.
@@ -155,11 +164,19 @@ pub enum Request {
     Brightness {
         percent: u8,
     },
+    /// The shell reports that a panel is open, or that none is.
+    Shown {
+        shown: bool,
+    },
     /// Lock the screen.
     Lock,
     /// The shell reports that the screen is locked or unlocked.
     Locked {
         locked: bool,
+    },
+    /// Take a screenshot and open it for drawing.
+    Screenshot {
+        area: Area,
     },
     /// Set the wallpaper to an image with an absolute path.
     Wallpaper {
@@ -196,6 +213,8 @@ pub struct State {
     /// Percent; `None` without a backlight.
     pub brightness: Option<u8>,
     pub locked: bool,
+    /// A pen is in use.
+    pub pen: bool,
     pub wallpaper: Option<String>,
 }
 
@@ -215,6 +234,9 @@ pub enum Event<C> {
     },
     Lock {
         locked: bool,
+    },
+    Screenshot {
+        area: Area,
     },
     Results {
         kind: SearchKind,
@@ -261,7 +283,7 @@ mod tests {
         });
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
-            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null,"locked":false,"wallpaper":null}"#
+            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null,"locked":false,"pen":false,"wallpaper":null}"#
         );
     }
 }

@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use chili_ipc::{
-    Event, Mode, ModeRequest, Panel, Request, RotationRequest, State, Visibility, socket_path,
+    Area, Event, Mode, ModeRequest, Panel, Request, RotationRequest, State, Visibility, socket_path,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -29,47 +29,37 @@ enum Command {
         json: bool,
     },
     /// Switch between the laptop and tablet layouts
-    Mode {
-        mode: ModeArg,
-    },
+    Mode { mode: ModeArg },
     /// Show or hide the laptop bar
-    Bar {
-        action: VisibilityArg,
-    },
+    Bar { action: VisibilityArg },
     /// Show or hide the on-screen keyboard
-    Keyboard {
-        action: VisibilityArg,
-    },
+    Keyboard { action: VisibilityArg },
     /// Rotate the built-in display
-    Rotate {
-        rotation: RotationArg,
-    },
+    Rotate { rotation: RotationArg },
     /// Open a part of the shell
-    Open {
-        panel: PanelArg,
-    },
+    Open { panel: PanelArg },
     Close {
-        panel: PanelArg,
+        /// Any panel if not given
+        panel: Option<PanelArg>,
     },
     /// Open a part of the shell, or close it if it is open
-    Toggle {
-        panel: PanelArg,
-    },
+    Toggle { panel: PanelArg },
     /// Lock the screen
     Lock {
         /// Wait for the shell to start, for use at login
         #[arg(long)]
         wait: bool,
     },
-    /// Set the wallpaper
-    Wallpaper {
-        image: PathBuf,
+    /// Take a screenshot and draw on it
+    Screenshot {
+        #[arg(value_enum, default_value = "region")]
+        area: AreaArg,
     },
+    /// Set the wallpaper
+    Wallpaper { image: PathBuf },
     /// Set the brightness of the display in percent, or change it with +10 or -10
     #[command(allow_negative_numbers = true)]
-    Brightness {
-        percent: String,
-    },
+    Brightness { percent: String },
     /// Read the config file again
     Reload,
 }
@@ -91,6 +81,12 @@ enum VisibilityArg {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum AreaArg {
+    Screen,
+    Region,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum PanelArg {
     Launcher,
     /// Clipboard history in the launcher
@@ -101,6 +97,10 @@ enum PanelArg {
     Control,
     /// Sleep, log out, restart and shut down
     Power,
+    /// All workspaces and windows
+    Overview,
+    /// Tools for the pen
+    Pen,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -156,7 +156,7 @@ fn main() -> Result<()> {
             },
         },
         Command::Open { panel } => open(panel, Visibility::Show),
-        Command::Close { panel } => open(panel, Visibility::Hide),
+        Command::Close { panel } => open(panel.unwrap_or(PanelArg::Launcher), Visibility::Hide),
         Command::Toggle { panel } => open(panel, Visibility::Toggle),
         Command::Lock { wait } => {
             if wait {
@@ -164,6 +164,12 @@ fn main() -> Result<()> {
             }
             Request::Lock
         }
+        Command::Screenshot { area } => Request::Screenshot {
+            area: match area {
+                AreaArg::Screen => Area::Screen,
+                AreaArg::Region => Area::Region,
+            },
+        },
         Command::Wallpaper { image } => Request::Wallpaper {
             path: std::path::absolute(image)?
                 .into_os_string()
@@ -195,6 +201,8 @@ fn open(panel: PanelArg, action: Visibility) -> Request {
             PanelArg::Emoji => Panel::Emoji,
             PanelArg::Control => Panel::Control,
             PanelArg::Power => Panel::Power,
+            PanelArg::Overview => Panel::Overview,
+            PanelArg::Pen => Panel::Pen,
         },
         action,
     }

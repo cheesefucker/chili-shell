@@ -4,6 +4,7 @@ mod config;
 mod hub;
 mod hyprland;
 mod keymap;
+mod pen;
 mod projects;
 mod search;
 mod sensors;
@@ -41,6 +42,7 @@ fn main() -> Result<()> {
 
     hub.set_wallpaper(wallpaper::current());
     tablet::spawn(&hub);
+    pen::spawn(&hub);
     thread::spawn({
         let hub = hub.clone();
         let path = config_path.clone();

@@ -69,3 +69,7 @@ sleep_on_battery = 1200
 [notifications]
 # Seconds a notification stays on the screen unless it asks for other.
 timeout = 5
+
+[pen]
+# Command for handwritten notes.
+notes = "xournalpp"

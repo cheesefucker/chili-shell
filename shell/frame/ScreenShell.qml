@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.bar
 import qs.components
+import qs.gestures
 import qs.keyboard
 import qs.notifications
 import qs.osd
@@ -67,6 +68,15 @@ Scope {
 
         Wallpaper {
             screen: root.modelData
+        }
+    }
+
+    LazyLoader {
+        active: Daemon.tablet && Panels.open === ""
+
+        Edges {
+            screen: root.modelData
+            keyboardHeight: root.keyboardOpen ? root.keyboardHeight : 0
         }
     }
 

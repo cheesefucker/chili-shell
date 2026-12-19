@@ -13,6 +13,35 @@ Singleton {
     // Tab of the launcher.
     property string tab: "all"
 
+    onOpenChanged: Daemon.send({
+        cmd: "shown",
+        shown: open !== ""
+    })
+
+    // A panel that is being pulled out by a finger, from 0 to 1.
+    property string pulled: ""
+    property string pulledScreen: ""
+    property real pull: 0
+
+    function drag(panel: string, name: string, amount: real): void {
+        pulledScreen = name;
+        pull = Math.max(0, Math.min(1, amount));
+        pulled = panel;
+    }
+
+    // Lets the panel go: it opens, or slides back.
+    function drop(enough: bool): void {
+        const panel = pulled;
+        if (panel === "")
+            return;
+        if (enough) {
+            tab = "all";
+            screen = pulledScreen;
+            open = panel;
+        }
+        pulled = "";
+    }
+
     function show(panel: string): void {
         // The clipboard and emoji are tabs of the launcher.
         const inside = ["clipboard", "emoji"].includes(panel);

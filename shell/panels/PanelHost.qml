@@ -4,6 +4,8 @@ import Quickshell.Wayland
 import qs.components
 import qs.control
 import qs.launcher
+import qs.overview
+import qs.pen
 import qs.power
 import qs.services
 
@@ -15,10 +17,11 @@ Scope {
     // Space at the bottom that belongs to the on-screen keyboard or the dock.
     required property real keyboardHeight
     required property real dockHeight
-    readonly property real bottomInset: keyboardHeight + (panel === "launcher" ? dockHeight : 0)
+    readonly property real bottomInset: keyboardHeight + (["launcher", "overview"].includes(panel) ? dockHeight : 0)
     required property real topInset
 
     readonly property bool open: Panels.open !== "" && Panels.screen === screen.name
+    readonly property bool pulling: Panels.pulled !== "" && Panels.pulledScreen === screen.name
     // Outlives the request, so that the panel can leave the screen.
     property string panel: ""
     property bool loaded: false
@@ -27,6 +30,15 @@ Scope {
         if (open) {
             panel = Panels.open;
             loaded = true;
+        }
+    }
+
+    onPullingChanged: {
+        if (pulling) {
+            panel = Panels.pulled;
+            loaded = true;
+        } else if (!open && Panels.pull === 0) {
+            loaded = false;
         }
     }
 
@@ -47,13 +59,15 @@ Scope {
 
             property real progress: 0
 
-            Component.onCompleted: progress = Qt.binding(() => root.open ? 1 : 0)
+            Component.onCompleted: progress = Qt.binding(() => root.pulling ? Panels.pull : root.open ? 1 : 0)
             onProgressChanged: {
-                if (progress === 0 && !root.open)
+                if (progress === 0 && !root.open && !root.pulling)
                     root.loaded = false;
             }
 
             Behavior on progress {
+                enabled: !root.pulling
+
                 Motion {
                     duration: root.open ? Theme.durationLong : Theme.durationShort
                 }
@@ -112,6 +126,33 @@ Scope {
                     scale: 0.96 + 0.04 * window.progress
 
                     sourceComponent: TabletLauncher {}
+                }
+
+                Loader {
+                    active: root.panel === "overview"
+                    focus: active
+                    anchors {
+                        fill: parent
+                        topMargin: root.topInset
+                        leftMargin: Daemon.frameThickness
+                        rightMargin: Daemon.frameThickness
+                        bottomMargin: root.bottomInset > 0 ? 0 : Daemon.frameThickness
+                    }
+                    opacity: window.progress
+                    scale: 1.06 - 0.06 * window.progress
+
+                    sourceComponent: Overview {
+                        screen: root.screen
+                    }
+                }
+
+                Loader {
+                    active: root.panel === "pen"
+                    focus: active
+                    x: (parent.width - width) / 2
+                    y: parent.height - height * window.progress
+
+                    sourceComponent: PenMenu {}
                 }
 
                 Loader {

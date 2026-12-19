@@ -3,6 +3,7 @@ use std::{
     os::unix::net::UnixStream,
     path::PathBuf,
     sync::{Mutex, MutexGuard, PoisonError},
+    time::{Duration, Instant},
 };
 
 use anyhow::{Result, ensure};
@@ -10,6 +11,9 @@ use chili_ipc::{Event, Mode, ModeRequest, RotationRequest, State, TextField, Vis
 use tokio::sync::watch;
 
 use crate::config::Config;
+
+/// The time in which a window gets the focus back from a panel.
+const FOCUS_RETURN: Duration = Duration::from_millis(600);
 
 /// Owns the state and tells subscribers about every change.
 pub struct Hub {
@@ -22,12 +26,16 @@ struct Inner {
     bar_visible: bool,
     keyboard_visible: bool,
     text_field: Option<TextField>,
+    /// Whether the keyboard goes back on the screen after a panel closes.
+    keyboard_after_panel: Option<bool>,
+    panel_closed: Option<Instant>,
     rotation_locked: bool,
     /// Last reading of the accelerometer.
     orientation: u8,
     transform: u8,
     brightness: Option<u8>,
     locked: bool,
+    pen: bool,
     wallpaper: Option<String>,
     config: Config,
     subscribers: Vec<UnixStream>,
@@ -42,11 +50,14 @@ impl Hub {
             bar_visible: !config.bar.autohide,
             keyboard_visible: false,
             text_field: None,
+            keyboard_after_panel: None,
+            panel_closed: None,
             rotation_locked: !config.rotation.auto,
             orientation: 0,
             transform: 0,
             brightness: None,
             locked: false,
+            pen: false,
             wallpaper: None,
             config,
             subscribers: Vec::new(),
@@ -90,7 +101,12 @@ impl Hub {
     }
 
     pub fn request_keyboard(&self, request: Visibility) -> State {
-        self.update(|inner| inner.keyboard_visible = apply(request, inner.keyboard_visible))
+        self.update(|inner| {
+            inner.keyboard_visible = apply(request, inner.keyboard_visible);
+            if let Some(after) = &mut inner.keyboard_after_panel {
+                *after = inner.keyboard_visible;
+            }
+        })
     }
 
     pub fn request_rotation(&self, request: RotationRequest) -> State {
@@ -107,11 +123,27 @@ impl Hub {
         })
     }
 
+    /// A panel takes the focus and then gives it back to the same window, which is
+    /// not a reason for the keyboard to appear.
+    pub fn set_panel_shown(&self, shown: bool) -> State {
+        self.update(|inner| {
+            if shown {
+                inner.keyboard_after_panel = Some(inner.keyboard_visible);
+            } else if let Some(visible) = inner.keyboard_after_panel.take() {
+                inner.keyboard_visible = visible;
+                inner.panel_closed = Some(Instant::now());
+            }
+        })
+    }
+
     /// The keyboard follows the focus, but one opened by hand in the laptop mode stays.
     pub fn set_text_field(&self, field: Option<TextField>) {
         self.update(|inner| {
             let follows = inner.config.keyboard.auto && inner.state().mode == Mode::Tablet;
-            if follows && field.is_some() != inner.text_field.is_some() {
+            let returned = inner
+                .panel_closed
+                .is_some_and(|closed| closed.elapsed() < FOCUS_RETURN);
+            if follows && !returned && field.is_some() != inner.text_field.is_some() {
                 inner.keyboard_visible = field.is_some();
             }
             inner.text_field = field;
@@ -137,6 +169,10 @@ impl Hub {
 
     pub fn set_locked(&self, locked: bool) -> State {
         self.update(|inner| inner.locked = locked)
+    }
+
+    pub fn set_pen(&self, used: bool) -> State {
+        self.update(|inner| inner.pen = used)
     }
 
     pub fn set_wallpaper(&self, image: Option<PathBuf>) -> State {
@@ -217,6 +253,7 @@ impl Inner {
             transform: self.transform,
             brightness: self.brightness,
             locked: self.locked,
+            pen: self.pen,
             wallpaper: self.wallpaper.clone(),
         }
     }
@@ -295,6 +332,27 @@ mod tests {
         assert_eq!(hub.state().mode, Mode::Laptop);
 
         assert_eq!(hub.request_mode(ModeRequest::Auto).mode, Mode::Tablet);
+    }
+
+    #[test]
+    fn closing_a_panel_does_not_open_the_keyboard() {
+        let hub = Hub::new(Config::default());
+        hub.set_text_field(Some(TextField::Text));
+        hub.set_switch(Mode::Tablet);
+        hub.request_keyboard(Visibility::Hide);
+        hub.set_panel_shown(true);
+        hub.set_text_field(None);
+        hub.set_text_field(Some(TextField::Text));
+        assert!(hub.state().keyboard_visible);
+        hub.set_panel_shown(false);
+        hub.set_text_field(None);
+        hub.set_text_field(Some(TextField::Text));
+        assert!(!hub.state().keyboard_visible);
+
+        hub.set_panel_shown(true);
+        hub.request_keyboard(Visibility::Show);
+        hub.set_panel_shown(false);
+        assert!(hub.state().keyboard_visible);
     }
 
     #[test]

@@ -21,6 +21,8 @@ Singleton {
     readonly property var lock: config.lock
     readonly property var idle: config.idle
     readonly property var notifications: config.notifications
+    readonly property var pen: config.pen
+    readonly property bool penUsed: state.pen ?? false
     readonly property string language: config.language
 
     readonly property string scheme: config.theme.scheme
@@ -71,6 +73,9 @@ Singleton {
             },
             notifications: {
                 timeout: 5
+            },
+            pen: {
+                notes: "xournalpp"
             }
         })
 
@@ -79,6 +84,7 @@ Singleton {
 
     signal lockRequested(locked: bool)
     signal lockLeftBehind
+    signal screenshotRequested(area: string)
     signal panelRequested(panel: string, action: string)
     signal resultsReceived(kind: string, text: string, items: var)
 
@@ -107,6 +113,8 @@ Singleton {
             config = event.config;
         else if (event.type === "lock")
             lockRequested(event.locked);
+        else if (event.type === "screenshot")
+            screenshotRequested(event.area);
         else if (event.type === "panel")
             panelRequested(event.panel, event.action);
         else if (event.type === "results")

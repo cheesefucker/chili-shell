@@ -16,6 +16,10 @@ Singleton {
         run(`focus({ workspace = "${id}" })`, `workspace ${id}`);
     }
 
+    function moveWindow(address: string, workspace: int): void {
+        run(`window.move({ window = "address:0x${address}", workspace = "${workspace}", follow = false })`, `movetoworkspacesilent ${workspace},address:0x${address}`);
+    }
+
     function setScreens(on: bool): void {
         run(`dpms({ action = "${on ? "enable" : "disable"}" })`, `dpms ${on ? "on" : "off"}`);
     }

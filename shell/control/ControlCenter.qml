@@ -196,6 +196,13 @@ Rectangle {
                 }
 
                 Tile {
+                    icon: "screenshot_region"
+                    title: Tr.t("Screenshot")
+                    detail: Tr.t("Part of screen")
+                    onClicked: Screenshot.take("region")
+                }
+
+                Tile {
                     visible: Tools.recorder
                     icon: active ? "stop_circle" : "screen_record"
                     title: Tr.t("Recording")

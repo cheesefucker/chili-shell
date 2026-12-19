@@ -12,7 +12,7 @@ target/release/chili-d &
 qs -p shell
 ```
 
-The daemon reads the tablet switch from `/dev/input`, so your user has to be in the `input` group. Automatic rotation needs `iio-sensor-proxy`. Clipboard history needs `wl-clipboard` and `cliphist`; `gpu-screen-recorder` and `hyprsunset` add their own quick settings. Without the daemon the shell stays in the laptop layout.
+The daemon reads the tablet switch from `/dev/input`, so your user has to be in the `input` group. Automatic rotation needs `iio-sensor-proxy`. Screenshots need `grim` and `slurp`, and `satty` or `swappy` to draw on them. Clipboard history needs `wl-clipboard` and `cliphist`; `gpu-screen-recorder` and `hyprsunset` add their own quick settings. Without the daemon the shell stays in the laptop layout.
 
 ## Control
 
@@ -22,14 +22,33 @@ chili mode auto|laptop|tablet|toggle     # auto follows the tablet switch
 chili bar show|hide|toggle               # a hidden bar appears at the left edge
 chili keyboard show|hide|toggle          # opens by itself for text fields in tablet mode
 chili rotate auto|lock|normal|left|inverted|right
-chili toggle launcher|clipboard|emoji|control|power
+chili toggle launcher|clipboard|emoji|control|power|overview|pen
+chili close                              # whatever is open
 chili brightness 60|+10|-10
 chili lock                               # --wait at login, until the shell starts
 chili wallpaper image.jpg
+chili screenshot region|screen           # opens in satty or swappy
 chili reload
 ```
 
 In the launcher Enter opens, Ctrl+Enter opens the other way (the folder of a project, a command in a terminal), Tab switches the tabs and Delete removes a clipboard entry. Arithmetic is calculated as you type.
+
+### Touch
+
+Swipes work in tablet mode, from the very edge of the screen:
+
+| From | Opens |
+|---|---|
+| left | launcher |
+| right, top | quick settings |
+| bottom, in the middle | overview of workspaces |
+| bottom, near a corner | keyboard |
+
+In the overview drag a window to another workspace, or flick it up to close it. A button for pen tools appears in the dock while a pen is in use.
+
+### Hyprland
+
+[contrib/hyprland.lua](contrib/hyprland.lua) has key bindings to start with.
 
 ## Lock screen
 
