@@ -1,9 +1,9 @@
-use std::{sync::Arc, thread};
+use std::{path::Path, sync::Arc, thread};
 
 use chili_ipc::Mode;
 use evdev::{Device, EventSummary, SwitchCode};
 
-use crate::hub::Hub;
+use crate::{hub::Hub, sensors};
 
 /// Follows every `SW_TABLET_MODE` switch. Reading input devices needs the `input` group.
 pub fn spawn(hub: &Arc<Hub>) {
@@ -24,7 +24,7 @@ pub fn spawn(hub: &Arc<Hub>) {
             });
         }
     }
-    if !found {
+    if !found && !sensors::follow_hinge(Path::new("/sys/bus/iio/devices"), hub) {
         log::warn!(
             "no readable tablet switch; use `chili mode`, or join the `input` group if the device has one"
         );

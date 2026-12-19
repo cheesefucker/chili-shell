@@ -9,10 +9,14 @@ Singleton {
     id: root
 
     property string layout
+    property string keyboard
 
+    // The on-screen keyboard is a device too, but its layout is its own business.
     function update(json: string): void {
-        const keyboard = JSON.parse(json).keyboards.find(k => k.main);
-        layout = keyboard?.layout.split(",")[keyboard.active_layout_index]?.trim().toUpperCase() ?? "";
+        const physical = JSON.parse(json).keyboards.filter(k => !k.name.startsWith("hl-virtual-keyboard"));
+        const current = physical.find(k => k.main) ?? physical.find(k => k.name === keyboard) ?? physical.find(k => k.layout.includes(","));
+        keyboard = current?.name ?? "";
+        layout = current?.layout.split(",")[current.active_layout_index]?.trim().toUpperCase() ?? "";
     }
 
     Process {

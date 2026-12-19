@@ -13,6 +13,8 @@ pub struct Config {
     pub frame: Frame,
     pub bar: Bar,
     pub dock: Dock,
+    pub keyboard: Keyboard,
+    pub rotation: Rotation,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -43,6 +45,45 @@ pub struct Bar {
 pub struct Dock {
     /// Desktop entry ids that stay in the dock when the app is closed.
     pub apps: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Keyboard {
+    /// Show the keyboard in tablet mode when a text field gets focus.
+    pub auto: bool,
+    /// XKB layouts. The shell has keys for `us` and `ru`.
+    pub layouts: Vec<String>,
+    pub split: bool,
+    pub scale: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Rotation {
+    pub auto: bool,
+    /// Output to rotate; empty for the built-in display.
+    pub output: String,
+}
+
+impl Default for Keyboard {
+    fn default() -> Self {
+        Self {
+            auto: true,
+            layouts: vec!["us".into(), "ru".into()],
+            split: false,
+            scale: 1.0,
+        }
+    }
+}
+
+impl Default for Rotation {
+    fn default() -> Self {
+        Self {
+            auto: true,
+            output: String::new(),
+        }
+    }
 }
 
 impl Default for Theme {
@@ -89,6 +130,10 @@ impl Config {
     fn parse(text: &str) -> Result<Self> {
         let mut config: Self = toml::from_str(text)?;
         config.bar.workspaces = config.bar.workspaces.clamp(1, 10);
+        config.keyboard.scale = config.keyboard.scale.clamp(0.6, 1.6);
+        if config.keyboard.layouts.is_empty() {
+            config.keyboard.layouts = Keyboard::default().layouts;
+        }
         if let Some(rest) = config.theme.scheme.strip_prefix("~/") {
             let home = env::home_dir().context("home directory is unknown")?;
             config.theme.scheme = home.join(rest).to_string_lossy().into_owned();

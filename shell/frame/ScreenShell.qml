@@ -1,8 +1,10 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.bar
 import qs.components
+import qs.keyboard
 import qs.services
 import qs.tablet
 
@@ -11,6 +13,14 @@ Scope {
 
     required property ShellScreen modelData
     readonly property int thickness: Daemon.frameThickness
+    readonly property bool focused: (Hyprland.focusedMonitor?.name ?? modelData.name) === modelData.name
+    readonly property bool keyboardOpen: Daemon.keyboardVisible && focused
+    readonly property real keyboardHeight: {
+        const landscape = modelData.width > modelData.height;
+        const size = landscape ? Math.min(426, modelData.height * 0.42) : Math.min(460, modelData.height * 0.27);
+        return Math.round(size * Daemon.keyboard.scale);
+    }
+    readonly property bool dockOpen: Daemon.tablet && !keyboardOpen
 
     Reserve {
         screen: root.modelData
@@ -33,7 +43,16 @@ Scope {
     Reserve {
         screen: root.modelData
         anchors.bottom: true
-        exclusiveZone: Daemon.tablet && dock.visible ? Theme.dockHeight : root.thickness
+        exclusiveZone: root.keyboardOpen ? 0 : root.dockOpen ? Theme.dockHeight : root.thickness
+    }
+
+    LazyLoader {
+        active: root.keyboardOpen
+
+        KeyboardWindow {
+            screen: root.modelData
+            boardHeight: root.keyboardHeight
+        }
     }
 
     PanelWindow {
@@ -42,11 +61,15 @@ Scope {
         readonly property bool barOpen: !Daemon.tablet && (Daemon.barVisible || edge.revealed)
         property real leftInset: barOpen ? Theme.barWidth : root.thickness
         property real topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
+        property real bottomInset: root.keyboardOpen ? root.keyboardHeight : root.thickness
 
         Behavior on leftInset {
             Motion {}
         }
         Behavior on topInset {
+            Motion {}
+        }
+        Behavior on bottomInset {
             Motion {}
         }
 
@@ -77,6 +100,7 @@ Scope {
             anchors.fill: parent
             leftInset: window.leftInset
             topInset: window.topInset
+            bottomInset: window.bottomInset
         }
 
         Item {
@@ -125,7 +149,8 @@ Scope {
             id: dock
 
             anchors.horizontalCenter: parent.horizontalCenter
-            y: parent.height - (Daemon.tablet ? height : 0)
+            y: parent.height - (root.dockOpen ? height : 0)
+            visible: y < parent.height
 
             Behavior on y {
                 Motion {}

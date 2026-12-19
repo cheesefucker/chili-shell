@@ -11,6 +11,11 @@ Singleton {
     readonly property bool tablet: state.mode === "tablet"
     readonly property bool barVisible: state.bar_visible
 
+    readonly property bool keyboardVisible: state.keyboard_visible ?? false
+    readonly property string textField: state.text_field ?? ""
+    readonly property bool rotationLocked: state.rotation_locked ?? false
+    readonly property var keyboard: config.keyboard
+
     readonly property string scheme: config.theme.scheme
     readonly property string font: config.theme.font
     readonly property string monoFont: config.theme.mono_font
@@ -38,8 +43,22 @@ Singleton {
             },
             dock: {
                 apps: []
+            },
+            keyboard: {
+                layouts: ["us", "ru"],
+                split: false,
+                scale: 1
             }
         })
+
+    function send(request: var): void {
+        if (socket.connected) {
+            socket.write(JSON.stringify(request) + "\n");
+            socket.flush();
+        } else {
+            console.warn("chili-d is not running");
+        }
+    }
 
     function receive(line: string): void {
         const event = JSON.parse(line);
@@ -60,10 +79,10 @@ Singleton {
             onRead: line => root.receive(line)
         }
         onConnectedChanged: {
-            if (connected) {
-                write('{"cmd":"subscribe"}\n');
-                flush();
-            }
+            if (connected)
+                root.send({
+                    cmd: "subscribe"
+                });
         }
     }
 

@@ -4,7 +4,9 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use chili_ipc::{BarRequest, Event, Mode, ModeRequest, Request, State, socket_path};
+use chili_ipc::{
+    Event, Mode, ModeRequest, Request, RotationRequest, State, Visibility, socket_path,
+};
 use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
@@ -24,7 +26,11 @@ enum Command {
     /// Switch between the laptop and tablet layouts
     Mode { mode: ModeArg },
     /// Show or hide the laptop bar
-    Bar { action: BarArg },
+    Bar { action: VisibilityArg },
+    /// Show or hide the on-screen keyboard
+    Keyboard { action: VisibilityArg },
+    /// Rotate the built-in display
+    Rotate { rotation: RotationArg },
     /// Read the config file again
     Reload,
 }
@@ -39,10 +45,32 @@ enum ModeArg {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
-enum BarArg {
+enum VisibilityArg {
     Show,
     Hide,
     Toggle,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum RotationArg {
+    /// Follow the accelerometer in tablet mode
+    Auto,
+    /// Keep the current orientation
+    Lock,
+    Normal,
+    Left,
+    Inverted,
+    Right,
+}
+
+impl From<VisibilityArg> for Visibility {
+    fn from(arg: VisibilityArg) -> Self {
+        match arg {
+            VisibilityArg::Show => Visibility::Show,
+            VisibilityArg::Hide => Visibility::Hide,
+            VisibilityArg::Toggle => Visibility::Toggle,
+        }
+    }
 }
 
 fn main() -> Result<()> {
@@ -57,11 +85,18 @@ fn main() -> Result<()> {
                 ModeArg::Toggle => ModeRequest::Toggle,
             },
         },
-        Command::Bar { action } => Request::Bar {
-            bar: match action {
-                BarArg::Show => BarRequest::Show,
-                BarArg::Hide => BarRequest::Hide,
-                BarArg::Toggle => BarRequest::Toggle,
+        Command::Bar { action } => Request::Bar { bar: action.into() },
+        Command::Keyboard { action } => Request::Keyboard {
+            keyboard: action.into(),
+        },
+        Command::Rotate { rotation } => Request::Rotate {
+            rotate: match rotation {
+                RotationArg::Auto => RotationRequest::Auto,
+                RotationArg::Lock => RotationRequest::Lock,
+                RotationArg::Normal => RotationRequest::Normal,
+                RotationArg::Left => RotationRequest::Left,
+                RotationArg::Inverted => RotationRequest::Inverted,
+                RotationArg::Right => RotationRequest::Right,
             },
         },
         Command::Reload => Request::Reload,
@@ -107,12 +142,16 @@ fn print_state(state: &State) {
     };
     println!("mode:   {} ({source})", name(state.mode));
     println!("switch: {}", state.switch.map_or("not found", name));
+    let shown = |visible: bool| if visible { "visible" } else { "hidden" };
+    println!("bar:    {}", shown(state.bar_visible));
+    println!("keys:   {}", shown(state.keyboard_visible));
     println!(
-        "bar:    {}",
-        if state.bar_visible {
-            "visible"
+        "rotate: {}° ({})",
+        u16::from(state.transform) * 90,
+        if state.rotation_locked {
+            "locked"
         } else {
-            "hidden"
+            "auto"
         }
     );
 }

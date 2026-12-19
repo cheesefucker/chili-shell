@@ -18,3 +18,17 @@ workspaces = 5
 [dock]
 # Desktop entry ids, for example ["firefox", "kitty"]. Running apps are always shown.
 apps = []
+
+[keyboard]
+# Show the on-screen keyboard in tablet mode when a text field gets focus.
+auto = true
+# The layouts need a restart of chili-d. Keys are drawn for "us" and "ru".
+layouts = ["us", "ru"]
+split = false
+scale = 1.0
+
+[rotation]
+# Follow the accelerometer in tablet mode. Needs iio-sensor-proxy.
+auto = true
+# Output to rotate; empty for the built-in display.
+output = ""

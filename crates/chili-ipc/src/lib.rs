@@ -22,15 +22,59 @@ pub enum ModeRequest {
     Toggle,
 }
 
+/// What to do with a shell element that can be shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum BarRequest {
+pub enum Visibility {
     Show,
     Hide,
     Toggle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RotationRequest {
+    /// Follow the accelerometer in tablet mode.
+    Auto,
+    /// Keep the current orientation.
+    Lock,
+    Normal,
+    Left,
+    Inverted,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeyAction {
+    Tap,
+    Press,
+    Release,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Modifier {
+    Shift,
+    Ctrl,
+    Alt,
+    Super,
+}
+
+/// One key of the on-screen keyboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Key {
+    /// A character, or the name of a keysym such as `BackSpace`.
+    pub key: String,
+    pub action: KeyAction,
+    #[serde(default)]
+    pub mods: Vec<Modifier>,
+    /// XKB layout to look the character up in first.
+    #[serde(default)]
+    pub layout: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "lowercase")]
 pub enum Request {
     Status,
@@ -40,10 +84,27 @@ pub enum Request {
         mode: ModeRequest,
     },
     Bar {
-        bar: BarRequest,
+        bar: Visibility,
     },
+    Keyboard {
+        keyboard: Visibility,
+    },
+    Rotate {
+        rotate: RotationRequest,
+    },
+    Key(Key),
     /// Read the config file again.
     Reload,
+}
+
+/// Kind of the focused text field, as far as the keyboard cares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TextField {
+    Text,
+    Number,
+    Password,
+    Terminal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +115,12 @@ pub struct State {
     /// Position of the tablet switch; `None` if the device has no switch.
     pub switch: Option<Mode>,
     pub bar_visible: bool,
+    pub keyboard_visible: bool,
+    /// The focused text field; `None` if there is none or the app does not report it.
+    pub text_field: Option<TextField>,
+    pub rotation_locked: bool,
+    /// Rotation of the built-in display in quarter turns, as in `wl_output.transform`.
+    pub transform: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -100,10 +167,14 @@ mod tests {
             forced: None,
             switch: Some(Mode::Laptop),
             bar_visible: true,
+            keyboard_visible: false,
+            text_field: None,
+            rotation_locked: false,
+            transform: 0,
         });
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
-            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true}"#
+            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0}"#
         );
     }
 }

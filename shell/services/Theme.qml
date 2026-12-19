@@ -12,11 +12,16 @@ Singleton {
     readonly property color surface: role("surface", "#130d0b")
     readonly property color surfaceContainer: role("surfaceContainer", "#221714")
     readonly property color surfaceContainerHigh: role("surfaceContainerHigh", "#291d1a")
+    readonly property color surfaceContainerHighest: role("surfaceContainerHighest", "#30231f")
     // Not named after the Material roles: QML takes "onSurface" for a signal handler.
     readonly property color text: role("onSurface", "#f9e0da")
     readonly property color textDim: role("onSurfaceVariant", "#bca6a1")
     readonly property color primary: role("primary", "#f9b7a5")
     readonly property color primaryText: role("onPrimary", "#613427")
+    readonly property color primaryContainer: role("primaryContainer", "#764638")
+    readonly property color primaryContainerText: role("onPrimaryContainer", "#ffdcd2")
+    readonly property color secondaryContainer: role("secondaryContainer", "#51342d")
+    readonly property color secondaryContainerText: role("onSecondaryContainer", "#dfb6ab")
     readonly property color error: role("error", "#fa746f")
     readonly property color success: role("success", "#b5ccba")
 

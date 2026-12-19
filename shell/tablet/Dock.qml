@@ -34,9 +34,8 @@ Item {
         return result.filter(a => a.entry || a.windows.length > 0);
     }
 
-    width: apps.length > 0 ? row.implicitWidth + 2 * 16 : 0
+    width: row.implicitWidth + 2 * 16
     height: Theme.dockHeight
-    visible: apps.length > 0
 
     Rectangle {
         anchors.fill: parent
@@ -64,6 +63,22 @@ Item {
             model: root.apps
 
             DockItem {}
+        }
+
+        Rectangle {
+            visible: root.apps.length > 0
+            implicitWidth: 2
+            implicitHeight: 36
+            radius: 1
+            color: Theme.surfaceContainerHighest
+        }
+
+        DockButton {
+            icon: "keyboard"
+            onClicked: Daemon.send({
+                cmd: "keyboard",
+                keyboard: "show"
+            })
         }
     }
 

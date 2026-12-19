@@ -86,7 +86,7 @@ Item {
             Label {
                 Layout.alignment: Qt.AlignHCenter
                 visible: text !== ""
-                text: Keyboard.layout
+                text: KeyboardLayout.layout
                 font.pixelSize: 13
             }
 

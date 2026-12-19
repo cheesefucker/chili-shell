@@ -5,7 +5,8 @@ use std::{
 };
 
 use anyhow::Result;
-use chili_ipc::{BarRequest, Event, Mode, ModeRequest, State};
+use chili_ipc::{Event, Mode, ModeRequest, RotationRequest, State, TextField, Visibility};
+use tokio::sync::watch;
 
 use crate::config::Config;
 
@@ -18,25 +19,58 @@ struct Inner {
     forced: Option<Mode>,
     switch: Option<Mode>,
     bar_visible: bool,
+    keyboard_visible: bool,
+    text_field: Option<TextField>,
+    rotation_locked: bool,
+    /// Last reading of the accelerometer.
+    orientation: u8,
+    transform: u8,
     config: Config,
     subscribers: Vec<UnixStream>,
+    watch: watch::Sender<State>,
 }
 
 impl Hub {
     pub fn new(config: Config) -> Self {
-        Self {
-            inner: Mutex::new(Inner {
+        let inner = Inner {
+            forced: None,
+            switch: None,
+            bar_visible: !config.bar.autohide,
+            keyboard_visible: false,
+            text_field: None,
+            rotation_locked: !config.rotation.auto,
+            orientation: 0,
+            transform: 0,
+            config,
+            subscribers: Vec::new(),
+            watch: watch::Sender::new(State {
+                mode: Mode::Laptop,
                 forced: None,
                 switch: None,
-                bar_visible: !config.bar.autohide,
-                config,
-                subscribers: Vec::new(),
+                bar_visible: true,
+                keyboard_visible: false,
+                text_field: None,
+                rotation_locked: false,
+                transform: 0,
             }),
+        };
+        inner.watch.send_replace(inner.state());
+        Self {
+            inner: Mutex::new(inner),
         }
     }
 
     pub fn state(&self) -> State {
         self.lock().state()
+    }
+
+    pub fn config(&self) -> Config {
+        self.lock().config.clone()
+    }
+
+    /// Follows the state from inside the daemon.
+    pub fn watch(&self) -> watch::Receiver<State> {
+        self.lock().watch.subscribe()
     }
 
     pub fn request_mode(&self, request: ModeRequest) -> State {
@@ -53,14 +87,46 @@ impl Hub {
         })
     }
 
-    pub fn request_bar(&self, request: BarRequest) -> State {
+    pub fn request_bar(&self, request: Visibility) -> State {
+        self.update(|inner| inner.bar_visible = apply(request, inner.bar_visible))
+    }
+
+    pub fn request_keyboard(&self, request: Visibility) -> State {
+        self.update(|inner| inner.keyboard_visible = apply(request, inner.keyboard_visible))
+    }
+
+    pub fn request_rotation(&self, request: RotationRequest) -> State {
         self.update(|inner| {
-            inner.bar_visible = match request {
-                BarRequest::Show => true,
-                BarRequest::Hide => false,
-                BarRequest::Toggle => !inner.bar_visible,
-            }
+            inner.rotation_locked = request != RotationRequest::Auto;
+            inner.transform = match request {
+                RotationRequest::Auto => inner.sensed_transform(),
+                RotationRequest::Lock => inner.transform,
+                RotationRequest::Normal => 0,
+                RotationRequest::Left => 1,
+                RotationRequest::Inverted => 2,
+                RotationRequest::Right => 3,
+            };
         })
+    }
+
+    /// The keyboard follows the focus, but one opened by hand in the laptop mode stays.
+    pub fn set_text_field(&self, field: Option<TextField>) {
+        self.update(|inner| {
+            let follows = inner.config.keyboard.auto && inner.state().mode == Mode::Tablet;
+            if follows && field.is_some() != inner.text_field.is_some() {
+                inner.keyboard_visible = field.is_some();
+            }
+            inner.text_field = field;
+        });
+    }
+
+    pub fn set_orientation(&self, transform: u8) {
+        self.update(|inner| {
+            inner.orientation = transform;
+            if !inner.rotation_locked {
+                inner.transform = inner.sensed_transform();
+            }
+        });
     }
 
     pub fn set_switch(&self, position: Mode) {
@@ -71,6 +137,9 @@ impl Hub {
         self.update(|inner| {
             if inner.config.bar.autohide != config.bar.autohide {
                 inner.bar_visible = !config.bar.autohide;
+            }
+            if inner.config.rotation.auto != config.rotation.auto {
+                inner.rotation_locked = !config.rotation.auto;
             }
             inner.config = config;
         })
@@ -89,6 +158,7 @@ impl Hub {
         let old_state = inner.state();
         let old_config = inner.config.clone();
         change(&mut inner);
+        inner.settle(old_state.mode);
 
         if inner.config != old_config {
             let event = inner.config_event();
@@ -97,6 +167,7 @@ impl Hub {
         let state = inner.state();
         if state != old_state {
             log::info!("state: {state:?}");
+            inner.watch.send_replace(state.clone());
             inner.broadcast(&Event::State(state.clone()));
         }
         state
@@ -114,6 +185,34 @@ impl Inner {
             forced: self.forced,
             switch: self.switch,
             bar_visible: self.bar_visible,
+            keyboard_visible: self.keyboard_visible,
+            text_field: self.text_field,
+            rotation_locked: self.rotation_locked,
+            transform: self.transform,
+        }
+    }
+
+    /// Brings the rest of the state in line after a change of the mode.
+    fn settle(&mut self, old_mode: Mode) {
+        let mode = self.state().mode;
+        if mode == old_mode {
+            return;
+        }
+        self.keyboard_visible =
+            mode == Mode::Tablet && self.config.keyboard.auto && self.text_field.is_some();
+        if mode == Mode::Laptop {
+            self.orientation = 0;
+        }
+        if !self.rotation_locked {
+            self.transform = self.sensed_transform();
+        }
+    }
+
+    /// A laptop stands on its base, whatever the accelerometer says.
+    fn sensed_transform(&self) -> u8 {
+        match self.state().mode {
+            Mode::Laptop => 0,
+            Mode::Tablet => self.orientation,
         }
     }
 
@@ -131,6 +230,14 @@ impl Inner {
                 .retain_mut(|stream| stream.write_all(&line).is_ok()),
             Err(error) => log::error!("cannot encode event: {error}"),
         }
+    }
+}
+
+fn apply(request: Visibility, visible: bool) -> bool {
+    match request {
+        Visibility::Show => true,
+        Visibility::Hide => false,
+        Visibility::Toggle => !visible,
     }
 }
 
@@ -162,16 +269,57 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_follows_the_focus_in_tablet_mode_only() {
+        let hub = Hub::new(Config::default());
+        hub.set_text_field(Some(TextField::Text));
+        assert!(!hub.state().keyboard_visible);
+
+        hub.set_switch(Mode::Tablet);
+        assert!(hub.state().keyboard_visible);
+
+        // Hidden by hand: typing in the same field does not bring it back.
+        hub.request_keyboard(Visibility::Hide);
+        hub.set_text_field(Some(TextField::Password));
+        assert!(!hub.state().keyboard_visible);
+
+        hub.set_text_field(None);
+        hub.set_text_field(Some(TextField::Text));
+        assert!(hub.state().keyboard_visible);
+        hub.set_switch(Mode::Laptop);
+        assert!(!hub.state().keyboard_visible);
+    }
+
+    #[test]
+    fn rotation_follows_the_sensor_until_locked() {
+        let hub = Hub::new(Config::default());
+        hub.set_orientation(1);
+        assert_eq!(hub.state().transform, 0);
+
+        hub.set_switch(Mode::Tablet);
+        hub.set_orientation(3);
+        assert_eq!(hub.state().transform, 3);
+
+        hub.request_rotation(RotationRequest::Lock);
+        hub.set_orientation(0);
+        assert_eq!(hub.state().transform, 3);
+        assert_eq!(hub.request_rotation(RotationRequest::Auto).transform, 0);
+
+        hub.set_orientation(1);
+        hub.set_switch(Mode::Laptop);
+        assert_eq!(hub.state().transform, 0);
+    }
+
+    #[test]
     fn unrelated_config_change_keeps_the_bar() {
         let hub = Hub::new(Config::default());
-        hub.request_bar(BarRequest::Hide);
+        hub.request_bar(Visibility::Hide);
 
         let mut config = Config::default();
         config.frame.thickness = 4;
         assert!(!hub.set_config(config.clone()).bar_visible);
 
         config.bar.autohide = true;
-        hub.request_bar(BarRequest::Show);
+        hub.request_bar(Visibility::Show);
         assert!(!hub.set_config(config).bar_visible);
     }
 
