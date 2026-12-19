@@ -38,7 +38,7 @@ Rectangle {
             topMargin: 24
             bottomMargin: 24
         }
-        sourceComponent: root.page === "wifi" ? wifi : root.page === "bluetooth" ? bluetooth : main
+        sourceComponent: root.page === "wifi" ? wifi : root.page === "bluetooth" ? bluetooth : root.page === "llama" ? llama : main
     }
 
     Component {
@@ -53,6 +53,14 @@ Rectangle {
         id: bluetooth
 
         BluetoothPage {
+            onBack: root.page = "main"
+        }
+    }
+
+    Component {
+        id: llama
+
+        LlamaPage {
             onBack: root.page = "main"
         }
     }
@@ -200,6 +208,16 @@ Rectangle {
                     title: Tr.t("Screenshot")
                     detail: Tr.t("Part of screen")
                     onClicked: Screenshot.take("region")
+                }
+
+                Tile {
+                    visible: Tools.llama
+                    icon: "neurology"
+                    title: Tr.t("Models")
+                    detail: "llama.cpp"
+                    paged: true
+                    onClicked: root.page = "llama"
+                    onOpened: root.page = "llama"
                 }
 
                 Tile {

@@ -22,10 +22,11 @@ Singleton {
     readonly property var idle: config.idle
     readonly property var notifications: config.notifications
     readonly property var pen: config.pen
+    readonly property string niaServer: config.nia.server
     readonly property bool penUsed: state.pen ?? false
     readonly property string language: config.language
 
-    readonly property string scheme: config.theme.scheme
+    readonly property string scheme: state.scheme || config.theme.scheme
     readonly property string font: config.theme.font
     readonly property string monoFont: config.theme.mono_font
     readonly property int frameThickness: config.frame.thickness
@@ -40,7 +41,7 @@ Singleton {
     property var config: ({
             language: "",
             theme: {
-                scheme: `${Quickshell.env("HOME")}/.local/state/caelestia/scheme.json`,
+                scheme: "",
                 font: "Rubik",
                 mono_font: "JetBrainsMono Nerd Font"
             },
@@ -76,6 +77,9 @@ Singleton {
             },
             pen: {
                 notes: "xournalpp"
+            },
+            nia: {
+                server: ""
             }
         })
 

@@ -9,7 +9,7 @@ QtObject {
     property string query: ""
     property string tab: Panels.tab
     property int limit: 7
-    readonly property var tabs: ["all", "apps", "projects", "clipboard", "emoji", "commands"]
+    readonly property var tabs: ["all", "apps", "projects", ...(Tools.nia ? ["music"] : []), "clipboard", "emoji", "commands"]
 
     // Last answers of chili-d by kind.
     property var answers: ({})
@@ -20,6 +20,8 @@ QtObject {
             return apps();
         case "projects":
             return projects();
+        case "music":
+            return music();
         case "clipboard":
             return clipboard();
         case "emoji":
@@ -38,8 +40,10 @@ QtObject {
         const found = [...apps().slice(0, limit), ...projects().slice(0, 3)];
         const rated = found.map((item, index) => [item, Apps.best(item.title, wanted) - index * 0.1]);
         rated.sort(([, a], [, b]) => b - a);
-        const ran = commands().slice(0, 2);
-        return [...rated.map(([item]) => item).slice(0, limit - ran.length), ...ran];
+        const rest = [...folders().slice(0, 2), ...music().slice(0, 2), ...commands().slice(0, 2)];
+        // Leaves room for the others, unless there are few good matches.
+        const main = rated.map(([item]) => item).slice(0, Math.max(3, limit - rest.length));
+        return [...main, ...rest];
     }
 
     function apps(): var {
@@ -66,8 +70,76 @@ QtObject {
                     tag: item.run.length > 1 ? Tr.t("Open set") : item.tag,
                     open: () => Apps.run(item.run, item.id),
                     // The folder instead of the set.
-                    alternative: () => Quickshell.execDetached(["xdg-open", item.id])
+                    alternative: () => Apps.start(["xdg-open", item.id], "")
                 }));
+    }
+
+    function folders(): var {
+        // The projects are folders too.
+        const known = (answers.projects ?? []).map(item => item.id);
+        return (answers.folders ?? []).filter(item => !known.includes(item.id)).map(item => ({
+                    title: item.title,
+                    detail: item.detail,
+                    icon: item.icon,
+                    tag: "",
+                    open: () => Apps.start(["xdg-open", item.id], ""),
+                    alternative: () => Apps.run([Daemon.config.projects?.open ?? "xdg-open ."], item.id)
+                }));
+    }
+
+    // Albums and artists of nia. They play at once, or open in the player.
+    function music(): var {
+        return (answers.music ?? []).map(item => ({
+                    title: item.title,
+                    detail: item.detail,
+                    picture: item.picture,
+                    icon: item.icon,
+                    tag: tab === "music" ? "" : "nia",
+                    open: () => Apps.start(["nia", "--play", item.id], ""),
+                    alternative: () => Apps.start(["nia", "--open", item.id], "")
+                }));
+    }
+
+    function askNia(): void {
+        const text = query.trim();
+        const request = new XMLHttpRequest();
+        request.onreadystatechange = () => {
+            if (request.readyState !== XMLHttpRequest.DONE || text !== query.trim())
+                return;
+            let found = [];
+            try {
+                const answer = JSON.parse(request.responseText);
+                const reply = Array.isArray(answer) ? {
+                    albums: answer
+                } : answer;
+                const artists = (reply.artists ?? []).filter(artist => artist.id).map(artist => ({
+                            id: `artist:${artist.id}`,
+                            title: artist.name,
+                            detail: Tr.t("Artist"),
+                            icon: "artist",
+                            picture: ""
+                        }));
+                const albums = (reply.albums ?? []).filter(album => album.id).map(album => ({
+                            id: `album:${album.id}`,
+                            title: album.title,
+                            detail: [album.artist, album.year].filter(Boolean).join(" · "),
+                            icon: "album",
+                            picture: album.has_cover ? `${Daemon.niaServer}/api/albums/${album.id}/cover` : ""
+                        }));
+                const wanted = text.toLowerCase();
+                found = [...artists, ...albums];
+                if (wanted)
+                    found.sort((a, b) => Apps.best(b.title, wanted) - Apps.best(a.title, wanted));
+            } catch (error) {
+                // The server of nia is not running.
+            }
+            root.answers = Object.assign({}, root.answers, {
+                music: found.slice(0, 30)
+            });
+        };
+        // An empty search is an error for nia, so the newest albums are shown instead.
+        request.open("GET", Daemon.niaServer + (text ? `/api/search?q=${encodeURIComponent(text)}` : "/api/albums?limit=30"));
+        request.send();
     }
 
     function clipboard(): var {
@@ -102,7 +174,7 @@ QtObject {
                     detail: item.detail,
                     icon: "",
                     tag: "",
-                    open: () => Quickshell.execDetached(["wl-copy", item.id])
+                    open: () => Apps.start(["wl-copy", item.id], "")
                 }));
     }
 
@@ -113,7 +185,7 @@ QtObject {
                     icon: item.icon,
                     tag: "",
                     open: () => Apps.run(item.run, ""),
-                    alternative: () => Quickshell.execDetached(["xdg-terminal-exec", "sh", "-c", `${item.title}; exec \${SHELL:-sh}`])
+                    alternative: () => Apps.start(["xdg-terminal-exec", "sh", "-c", `${item.title}; exec \${SHELL:-sh}`], "")
                 }));
     }
 
@@ -133,7 +205,7 @@ QtObject {
                     detail: Tr.t("Copy the result"),
                     icon: "calculate",
                     tag: "",
-                    open: () => Quickshell.execDetached(["wl-copy", shown])
+                    open: () => Apps.start(["wl-copy", shown], "")
                 }
             ];
         } catch (error) {
@@ -149,7 +221,21 @@ QtObject {
         });
     }
 
+    function forget(kinds: var): void {
+        const left = Object.assign({}, answers);
+        for (const kind of kinds)
+            delete left[kind];
+        answers = left;
+    }
+
     function refresh(): void {
+        const asked = query.trim().length > 1;
+        if (tab === "all" && !asked)
+            forget(["folders", "music"]);
+        else if (tab === "all")
+            ask("folders");
+        if (Tools.nia && Daemon.niaServer && (tab === "music" || tab === "all" && asked))
+            askNia();
         if (tab === "clipboard" || tab === "emoji")
             ask(tab);
         if (["all", "commands"].includes(tab)) {
@@ -178,7 +264,7 @@ QtObject {
 
         function onResultsReceived(kind: string, text: string, items: var): void {
             // Answers to an older query are of no use.
-            const stale = ["emoji", "commands"].includes(kind) && text !== root.query.trim();
+            const stale = ["emoji", "commands", "folders"].includes(kind) && text !== root.query.trim();
             if (!stale)
                 root.answers = Object.assign({}, root.answers, {
                     [kind]: items

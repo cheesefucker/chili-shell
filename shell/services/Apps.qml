@@ -18,13 +18,19 @@ Singleton {
             [entry.id]: (store.launches[entry.id] ?? 0) + 1
         });
         file.writeAdapter();
-        if (entry.runInTerminal)
-            Quickshell.execDetached({
-                command: ["xdg-terminal-exec", ...entry.command],
-                workingDirectory: entry.workingDirectory
-            });
-        else
-            entry.execute();
+        start(entry.runInTerminal ? ["xdg-terminal-exec", ...entry.command] : entry.command, entry.workingDirectory);
+    }
+
+    // Programs do not get the settings that shell.qml makes for the shell alone.
+    function start(command: var, directory: string): void {
+        Quickshell.execDetached({
+            command: command,
+            workingDirectory: directory || Quickshell.env("HOME"),
+            environment: {
+                mesa_glthread: null,
+                GALLIUM_THREAD: null
+            }
+        });
     }
 
     function icon(entry: var, fallback: string): string {
@@ -33,12 +39,8 @@ Singleton {
 
     // Runs shell commands side by side.
     function run(commands: var, directory: string): void {
-        for (const command of commands) {
-            Quickshell.execDetached({
-                command: ["sh", "-c", command],
-                workingDirectory: directory || Quickshell.env("HOME")
-            });
-        }
+        for (const command of commands)
+            start(["sh", "-c", command], directory);
     }
 
     // The same keys in the other layout: "сркщьу" is "chrome".

@@ -1,13 +1,13 @@
-use std::{collections::HashSet, ffi::OsString, fs, path::Path};
+use std::{collections::HashSet, ffi::OsString, fs, path::Path, sync::Arc};
 
 use anyhow::{Context, Result};
 use inotify::{Inotify, WatchMask};
 
-use crate::{config::Config, hub::Hub};
+use crate::{config::Config, hub::Hub, palette};
 
 /// Reloads the config whenever it is saved. Directories are watched instead of the
 /// file because editors replace it, and the symlink target because dotfiles are linked.
-pub fn run(path: &Path, hub: &Hub) -> Result<()> {
+pub fn run(path: &Path, hub: &Arc<Hub>) -> Result<()> {
     let mut inotify = Inotify::init()?;
     let mut names: HashSet<OsString> = HashSet::new();
     for file in [Some(path.to_path_buf()), fs::canonicalize(path).ok()]
@@ -32,6 +32,7 @@ pub fn run(path: &Path, hub: &Hub) -> Result<()> {
             match Config::load(path) {
                 Ok(config) => {
                     hub.set_config(config);
+                    palette::refresh(hub);
                 }
                 Err(error) => log::error!("{error:#}; keeping the previous config"),
             }

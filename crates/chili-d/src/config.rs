@@ -25,15 +25,37 @@ pub struct Config {
     pub idle: Idle,
     pub notifications: Notifications,
     pub pen: Pen,
+    pub nia: Nia,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Theme {
-    /// Palette in the format of caelestia's `scheme.json`.
+    /// Palette in the format of caelestia's `scheme.json`. Made from the wallpaper if empty.
     pub scheme: String,
+    pub mode: Mode,
+    pub style: Style,
+    /// Command to run after the palette changes. Gets the file in `$CHILI_SCHEME`.
+    pub hook: String,
     pub font: String,
     pub mono_font: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Style {
+    Calm,
+    Vibrant,
+    Expressive,
+    Neutral,
+    Monochrome,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -132,6 +154,21 @@ pub struct Pen {
     pub notes: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Nia {
+    /// Where the launcher searches for music.
+    pub server: String,
+}
+
+impl Default for Nia {
+    fn default() -> Self {
+        Self {
+            server: "http://127.0.0.1:8765".into(),
+        }
+    }
+}
+
 impl Default for Pen {
     fn default() -> Self {
         Self {
@@ -211,7 +248,10 @@ impl Default for Rotation {
 impl Default for Theme {
     fn default() -> Self {
         Self {
-            scheme: "~/.local/state/caelestia/scheme.json".into(),
+            scheme: String::new(),
+            mode: Mode::Dark,
+            style: Style::Calm,
+            hook: String::new(),
             font: "Rubik".into(),
             mono_font: "JetBrainsMono Nerd Font".into(),
         }
@@ -311,7 +351,7 @@ mod tests {
 
     #[test]
     fn home_is_expanded() {
-        let config = Config::parse("").unwrap();
+        let config = Config::parse("[theme]\nscheme = \"~/scheme.json\"").unwrap();
         assert!(config.theme.scheme.starts_with('/'));
     }
 

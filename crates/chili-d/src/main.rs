@@ -1,9 +1,11 @@
 mod backlight;
 mod clipboard;
 mod config;
+mod folders;
 mod hub;
 mod hyprland;
 mod keymap;
+mod palette;
 mod pen;
 mod projects;
 mod search;
@@ -22,8 +24,8 @@ use env_logger::Env;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::{
-    backlight::Backlight, clipboard::Clipboard, config::Config, hub::Hub, projects::Projects,
-    server::Services, typing::Typist,
+    backlight::Backlight, clipboard::Clipboard, config::Config, folders::Folders, hub::Hub,
+    projects::Projects, server::Services, typing::Typist,
 };
 
 fn main() -> Result<()> {
@@ -41,6 +43,7 @@ fn main() -> Result<()> {
     let hub = Arc::new(Hub::new(config));
 
     hub.set_wallpaper(wallpaper::current());
+    palette::refresh(&hub);
     tablet::spawn(&hub);
     pen::spawn(&hub);
     thread::spawn({
@@ -73,6 +76,7 @@ fn main() -> Result<()> {
             typist,
             clipboard,
             projects: Projects::default(),
+            folders: Folders::default(),
             backlight,
             config_path,
         },

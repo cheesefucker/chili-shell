@@ -10,6 +10,7 @@ BottomPanel {
             all: "All",
             apps: "Apps",
             projects: "Projects",
+            music: "Music",
             clipboard: "Clipboard",
             emoji: "Emoji",
             commands: "Commands"

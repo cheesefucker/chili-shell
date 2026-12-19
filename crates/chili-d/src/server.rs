@@ -15,7 +15,9 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::{
     clipboard::Clipboard,
     config::Config,
+    folders::Folders,
     hub::{Hub, line},
+    palette,
     projects::Projects,
     search,
     typing::Typist,
@@ -44,6 +46,7 @@ pub struct Services {
     pub typist: Option<Typist>,
     pub clipboard: Clipboard,
     pub projects: Projects,
+    pub folders: Folders,
     pub backlight: UnboundedSender<u8>,
     pub config_path: PathBuf,
 }
@@ -105,6 +108,7 @@ impl Services {
     fn search(&self, kind: SearchKind, text: &str) -> Vec<Item> {
         match kind {
             SearchKind::Projects => self.projects.list(&self.hub.config().projects),
+            SearchKind::Folders => self.folders.search(text),
             SearchKind::Clipboard => self.clipboard.list(),
             SearchKind::Emoji => search::emoji(text),
             SearchKind::Commands => search::commands(text),
@@ -148,9 +152,17 @@ impl Services {
             }
             Request::Shown { shown } => hub.set_panel_shown(shown),
             Request::Locked { locked } => hub.set_locked(locked),
-            Request::Wallpaper { path } => hub.set_wallpaper(Some(wallpaper::set(path.as_ref())?)),
+            Request::Wallpaper { path } => {
+                let state = hub.set_wallpaper(Some(wallpaper::set(path.as_ref())?));
+                palette::refresh(hub);
+                state
+            }
             Request::Search { .. } => unreachable!("searches are answered separately"),
-            Request::Reload => hub.set_config(Config::load(&self.config_path)?),
+            Request::Reload => {
+                let state = hub.set_config(Config::load(&self.config_path)?);
+                palette::refresh(hub);
+                state
+            }
         })
     }
 }

@@ -1,0 +1,34 @@
+#!/bin/sh
+# Starts chili-d and the shell and brings back whichever stops, until Hyprland exits.
+
+dir=${CHILI_SHELL_DIR:-/usr/share/chili-shell}
+display=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY
+
+if [ ! -S "$display" ]; then
+    echo "chili-shell: no Wayland session" >&2
+    exit 1
+fi
+
+exec 9>"$XDG_RUNTIME_DIR/chili-shell.lock"
+if ! flock -n 9; then
+    echo "chili-shell is already running" >&2
+    exit 1
+fi
+
+keep() {
+    trap 'kill "$child" 2>/dev/null; exit' TERM INT HUP
+    while [ -S "$display" ]; do
+        "$@" 9>&- &
+        child=$!
+        wait "$child"
+        sleep 1 9>&-
+    done
+}
+
+keep chili-d &
+daemon=$!
+keep qs -p "$dir" &
+shell=$!
+trap 'kill "$daemon" "$shell" 2>/dev/null' TERM INT HUP
+wait "$daemon" "$shell"
+wait

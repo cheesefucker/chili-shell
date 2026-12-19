@@ -99,6 +99,7 @@ pub enum Area {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SearchKind {
+    Folders,
     Projects,
     Clipboard,
     Emoji,
@@ -216,6 +217,8 @@ pub struct State {
     /// A pen is in use.
     pub pen: bool,
     pub wallpaper: Option<String>,
+    /// File with the palette.
+    pub scheme: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -283,7 +286,7 @@ mod tests {
         });
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
-            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null,"locked":false,"pen":false,"wallpaper":null}"#
+            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null,"locked":false,"pen":false,"wallpaper":null,"scheme":null}"#
         );
     }
 }

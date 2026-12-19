@@ -1,4 +1,7 @@
 //@ pragma UseQApplication
+// Mesa's helper threads cost about 60 MB, and the shell draws too little to need them.
+//@ pragma Env mesa_glthread = false
+//@ pragma Env GALLIUM_THREAD = 0
 
 import QtQuick
 import Quickshell

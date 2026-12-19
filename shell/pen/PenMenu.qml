@@ -11,7 +11,7 @@ ActionPanel {
         {
             icon: "stylus_note",
             title: Tr.t("Note"),
-            run: () => Quickshell.execDetached(["sh", "-c", Daemon.pen.notes])
+            run: () => Apps.start(["sh", "-c", Daemon.pen.notes], "")
         },
         {
             icon: "draw",

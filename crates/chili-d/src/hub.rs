@@ -37,6 +37,7 @@ struct Inner {
     locked: bool,
     pen: bool,
     wallpaper: Option<String>,
+    scheme: Option<String>,
     config: Config,
     subscribers: Vec<UnixStream>,
     watch: watch::Sender<State>,
@@ -59,6 +60,7 @@ impl Hub {
             locked: false,
             pen: false,
             wallpaper: None,
+            scheme: None,
             config,
             subscribers: Vec::new(),
             watch: watch::Sender::new(State::default()),
@@ -175,6 +177,11 @@ impl Hub {
         self.update(|inner| inner.pen = used)
     }
 
+    pub fn set_scheme(&self, file: Option<PathBuf>) -> State {
+        let file = file.map(|path| path.to_string_lossy().into_owned());
+        self.update(|inner| inner.scheme = file)
+    }
+
     pub fn set_wallpaper(&self, image: Option<PathBuf>) -> State {
         let image = image.map(|path| path.to_string_lossy().into_owned());
         self.update(|inner| inner.wallpaper = image)
@@ -255,6 +262,7 @@ impl Inner {
             locked: self.locked,
             pen: self.pen,
             wallpaper: self.wallpaper.clone(),
+            scheme: self.scheme.clone(),
         }
     }
 

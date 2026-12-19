@@ -5,7 +5,14 @@
 language = ""
 
 [theme]
-scheme = "~/.local/state/caelestia/scheme.json"
+# A palette in the format of caelestia's scheme.json. Empty to make one from the wallpaper.
+scheme = ""
+# "dark" or "light"
+mode = "dark"
+# "calm", "vibrant", "expressive", "neutral" or "monochrome"
+style = "calm"
+# Runs after the palette changes, with the file in $CHILI_SCHEME.
+hook = ""
 font = "Rubik"
 mono_font = "JetBrainsMono Nerd Font"
 
@@ -73,3 +80,7 @@ timeout = 5
 [pen]
 # Command for handwritten notes.
 notes = "xournalpp"
+
+[nia]
+# Where the launcher searches for music.
+server = "http://127.0.0.1:8765"

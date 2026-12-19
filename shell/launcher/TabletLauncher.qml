@@ -66,7 +66,7 @@ Rectangle {
             spacing: 10
 
             Repeater {
-                model: [["all", "All"], ["projects", "Projects"], ["clipboard", "Clipboard"], ["emoji", "Emoji"]]
+                model: [["all", "All"], ["projects", "Projects"], ...(Tools.nia ? [["music", "Music"]] : []), ["clipboard", "Clipboard"], ["emoji", "Emoji"]]
 
                 Tag {
                     required property var modelData

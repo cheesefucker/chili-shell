@@ -18,6 +18,16 @@ Rectangle {
     radius: 24
     color: Theme.primaryContainer
 
+    // Opens the player itself.
+    MouseArea {
+        anchors.fill: parent
+        enabled: !Session.locked && (root.player?.canRaise ?? false)
+        onClicked: {
+            Panels.close();
+            root.player.raise();
+        }
+    }
+
     // The position is not announced by the players.
     Timer {
         interval: 1000

@@ -40,6 +40,6 @@ Singleton {
         property string area
 
         interval: Theme.durationShort + 100
-        onTriggered: Quickshell.execDetached(["sh", "-c", root.script, "sh", area, Hyprland.focusedMonitor?.name ?? ""])
+        onTriggered: Apps.start(["sh", "-c", root.script, "sh", area, Hyprland.focusedMonitor?.name ?? ""], "")
     }
 }

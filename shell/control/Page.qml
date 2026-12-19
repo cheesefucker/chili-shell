@@ -12,6 +12,8 @@ ColumnLayout {
     property alias model: list.model
     property alias delegate: list.delegate
     property string empty
+    // Goes above the list.
+    property alias card: holder.data
     signal back
     signal toggled
 
@@ -60,6 +62,13 @@ ColumnLayout {
                 onClicked: root.toggled()
             }
         }
+    }
+
+    ColumnLayout {
+        id: holder
+
+        Layout.fillWidth: true
+        visible: children.length > 0
     }
 
     ListView {

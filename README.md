@@ -1,15 +1,16 @@
 # chili-shell
 
-A Hyprland shell that rearranges itself when a convertible laptop becomes a tablet. Material 3, colours from the wallpaper. Early work in progress: see [docs/PLAN.md](docs/PLAN.md).
+A Hyprland shell that rearranges itself when a convertible laptop becomes a tablet. Material 3, colours from the wallpaper. Not tried on a convertible yet: see [docs/PLAN.md](docs/PLAN.md).
 
-## Run
+## Install
 
-Needs Hyprland, Quickshell 0.3+, Qt 6.7+, Rust, and the Material Symbols Rounded and Rubik fonts.
+On Arch, build the package from [packaging/PKGBUILD](packaging/PKGBUILD) with `makepkg -si`. `chili-shell` then starts the daemon and the shell, restarts them if they crash, and ends with Hyprland.
+
+Without the package: needs Hyprland, Quickshell 0.3+, Qt 6.7+, Rust, and the Material Symbols Rounded and Rubik fonts.
 
 ```sh
 cargo build --release
-target/release/chili-d &
-qs -p shell
+PATH="$PWD/target/release:$PATH" CHILI_SHELL_DIR="$PWD/shell" bin/chili-shell
 ```
 
 The daemon reads the tablet switch from `/dev/input`, so your user has to be in the `input` group. Automatic rotation needs `iio-sensor-proxy`. Screenshots need `grim` and `slurp`, and `satty` or `swappy` to draw on them. Clipboard history needs `wl-clipboard` and `cliphist`; `gpu-screen-recorder` and `hyprsunset` add their own quick settings. Without the daemon the shell stays in the laptop layout.
@@ -31,7 +32,9 @@ chili screenshot region|screen           # opens in satty or swappy
 chili reload
 ```
 
-In the launcher Enter opens, Ctrl+Enter opens the other way (the folder of a project, a command in a terminal), Tab switches the tabs and Delete removes a clipboard entry. Arithmetic is calculated as you type.
+In the launcher Enter opens, Ctrl+Enter opens the other way (the folder of a project, a command in a terminal), Tab switches the tabs and Delete removes a clipboard entry. Arithmetic is calculated as you type. Folders from your home directory open in the default file manager.
+
+With nia installed the launcher also finds albums and artists: Enter plays, Ctrl+Enter opens the player. With `llamactl` quick settings get a page of local language models.
 
 ### Touch
 
@@ -57,6 +60,17 @@ In the overview drag a window to another workspace, or flick it up to close it. 
 If the shell dies while the screen is locked, Hyprland keeps it locked. Set `misc:allow_session_lock_restore` to let a restarted shell take the lock over.
 
 Run only one shell at a time: notifications, polkit and the lock screen belong to whoever comes first.
+
+## Colours
+
+`chili wallpaper` makes a Material 3 palette from the picture and saves it to `~/.local/state/chili-shell/scheme.json`. `theme.mode` and `theme.style` change its look, and `theme.hook` runs a command after every change, for example to recolour a terminal:
+
+```toml
+[theme]
+hook = "my-terminal-colours $CHILI_SCHEME"
+```
+
+`theme.scheme` takes a ready palette instead, such as the one caelestia keeps in `~/.local/state/caelestia/scheme.json`.
 
 ## Configure
 
