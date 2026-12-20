@@ -1,8 +1,8 @@
 import QtQuick
 import Quickshell
-import qs.components
+import qs.services
 
-// The wallpaper. A new one fades in over the old one.
+// The wallpaper. A new one grows over the old one block by block.
 Item {
     id: root
 
@@ -15,10 +15,21 @@ Item {
     function next(): void {
         if (path === "")
             return;
+        settle();
         const image = front === first ? second : first;
         image.source = Qt.resolvedUrl(`file://${path.split("/").map(encodeURIComponent).join("/")}`);
         if (image.status === Image.Ready)
             show(image);
+    }
+
+    // Frees the memory of the old picture.
+    function settle(): void {
+        growing.stop();
+        if (!growing.old)
+            return;
+        growing.old.source = "";
+        growing.old.opacity = 0;
+        growing.old = null;
     }
 
     function show(image: Image): void {
@@ -28,28 +39,25 @@ Item {
         front = image;
         first.z = image === first ? 1 : 0;
         second.z = image === second ? 1 : 0;
-        if (!old) {
-            image.opacity = 1;
+        image.opacity = 1;
+        if (!old)
             return;
-        }
-        fade.target = image;
-        fade.old = old;
-        fade.restart();
+        growing.old = old;
+        growing.restart();
     }
 
-    Motion {
-        id: fade
+    NumberAnimation {
+        id: growing
 
         property Image old: null
 
-        property: "opacity"
+        target: cover
+        property: "progress"
         from: 0
         to: 1
-        onFinished: {
-            // Frees the memory of the old picture.
-            old.source = "";
-            old.opacity = 0;
-        }
+        duration: 1100
+        easing.type: Easing.InOutSine
+        onFinished: root.settle()
     }
 
     component Layer: Image {
@@ -71,5 +79,22 @@ Item {
 
     Layer {
         id: second
+    }
+
+    ShaderEffect {
+        id: cover
+
+        property real progress: 0
+        readonly property size size: Qt.size(width, height)
+        readonly property color edge: Theme.primary
+        property ShaderEffectSource source: ShaderEffectSource {
+            sourceItem: growing.running ? root.front : null
+            hideSource: growing.running
+        }
+
+        z: 2
+        anchors.fill: parent
+        visible: growing.running
+        fragmentShader: Qt.resolvedUrl("../shaders/reveal.frag.qsb")
     }
 }
