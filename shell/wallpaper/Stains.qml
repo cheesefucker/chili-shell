@@ -1,7 +1,7 @@
 import QtQuick
 import qs.services
 
-// Now and then the colour of a few things on the wallpaper runs out around them, and dries.
+// Now and then the colour of a few things on the wallpaper leaks out to the sides in torn rows.
 Item {
     id: root
 
@@ -10,7 +10,7 @@ Item {
     required property var things
     property var spots: []
     property real age: 0
-    readonly property real life: 3.2
+    readonly property real life: 2.4
 
     // Not too large, and not one over another.
     function spill(count: int): void {
@@ -42,7 +42,7 @@ Item {
                 }));
     }
 
-    // Half of the frames are enough for something this soft.
+    // It jumps, so that half of the frames are enough.
     Timer {
         interval: 33
         repeat: true
@@ -74,8 +74,8 @@ Item {
             readonly property real reach: Math.max(90, Math.min(240, Math.max(wide, high) * 0.8))
             readonly property real seed: modelData.seed
             readonly property real time: root.age
-            readonly property real spread: 1 - Math.pow(1 - Math.min(1, root.age / root.life), 2.6)
-            readonly property real fade: Math.min(1, root.age / 0.35) * Math.min(1, (root.life - root.age) / 1.5)
+            readonly property real spread: 1 - Math.pow(1 - Math.min(1, root.age / root.life * 1.4), 2.6)
+            readonly property real fade: Math.min(1, (root.life - root.age) / 0.9)
             readonly property size size: Qt.size(width, height)
             readonly property vector4d place: Qt.vector4d(x / root.width, y / root.height, width / root.width, height / root.height)
             readonly property vector4d box: Qt.vector4d(width / 2, height / 2, wide / 2, high / 2)
