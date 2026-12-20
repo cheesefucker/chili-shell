@@ -24,7 +24,7 @@ Singleton {
         },
         {
             title: "System",
-            pages: ["power", "lock", "about"]
+            pages: ["power", "lock", "health", "about"]
         }
     ]
     readonly property var order: groups.reduce((all, group) => [...all, ...group.pages.filter(shown)], [])
@@ -537,6 +537,41 @@ Singleton {
                     }
                 ]
             },
+            health: {
+                title: "Health",
+                icon: "health",
+                badge: () => Health.lacking.length,
+                parts: [
+                    {
+                        title: "Now",
+                        rows: [
+                            {
+                                kind: "part",
+                                source: "Health",
+                                title: "What is missing",
+                                words: "dependencies packages install health",
+                                tall: 78
+                            }
+                        ]
+                    },
+                    {
+                        title: "Shell",
+                        rows: ["daemon", "notifications", "polkit", "input"].map(need)
+                    },
+                    {
+                        title: "Devices",
+                        rows: ["network", "bluetooth", "sound", "battery", "power", "rotation", "finger", "names"].map(need)
+                    },
+                    {
+                        title: "Tools",
+                        rows: ["clipboard", "screenshots", "drawing", "recorder", "night", "terminal", "open", "git", "notes"].map(need)
+                    },
+                    {
+                        title: "Colours",
+                        rows: ["gtk", "qt", "firefox", "kitty", "neovim", "btop", "cava", "hyprfm"].map(need)
+                    }
+                ]
+            },
             about: {
                 title: "About",
                 icon: "computer",
@@ -587,6 +622,18 @@ Singleton {
             live: () => Look.effects,
             read: () => Look.chosen[name],
             write: () => Look.toggle(name)
+        };
+    }
+
+    function need(name: string): var {
+        const about = Health.needs[name];
+        return {
+            kind: "need",
+            need: name,
+            title: about.title,
+            detail: () => Health.tell(name),
+            words: ["dependency install missing", about.detail, ...(about.packages ?? []), ...(about.aur ?? [])].join(" "),
+            shown: () => Health.here(name)
         };
     }
 

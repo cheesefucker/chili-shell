@@ -17,7 +17,13 @@ Singleton {
     readonly property bool llama: found.includes("llamactl")
     readonly property bool powerProfiles: found.includes("powerprofilesctl")
 
+    function look(): void {
+        search.running = true;
+    }
+
     Process {
+        id: search
+
         environment: ({
                 PATH: root.path
             })

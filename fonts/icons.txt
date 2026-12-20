@@ -24,6 +24,7 @@ bluetooth_disabled
 bolt
 calculate
 calendar_month
+check
 check_box
 check_box_outline_blank
 chevron_left
@@ -34,11 +35,13 @@ code
 code_blocks
 coffee
 computer
+content_copy
 content_paste
 crt: tv
 delete
 deployed_code
 dialpad
+download
 draw
 energy_savings_leaf
 error
@@ -52,6 +55,7 @@ fullscreen
 glitch: bolt
 headphones
 headset_mic
+health: monitor_heart
 hourglass_top
 image
 ink_selection

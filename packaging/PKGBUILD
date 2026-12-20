@@ -18,7 +18,8 @@ depends=(
 )
 makedepends=(cargo git)
 optdepends=(
-    'brightnessctl: brightness keys'
+    'adw-gtk-theme: colours of the shell in GTK'
+    'bluez: Bluetooth'
     'cliphist: clipboard history'
     'fprintd: unlock with a finger'
     'gpu-screen-recorder: screen recording'
@@ -27,10 +28,14 @@ optdepends=(
     'hyprsunset: night light'
     'iio-sensor-proxy: automatic rotation'
     'networkmanager: Wi-Fi'
+    'pipewire-pulse: sound'
     'power-profiles-daemon: power profiles'
     'satty: drawing on screenshots'
     'slurp: screenshots of a part of the screen'
+    'upower: battery'
+    'wireplumber: sound'
     'wl-clipboard: clipboard history'
+    'xdg-terminal-exec: programs in a terminal'
     'xournalpp: handwritten notes'
 )
 provides=(chili-shell)

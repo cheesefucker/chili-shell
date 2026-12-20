@@ -16,7 +16,7 @@ Item {
     readonly property bool narrow: width < 560
     readonly property bool part: row.kind === "part"
     // The control takes a line of its own.
-    readonly property bool below: ["list", "checks", "tubes"].includes(row.kind) || narrow && !["switch", "button"].includes(row.kind)
+    readonly property bool below: ["list", "checks", "tubes"].includes(row.kind) || narrow && !["switch", "button", "need"].includes(row.kind)
     readonly property real side: below ? width - 32 : row.wide ? Math.min(470, width * 0.64) : Math.min(330, width * 0.48)
 
     function write(next: var): void {
@@ -107,7 +107,7 @@ Item {
 
         x: root.part ? 0 : root.below ? 18 : root.width - width - 16
         y: root.part ? 0 : root.below ? head.height : Math.round((root.height - height) / 2)
-        width: root.part ? root.width : ["switch", "button"].includes(root.row.kind) ? implicitWidth : root.side
+        width: root.part ? root.width : ["switch", "button", "need"].includes(root.row.kind) ? implicitWidth : root.side
         sourceComponent: ({
                 "switch": toggle,
                 slider: slider,
@@ -116,6 +116,7 @@ Item {
                 list: list,
                 checks: checks,
                 button: button,
+                need: need,
                 part: piece,
                 tubes: tubes
             })[root.row.kind]
@@ -138,6 +139,15 @@ Item {
             implicitWidth: 64
             implicitHeight: 34
             onClicked: root.row.run()
+        }
+    }
+
+    Component {
+        id: need
+
+        Need {
+            name: root.row.need
+            onPressed: root.waves?.tear(0.4)
         }
     }
 

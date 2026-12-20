@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chili_ipc::{Mode, State};
 use futures_util::StreamExt;
 use tokio::sync::watch::Receiver;
@@ -42,21 +42,31 @@ pub async fn follow_accelerometer(
     let sensor = SensorProxyProxy::new(&bus).await?;
     let mut changes = sensor.receive_accelerometer_orientation_changed().await;
     let mut claimed = false;
+    let mut warned = false;
     loop {
         let wanted = {
             let state = state.borrow_and_update();
             state.mode == Mode::Tablet && !state.rotation_locked
         };
         if wanted && !claimed {
-            sensor
-                .claim_accelerometer()
-                .await
-                .context("the screen does not rotate by itself, is iio-sensor-proxy installed?")?;
-            report(&sensor.accelerometer_orientation().await?, &hub);
+            // It may be installed later, so the next change of the state tries again.
+            match claim(&sensor).await {
+                Ok(orientation) => {
+                    claimed = true;
+                    report(&orientation, &hub);
+                }
+                Err(error) if !warned => {
+                    warned = true;
+                    log::warn!(
+                        "the screen does not rotate by itself, is iio-sensor-proxy installed? {error}"
+                    );
+                }
+                Err(_) => {}
+            }
         } else if claimed && !wanted {
             sensor.release_accelerometer().await?;
+            claimed = false;
         }
-        claimed = wanted;
 
         tokio::select! {
             change = state.changed() => change?,
@@ -67,6 +77,11 @@ pub async fn follow_accelerometer(
             }
         }
     }
+}
+
+async fn claim(sensor: &SensorProxyProxy<'_>) -> zbus::Result<String> {
+    sensor.claim_accelerometer().await?;
+    sensor.accelerometer_orientation().await
 }
 
 fn report(orientation: &str, hub: &Hub) {

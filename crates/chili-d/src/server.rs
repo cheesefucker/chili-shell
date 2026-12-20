@@ -176,6 +176,7 @@ impl Services {
                 let state = hub.set_config(Config::load(&self.config_path)?);
                 palette::refresh(hub);
                 programs::refresh(hub, true);
+                self.clipboard.record(hub.config().clipboard.history);
                 state
             }
         })

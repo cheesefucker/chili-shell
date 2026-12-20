@@ -8,6 +8,9 @@ import Quickshell.Io
 Singleton {
     id: root
 
+    // Programs that need more rights ask through the shell.
+    property bool asksPasswords: false
+
     property bool locked: false
     // Keeps the computer awake while it is not used.
     property bool awake: false

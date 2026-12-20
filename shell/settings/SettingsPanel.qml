@@ -32,6 +32,7 @@ Item {
     implicitHeight: Math.round(Math.min(800, room.height) / 2) * 2
     focus: true
     Component.onCompleted: {
+        Health.look();
         side.waves.tear(0.9);
         plate.waves.tear(0.9);
     }
@@ -217,12 +218,24 @@ Item {
 
                                     Words {
                                         x: 58
-                                        width: parent.width - x - 12
+                                        width: parent.width - x - 44
                                         height: parent.height
                                         visible: !root.slim
                                         text: entry.about.title
                                         color: entry.active || area.containsMouse ? Theme.text : Theme.dull
                                         elide: Text.ElideRight
+                                    }
+
+                                    // How much there is to look at.
+                                    Words {
+                                        readonly property int count: entry.about.badge?.() ?? 0
+
+                                        x: root.slim ? parent.width - 22 : parent.width - width - 22
+                                        height: root.slim ? 20 : parent.height
+                                        visible: count > 0
+                                        text: count
+                                        font.pixelSize: root.slim ? 13 : Theme.letters
+                                        color: Theme.error
                                     }
                                 }
 

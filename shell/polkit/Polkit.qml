@@ -18,6 +18,8 @@ Scope {
         id: agent
 
         path: "/org/chilishell/PolkitAgent"
+        onIsRegisteredChanged: Session.asksPasswords = isRegistered
+        Component.onCompleted: Session.asksPasswords = isRegistered
         onAuthenticationRequestStarted: root.screen = Quickshell.screens.find(screen => screen.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0]
     }
 

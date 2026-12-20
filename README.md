@@ -31,6 +31,8 @@ Then:
 
 Optional programs add more: `iio-sensor-proxy` rotates the screen, `wl-clipboard` and `cliphist` keep the clipboard history, `grim`, `slurp` and `satty` take screenshots and draw on them, `gpu-screen-recorder` records the screen, `hyprsunset` is the night light.
 
+The page Health in the settings shows which of them are missing, what each is for and the command that installs it. In Arch Linux it has a button for each, and one for all of them. It also tells about the `input` group, services that do not run and programs that do not take the colours yet.
+
 ### From source
 
 Needs Hyprland, Quickshell 0.3+, Qt 6.9+, and Rust. The fonts are in `shell/fonts`; [fonts/build.py](fonts/build.py) makes them from JetBrains Mono and Material Symbols. `shell/shaders/build.sh` compiles the shaders after a change.
