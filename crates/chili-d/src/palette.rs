@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     config::{Mode, Style, Theme},
     hub::Hub,
-    wallpaper,
+    regions, wallpaper,
 };
 
 /// Enough to find the main colours.
@@ -106,7 +106,9 @@ fn palette(picture: &DynamicImage, theme: &Theme) -> Value {
     };
     let mut colours = colours(scheme);
     colours.insert("success".into(), success.into());
-    json!({ "name": "wallpaper", "mode": theme.mode, "colours": colours, "tube": tube(&pixels) })
+    json!({ "name": "wallpaper", "mode": theme.mode, "colours": colours, "tube": tube(&pixels),
+        "picture": { "size": [picture.width(), picture.height()], "regions": regions::find(picture) },
+    })
 }
 
 /// The six colours that the shell draws with: background, low, middle, ink, accent, alarm.

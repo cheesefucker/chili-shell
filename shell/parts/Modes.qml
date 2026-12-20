@@ -126,11 +126,11 @@ Part {
                 active: Look.glitches,
                 run: () => Look.toggle("glitches")
             },
-            graph: {
-                icon: "graph",
-                title: "Graph",
-                active: Look.graph,
-                run: () => Look.toggle("graph")
+            vision: {
+                icon: "vision",
+                title: "Vision",
+                active: Look.vision,
+                run: () => Look.toggle("vision")
             }
         })
 

@@ -39,12 +39,14 @@ Singleton {
     readonly property var tube: tubes[Math.max(0, Math.min(tubes.length - 1, saved.tube))]
     readonly property bool crt: saved.crt
     readonly property bool glitches: saved.glitches
-    readonly property bool graph: saved.graph
+    readonly property bool vision: saved.vision
     // From 1 to 0 after the phosphor changes.
     property real degauss: 0
     // The palette that chili-d makes from the wallpaper.
     property var palette: ({})
     property var own: null
+    // The size of the wallpaper and the things that were found on it.
+    property var picture: null
     readonly property var wall: {
         if (own?.length === 6)
             return own;
@@ -118,7 +120,7 @@ Singleton {
             property int tube: 0
             property bool crt: true
             property bool glitches: true
-            property bool graph: true
+            property bool vision: true
         }
     }
 
@@ -131,6 +133,7 @@ Singleton {
                 const scheme = JSON.parse(text());
                 root.own = scheme.tube ?? null;
                 root.palette = scheme.colours ?? {};
+                root.picture = scheme.picture ?? null;
             } catch (error) {
                 console.warn(`${path}: ${error.message}`);
             }

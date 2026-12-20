@@ -1,16 +1,16 @@
 import QtQuick
 import qs.services
 
-// What is behind everything: the picture of the user, and the graphs over it.
+// What is behind everything: the picture of the user, and the frames around what is on it.
 Item {
     id: root
 
     property bool alive: false
     property point hand: Qt.point(-9999, -9999)
 
-    // Turns the graph into another one.
+    // Looks for other things.
     function change(): void {
-        graph.item?.change();
+        vision.item?.change();
     }
 
     Rectangle {
@@ -19,16 +19,19 @@ Item {
     }
 
     Picture {
+        id: photo
+
         anchors.fill: parent
         path: Daemon.wallpaper
     }
 
     Loader {
-        id: graph
+        id: vision
 
         anchors.fill: parent
-        active: Look.graph
-        sourceComponent: Graph {
+        active: Look.vision
+        sourceComponent: Vision {
+            picture: photo
             alive: root.alive
             hand: root.hand
         }

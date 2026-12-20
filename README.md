@@ -119,7 +119,7 @@ The last row of the modes popup changes the screen itself:
 | name of the palette | goes to the next one: Wall, which is made from the wallpaper, Ice, Dogma, Seraph, Grove, Signal. A new wallpaper switches to Wall |
 | CRT | lines, glow and colours of an old monitor |
 | Glitch | a fault of the picture now and then; never on battery |
-| Graph | graphs that build themselves over the wallpaper and turn into one another. They move only over an empty workspace; on battery only when you come to it |
+| Vision | frames around the things on the wallpaper, like a computer looks at it. They follow the pointer. They move only over an empty workspace; on battery only when you come to it |
 
 The choice is remembered. Other programs do not change.
 

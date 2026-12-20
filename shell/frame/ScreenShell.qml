@@ -67,7 +67,7 @@ Scope {
     }
 
     LazyLoader {
-        active: Daemon.wallpaper !== "" || Look.graph
+        active: Daemon.wallpaper !== "" || Look.vision
 
         Wallpaper {
             screen: root.modelData

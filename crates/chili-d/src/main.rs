@@ -9,6 +9,7 @@ mod leds;
 mod palette;
 mod pen;
 mod projects;
+mod regions;
 mod search;
 mod sensors;
 mod server;
