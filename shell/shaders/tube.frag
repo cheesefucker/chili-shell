@@ -131,10 +131,11 @@ void main() {
     color = mix(color, ink.rgb * there, clamp(flash, 0.0, 1.0));
     color = min(color, vec3(there));
     if (psy > 0.0) {
-        // Grain that never stays.
+        // Grain that never stays. It changes ten times a second, however smooth the rest is.
+        float beat = floor(time * 10.0) / 10.0;
         vec2 bit = floor(p * ratio);
-        float grain = random(bit + fract(time * 7.13) * 91.0) - 0.5;
-        float rough = random(floor(bit / 2.0) + fract(time * 5.7) * 57.0) - 0.5;
+        float grain = random(bit + fract(beat * 7.13) * 91.0) - 0.5;
+        float rough = random(floor(bit / 2.0) + fract(beat * 5.7) * 57.0) - 0.5;
         float bright = max(color.r, max(color.g, color.b));
         color += (grain * 0.2 + rough * 0.12) * (0.35 + 0.65 * smoothstep(0.0, 0.25, bright)) * (1.0 - 0.6 * smoothstep(0.6, 1.0, bright)) * there * sqrt(psy);
         color = clamp(color, 0.0, there);

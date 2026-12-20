@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.UPower
 
 // How the picture looks: the palette and the faults of the tube. It is remembered between
 // sessions.
@@ -70,6 +71,7 @@ Singleton {
     // The same for slow waves. What they are drawn on is not made anew for every tick.
     property real drift: time
     property int ticks: 0
+    readonly property bool smooth: PowerProfiles.profile === PowerProfile.Performance && !SystemStatus.onBattery
     property int watchers: 0
 
     signal glitched
@@ -117,15 +119,22 @@ Singleton {
         easing.type: Easing.OutQuad
     }
 
-    // Not every frame: it should flicker, and leave the battery alone.
+    // Not every frame, to leave the machine alone. With the performance profile everything that
+    // moves by itself is smooth, the slow waves too.
     Timer {
-        interval: 100
+        property real last: 0
+
+        interval: root.smooth ? 33 : 100
         repeat: true
         running: root.watchers > 0 && root.motion && !SystemStatus.onBattery
+        onRunningChanged: last = Date.now()
         onTriggered: {
-            root.time = (root.time + 0.1) % 3600;
+            const now = Date.now();
+            // A late tick does not slow the waves down, and a long pause is not a jump.
+            root.time = (root.time + Math.max(0, Math.min(0.2, (now - last) / 1000))) % 3600;
+            last = now;
             root.ticks = (root.ticks + 1) % 3;
-            if (root.ticks === 0)
+            if (root.smooth || root.ticks === 0)
                 root.drift = root.time;
         }
     }
