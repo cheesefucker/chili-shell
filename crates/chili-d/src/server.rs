@@ -15,6 +15,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::{
     clipboard::Clipboard,
     config::Config,
+    defaults::Defaults,
     folders::Folders,
     hub::{Hub, line},
     palette, programs,
@@ -95,6 +96,16 @@ fn serve(stream: UnixStream, services: &Arc<Services>) -> Result<()> {
                 services.hub.reply(&mut writer, &event)?;
                 continue;
             }
+            // Both end with what is chosen now.
+            Ok(request @ (Request::Defaults | Request::Default { .. })) => {
+                match defaults(request) {
+                    Ok(event) => {
+                        services.hub.reply(&mut writer, &event)?;
+                        continue;
+                    }
+                    Err(error) => Err(error),
+                }
+            }
             Ok(request) => services.handle(request),
             Err(error) => Err(error.into()),
         };
@@ -109,6 +120,18 @@ fn serve(stream: UnixStream, services: &Arc<Services>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn defaults(request: Request) -> Result<Event<Config>> {
+    let mut defaults = Defaults::read()?;
+    if let Request::Default { kind, program } = request {
+        defaults.choose(&kind, program.as_deref())?;
+        defaults = Defaults::read()?;
+    }
+    Ok(Event::Defaults {
+        openers: defaults.openers(),
+        programs: defaults.programs(),
+    })
 }
 
 impl Services {
@@ -169,7 +192,10 @@ impl Services {
                 programs::recolour(hub, &colours)?;
                 hub.state()
             }
-            Request::Search { .. } | Request::Stats => {
+            Request::Search { .. }
+            | Request::Stats
+            | Request::Defaults
+            | Request::Default { .. } => {
                 unreachable!("these are answered separately")
             }
             Request::Reload => {

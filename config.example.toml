@@ -10,7 +10,7 @@ mode = "dark"
 # "calm", "accents", "vibrant", "expressive", "neutral" or "monochrome"
 style = "calm"
 # Programs that take the colours of the shell: "terminals", "kitty", "gtk", "qt", "hyprland",
-# "firefox", "telegram", "neovim", "btop", "cava", "fuzzel", "hyprfm". README.md tells what they
+# "firefox", "telegram", "neovim", "btop", "cava", "fuzzel", "hyprfm", "kamina". README.md tells what they
 # need.
 programs = []
 # Runs after the colours change, with a file of them in $CHILI_SCHEME.

@@ -82,6 +82,7 @@ neurology
 nightlight
 notifications
 notifications_off
+open_in_new
 palette
 pause
 play: play_arrow

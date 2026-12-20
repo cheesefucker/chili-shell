@@ -8,7 +8,8 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use chili_ipc::{
-    Area, Event, Mode, ModeRequest, Panel, Request, RotationRequest, State, Visibility, socket_path,
+    Area, Choice, Event, Mode, ModeRequest, Opener, Panel, Request, RotationRequest, State,
+    Visibility, socket_path,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -60,6 +61,17 @@ enum Command {
     /// Set the brightness of the display in percent, or change it with +10 or -10
     #[command(allow_negative_numbers = true)]
     Brightness { percent: String },
+    /// Show which programs open links, folders and files, or choose one
+    Default {
+        /// Such as browser, files, terminal, text, image, video or audio
+        kind: Option<String>,
+        /// Its name; without it those that can open this kind are shown
+        #[arg(conflicts_with = "reset")]
+        program: Option<String>,
+        /// Leave the choice to the system again
+        #[arg(long, requires = "kind")]
+        reset: bool,
+    },
     /// Read the config file again
     Reload,
 }
@@ -209,6 +221,11 @@ fn main() -> Result<()> {
         Command::Brightness { percent } => Request::Brightness {
             percent: brightness(&percent)?,
         },
+        Command::Default {
+            kind,
+            program,
+            reset,
+        } => return default_programs(kind, program, reset),
         Command::Reload => Request::Reload,
     };
 
@@ -281,7 +298,55 @@ fn brightness(argument: &str) -> Result<u8> {
     Ok(percent.clamp(1, 100) as u8)
 }
 
+fn default_programs(kind: Option<String>, program: Option<String>, reset: bool) -> Result<()> {
+    let request = match &kind {
+        Some(kind) if reset || program.is_some() => Request::Default {
+            kind: kind.clone(),
+            program: program.clone(),
+        },
+        _ => Request::Defaults,
+    };
+    let Event::Defaults { openers, .. } = ask(request)? else {
+        bail!("unexpected reply from chili-d");
+    };
+    let chosen = |opener: &Opener| {
+        let name = opener.program.as_ref().map_or("-", |found| &found.name);
+        let state = match opener.choice {
+            Choice::Set => String::new(),
+            Choice::Part => format!("  {} of {} types", opener.opens, opener.total),
+            Choice::Missing => "  not installed".into(),
+            Choice::Nobody => "  not chosen".into(),
+        };
+        println!("{:<10} {name}{state}", opener.id);
+        if !opener.note.is_empty() {
+            println!("{:<10} {}", "", opener.note);
+        }
+    };
+    let Some(kind) = kind else {
+        openers.iter().for_each(chosen);
+        return Ok(());
+    };
+    let opener = openers
+        .iter()
+        .find(|opener| opener.id == kind)
+        .with_context(|| format!("no such kind: {kind:?}, see chili default"))?;
+    chosen(opener);
+    if program.is_none() && !reset {
+        for found in &opener.programs {
+            println!("  {:<40} {}", found.id, found.name);
+        }
+    }
+    Ok(())
+}
+
 fn send(request: Request) -> Result<State> {
+    match ask(request)? {
+        Event::State(state) => Ok(state),
+        _ => bail!("unexpected reply from chili-d"),
+    }
+}
+
+fn ask(request: Request) -> Result<Event<serde_json::Value>> {
     let path = socket_path().context("neither CHILI_SOCKET nor XDG_RUNTIME_DIR is set")?;
     let mut stream = UnixStream::connect(&path)
         .with_context(|| format!("chili-d is not reachable at {}", path.display()))?;
@@ -292,9 +357,8 @@ fn send(request: Request) -> Result<State> {
     match serde_json::from_str::<Event<serde_json::Value>>(&line)
         .context("unexpected reply from chili-d")?
     {
-        Event::State(state) => Ok(state),
         Event::Error { message } => bail!(message),
-        _ => bail!("unexpected reply from chili-d"),
+        event => Ok(event),
     }
 }
 

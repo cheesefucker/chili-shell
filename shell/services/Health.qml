@@ -136,6 +136,17 @@ Singleton {
                 detail: "The launcher opens them",
                 packages: ["xdg-utils"]
             },
+            types: {
+                title: "Types of files",
+                detail: "What each program opens, kept in order after an installation",
+                packages: ["desktop-file-utils"]
+            },
+            variables: {
+                title: "Programs for the terminal",
+                detail: "git and others open the chosen editor and browser",
+                off: "Your shell does not read the choice. Add this to ~/.zshrc or ~/.bashrc",
+                text: "set -a; . ~/.config/environment.d/90-defaultctl.conf; set +a"
+            },
             git: {
                 title: "Projects",
                 detail: "The launcher finds them",
@@ -195,6 +206,12 @@ Singleton {
                 detail: "Has the theme of the shell",
                 off: "Put this in its config.toml",
                 text: "theme = 'chili'"
+            },
+            kamina: {
+                title: "Kamina",
+                detail: "Has the theme of the shell",
+                off: "Put this in its config.toml",
+                text: "theme = \"chili\""
             }
         })
 

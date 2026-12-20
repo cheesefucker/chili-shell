@@ -14,7 +14,7 @@ Item {
     readonly property bool live: row.live ? row.live() : true
     readonly property string detail: typeof row.detail === "function" ? row.detail() : row.detail ?? ""
     readonly property bool narrow: width < 560
-    readonly property bool part: row.kind === "part"
+    readonly property bool part: ["part", "opener"].includes(row.kind)
     // The control takes a line of its own.
     readonly property bool below: ["list", "checks", "tubes"].includes(row.kind) || narrow && !["switch", "button", "need"].includes(row.kind)
     readonly property real side: below ? width - 32 : row.wide ? Math.min(470, width * 0.64) : Math.min(330, width * 0.48)
@@ -117,6 +117,7 @@ Item {
                 checks: checks,
                 button: button,
                 need: need,
+                opener: opener,
                 part: piece,
                 tubes: tubes
             })[root.row.kind]
@@ -148,6 +149,15 @@ Item {
         Need {
             name: root.row.need
             onPressed: root.waves?.tear(0.4)
+        }
+    }
+
+    Component {
+        id: opener
+
+        Opener {
+            name: root.row.opener
+            waves: root.waves
         }
     }
 

@@ -61,6 +61,7 @@ chili brightness 60|+10|-10
 chili lock                               # --wait at login, until the shell starts
 chili wallpaper image.jpg
 chili screenshot region|screen           # opens in satty or swappy
+chili default [browser [firefox]]         # which programs open what, --reset takes it back
 chili reload
 ```
 
@@ -175,6 +176,7 @@ programs = ["terminals", "kitty", "gtk", "qt"]
 | `cava` | `theme = 'chili'` |
 | `fuzzel` | a `fuzzel.ini`; only its `[colors]` change |
 | `hyprfm` | `theme = 'chili'` |
+| `kamina` | `theme = "chili"` |
 
 Every file in `~/.config/chili-shell/templates` is filled and put into `~/.local/state/chili-shell/theme`, where a program can include it. `{{ primary.hex }}` stands for a colour without `#`, and there are `.hexalpha`, `.rgb`, `.rgbalpha` and `{{ mode }}`; the names are in `~/.local/state/chili-shell/programs.json`. `chili reload` fills them again.
 
@@ -183,6 +185,19 @@ Every file in `~/.config/chili-shell/templates` is filled and put into `~/.local
 The templates of GTK, Qt and btop come from [caelestia-cli](https://github.com/caelestia-dots/cli), GPL-3.0.
 
 `theme.scheme` takes a ready palette instead of the one of the wallpaper: a file like `~/.local/state/chili-shell/scheme.json`.
+
+## Default programs
+
+The page Default programs in the settings, or `chili default`, chooses what opens links, folders, text, pictures, video, music, documents, archives, mail and torrents, and which terminal is started. A program gets the main types of its kind and the others that it says it opens. Without a choice `xdg-open` takes whatever it finds, and the page shows what that is.
+
+The choice goes to:
+
+| File | For |
+|---|---|
+| `~/.config/mimeapps.list` | `xdg-open` and most programs |
+| `~/.config/xdg-terminals.list` | `xdg-terminal-exec`, which also opens programs that need a terminal |
+| `~/.config/environment.d/90-defaultctl.conf` | `BROWSER`, `TERMINAL`, `EDITOR` and `VISUAL`. A shell has to read it: `set -a; . ~/.config/environment.d/90-defaultctl.conf; set +a`. `contrib/hyprland.lua` reads it for Hyprland |
+| `~/.local/share/dbus-1/services/org.freedesktop.FileManager1.service` | "Show in folder" of browsers and messengers, if the file manager can do that. One that runs already has to be closed first |
 
 ## Configure
 

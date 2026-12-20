@@ -1,0 +1,12 @@
+name = "Chili"
+
+[colors]
+background = "#{{ surface.hex }}"
+sidebar = "#{{ surfaceContainerLow.hex }}"
+surface = "#{{ surfaceContainerHigh.hex }}"
+text = "#{{ onSurface.hex }}"
+muted = "#{{ onSurfaceVariant.hex }}"
+accent = "#{{ primary.hex }}"
+on_accent = "#{{ onPrimary.hex }}"
+folder = "#{{ primary.hex }}"
+danger = "#{{ error.hex }}"

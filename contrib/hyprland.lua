@@ -8,6 +8,18 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("chili-shell")
 end)
 
+-- BROWSER, EDITOR and TERMINAL, as they were chosen in the settings.
+local chosen = io.open(os.getenv("HOME") .. "/.config/environment.d/90-defaultctl.conf")
+if chosen then
+    for line in chosen:lines() do
+        local name, program = line:match('^([%w_]+)="?(.-)"?$')
+        if name then
+            hl.env(name, program)
+        end
+    end
+    chosen:close()
+end
+
 -- Lets a restarted shell take over a screen that it locked before.
 hl.config({ misc = { allow_session_lock_restore = true } })
 

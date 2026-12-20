@@ -1,6 +1,7 @@
 mod backlight;
 mod clipboard;
 mod config;
+mod defaults;
 mod folders;
 mod hub;
 mod hyprland;

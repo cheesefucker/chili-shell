@@ -203,10 +203,59 @@ pub enum Request {
     Tube {
         colours: [String; 6],
     },
+    /// Which programs open links, folders, files and the terminal.
+    Defaults,
+    /// Choose the program of one kind; without one the system decides again.
+    Default {
+        kind: String,
+        #[serde(default)]
+        program: Option<String>,
+    },
     /// Measure the load of the computer.
     Stats,
     /// Read the config file again.
     Reload,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Application {
+    /// Name of its `.desktop` file.
+    pub id: String,
+    pub name: String,
+    pub icon: String,
+    /// How many types of a kind it says it opens.
+    pub opens: usize,
+}
+
+/// How far a program was chosen for its kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Choice {
+    Set,
+    /// Some types of the kind open elsewhere.
+    Part,
+    /// It is not installed any more.
+    Missing,
+    /// `xdg-open` takes whatever it finds.
+    Nobody,
+}
+
+/// A kind of things, and the program that opens them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Opener {
+    pub id: String,
+    pub title: String,
+    pub choice: Choice,
+    pub program: Option<Application>,
+    /// Types that open in it, of those that it could open.
+    pub opens: usize,
+    pub total: usize,
+    /// What does not work as one would think.
+    pub note: String,
+    /// Something to open with it: an address, a folder, or the word `terminal`.
+    pub sample: String,
+    /// Those that say they can open it, the most capable first.
+    pub programs: Vec<Application>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -314,6 +363,11 @@ pub enum Event<C> {
         items: Vec<Item>,
     },
     Stats(Stats),
+    Defaults {
+        openers: Vec<Opener>,
+        /// Everything that is installed.
+        programs: Vec<Application>,
+    },
 }
 
 /// `$CHILI_SOCKET`, or `chili.sock` in the runtime directory.

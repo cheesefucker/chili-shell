@@ -98,6 +98,7 @@ Singleton {
     signal panelRequested(panel: string, action: string)
     signal resultsReceived(kind: string, text: string, items: var)
     signal statsReceived(stats: var)
+    signal defaultsReceived(openers: var, programs: var)
 
     function send(request: var): void {
         if (socket.connected) {
@@ -132,6 +133,8 @@ Singleton {
             resultsReceived(event.kind, event.text, event.items);
         else if (event.type === "stats")
             statsReceived(event);
+        else if (event.type === "defaults")
+            defaultsReceived(event.openers, event.programs);
         else if (event.type === "error")
             fail(event.message);
         else

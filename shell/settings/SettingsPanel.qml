@@ -33,6 +33,7 @@ Item {
     focus: true
     Component.onCompleted: {
         Health.look();
+        Openers.look();
         side.waves.tear(0.9);
         plate.waves.tear(0.9);
     }

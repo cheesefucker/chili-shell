@@ -57,6 +57,7 @@ pub enum Program {
     Cava,
     Fuzzel,
     Hyprfm,
+    Kamina,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

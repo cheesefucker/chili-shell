@@ -38,6 +38,7 @@ const FIREFOX: &str = include_str!("../templates/firefox.css");
 const TELEGRAM: &str = include_str!("../templates/telegram.tdesktop-palette");
 const CAVA: &str = include_str!("../templates/cava.conf");
 const HYPRFM: &str = include_str!("../templates/hyprfm.toml");
+const KAMINA: &str = include_str!("../templates/kamina.toml");
 const BTOP: &str = include_str!("../templates/btop.theme");
 
 /// The shell has other colours now.
@@ -112,7 +113,8 @@ fn apply(tube: &Tube, theme: &Theme, always: bool) -> Result<()> {
             Program::Btop => btop(&colours, mode, &config),
             Program::Cava => cava(&colours, mode, &config),
             Program::Fuzzel => fuzzel(&colours, &config),
-            Program::Hyprfm => hyprfm(&colours, mode, &config),
+            Program::Hyprfm => theme_of("hyprfm", HYPRFM, &colours, mode, &config),
+            Program::Kamina => theme_of("kamina", KAMINA, &colours, mode, &config),
         };
         if let Err(error) = result {
             log::warn!("colours for {program:?}: {error:#}");
@@ -354,13 +356,22 @@ fn cava(colours: &Colours, mode: &str, config: &Path) -> Result<()> {
     Ok(())
 }
 
-/// It watches the folder of its themes.
-fn hyprfm(colours: &Colours, mode: &str, config: &Path) -> Result<()> {
-    let dir = config.join("hyprfm");
+/// For file managers that watch the folder of their themes.
+fn theme_of(
+    name: &str,
+    template: &str,
+    colours: &Colours,
+    mode: &str,
+    config: &Path,
+) -> Result<()> {
+    let dir = config.join(name);
     if !dir.is_dir() {
         return Ok(());
     }
-    write(&dir.join("themes/chili.toml"), fill(HYPRFM, colours, mode))
+    write(
+        &dir.join("themes/chili.toml"),
+        fill(template, colours, mode),
+    )
 }
 
 /// `chili.cfg` in the directory of Firefox notices the new file by itself.
@@ -524,7 +535,7 @@ fn take(path: &Path, text: &str) -> Result<()> {
 }
 
 /// A reader never sees a half-written file, and a link stays a link.
-fn write(path: &Path, text: impl AsRef<[u8]>) -> Result<()> {
+pub fn write(path: &Path, text: impl AsRef<[u8]>) -> Result<()> {
     let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let dir = path.parent().context("no directory")?;
     fs::create_dir_all(dir)?;

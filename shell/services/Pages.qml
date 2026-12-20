@@ -16,7 +16,7 @@ Singleton {
         },
         {
             title: "Desktop",
-            pages: ["frame", "messages", "launcher"]
+            pages: ["frame", "messages", "launcher", "defaults"]
         },
         {
             title: "Devices",
@@ -80,7 +80,7 @@ Singleton {
                                 title: "Colours of the shell",
                                 detail: "Who takes them. Some need a line in their own settings, README tells which",
                                 words: "theme palette programs apps",
-                                options: [["terminals", "Open terminals"], ["kitty", "kitty"], ["gtk", "GTK"], ["qt", "Qt"], ["hyprland", "Hyprland"], ["firefox", "Firefox"], ["telegram", "Telegram"], ["neovim", "Neovim"], ["btop", "btop"], ["cava", "cava"], ["fuzzel", "fuzzel"], ["hyprfm", "HyprFM"]]
+                                options: [["terminals", "Open terminals"], ["kitty", "kitty"], ["gtk", "GTK"], ["qt", "Qt"], ["hyprland", "Hyprland"], ["firefox", "Firefox"], ["telegram", "Telegram"], ["neovim", "Neovim"], ["btop", "btop"], ["cava", "cava"], ["fuzzel", "fuzzel"], ["hyprfm", "HyprFM"], ["kamina", "Kamina"]]
                             },
                             {
                                 kind: "text",
@@ -302,6 +302,21 @@ Singleton {
                                 shown: () => Tools.nia
                             }
                         ]
+                    }
+                ]
+            },
+            defaults: {
+                title: "Default programs",
+                icon: "open_in_new",
+                parts: [
+                    {
+                        title: "What opens",
+                        rows: [["browser", "Browser", "web links internet"], ["files", "Folders", "file manager"], ["terminal", "Terminal", "console"], ["text", "Text", "editor code"], ["image", "Pictures", "images photos viewer"], ["video", "Video", "player films"], ["audio", "Music", "player sound"], ["documents", "PDF and books", "reader documents"], ["archives", "Archives", "zip"], ["mail", "Mail", "letters"], ["torrents", "Torrents", "magnet"]].map(([name, title, words]) => ({
+                                    kind: "opener",
+                                    opener: name,
+                                    title: title,
+                                    words: `default programs open with ${words}`
+                                }))
                     }
                 ]
             },
@@ -564,11 +579,11 @@ Singleton {
                     },
                     {
                         title: "Tools",
-                        rows: ["clipboard", "screenshots", "drawing", "recorder", "night", "terminal", "open", "git", "notes"].map(need)
+                        rows: ["clipboard", "screenshots", "drawing", "recorder", "night", "terminal", "open", "types", "variables", "git", "notes"].map(need)
                     },
                     {
                         title: "Colours",
-                        rows: ["gtk", "qt", "firefox", "kitty", "neovim", "btop", "cava", "hyprfm"].map(need)
+                        rows: ["gtk", "qt", "firefox", "kitty", "neovim", "btop", "cava", "hyprfm", "kamina"].map(need)
                     }
                 ]
             },

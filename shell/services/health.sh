@@ -128,6 +128,10 @@ tools recorder gpu-screen-recorder
 tools night hyprsunset
 tools terminal xdg-terminal-exec
 tools open xdg-open
+tools types update-desktop-database
+# Nothing has to be read until a program is chosen.
+variables=environment.d/90-defaultctl.conf
+[ -e "$config/$variables" ] && line variables "$variables" "$HOME/.zshrc" "$HOME/.zprofile" "$HOME/.zshenv" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile"
 tools git git
 [ "$notes" = xournalpp ] && tools notes xournalpp
 
@@ -161,4 +165,5 @@ takes neovim && has nvim && line neovim chili-shell/theme/nvim.lua "$config/nvim
 takes btop && has btop && line btop 'color_theme = "chili"' "$config/btop/btop.conf"
 takes cava && has cava && line cava "theme = 'chili'" "$config/cava/config"
 takes hyprfm && has hyprfm && line hyprfm "theme = 'chili'" "$config/hyprfm/config.toml"
+takes kamina && has kamina && line kamina 'theme = "chili"' "$config/kamina/config.toml"
 exit 0
