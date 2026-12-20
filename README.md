@@ -114,7 +114,7 @@ Run only one shell at a time: notifications, polkit and the lock screen belong t
 
 ## Look
 
-The last tiles of the modes popup change the screen itself. One goes through the palettes: Wall, which is made from the wallpaper, Ice, Dogma, Seraph, Grove, Signal; a new wallpaper switches to Wall. The other, Effects, switches all of these off and on at once, and its right button opens the list:
+The last tiles of the modes popup change the screen itself. One goes through the palettes: Wall, which is made from the wallpaper, the vivid Ice, Dogma, Seraph, Grove, Signal, the almost grey Graphite, Ash, Moss, Plum, Onyx, and the well known Mocha, Gruvbox, Rose Pine, One Dark, Everforest, Nord. All of them are also in the settings, under Appearance. The choice stays when the wallpaper changes. The greyer a palette is, the weaker are the light and the grain. The other, Effects, switches all of these off and on at once, and its right button opens the list:
 
 | Switch | Does |
 |---|---|
@@ -133,7 +133,7 @@ The picture in the head of the modes popup, the right button on the palette, or 
 
 ## Colours
 
-A new wallpaper makes a Material 3 palette from the picture and saves it to `~/.local/state/chili-shell/scheme.json`. The Wall palette of the shell comes from it. `theme.mode` and `theme.style` change its look, and `theme.hook` runs a command after every change, for example to recolour a terminal:
+A new wallpaper makes a Material 3 palette from the picture and saves it to `~/.local/state/chili-shell/scheme.json`. The Wall palette of the shell comes from it. `theme.style` changes how bold both are: `accents` puts bold colours on black, `neutral` leaves black, grey and a small accent, `monochrome` no colour at all. `theme.mode` is for other programs, and `theme.hook` runs a command after every change, for example to recolour a terminal:
 
 ```toml
 [theme]

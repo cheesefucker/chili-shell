@@ -49,6 +49,7 @@ pub enum Mode {
 #[serde(rename_all = "lowercase")]
 pub enum Style {
     Calm,
+    Accents,
     Vibrant,
     Expressive,
     Neutral,

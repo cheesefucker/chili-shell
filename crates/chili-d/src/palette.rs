@@ -89,7 +89,7 @@ fn palette(picture: &DynamicImage, theme: &Theme) -> Value {
         .map(|pixel| Rgb::new(pixel[0], pixel[1], pixel[2]))
         .collect();
     let variant = match theme.style {
-        Style::Calm => Variant::TonalSpot,
+        Style::Calm | Style::Accents => Variant::TonalSpot,
         Style::Vibrant => Variant::Vibrant,
         Style::Expressive => Variant::Expressive,
         Style::Neutral => Variant::Neutral,
@@ -106,15 +106,15 @@ fn palette(picture: &DynamicImage, theme: &Theme) -> Value {
     };
     let mut colours = colours(scheme);
     colours.insert("success".into(), success.into());
-    json!({ "name": "wallpaper", "mode": theme.mode, "colours": colours, "tube": tube(&pixels),
+    json!({ "name": "wallpaper", "mode": theme.mode, "colours": colours, "tube": tube(&pixels, theme.style),
         "picture": { "size": [picture.width(), picture.height()], "regions": regions::find(picture) },
     })
 }
 
 /// The six colours that the shell draws with: background, low, middle, ink, accent, alarm.
 /// The first four are shades of the main hue of the picture. The accent is another hue that
-/// stands out in it.
-fn tube(pixels: &[Rgb]) -> [String; 6] {
+/// stands out in it. The style tells how much of the colour is left.
+fn tube(pixels: &[Rgb], style: Style) -> [String; 6] {
     const HUES: usize = 36;
     const STEP: f64 = 360.0 / HUES as f64;
     const RED: f64 = 27.0;
@@ -168,15 +168,60 @@ fn tube(pixels: &[Rgb]) -> [String; 6] {
         (base + 150.0) % 360.0
     };
     let alarm = if apart(accent, RED) < 30.0 { 75.0 } else { RED };
-    [
-        (base, chroma.min(10.0), 4.0),
-        (base, chroma.min(36.0), 25.0),
-        (base, chroma, 60.0),
-        (base, chroma.min(22.0), 94.0),
-        (accent, 84.0, 66.0),
-        (alarm, 90.0, 62.0),
-    ]
-    .map(|(hue, chroma, tone)| {
+    let shades = match style {
+        Style::Calm => [
+            (base, chroma.min(10.0), 4.0),
+            (base, chroma.min(36.0), 25.0),
+            (base, chroma, 60.0),
+            (base, chroma.min(22.0), 94.0),
+            (accent, 84.0, 66.0),
+            (alarm, 90.0, 62.0),
+        ],
+        // Black plates, and everything on them is colourful.
+        Style::Accents => [
+            (base, 1.5, 3.0),
+            (base, 6.0, 17.0),
+            (base, (chroma * 1.3).clamp(44.0, 72.0), 62.0),
+            (base, chroma.min(16.0), 93.0),
+            (accent, 96.0, 68.0),
+            (alarm, 96.0, 63.0),
+        ],
+        Style::Vibrant => [
+            (base, chroma.min(14.0), 4.0),
+            (base, (chroma * 1.4).min(50.0), 27.0),
+            (base, (chroma * 1.5).clamp(40.0, 90.0), 62.0),
+            (base, chroma.min(30.0), 94.0),
+            (accent, 100.0, 68.0),
+            (alarm, 100.0, 62.0),
+        ],
+        // The shadows are of the other hue.
+        Style::Expressive => [
+            (accent, 10.0, 4.0),
+            (accent, 36.0, 25.0),
+            (base, chroma.max(40.0), 62.0),
+            (base, chroma.min(22.0), 94.0),
+            (accent, 90.0, 70.0),
+            (alarm, 90.0, 62.0),
+        ],
+        // Black and grey, only the accent has a colour.
+        Style::Neutral => [
+            (base, 1.5, 3.0),
+            (base, 4.0, 18.0),
+            (base, 6.0, 57.0),
+            (base, 4.0, 89.0),
+            (accent, 42.0, 72.0),
+            (alarm, 60.0, 64.0),
+        ],
+        Style::Monochrome => [
+            (base, 0.0, 2.0),
+            (base, 0.0, 16.0),
+            (base, 0.0, 56.0),
+            (base, 0.0, 87.0),
+            (base, 0.0, 97.0),
+            (alarm, 60.0, 64.0),
+        ],
+    };
+    shades.map(|(hue, chroma, tone)| {
         let colour = Rgb::from(Hct::from(hue, chroma, tone));
         format!("#{:02x}{:02x}{:02x}", colour.red, colour.green, colour.blue)
     })
@@ -272,13 +317,28 @@ mod tests {
             })
             .collect();
         let parse = |hex: &String| Hct::new(hex.parse::<Rgb>().unwrap());
-        let [back, _, middle, ink, accent, _] = tube(&picture).map(|hex| parse(&hex));
+        let [back, _, middle, ink, accent, _] = tube(&picture, Style::Calm).map(|hex| parse(&hex));
         assert!(back.get_tone() < 8.0 && ink.get_tone() > 88.0);
         assert!((230.0..300.0).contains(&middle.get_hue()));
         assert!((30.0..80.0).contains(&accent.get_hue()));
         // A grey picture must not break it.
-        tube(&[Rgb::new(128, 128, 128)]);
-        tube(&[]);
+        tube(&[Rgb::new(128, 128, 128)], Style::Calm);
+        tube(&[], Style::Calm);
+    }
+
+    #[test]
+    fn quiet_styles_leave_colour_only_to_the_accent() {
+        let picture = [Rgb::new(90, 110, 140); 100];
+        let chroma = |style| {
+            tube(&picture, style).map(|hex| Hct::new(hex.parse::<Rgb>().unwrap()).get_chroma())
+        };
+        let neutral = chroma(Style::Neutral);
+        assert!(neutral[..4].iter().all(|part| *part < 9.0) && neutral[4] > 30.0);
+        let accents = chroma(Style::Accents);
+        assert!(accents[..2].iter().all(|part| *part < 9.0));
+        assert!(accents[2] > 35.0 && accents[4] > 35.0);
+        assert!(chroma(Style::Monochrome)[..5].iter().all(|part| *part < 4.0));
+        assert!(chroma(Style::Vibrant)[2] > chroma(Style::Calm)[2]);
     }
 
     #[test]

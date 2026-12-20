@@ -6,7 +6,7 @@
 scheme = ""
 # "dark" or "light"
 mode = "dark"
-# "calm", "vibrant", "expressive", "neutral" or "monochrome"
+# "calm", "accents", "vibrant", "expressive", "neutral" or "monochrome"
 style = "calm"
 # Runs after the palette changes, with the file in $CHILI_SCHEME.
 hook = ""

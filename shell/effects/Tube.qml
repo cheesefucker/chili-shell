@@ -228,7 +228,8 @@ Item {
         readonly property real wide: root.line
         readonly property real tall: Math.max(root.open, 2 / Math.max(1, root.height))
         readonly property real ratio: Screen.devicePixelRatio
-        readonly property real psy: root.psy
+        readonly property real psy: root.psy * Look.mood
+        readonly property real oil: Look.film
         readonly property vector4d touch: Qt.vector4d(hand.at.x, hand.at.y, press.value, 0)
         readonly property real time: root.time
         readonly property real rush: root.rush

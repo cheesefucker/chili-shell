@@ -51,16 +51,16 @@ Singleton {
                                 kind: "choice",
                                 key: "theme.mode",
                                 title: "Ground",
-                                detail: "Of the palette that is made from the picture",
+                                detail: "For other programs",
                                 options: [["dark", "Dark"], ["light", "Light"]]
                             },
                             {
                                 kind: "choice",
                                 key: "theme.style",
                                 title: "Mood",
-                                detail: "How bold the colours are",
+                                detail: "How bold the colours of Wall and of other programs are",
                                 wide: true,
-                                options: [["calm", "Calm"], ["vibrant", "Vibrant"], ["expressive", "Expressive"], ["neutral", "Neutral"], ["monochrome", "Mono"]]
+                                options: [["calm", "Calm"], ["accents", "Accents"], ["vibrant", "Vibrant"], ["expressive", "Expressive"], ["neutral", "Neutral"], ["monochrome", "Mono"]]
                             }
                         ]
                     },

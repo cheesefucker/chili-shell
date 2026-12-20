@@ -102,7 +102,7 @@ void main() {
         // Colours change along the streams, and black gets an oil film.
         color = max(turn(color, stream * 1.15 * much * psy), 0.0) * (1.0 + 0.3 * much * stream);
         vec3 film = 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + stream * 2.4 + p.y * 0.004 + time * 0.2);
-        color += film * (0.035 + 0.06 * max(0.0, stream)) * psy * psy * there * (1.0 - max(color.r, max(color.g, color.b)));
+        color += film * (0.035 + 0.06 * max(0.0, stream)) * oil * psy * psy * there * (1.0 - max(color.r, max(color.g, color.b)));
         // What shines does not blind itself, or nothing could be read on it.
         light_ = soft.rgb * 2.0 * psy * mix(1.0, 0.12 + 0.3 * (1.0 - smoothstep(0.1, 0.5, much)), there);
     }

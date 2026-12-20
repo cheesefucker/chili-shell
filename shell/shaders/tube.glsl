@@ -36,4 +36,6 @@ layout(std140, binding = 0) uniform buf {
     vec4 tone2;
     // Offsets of the last moments: the first two rows are x, the others are y.
     mat4 trail;
+    // How much of the oil film there is on black.
+    float oil;
 };

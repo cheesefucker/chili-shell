@@ -10,34 +10,106 @@ import Quickshell.Services.UPower
 Singleton {
     id: root
 
-    // Background, low, middle, ink, the second colour and alarm.
+    // Background, low, middle, ink, the second colour and alarm. The choice is remembered by its
+    // place here, so new ones go to the end.
     readonly property var tubes: [
         {
             name: "Wall",
+            group: "wall",
             colors: wall
         },
         {
             name: "Ice",
+            group: "vivid",
             colors: ["#05070b", "#1d3c66", "#3f8fdc", "#b4ecff", "#ff2f7d", "#ff5a3c"]
         },
         {
             name: "Dogma",
+            group: "vivid",
             colors: ["#0a0410", "#4a1f78", "#9a45e0", "#ff4b9c", "#ffd84a", "#ff3030"]
         },
         {
             name: "Seraph",
+            group: "vivid",
             colors: ["#060824", "#0f4d63", "#2fb3a0", "#f6f1cf", "#ff6a4d", "#ff3d5e"]
         },
         {
             name: "Grove",
+            group: "vivid",
             colors: ["#050805", "#1f4a24", "#5da646", "#dcf5c2", "#8ea8ff", "#ff9d3a"]
         },
         {
             name: "Signal",
+            group: "vivid",
             colors: ["#0a0502", "#6e1c10", "#e0521c", "#ffc65e", "#3fe0c8", "#ff2d2d"]
+        },
+        {
+            name: "Graphite",
+            group: "quiet",
+            colors: ["#0a0a0b", "#2a2b2e", "#85878c", "#dcdde0", "#8fb4d9", "#e5786d"]
+        },
+        {
+            name: "Ash",
+            group: "quiet",
+            colors: ["#0b0a09", "#2d2a27", "#8c857c", "#e0dad0", "#d9a066", "#e0705f"]
+        },
+        {
+            name: "Moss",
+            group: "quiet",
+            colors: ["#090b0a", "#262c28", "#7f8a82", "#d5ddd6", "#9cc48a", "#e07a68"]
+        },
+        {
+            name: "Plum",
+            group: "quiet",
+            colors: ["#0b0a0d", "#2b2830", "#88828f", "#ddd8e2", "#b9a0e0", "#e5768a"]
+        },
+        {
+            name: "Onyx",
+            group: "quiet",
+            colors: ["#050505", "#262626", "#808080", "#d6d6d6", "#f4f4f4", "#d96c6c"]
+        },
+        {
+            name: "Mocha",
+            group: "known",
+            colors: ["#11111b", "#313244", "#9399b2", "#cdd6f4", "#cba6f7", "#f38ba8"]
+        },
+        {
+            name: "Gruvbox",
+            group: "known",
+            colors: ["#1d2021", "#3c3836", "#a89984", "#ebdbb2", "#fabd2f", "#fb4934"]
+        },
+        {
+            name: "Rose Pine",
+            group: "known",
+            colors: ["#191724", "#403d52", "#908caa", "#e0def4", "#ebbcba", "#eb6f92"]
+        },
+        {
+            name: "One Dark",
+            group: "known",
+            colors: ["#1e2127", "#3e4451", "#8b93a2", "#d7dae0", "#61afef", "#e06c75"]
+        },
+        {
+            name: "Everforest",
+            group: "known",
+            colors: ["#232a2e", "#475258", "#9da9a0", "#d3c6aa", "#a7c080", "#e67e80"]
+        },
+        {
+            name: "Nord",
+            group: "known",
+            colors: ["#242933", "#434c5e", "#98a2b5", "#e5e9f0", "#88c0d0", "#bf616a"]
         }
     ]
     readonly property var tube: tubes[Math.max(0, Math.min(tubes.length - 1, saved.tube))]
+    // How strong the light, the oil film and the grain are: a grey palette stays grey and calm.
+    readonly property real mood: {
+        const middle = Qt.color(tube.colors[2]);
+        return Math.min(1, 0.3 + 2.1 * (Math.max(middle.r, middle.g, middle.b) - Math.min(middle.r, middle.g, middle.b)));
+    }
+    // The oil film on black: where the plates have no colour, black stays black.
+    readonly property real film: {
+        const low = Qt.color(tube.colors[1]);
+        return Math.min(1, 0.15 + 5 * (Math.max(low.r, low.g, low.b) - Math.min(low.r, low.g, low.b)));
+    }
     // All of them at once: the choice of the single ones is kept.
     readonly property bool effects: saved.effects
     readonly property bool crt: effects && saved.crt
@@ -81,7 +153,7 @@ Singleton {
     }
 
     function pick(index: int): void {
-        if (index === saved.tube)
+        if (index === saved.tube || !tubes[index])
             return;
         saved.tube = index;
         shake.from = 1;
@@ -93,19 +165,6 @@ Singleton {
         if (name === "crt" || name === "effects") {
             shake.from = 0.5;
             shake.restart();
-        }
-    }
-
-    // A new wallpaper brings its own palette.
-    Connections {
-        property string last: Daemon.wallpaper
-
-        target: Daemon
-
-        function onWallpaperChanged(): void {
-            if (last !== "" && last !== Daemon.wallpaper)
-                saved.tube = 0;
-            last = Daemon.wallpaper;
         }
     }
 
