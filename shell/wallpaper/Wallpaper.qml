@@ -33,6 +33,7 @@ PanelWindow {
     Tube {
         id: tube
 
+        psy: 0
         anchors.fill: parent
         margin: 0
         faulty: false

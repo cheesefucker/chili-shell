@@ -35,7 +35,7 @@ Item {
     }
 
     x: Math.round((edge + 10 - 60 * (1 - progress)) / 2) * 2
-    y: Math.max(upper + Daemon.frameRounding, Math.min(lower - Daemon.frameRounding - height, center - height / 2))
+    y: Math.round(Math.max(upper + Daemon.frameRounding, Math.min(lower - Daemon.frameRounding - height, center - height / 2)))
     width: pages.implicitWidth + 4
     height: Math.round(pages.implicitHeight / 2) * 2 + 4
     visible: progress > 0.01
@@ -45,30 +45,12 @@ Item {
             shown = false;
     }
 
-    onYChanged: {
-        if (progress < 0.2)
-            place.jump(y);
-    }
-
     Spring {
         id: out
 
         target: root.ready ? 1 : 0
         stiffness: root.ready ? 190 : 260
         damping: root.ready ? 16 : 28
-    }
-
-    Spring {
-        id: place
-
-        target: root.y
-        stiffness: 260
-        damping: 22
-        precision: 0.05
-    }
-
-    transform: Translate {
-        y: Math.round(place.value - root.y)
     }
 
     Timer {
@@ -177,8 +159,8 @@ Item {
                             visible: slot.modelData.isSeparator
                             anchors.centerIn: parent
                             width: parent.width
-                            height: 2
-                            color: Theme.low
+                            height: 1
+                            color: Theme.edge
                         }
 
                         Entry {
@@ -224,10 +206,11 @@ Item {
         property bool nested: false
         signal clicked
 
-        readonly property color ink: area.containsMouse ? Theme.surface : Theme.text
+        readonly property color ink: Theme.text
 
         height: 32
-        color: area.containsMouse ? Theme.text : "transparent"
+        radius: Theme.radius
+        color: area.containsMouse ? Theme.pick : "transparent"
         opacity: enabled ? 1 : 0.45
 
         Row {
@@ -242,7 +225,7 @@ Item {
                 visible: text !== ""
                 height: parent.height
                 text: entry.symbol
-                color: area.containsMouse ? Theme.surface : Theme.accent
+                color: Theme.text
             }
 
             IconImage {

@@ -16,7 +16,8 @@ Rectangle {
     y: Math.round((bar.at - height / 2) / 2) * 2
     width: Math.round(label.width / 2 * Math.max(0, Math.min(1, out.value))) * 2 + 16
     height: 26
-    color: Theme.text
+    radius: Theme.radius
+    color: Theme.pick
     visible: out.value > 0.05
     clip: true
 
@@ -24,8 +25,8 @@ Rectangle {
         id: out
 
         target: root.bar.pointed !== null && root.bar.pointed.tip !== "" ? 1 : 0
-        stiffness: 320
-        damping: 20
+        stiffness: 600
+        damping: 48
     }
 
     // The text stays while the plate goes away.
@@ -45,7 +46,7 @@ Rectangle {
         width: Math.min(implicitWidth, 420)
         text: root.shown
         textFormat: Text.PlainText
-        color: Theme.surface
+        color: Theme.text
         elide: Text.ElideRight
     }
 }

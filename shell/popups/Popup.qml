@@ -1,11 +1,11 @@
 import QtQuick
 import Quickshell
 import qs.components
+import qs.deck
 import qs.effects
 import qs.services
 
-// One popup. It lights up like an old screen, hangs from the pointer like jelly when it is
-// dragged, stays where it is dropped and closes when it is thrown over an edge.
+// One popup, as a node. It moves together with the pointer when it is dragged, stays where it is dropped and closes when it is thrown over an edge.
 Item {
     id: root
 
@@ -26,6 +26,8 @@ Item {
     readonly property point base: Panels.places[name] ?? home
     property point last: home
     property point held
+    // Follows the held point. Set after the point is known.
+    property bool carried: false
     property string exit: edge
     property bool started: false
     readonly property alias dragging: drag.active
@@ -33,9 +35,13 @@ Item {
     readonly property bool seen: started || pulled >= 0 || tube.warm > 0
     // The height that the content asks for.
     readonly property real wanted: part.item?.wanted ?? 0
+    readonly property real head: instrument ? plate.head : head_.height
+    // The dashboard is made of instruments on an old screen.
+    readonly property bool instrument: Panels.groups.dashboard.includes(name)
+    readonly property real lit: tube.warm
     readonly property point off: exit === "right" ? Qt.point(area.width, last.y) : exit === "left" ? Qt.point(Theme.barWidth - size.width, last.y) : exit === "top" ? Qt.point(last.x, -size.height) : Qt.point(last.x, area.height)
     readonly property point goal: {
-        if (dragging)
+        if (carried)
             return held;
         if (pulled >= 0)
             return Qt.point(off.x + (base.x - off.x) * pulled, off.y + (base.y - off.y) * pulled);
@@ -62,8 +68,7 @@ Item {
             down.jump((off.y + base.y) / 2);
         }
         started = true;
-        tube.waves.spawn(width / 2, height / 2, 0.5, Theme.textDim);
-        tube.waves.tear(0.6);
+        tube.waves.tear(0.9);
     }
 
     Component.onCompleted: {
@@ -99,8 +104,9 @@ Item {
         id: across
 
         target: root.goal.x
-        stiffness: root.dragging ? 620 : 150
-        damping: root.dragging ? 40 : 14
+        held: root.carried || root.pulled >= 0 && !root.started
+        stiffness: 420
+        damping: 40
         precision: 0.05
     }
 
@@ -108,6 +114,7 @@ Item {
         id: down
 
         target: root.goal.y
+        held: across.held
         stiffness: across.stiffness
         damping: across.damping
         precision: 0.05
@@ -126,30 +133,13 @@ Item {
         id: hover
     }
 
-    PointHandler {
-        id: touch
-
-        onActiveChanged: {
-            if (active)
-                tube.waves.spawn(point.position.x, point.position.y, 0.7, null);
-        }
-    }
-
     DragHandler {
         id: drag
 
         property point grab
 
-        target: null
-        dragThreshold: 8
-        onActiveChanged: {
-            if (active) {
-                Panels.hold();
-                tube.grip = centroid.pressPosition.y;
-                grab = Qt.point(across.target, down.target);
-                root.held = grab;
-                return;
-            }
+        // Where it is dropped, or the edge it is thrown over.
+        function drop(): void {
             const speed = centroid.velocity;
             const x = root.held.x + root.width / 2 + speed.x * 0.16;
             const y = root.held.y + root.height / 2 + speed.y * 0.16;
@@ -163,8 +153,25 @@ Item {
                 return;
             const snap = (at, from, to) => Math.max(from, Math.min(to, Math.round(at / 16) * 16));
             Panels.pin(root.name, Qt.point(snap(root.held.x, root.bounds.x, root.bounds.x + root.bounds.width - root.width), snap(root.held.y, root.bounds.y, root.bounds.y + root.bounds.height - root.height)));
-            tube.waves.spawn(root.width / 2, root.height / 2, 0.8, Theme.text);
-            tube.waves.tear(0.4);
+            // It lands where it was dropped, without swinging.
+            across.velocity = 0;
+            down.velocity = 0;
+            tube.waves.tear(0.6);
+        }
+
+        target: null
+        // A finger trembles more than a mouse.
+        dragThreshold: Daemon.tablet ? 8 : 3
+        onActiveChanged: {
+            if (active) {
+                Panels.hold();
+                grab = Qt.point(across.value, down.value);
+                root.held = grab;
+                root.carried = true;
+                return;
+            }
+            drop();
+            root.carried = false;
         }
         onActiveTranslationChanged: {
             if (active)
@@ -178,22 +185,28 @@ Item {
         property real lit: root.started ? 1 : 0
 
         anchors.fill: parent
+        psy: root.instrument ? 0.4 : 1
+        old: root.instrument
+        margin: root.instrument ? 46 : 36
         warm: root.pulled >= 0 && !root.started ? root.pulled : lit
         place: Qt.point(root.x, root.y)
+        held: across.held
         moving: across.running || down.running || root.dragging || shift.running
 
         Behavior on lit {
             NumberAnimation {
-                duration: root.started ? 420 : 240
+                duration: root.started ? 180 : 120
             }
         }
 
         Surface {
             anchors.fill: parent
-            head: 28
-            tab: head_.tab
-            gap: head_.gap + (part.item?.room ?? 0)
-            lit: hover.hovered || root.dragging
+            visible: !root.instrument
+            head: head_.height
+            tone: Theme.head(root.name)
+            bright: hover.hovered || root.dragging
+            spot: Theme.wire(root.name)
+            note: `x${String(Math.round(root.x)).padStart(4, "0")} y${String(Math.round(root.y)).padStart(4, "0")} ${Math.round(root.width)}×${Math.round(root.height)}`
         }
 
         // Clicks do not go through.
@@ -202,23 +215,40 @@ Item {
             cursorShape: root.dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
         }
 
+        Plate {
+            id: plate
+
+            anchors.fill: parent
+            visible: root.instrument
+            title: part.item?.title ?? ""
+            time: root.instrument ? tube.time : 0
+            bright: hover.hovered || root.dragging
+            near: hover.hovered
+            pinned: Panels.places[root.name] !== undefined
+            onClosed: Panels.shut(root.name)
+        }
+
         Loader {
             id: part
 
-            y: 28
+            y: root.head
             width: parent.width
             height: parent.height - y
             active: root.seen
-            source: Qt.resolvedUrl(`../parts/${root.name[0].toUpperCase()}${root.name.slice(1)}.qml`)
-            onLoaded: item.waves = tube.waves
+            source: Qt.resolvedUrl(`../${root.instrument ? "deck" : "parts"}/${root.name[0].toUpperCase()}${root.name.slice(1)}.qml`)
+            onLoaded: {
+                item.waves = tube.waves;
+                item.time = Qt.binding(() => tube.time);
+            }
         }
 
         Head {
             id: head_
 
+            visible: !root.instrument
             width: parent.width
-            icon: part.item?.icon ?? ""
             title: part.item?.title ?? ""
+            near: hover.hovered
             pinned: Panels.places[root.name] !== undefined
             onClosed: Panels.shut(root.name)
         }

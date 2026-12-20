@@ -3,121 +3,86 @@ import qs.components
 import qs.effects
 import qs.services
 
-// Load of the computer on a wall of small screens.
+// Load of the computer.
 Part {
     id: root
 
-    property var processor: []
-    property var graphics: []
+    title: "Hardware"
+
     readonly property real peak: Math.max(10240, ...Monitor.traffic)
 
-    icon: "memory"
+    wanted: rows.height + 14
     Component.onCompleted: Monitor.watchers++
     Component.onDestruction: Monitor.watchers--
 
-    Connections {
-        target: Monitor
+    Column {
+        id: rows
 
-        function onStatsChanged(): void {
-            root.processor = [...root.processor.slice(-39), (Monitor.cpu?.percent ?? 0) / 100];
-            root.graphics = [...root.graphics.slice(-39), (Monitor.gpu?.percent ?? 0) / 100];
-        }
-    }
+        x: 8
+        y: 8
+        width: parent.width - 16
+        spacing: 6
 
-    Grid {
-        x: 12
-        y: 12
-        columns: 2
-        columnSpacing: 12
-
-        Screen {
+        Load {
             title: "CPU"
-            detail: `${Monitor.cpu?.percent ?? 0}%`
-            values: root.processor
+            text: `${Monitor.cpu?.percent ?? 0}%`
+            part: (Monitor.cpu?.percent ?? 0) / 100
         }
 
-        Screen {
+        Load {
             visible: Monitor.gpu !== null
             title: "GPU"
-            detail: Monitor.gpu?.temperature > 0 ? `${Monitor.gpu.temperature}°` : `${Monitor.gpu?.percent ?? 0}%`
-            look: "heat"
+            text: Monitor.gpu?.temperature > 0 ? `${Monitor.gpu.temperature}°` : `${Monitor.gpu?.percent ?? 0}%`
             part: (Monitor.gpu?.percent ?? 0) / 100
         }
 
-        Screen {
+        Load {
             title: "RAM"
-            detail: `${((Monitor.memory?.used ?? 0) / 1073741824).toFixed(1)}G`
-            look: "cells"
+            text: `${((Monitor.memory?.used ?? 0) / 1073741824).toFixed(1)}G`
             part: Monitor.part(Monitor.memory)
         }
 
-        Screen {
+        Load {
             visible: Monitor.network !== null
             title: "Net"
-            detail: Monitor.size((Monitor.network?.received ?? 0) + (Monitor.network?.sent ?? 0)).replace(/ (.)?B?$/, "$1")
-            look: "columns"
-            values: Monitor.traffic.map(amount => amount / root.peak)
+            finite: false
+            text: Monitor.size((Monitor.network?.received ?? 0) + (Monitor.network?.sent ?? 0)).replace(/ (.)?B?$/, "$1")
+            part: ((Monitor.network?.received ?? 0) + (Monitor.network?.sent ?? 0)) / root.peak
         }
 
         Repeater {
             // By number, so that a new answer does not make the rows anew.
             model: Math.min(2, Monitor.disks.length)
 
-            Screen {
+            Load {
                 required property int index
                 readonly property var entry: Monitor.disks[index] ?? null
 
                 title: Monitor.disks.length > 1 ? (entry?.path ?? "").split("/").pop() || "/" : "Disk"
-                detail: `${Math.round(part * 100)}%`
-                look: "cells"
+                text: `${Math.round(part * 100)}%`
                 part: Monitor.part(entry)
             }
         }
     }
 
-    component Screen: Item {
-        id: screen
+    component Load: Value {
+        id: load
 
-        property string title
-        property string detail
-        property alias look: scope.look
-        property alias values: scope.values
-        property alias part: scope.part
+        // Full is bad.
+        property bool finite: true
+        property real part: 0
 
-        width: 132
-        height: 112
+        width: rows.width
+        level: filling.value
+        fill: finite && part > 0.9 ? Theme.error : Theme.pick
 
-        Scope {
-            id: scope
+        Spring {
+            id: filling
 
-            width: parent.width
-            height: 80
-            length: 40
-            busy: look === "heat"
-            fill: look === "cells" && part > 0.9 ? Theme.error : Theme.text
-        }
-
-        HoverHandler {
-            onHoveredChanged: {
-                if (hovered)
-                    root.waves?.spawn(screen.x + 78, screen.y + 80, 0.35, Theme.textDim);
-            }
-        }
-
-        Label {
-            y: 84
-            width: parent.width - detail.width - 6
-            text: screen.title
-            color: Theme.textDim
-            elide: Text.ElideRight
-        }
-
-        Label {
-            id: detail
-
-            anchors.right: parent.right
-            y: 84
-            text: screen.detail
+            target: load.part
+            stiffness: 120
+            damping: 22
+            precision: 0.001
         }
     }
 }

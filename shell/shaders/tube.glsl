@@ -16,6 +16,11 @@ layout(std140, binding = 0) uniform buf {
     float margin;
     // Makes the faults of the glass easier to see, for pictures.
     float strong;
+    // How far it is from the truth: 0 for a plain screen, 1 for panels.
+    float psy;
+    float time;
+    // How fast it moves.
+    float rush;
     vec2 size;
     vec4 ink;
     vec4 dim;

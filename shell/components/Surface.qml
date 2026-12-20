@@ -1,37 +1,41 @@
 import QtQuick
-import qs.effects
 import qs.services
 
-// The plate of everything that floats over the windows.
-Item {
+// The plate of everything that floats over the windows. With a head it is a node.
+Rectangle {
     id: root
 
-    property bool raised: true
-    property bool lit: false
-    property alias head: plate.head
-    property alias tab: plate.tab
-    property alias gap: plate.gap
+    property bool bright: false
+    property real head: 0
+    property color tone: Theme.pick
 
-    Tone {
-        visible: root.raised
-        x: 6
-        y: 6
-        width: parent.width
-        height: parent.height
-        fill: Theme.surface
-        level: 0.7
+    // The colour of the corners, and what is told about the target while it is held.
+    property color spot: Theme.pick
+    property string note
+
+    color: Theme.node
+    border.width: 1
+    border.color: bright ? spot : Theme.edge
+
+    Rectangle {
+        x: 1
+        y: 1
+        width: parent.width - 2
+        height: root.head - 1
+        visible: root.head > 0
+        color: root.tone
     }
 
-    Marks {
-        id: plate
+    Brackets {
+        tone: root.bright ? Theme.text : root.spot
+    }
 
-        // The height of the head, the width of its tab, and the room that it leaves at the right.
-        property real head: 0
-        property real tab: 0
-        property real gap: 0
-        readonly property real lit: root.lit ? 1 : 0
-
-        anchors.fill: parent
-        shader: "plate"
+    Label {
+        x: parent.width - width
+        y: parent.height + 6
+        visible: root.bright && root.note !== ""
+        text: root.note
+        font.pixelSize: 10
+        color: root.spot
     }
 }

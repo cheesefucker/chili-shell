@@ -3,9 +3,11 @@ import qs.components
 import qs.effects
 import qs.services
 
-// A month. What has passed is hatched, and shows its number under the pointer.
+// A month. What has passed is dark.
 Part {
     id: root
+
+    title: "Calendar"
 
     property int year: Time.today.getFullYear()
     property int month: Time.today.getMonth()
@@ -21,14 +23,11 @@ Part {
     readonly property bool current: Time.today.getFullYear() === year && Time.today.getMonth() === month
     signal turned
 
-    icon: "calendar_month"
-
     function turn(step: int): void {
         const next = new Date(year, month + step, 1);
         year = next.getFullYear();
         month = next.getMonth();
         turned();
-        waves?.spawn(step > 0 ? width : 0, 160, 0.6, null);
         waves?.tear(0.5);
     }
 
@@ -91,7 +90,7 @@ Part {
             width: 36
             horizontalAlignment: Text.AlignHCenter
             text: Time.locale.standaloneDayName(day, Locale.ShortFormat)[0]
-            color: day === 0 || day === 6 ? Theme.accent : Theme.textDim
+            color: day === 0 || day === 6 ? Theme.accent : Theme.dull
         }
     }
 
@@ -124,15 +123,7 @@ Part {
 
                 target: born ? 1 : 0
                 stiffness: 260
-                damping: 14
-            }
-
-            Spring {
-                id: over
-
-                target: cell.near ? 1 : 0
-                stiffness: 320
-                damping: 14
+                damping: 32
             }
 
             // One after another.
@@ -162,6 +153,7 @@ Part {
                 anchors.centerIn: parent
                 width: Math.round(18 * pop.value) * 2
                 height: Math.round(15 * pop.value) * 2
+                radius: Theme.radius
                 color: Theme.accent
                 visible: cell.today
             }
@@ -169,23 +161,15 @@ Part {
             Tone {
                 anchors.fill: parent
                 fill: Theme.textDim
-                level: Math.max(0, over.value) * 0.5
-                visible: !cell.today && level > 0.02
+                level: 0.5
+                visible: !cell.today && cell.near
             }
 
             Label {
                 anchors.centerIn: parent
-                visible: cell.past && !cell.near && pop.value > 0.5
-                text: "//"
-                color: Theme.low
-            }
-
-            Label {
-                x: Math.round((parent.width - width) / 4) * 2
-                y: 5 - Math.round(over.value * 2) * 2
-                visible: (!cell.past || cell.near) && pop.value > 0.5
+                visible: pop.value > 0.5
                 text: cell.day
-                color: cell.today ? Theme.surface : cell.late && !cell.near ? Theme.textDim : Theme.text
+                color: cell.today ? Theme.surface : cell.past && !cell.near ? Theme.edge : cell.late && !cell.near ? Theme.dull : Theme.text
             }
         }
     }

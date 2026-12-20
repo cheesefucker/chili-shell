@@ -14,10 +14,10 @@ ListPart {
     readonly property var system: Llama.system
 
     function tokens(count: real): string {
-        return count >= 1000 ? `${(count / 1000).toFixed(1)}k` : `${Math.round(count || 0)}`;
+        return count >= 1000 ? `${(count / 1000).toFixed(count >= 10000 ? 0 : 1)}k` : `${Math.round(count || 0)}`;
     }
 
-    icon: "neurology"
+    title: "Models"
     checked: Llama.running
     empty: "No models"
     onToggled: Llama.toggleService()
@@ -53,7 +53,6 @@ ListPart {
 
             Meter {
                 width: parent.width
-                height: 16
                 part: root.gpu?.vramTotal ? root.gpu.llamaVram / root.gpu.vramTotal : 0
                 extra: root.gpu?.vramTotal ? root.gpu.otherVram / root.gpu.vramTotal : 0
             }
@@ -165,7 +164,7 @@ ListPart {
         Label {
             height: parent.height
             text: pair.title
-            color: Theme.textDim
+            color: Theme.dull
         }
 
         Label {

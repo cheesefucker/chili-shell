@@ -11,7 +11,7 @@ ListPart {
     property string asking: ""
     property string failed: ""
 
-    icon: "wifi"
+    title: "Wi-Fi"
     checked: Networking.wifiEnabled
     empty: "No networks nearby"
     onToggled: Networking.wifiEnabled = !Networking.wifiEnabled

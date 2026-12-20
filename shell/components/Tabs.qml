@@ -27,10 +27,10 @@ Item {
     onFromChanged: {
         const right = from > last;
         last = from;
-        head.stiffness = right ? 190 : 420;
-        head.damping = right ? 20 : 30;
-        tail.stiffness = right ? 420 : 190;
-        tail.damping = right ? 30 : 20;
+        head.stiffness = right ? 400 : 700;
+        head.damping = right ? 40 : 52;
+        tail.stiffness = right ? 700 : 400;
+        tail.damping = right ? 52 : 40;
     }
 
     Spring {
@@ -51,7 +51,8 @@ Item {
         x: Math.round(Math.min(head.value, tail.value - 10) / 2) * 2
         width: Math.round(Math.max(10, tail.value - head.value) / 2) * 2
         height: root.tall
-        color: Theme.text
+        radius: Theme.radius
+        color: Theme.pick
     }
 
     Row {
@@ -75,9 +76,8 @@ Item {
                     id: label
 
                     anchors.centerIn: parent
-                    anchors.verticalCenterOffset: area.pressed ? 2 : 0
-                    text: tab.modelData[1]
-                    color: tab.active ? Theme.surface : area.containsMouse ? Theme.text : Theme.textDim
+                            text: tab.modelData[1]
+                    color: tab.active || area.containsMouse ? Theme.text : Theme.dull
                 }
 
                 MouseArea {

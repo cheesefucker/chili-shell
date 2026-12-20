@@ -42,27 +42,36 @@ Scope {
             readonly property real upper: root.topInset + (Daemon.tablet ? 16 : height < 820 ? 14 : 34)
             readonly property real lower: height - root.bottomInset - 14
             readonly property real end: width - Daemon.frameThickness - 24
-            readonly property real gap: 16
+            readonly property real gap: 24
             // Low screens get three columns of the dashboard, and leave the model out if that is
             // still not enough.
-            readonly property bool low: lower - upper < 300 + sizes.hardware.height + 120 + 2 * gap && end - 28 > 1060
-            readonly property bool crowded: lower - upper < 236 + 300 + 120 + 2 * gap
+            readonly property bool low: lower - upper < sizes.calendar.height + sizes.hardware.height + gap && end - 28 > 1330
+            readonly property bool crowded: lower - upper < sizes.clock.height + sizes.player.height + sizes.model.height + 2 * gap
             readonly property bool dragging: popups.count > 0 && popups.held
             readonly property bool hovered: popups.touched
             property int stack: 1
+            // What belongs together.
+            readonly property var wires: {
+                const open = name => Panels.parts.includes(name);
+                // The dashboard is one piece until it is taken apart.
+                const atHome = name => Panels.groups.dashboard.includes(name) && !Panels.places[name];
+                const column = Panels.groups.control.filter(open);
+                const links = [["clock", "calendar"], ["clock", "player"], ["calendar", "hardware"], ["hardware", "model"], ["player", "sound"], ["model", "models"], ...Panels.lists.filter(name => name !== "models").map(name => ["modes", name])];
+                return [...column.slice(1).map((name, i) => [column[i], name]), ...links.filter(link => link.every(open) && !link.every(atHome))];
+            }
 
             readonly property var sizes: {
                 const right = Math.min(380, end - 24);
                 return {
-                    sound: Qt.size(right, 168),
-                    light: Qt.size(right, 210),
-                    modes: Qt.size(right, 30 + Math.ceil(Panels.modes.length / 4) * 92),
-                    news: Qt.size(right, 64),
-                    clock: Qt.size(424, 236),
-                    calendar: Qt.size(300, 300),
-                    player: Qt.size(424, 300),
-                    hardware: Qt.size(300, 40 + Math.ceil(Math.max(2, Monitor.rows) / 2) * 112),
-                    model: Qt.size(740, 120),
+                    sound: Qt.size(right, 64),
+                    light: Qt.size(right, 64),
+                    modes: Qt.size(right, 36 + Math.ceil(Panels.modes.length / 4) * 60),
+                    news: Qt.size(right, 28),
+                    clock: Qt.size(530, 252),
+                    calendar: Qt.size(375, 350),
+                    player: Qt.size(530, 372),
+                    hardware: Qt.size(375, 48 + Math.ceil(Monitor.rows / 2) * 113),
+                    model: Qt.size(929, 122),
                     wifi: Qt.size(right, Math.min(480, lower - upper)),
                     bluetooth: Qt.size(right, Math.min(480, lower - upper)),
                     models: Qt.size(right, Math.min(720, lower - upper)),
@@ -87,13 +96,13 @@ Scope {
                 }
                 for (const name of Panels.lists)
                     result[name] = Qt.point(Math.max(24, result.modes.x - sizes.sound.width - gap), Math.max(upper, Math.min(result.modes.y, lower - sizes[name].height)));
-                const wide = low ? 1056 : 740;
+                const wide = low ? 1328 : 929;
                 const x = Panels.central || start + wide > end ? Math.max(14, (width - wide) / 2) : start;
                 result.clock = Qt.point(x, upper);
-                result.player = Qt.point(x, upper + 236 + gap);
-                result.calendar = Qt.point(x + 440, upper);
-                result.hardware = low ? Qt.point(x + 756, upper) : Qt.point(x + 440, upper + 300 + gap);
-                result.model = Qt.point(x, Math.min(lower - 120, Math.max(result.player.y + 300, low ? 0 : result.hardware.y + sizes.hardware.height) + gap));
+                result.player = Qt.point(x, upper + sizes.clock.height + gap);
+                result.calendar = Qt.point(x + 554, upper);
+                result.hardware = low ? Qt.point(x + 953, upper) : Qt.point(x + 554, upper + sizes.calendar.height + gap);
+                result.model = Qt.point(x, Math.min(lower - sizes.model.height, Math.max(result.player.y + sizes.player.height, low ? 0 : result.hardware.y + sizes.hardware.height) + gap));
                 return result;
             }
             screen: root.screen
@@ -134,27 +143,81 @@ Scope {
                 focus: true
                 Keys.onEscapePressed: Panels.close()
 
+                // The canvas, while something is dragged over it.
+                ShaderEffect {
+                    readonly property size size: Qt.size(width, height)
+                    readonly property color back: Theme.surface
+                    readonly property color ink: Theme.textDim
+
+                    anchors.fill: parent
+                    visible: opacity > 0
+                    opacity: window.dragging ? 1 : 0
+                    fragmentShader: Qt.resolvedUrl("../shaders/grid.frag.qsb")
+
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: 120
+                        }
+                    }
+                }
+
+                // The edges of what is held go on over the whole screen.
+                Repeater {
+                    model: window.dragging ? 4 : 0
+
+                    Rectangle {
+                        required property int index
+                        readonly property Item target: popups.carried
+                        readonly property bool upright: index < 2
+
+                        x: upright ? (target?.x ?? 0) + (index === 1 ? target?.width ?? 0 : 0) : 0
+                        y: upright ? 0 : (target?.y ?? 0) + (index === 3 ? target?.height ?? 0 : 0)
+                        width: upright ? 1 : parent.width
+                        height: upright ? parent.height : 1
+                        color: target ? Theme.wire(target.name) : "transparent"
+                        opacity: 0.5
+                    }
+                }
+
+                Repeater {
+                    model: window.wires
+
+                    Wire {
+                        required property var modelData
+
+                        z: 100000
+                        from: popups.find(modelData[0])
+                        to: popups.find(modelData[1])
+                    }
+                }
+
                 Repeater {
                     id: popups
 
                     property var regions: []
                     property bool held: false
+                    property Item carried: null
                     property bool touched: false
+
+                    function find(name: string): Item {
+                        return count > 0 ? itemAt(Panels.names.indexOf(name)) : null;
+                    }
 
                     function survey(): void {
                         const all = [];
-                        let drag = false, hover = false;
+                        let drag = null, hover = false;
                         for (let i = 0; i < count; i++) {
                             const item = itemAt(i);
                             if (item === null)
                                 continue;
                             all.push(item.region);
-                            drag = drag || item.dragging;
+                            drag = item.dragging ? item : drag;
                             hover = hover || item.hovered;
                         }
                         if (regions.length !== all.length)
                             regions = all;
-                        held = drag;
+                        carried = drag;
+                        held = drag !== null;
                         touched = hover;
                     }
 
@@ -170,7 +233,7 @@ Scope {
                         name: modelData
                         edge: ["clock", "hardware", "calendar"].includes(modelData) ? "top" : modelData === "player" ? "left" : modelData === "model" ? "bottom" : "right"
                         home: window.homes[modelData] ?? Qt.point(0, 0)
-                        size: wanted > 0 ? Qt.size(window.sizes[modelData].width, Math.round(Math.min(wanted + 30, window.lower - home.y) / 2) * 2) : window.sizes[modelData]
+                        size: wanted > 0 ? Qt.size(window.sizes[modelData].width, Math.round(Math.min(wanted + head + 2, window.lower - home.y) / 2) * 2) : window.sizes[modelData]
                         bounds: Qt.rect(window.start - 16, root.topInset + 10, window.end - window.start + 30, window.lower - root.topInset)
                         area: Qt.size(window.width, window.height)
                         open: root.here && Panels.parts.includes(modelData) && !(modelData === "model" && window.crowded && Panels.parts.includes("player") && !Panels.places.model)

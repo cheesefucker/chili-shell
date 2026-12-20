@@ -23,15 +23,15 @@ Flyer {
     implicitHeight: card.height
     height: implicitHeight
     faulty: !plain
+    held: swipe.active
 
     Surface {
         id: card
 
         width: parent.width
         height: Math.max(64, content.implicitHeight + 22)
-        raised: !root.plain
         visible: !root.plain
-        lit: hover.hovered
+        bright: hover.hovered
     }
 
     Item {
@@ -53,6 +53,8 @@ Flyer {
         }
 
         DragHandler {
+            id: swipe
+
             target: null
             yAxis.enabled: false
             onActiveTranslationChanged: {
@@ -74,8 +76,8 @@ Flyer {
 
         Rectangle {
             width: parent.width
-            height: 2
-            color: Theme.textDim
+            height: 1
+            color: Theme.edge
             visible: root.divided
         }
 
@@ -87,7 +89,8 @@ Flyer {
 
             Rectangle {
                 anchors.fill: parent
-                color: root.urgent ? Theme.error : Theme.low
+                radius: Theme.radius
+                color: root.urgent ? Theme.error : Theme.field
             }
 
             Image {
@@ -101,11 +104,6 @@ Flyer {
                 visible: status === Image.Ready
             }
 
-            Cover {
-                anchors.fill: parent
-                picture: picture
-                visible: picture.visible
-            }
 
             Icon {
                 anchors.centerIn: parent
@@ -170,7 +168,6 @@ Flyer {
                 // Pictures inside the text could be loaded from the network.
                 text: (root.notification?.body ?? "").replace(/<img[^>]*>/gi, "")
                 textFormat: Text.StyledText
-                prose: true
                 linkColor: Theme.accent
                 wrapMode: Text.Wrap
                 maximumLineCount: root.expanded ? 12 : 3

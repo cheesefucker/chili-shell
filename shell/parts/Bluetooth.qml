@@ -7,7 +7,7 @@ ListPart {
 
     readonly property var adapter: Bluetooth.defaultAdapter
 
-    icon: "bluetooth"
+    title: "Bluetooth"
     checked: adapter?.enabled ?? false
     empty: "No devices nearby"
     onToggled: adapter.enabled = !adapter.enabled

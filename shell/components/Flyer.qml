@@ -10,6 +10,8 @@ Item {
     default property alias content: body.data
     property real bodyWidth: width
     property real pushed: 0
+    // The finger is still on it.
+    property bool held: false
     property bool leaving: false
     property int delay: 0
     property alias faulty: body.faulty
@@ -33,8 +35,8 @@ Item {
         property bool born: false
 
         target: born && !root.leaving ? 1 : 0
-        stiffness: root.leaving ? 260 : 150
-        damping: root.leaving ? 30 : 15
+        stiffness: 420
+        damping: 40
         precision: 0.002
         onRunningChanged: {
             if (!running && root.leaving)
@@ -46,6 +48,7 @@ Item {
         id: side
 
         target: root.pushed
+        held: root.held
         stiffness: 520
         damping: 34
         precision: 0.1
@@ -58,6 +61,7 @@ Item {
         width: root.bodyWidth
         height: parent.height
         place: Qt.point(x, 0)
+        held: root.held
         moving: out.running || side.running
         warm: root.leaving ? 1 : Math.max(0, Math.min(1, out.value * 1.3 - 0.15))
         opacity: Math.max(0, 1 - Math.abs(side.value) / (root.bodyWidth * 1.2))

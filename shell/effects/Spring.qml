@@ -1,6 +1,7 @@
 import QtQuick
 
 // A value on a spring. It follows the target, and keeps its speed when the target moves.
+// While it is held there is no spring: the value is the target, and only its speed is measured.
 FrameAnimation {
     id: root
 
@@ -11,7 +12,9 @@ FrameAnimation {
     property real damping: 17
     // The value is at the target when nobody could see the difference.
     property real precision: 0.004
+    property bool held: false
     property bool ready: false
+    property real before: 0
 
     function kick(impulse: real): void {
         velocity += impulse;
@@ -25,18 +28,50 @@ FrameAnimation {
             start();
     }
 
+    function follow(): void {
+        if (!isNaN(target))
+            value = target;
+        start();
+    }
+
     Component.onCompleted: {
         value = isNaN(target) ? 0 : target;
+        before = value;
         velocity = 0;
         stop();
         ready = true;
     }
     onTargetChanged: {
         // A share of something that has no size yet.
-        if (ready && !isNaN(target))
+        if (!ready || isNaN(target))
+            return;
+        if (held)
+            follow();
+        else
             start();
     }
+    onHeldChanged: {
+        if (!ready)
+            return;
+        if (held) {
+            velocity = 0;
+            follow();
+            before = value;
+        } else {
+            start();
+        }
+    }
     onTriggered: {
+        if (held) {
+            // Smoothed, because the pointer does not move evenly.
+            velocity += ((value - before) / Math.max(0.001, frameTime) - velocity) * 0.4;
+            before = value;
+            if (Math.abs(velocity) < precision * 10) {
+                velocity = 0;
+                stop();
+            }
+            return;
+        }
         const step = Math.min(0.034, frameTime) / 4;
         let v = value, s = velocity;
         for (let i = 0; i < 4; i++) {

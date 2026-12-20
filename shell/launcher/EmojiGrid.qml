@@ -17,13 +17,17 @@ GridView {
     highlightFollowsCurrentItem: false
 
     highlight: Rectangle {
+        function land(): void {
+            across.jump(across.target);
+            down.jump(down.target);
+        }
+
         x: Math.round(across.value / 2) * 2
         y: Math.round(down.value / 2) * 2
         width: root.cellWidth
         height: root.cellHeight
-        color: Theme.low
-        border.width: 2
-        border.color: Theme.accent
+        radius: Theme.radius
+        color: Theme.pick
 
         Spring {
             id: across
@@ -57,12 +61,12 @@ GridView {
             anchors.centerIn: parent
             text: tile.modelData.title
             font.pixelSize: root.cell * 0.5
-            scale: size.value
+            scale: size.value * (tile.index === root.currentIndex ? 1.2 : 1)
 
             Spring {
                 id: size
 
-                target: area.pressed ? 0.8 : tile.index === root.currentIndex ? 1.2 : 1
+                target: area.pressed ? 0.7 : 1
                 stiffness: 380
                 damping: 13
             }
@@ -73,7 +77,12 @@ GridView {
 
             anchors.fill: parent
             hoverEnabled: true
-            onPositionChanged: root.currentIndex = tile.index
+            onPositionChanged: {
+                if (root.currentIndex === tile.index)
+                    return;
+                root.currentIndex = tile.index;
+                root.highlightItem?.land();
+            }
             onClicked: root.opened(tile.modelData)
         }
     }

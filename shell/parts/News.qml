@@ -9,38 +9,27 @@ import qs.services
 Part {
     id: root
 
-    icon: Notifications.silent ? "notifications_off" : "notifications"
-    room: Notifications.count > 0 ? 40 : 0
-    wanted: Math.max(34, list.contentHeight + 4)
+    title: Notifications.count === 0 ? "No notifications" : Notifications.silent ? "Notifications, silent" : "Notifications"
+    wanted: list.contentHeight + 6
 
     IconButton {
         x: parent.width - width - 32
-        y: -27
-        size: 26
-        width: 34
+        y: -25
+        size: 24
+        width: 28
+        ink: hovered ? Theme.text : Theme.surface
         visible: Notifications.count > 0
         icon: "delete"
         onClicked: {
-            root.waves?.tear(1);
             Notifications.dismissAll();
         }
-    }
-
-    // Nothing but a quiet line.
-    Meter {
-        x: 14
-        y: 9
-        width: parent.width - 30
-        height: 14
-        visible: Notifications.count === 0
-        dim: Theme.low
     }
 
     ListView {
         id: list
 
-        x: 2
-        width: parent.width - 4
+        x: 4
+        width: parent.width - 6
         height: parent.height - 2
         clip: true
         boundsBehavior: Flickable.DragOverBounds

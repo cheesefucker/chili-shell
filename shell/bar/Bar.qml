@@ -17,7 +17,7 @@ Item {
 
     // What the pointer is on.
     property Item pointed: null
-    readonly property alias at: at.value
+    property real at: 0
 
     // The icons of the tray get smaller when there is little room.
     readonly property real unit: Math.max(0.6, Math.min(1, (height - 28 - logo.height - 12 - spaces.room - clock.height - 16 - 3 * 32) / Math.max(1, 32 * SystemTray.items.values.length)))
@@ -29,21 +29,13 @@ Item {
             unfolded = false;
     }
 
-    Spring {
-        id: at
-
-        target: hover.hovered ? hover.point.position.y : value
-        stiffness: 320
-        damping: 26
-        precision: 0.05
-    }
-
     HoverHandler {
         id: hover
 
-        onHoveredChanged: {
+        // Stays at the last place when the pointer leaves.
+        onPointChanged: {
             if (hovered)
-                at.jump(point.position.y);
+                root.at = point.position.y;
         }
     }
 
@@ -161,18 +153,23 @@ Item {
             anchors.horizontalCenterOffset: clock.lean
             width: 44
             height: parent.height
-            color: Theme.low
+            radius: Theme.radius
+            color: Theme.hover
             visible: clock.open
         }
 
         Label {
-            x: 18 + clock.lean
+            x: clock.lean
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
             y: 6
             text: Time.hours
         }
 
         Label {
-            x: 18 + clock.lean
+            x: clock.lean
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
             y: 26
             text: Time.minutes
             color: Theme.accent

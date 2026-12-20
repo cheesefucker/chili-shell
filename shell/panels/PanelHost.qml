@@ -67,8 +67,9 @@ Scope {
                 property bool born: false
 
                 target: !born ? 0 : root.pulling ? Panels.pull : root.open ? 1 : 0
-                stiffness: root.pulling ? 600 : root.open ? 190 : 300
-                damping: root.pulling ? 40 : root.open ? 18 : 34
+                held: born && root.pulling
+                stiffness: root.open ? 420 : 500
+                damping: root.open ? 40 : 45
                 precision: 0.002
                 Component.onCompleted: born = true
                 onRunningChanged: {
@@ -176,6 +177,7 @@ Scope {
 
         visible: holder.active
         warm: root.pulling ? window.clear : Math.max(0, Math.min(1, window.progress * 1.15 - 0.1))
+        held: root.pulling
         moving: spring.running
 
         Loader {

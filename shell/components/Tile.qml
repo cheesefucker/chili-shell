@@ -1,9 +1,8 @@
 import QtQuick
-import qs.effects
 import qs.services
 
-// A switch with a big icon. The light soaks into it from the place that was touched.
-Item {
+// A switch with an icon.
+Rectangle {
     id: root
 
     property string icon
@@ -11,49 +10,17 @@ Item {
     property bool active: false
     // Holding it, or the right button, opens its list.
     property bool paged: false
-    // It does something once and has no state.
-    property bool momentary: false
     property bool pulsing: false
-    property color tone: Theme.text
-    readonly property color ink: soak.value > 0.5 ? Theme.surface : Theme.text
+    property color tone: Theme.pick
+    readonly property bool large: height > 90
+    readonly property color ink: active || area.containsMouse ? Theme.text : Theme.dull
 
-    signal clicked(real x, real y)
+    signal clicked
     signal opened
     signal entered
 
-    Spring {
-        id: soak
-
-        target: root.active ? 1 : 0
-        stiffness: 120
-        damping: 14
-    }
-
-    Spring {
-        id: press
-
-        target: area.pressed ? 1 : 0
-        stiffness: 500
-        damping: 13
-    }
-
-    Marks {
-        id: light
-        property point from: Qt.point(width / 2, height / 2)
-        readonly property real level: Math.max(0, Math.min(1, soak.value)) * (pulse.low ? 0.8 : 1)
-
-        anchors.fill: parent
-        shader: "soak"
-        fill: root.tone
-        visible: level > 0
-    }
-
-    Tone {
-        anchors.fill: parent
-        fill: Theme.textDim
-        level: 0.3
-        visible: area.containsMouse && soak.value < 0.3
-    }
+    radius: Theme.radius
+    color: active && !pulse.low ? (area.containsMouse ? Qt.lighter(tone, 1.15) : tone) : area.containsMouse ? Theme.hover : Theme.field
 
     Timer {
         id: pulse
@@ -67,51 +34,35 @@ Item {
         onRunningChanged: low = false
     }
 
-    // The picture shakes while it changes.
-    Repeater {
-        model: [Theme.accent, Theme.textDim]
+    Column {
+        anchors.centerIn: parent
+        spacing: root.large ? 8 : 2
 
         Icon {
-            required property color modelData
-            required property int index
-
-            x: picture.x + (index === 0 ? 1 : -1) * Math.round(soak.velocity) * 2
-            y: picture.y
-            visible: Math.abs(soak.velocity) > 0.6
+            anchors.horizontalCenter: parent.horizontalCenter
             text: root.icon
-            zoom: 2
-            color: modelData
+            zoom: root.large ? 2 : 1
+            color: root.ink
+        }
+
+        Label {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: root.title
+            color: root.ink
         }
     }
 
+    // Tells that there is more.
     Icon {
-        id: picture
-
-        x: Math.round((parent.width - width) / 4) * 2 + Math.round(press.value * 2) * 2
-        y: Math.round((parent.height - 72) / 4) * 2 + Math.round(press.value * 2) * 2
-        text: root.icon
-        zoom: 2
-        color: root.ink
-    }
-
-    Label {
-        x: Math.round((parent.width - width) / 4) * 2
-        y: parent.height - Math.round((parent.height - 72) / 4) * 2 - height
-        text: root.title
-        color: root.ink
-    }
-
-    // A corner tells that there is more.
-    Rectangle {
         visible: root.paged
         anchors {
             right: parent.right
             top: parent.top
-            margins: 6
+            margins: 2
         }
-        width: 6
-        height: 6
-        color: root.ink
+        text: "chevron_right"
+        font.pixelSize: 14
+        color: Theme.dull
     }
 
     MouseArea {
@@ -122,20 +73,20 @@ Item {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onEntered: root.entered()
         onClicked: event => {
-            if (event.button === Qt.RightButton) {
-                if (root.paged)
-                    root.opened();
-                return;
-            }
-            light.from = Qt.point(event.x, event.y);
-            press.kick(12);
-            if (root.momentary)
-                soak.kick(10);
-            root.clicked(event.x, event.y);
+            if (event.button === Qt.LeftButton)
+                root.clicked();
+            else if (root.paged)
+                root.opened();
         }
         onPressAndHold: {
             if (root.paged)
                 root.opened();
         }
+    }
+
+    Brackets {
+        model: area.containsMouse ? 8 : 0
+        out: 1
+        length: 8
     }
 }

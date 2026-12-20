@@ -26,9 +26,20 @@ Item {
     height: (info?.size?.[1] ?? 0) * zoom
     z: drag.active || across.running ? 1 : 0
     visible: known
-    scale: size.value
-    // Hangs from the pointer.
-    rotation: Math.max(-12, Math.min(12, across.velocity * 0.008))
+    // Both keep the point that is held under the pointer.
+    transform: [
+        Scale {
+            origin.x: drag.grip.x
+            origin.y: drag.grip.y
+            xScale: size.value * (hover.hovered && !drag.active ? 1.02 : 1)
+            yScale: xScale
+        },
+        Rotation {
+            origin.x: drag.grip.x
+            origin.y: drag.grip.y
+            angle: Math.max(-12, Math.min(12, across.velocity * 0.008))
+        }
+    ]
 
     onKnownChanged: {
         across.jump(homeX);
@@ -38,16 +49,18 @@ Item {
     Spring {
         id: across
 
-        target: drag.active ? drag.at.x : root.homeX
-        stiffness: drag.active ? 600 : 170
-        damping: drag.active ? 36 : 17
+        target: drag.carried ? drag.at.x : root.homeX
+        held: drag.carried
+        stiffness: 170
+        damping: 17
         precision: 0.05
     }
 
     Spring {
         id: down
 
-        target: drag.active ? drag.at.y : root.homeY
+        target: drag.carried ? drag.at.y : root.homeY
+        held: drag.carried
         stiffness: across.stiffness
         damping: across.damping
         precision: 0.05
@@ -56,7 +69,7 @@ Item {
     Spring {
         id: size
 
-        target: drag.active ? 0.7 : hover.hovered ? 1.02 : 1
+        target: drag.active ? 0.7 : 1
         stiffness: 280
         damping: 16
     }
@@ -123,6 +136,10 @@ Item {
 
         property point grab
         property point at
+        // The place in the window that is held.
+        property point grip: Qt.point(root.width / 2, root.height / 2)
+        // Set after the place is known.
+        property bool carried: false
         // The speed is gone by the time of the release.
         property vector2d speed
         property real movedAt: 0
@@ -132,9 +149,12 @@ Item {
             if (active) {
                 grab = Qt.point(root.x, root.y);
                 at = grab;
+                grip = centroid.pressPosition;
+                carried = true;
                 speed = Qt.vector2d(0, 0);
                 return;
             }
+            carried = false;
             const workspace = root.overview.hovered;
             const flicked = Date.now() - movedAt < 80 && speed.y < -900 && Math.abs(speed.x) < -speed.y;
             root.overview.hovered = 0;
@@ -149,8 +169,10 @@ Item {
             speed = centroid.velocity;
             movedAt = Date.now();
             at = Qt.point(grab.x + activeTranslation.x, grab.y + activeTranslation.y);
-            const middle = root.card.mapToItem(root.overview, at.x + root.width / 2, at.y + root.height / 2);
-            root.overview.hovered = root.overview.workspaceAt(middle.x, middle.y);
+            const hand = root.card.mapToItem(root.overview, at.x + grip.x, at.y + grip.y);
+            const under = root.overview.workspaceAt(hand.x, hand.y);
+            // Its own card would grow, and the window with it.
+            root.overview.hovered = under === root.card.workspace ? 0 : under;
         }
     }
 

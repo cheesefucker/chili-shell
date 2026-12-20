@@ -25,13 +25,6 @@ Item {
         visible: root.image !== ""
     }
 
-    Cover {
-        anchors.fill: parent
-        dot_: 1
-        tone: 0.2
-        picture: picture
-        visible: root.image !== ""
-    }
 
     Icon {
         anchors.centerIn: parent

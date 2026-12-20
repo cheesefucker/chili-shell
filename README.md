@@ -1,6 +1,6 @@
 # chili-shell
 
-A Hyprland shell that rearranges itself when a convertible laptop becomes a tablet. Everything is a small popup on springs that can be dragged around, drawn in big pixels like on an old monitor. Not tried on a convertible yet: see [docs/PLAN.md](docs/PLAN.md).
+A Hyprland shell that rearranges itself when a convertible laptop becomes a tablet. Everything is a small node that can be dragged around, and wires show what belongs together, like in Blender or TouchDesigner. Not tried on a convertible yet: see [docs/PLAN.md](docs/PLAN.md).
 
 ## Install
 
@@ -33,7 +33,7 @@ Optional programs add more: `iio-sensor-proxy` rotates the screen, `wl-clipboard
 
 ### From source
 
-Needs Hyprland, Quickshell 0.3+, Qt 6.9+, and Rust. The fonts are in `shell/fonts`; [fonts/build.py](fonts/build.py) makes them from drawings in text files. `shell/shaders/build.sh` compiles the shaders after a change.
+Needs Hyprland, Quickshell 0.3+, Qt 6.9+, and Rust. The fonts are in `shell/fonts`; [fonts/build.py](fonts/build.py) makes them from JetBrains Mono and Material Symbols. `shell/shaders/build.sh` compiles the shaders after a change.
 
 ```sh
 cargo build --release

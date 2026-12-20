@@ -425,7 +425,6 @@ Item {
             anchors.centerIn: parent
             text: parent.press?.key.label ?? ""
             color: Theme.surface
-            prose: true
             zoom: 2
         }
     }
@@ -480,7 +479,6 @@ Item {
                         anchors.centerIn: parent
                         text: root.shift > 0 ? option.modelData.toUpperCase() : option.modelData
                         color: option.index === popup.index ? Theme.surface : Theme.text
-                        prose: true
                         zoom: 2
                     }
                 }

@@ -122,7 +122,7 @@ Rectangle {
 
                 width: Math.floor((projects.width - (projects.columns - 1) * projects.spacing) / projects.columns / 2) * 2
                 height: 72
-                lit: hold.pressed
+                bright: hold.pressed
 
                 Spring {
                     id: give
@@ -160,7 +160,6 @@ Rectangle {
                     Label {
                         width: parent.width
                         text: card.modelData.detail
-                        prose: true
                         color: Theme.textDim
                         elide: Text.ElideRight
                     }

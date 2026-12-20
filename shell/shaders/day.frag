@@ -5,26 +5,30 @@
 
 layout(std140, binding = 0) uniform buf {
     COMMON
+    float time;
     float now;
     float grown;
-    float touch;
 };
 
 #include "dots.glsl"
 
-// The light of a day as a hill. What has passed is filled.
+// The light of a day as a hill of moving contours. What has passed is bright.
 void main() {
     vec2 p = here(), a = area();
-    float count = floor((a.x + 1.0) / 4.0), i = floor(p.x / 4.0), at = floor(now * a.x);
+    float x = p.x / a.x, light = max(0.0, sin((x * 24.0 - 6.0) / 13.0 * 3.1416));
+    float h = floor((2.0 + light * (a.y - 5.0)) * grown), top = a.y - h, at = floor(now * a.x);
+    bool gone = p.x <= at;
     vec4 result = vec4(0.0);
-    if (i < count && mod(p.x, 4.0) < 3.0) {
-        float light = max(0.0, sin((i / count * 24.0 - 6.0) / 13.0 * 3.1416));
-        float near = i - touch / dot_ / 4.0;
-        float h = (3.0 + light * (a.y - 9.0) + 6.0 * exp(-near * near / 4.0)) * clamp(grown * 1.5 - i * 0.01, 0.0, 1.1);
-        if (p.y >= a.y - floor(h))
-            result = i / count <= now ? vec4(light > 0.0 ? ink.rgb : dim.rgb, 1.0) : dither(p, 0.5) ? vec4(dim.rgb, 1.0) : vec4(0.0);
+    if (p.y >= top) {
+        float deep = (p.y - top) / max(1.0, a.y - 4.0);
+        float wave = sin(deep * 22.0 * (0.6 + light) - time * 1.6 + sin(p.x * 0.07 + time * 0.8) * 1.4);
+        float level = 0.12 + 0.6 * smoothstep(-0.2, 1.0, wave);
+        if (p.y == top || light == 0.0 && mod(p.x, 2.0) < 1.0)
+            result = vec4(gone ? ink.rgb : dim.rgb, 1.0);
+        else if (light > 0.0 && dither(p, level))
+            result = vec4(gone ? mix(dim.rgb, ink.rgb, step(0.45, wave)) : mix(low.rgb, dim.rgb, step(0.3, wave)), 1.0);
     }
-    if (p.x == at || abs(p.x - at) < 2.5 && p.y < 3.0)
+    if (p.x == at || abs(p.x - at) < 2.0 && p.y < 2.0)
         result = vec4(hot.rgb, 1.0);
     fragColor = result * qt_Opacity;
 }

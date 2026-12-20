@@ -83,12 +83,13 @@ Rectangle {
         z: 1
         width: 34
         height: 30
-        color: root.active ? Theme.accent : Theme.text
+        radius: Theme.radius
+        color: root.active ? Theme.pick : Theme.field
 
         Label {
             anchors.centerIn: parent
             text: root.workspace
-            color: Theme.surface
+            color: Theme.text
         }
     }
 }

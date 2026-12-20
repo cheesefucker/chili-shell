@@ -93,7 +93,6 @@ Part {
                 icon: "screenshot_region",
                 title: "Shot",
                 active: false,
-                once: true,
                 run: () => Screenshot.take("region")
             },
             recording: {
@@ -111,7 +110,6 @@ Part {
                 icon: "palette",
                 title: Look.tube.name,
                 active: false,
-                once: true,
                 run: () => Look.next(),
                 page: Panels.exists("wallpapers") ? "wallpapers" : undefined
             },
@@ -135,19 +133,19 @@ Part {
             }
         })
 
-    icon: "tune"
-    room: wallpapers.visible ? 102 : 68
+    title: "Modes"
 
     // In the head, next to the cross.
     Row {
         x: parent.width - width - 32
-        y: -27
+        y: -25
 
         IconButton {
             id: wallpapers
 
-            size: 26
-            width: 34
+            size: 24
+            width: 28
+            ink: hovered ? Theme.text : Theme.surface
             visible: Panels.exists("wallpapers")
             icon: "image"
             active: Panels.partOpen("wallpapers")
@@ -155,15 +153,17 @@ Part {
         }
 
         IconButton {
-            size: 26
-            width: 34
+            size: 24
+            width: 28
+            ink: hovered ? Theme.text : Theme.surface
             icon: "lock"
             onClicked: Session.lock()
         }
 
         IconButton {
-            size: 26
-            width: 34
+            size: 24
+            width: 28
+            ink: hovered ? Theme.text : Theme.surface
             icon: "power_settings_new"
             onClicked: Panels.show("power")
         }
@@ -172,66 +172,32 @@ Part {
     Grid {
         id: grid
 
-        x: 2
-        y: 2
-        width: parent.width - 4
+        x: 8
+        y: 8
+        width: parent.width - 16
         columns: 4
+        spacing: 4
 
         Repeater {
             model: Panels.modes
 
-            Item {
-                id: cell
-
+            Tile {
                 required property string modelData
-                required property int index
                 readonly property var mode: root.list[modelData]
 
-                width: grid.width / 4
-                height: 92
-
-                Tile {
-                    anchors.fill: parent
-                    anchors.rightMargin: cell.index % 4 < 3 ? 2 : 0
-                    anchors.bottomMargin: 2
-                    icon: cell.mode.icon
-                    title: cell.mode.title
-                    active: cell.mode.active
-                    paged: cell.mode.page !== undefined
-                    momentary: cell.mode.once ?? false
-                    pulsing: cell.mode.alarm === true && active
-                    tone: cell.mode.alarm ? Theme.error : Theme.text
-                    onClicked: (x, y) => {
-                        root.waves?.spawn(cell.x + x, cell.y + y + 30, 0.8, active ? Theme.textDim : Theme.accent);
-                        cell.mode.run();
-                    }
-                    onOpened: Panels.part(cell.mode.page)
+                width: Math.floor((grid.width - 12) / 4)
+                height: 56
+                icon: mode.icon
+                title: mode.title
+                active: mode.active
+                paged: mode.page !== undefined
+                pulsing: mode.alarm === true && active
+                tone: mode.alarm ? Theme.error : Theme.pick
+                onClicked: {
+                    root.waves?.tear(0.5);
+                    mode.run();
                 }
-
-                Rectangle {
-                    x: parent.width - 2
-                    width: 2
-                    height: parent.height
-                    color: Theme.textDim
-                    visible: cell.index % 4 < 3
-                }
-
-                Rectangle {
-                    y: parent.height - 2
-                    width: parent.width
-                    height: 2
-                    color: Theme.textDim
-                    visible: cell.index + 4 < Panels.modes.length || Panels.modes.length % 4 > 0
-                }
-
-                Rectangle {
-                    x: parent.width - 4
-                    y: parent.height - 4
-                    width: 6
-                    height: 6
-                    color: Theme.text
-                    visible: cell.index % 4 < 3 && cell.index + 4 < Panels.modes.length
-                }
+                onOpened: Panels.part(mode.page)
             }
         }
     }

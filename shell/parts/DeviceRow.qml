@@ -12,34 +12,19 @@ Item {
     property bool active: false
     property bool busy: false
     property alias extra: extra.data
-    readonly property color ink: active ? Theme.surface : Theme.text
 
     signal clicked
 
     width: ListView.view?.width ?? 0
     implicitHeight: column.implicitHeight
 
-    Spring {
-        id: press
-
-        target: area.pressed ? 1 : area.containsMouse ? 0.5 : 0
-        stiffness: 400
-        damping: 15
-    }
-
     Rectangle {
-        width: parent.width
+        x: 2
+        width: parent.width - 4
         height: 52
-        color: Theme.text
-        visible: root.active
-    }
-
-    Tone {
-        width: parent.width
-        height: 52
-        fill: root.active ? Theme.textDim : Theme.low
-        level: 0.7
-        visible: area.containsMouse
+        radius: Theme.radius
+        color: root.active ? Theme.pick : Theme.hover
+        visible: root.active || area.containsMouse
     }
 
     Column {
@@ -52,14 +37,14 @@ Item {
             height: 52
 
             Icon {
-                x: 14 + Math.round(press.value * 3) * 2
+                x: 14
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.icon
-                color: root.ink
+                color: Theme.text
             }
 
             Column {
-                x: 50 + Math.round(press.value * 3) * 2
+                x: 50
                 width: parent.width - x - 48
                 anchors.verticalCenter: parent.verticalCenter
 
@@ -67,7 +52,7 @@ Item {
                     width: parent.width
                     text: root.title
                     textFormat: Text.PlainText
-                    color: root.ink
+                    color: Theme.text
                     elide: Text.ElideRight
                 }
 
@@ -75,7 +60,7 @@ Item {
                     width: parent.width
                     visible: text !== ""
                     text: root.detail
-                    color: root.active ? Theme.low : Theme.textDim
+                    color: root.active ? Theme.text : Theme.dull
                     elide: Text.ElideRight
                 }
             }
@@ -87,7 +72,7 @@ Item {
                     verticalCenter: parent.verticalCenter
                 }
                 visible: root.busy
-                color: root.active ? Theme.surface : Theme.accent
+                color: Theme.text
             }
 
             MouseArea {
@@ -95,10 +80,7 @@ Item {
 
                 anchors.fill: parent
                 hoverEnabled: true
-                onClicked: {
-                    press.kick(8);
-                    root.clicked();
-                }
+                onClicked: root.clicked()
             }
         }
 

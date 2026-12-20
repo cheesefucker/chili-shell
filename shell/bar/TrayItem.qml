@@ -38,10 +38,4 @@ BarItem {
         implicitSize: 22
         source: root.modelData.icon
     }
-
-    Cover {
-        anchors.fill: picture
-        picture: picture
-        tone: 0.3
-    }
 }

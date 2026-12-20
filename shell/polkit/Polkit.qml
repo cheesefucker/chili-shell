@@ -100,15 +100,15 @@ Scope {
 
                 Surface {
                     anchors.fill: parent
-                    head: 28
-                    tab: 34
-                    lit: true
+                    head: 30
+                    tone: Theme.head("sound")
+                    bright: true
                 }
 
-                Icon {
-                    x: 8
-                    y: 2
-                    text: "shield_lock"
+                Label {
+                    x: 16
+                    height: 30
+                    text: "AUTHENTICATION"
                     color: Theme.surface
                 }
 
@@ -133,7 +133,6 @@ Scope {
                             Layout.fillWidth: true
                             text: window.flow?.message ?? ""
                             textFormat: Text.PlainText
-                            prose: true
                             wrapMode: Text.Wrap
                         }
 
@@ -141,7 +140,6 @@ Scope {
                             Layout.fillWidth: true
                             text: `${window.flow?.selectedIdentity?.displayName ?? ""}\n${window.flow?.actionId ?? ""}`
                             textFormat: Text.PlainText
-                            prose: true
                             color: Theme.textDim
                             wrapMode: Text.WrapAnywhere
                         }

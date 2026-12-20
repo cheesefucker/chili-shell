@@ -84,7 +84,8 @@ Item {
         y: Math.round(Math.min(head.value, tail.value - 18) / 2) * 2
         width: 40 - thin
         height: Math.round(Math.max(18, tail.value - head.value) / 2) * 2
-        color: Theme.text
+        radius: Theme.radius
+        color: Theme.pick
     }
 
     Column {
@@ -126,10 +127,12 @@ Item {
                 }
 
                 Label {
-                    x: 24 + pill.lean
+                    x: pill.lean
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
                     height: root.cell
                     text: pill.workspace
-                    color: pill.current ? Theme.surface : pill.windows.length > 0 ? Theme.text : Theme.textDim
+                    color: pill.current || pill.windows.length > 0 ? Theme.text : Theme.dull
                 }
 
                 Repeater {
@@ -151,11 +154,6 @@ Item {
 
                             anchors.fill: parent
                             source: Apps.windowIcon(entry.modelData)
-                        }
-
-                        Cover {
-                            anchors.fill: parent
-                            picture: image
                         }
                     }
                 }

@@ -39,7 +39,6 @@ Rectangle {
         visible: !root.spec.icon
         text: root.label
         color: press.value > 0.4 ? Theme.surface : root.ink
-        prose: true
         zoom: root.kind === "letter" ? Math.max(1, Math.min(3, Math.floor(Math.min(root.height * 0.5, root.width * 0.7) / 16))) : 1
     }
 

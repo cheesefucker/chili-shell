@@ -113,8 +113,18 @@ Item {
             }
         }
         const goal = best ? best.map((at, i) => at + (i < 2 ? -8 : 8)) : [x - 28, y - 28, x + 28, y + 28];
-        frame.box = frame.box ? frame.box.map((at, i) => at + (goal[i] - at) * 0.45) : goal;
+        frame.box = goal;
         frame.kind = 1;
+    }
+
+    // The frame of the pointer does not wait for the others.
+    function track(): void {
+        const frame = frames[count];
+        const item = boxes.itemAt(count);
+        if (!frame || item === null)
+            return;
+        point(frame);
+        item.put(frame.box, frame.kind, -1);
     }
 
     function step(): void {
@@ -125,8 +135,7 @@ Item {
             if (item === null)
                 return;
             if (i === count) {
-                point(frame);
-                item.put(frame.box, frame.kind, -1);
+                track();
                 return;
             }
             frame.left -= tick;
@@ -161,6 +170,7 @@ Item {
     }
 
     onThingsChanged: Qt.callLater(change)
+    onHandChanged: track()
 
     // Long enough to finish a change when it does not move otherwise.
     Timer {

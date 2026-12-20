@@ -10,7 +10,6 @@ Part {
     property var pictures: []
     property bool ready: false
 
-    icon: "image"
     title: "Wallpapers"
 
     Component.onCompleted: Daemon.send({
@@ -105,8 +104,8 @@ Part {
                 Rectangle {
                     anchors.fill: parent
                     color: "transparent"
-                    border.width: cell.current ? 4 : 2
-                    border.color: cell.current ? Theme.accent : area.containsMouse ? Theme.text : Theme.textDim
+                    border.width: cell.current ? 3 : 1
+                    border.color: cell.current ? Theme.accent : area.containsMouse ? Theme.text : Theme.edge
                 }
 
                 MouseArea {
@@ -114,14 +113,10 @@ Part {
 
                     anchors.fill: parent
                     hoverEnabled: true
-                    onClicked: event => {
-                        const place = mapToItem(root, event.x, event.y);
-                        root.waves?.spawn(place.x, place.y + 28, 0.8, null);
-                        Daemon.send({
-                            cmd: "wallpaper",
-                            path: cell.modelData.id
-                        });
-                    }
+                    onClicked: Daemon.send({
+                        cmd: "wallpaper",
+                        path: cell.modelData.id
+                    })
                 }
             }
         }

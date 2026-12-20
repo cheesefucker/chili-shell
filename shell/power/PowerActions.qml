@@ -51,7 +51,7 @@ Row {
             title: root.looks[modelData][1]
             active: index === root.current || root.armed === modelData
             pulsing: root.armed === modelData
-            tone: root.armed === modelData ? Theme.error : Theme.text
+            tone: root.armed === modelData ? Theme.error : Theme.pick
             onClicked: root.press(modelData)
             onEntered: root.hovered(index)
         }

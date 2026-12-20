@@ -70,8 +70,8 @@ Item {
             id: tall
 
             target: list.wanted
-            stiffness: 320
-            damping: 26
+            stiffness: 500
+            damping: 45
             precision: 0.05
         }
 
@@ -120,7 +120,7 @@ Item {
         anchors.bottom: parent.bottom
         width: parent.width
         height: 88
-        lit: true
+        bright: true
 
         MouseArea {
             anchors.fill: parent
@@ -136,25 +136,6 @@ Item {
                 Panels.tab = name;
                 search.input.forceActiveFocus();
             }
-        }
-
-        Rectangle {
-            x: 2
-            y: 28
-            width: parent.width - 4
-            height: 2
-            color: Theme.textDim
-        }
-
-        Label {
-            anchors {
-                right: parent.right
-                rightMargin: 12
-            }
-            y: 2
-            height: 26
-            text: results.list.length
-            color: Theme.accent
         }
 
         Field {

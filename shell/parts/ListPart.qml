@@ -15,15 +15,12 @@ Part {
     property alias card: holder.data
     signal toggled
 
-    room: 62
-
     Toggle {
-        x: parent.width - width - 38
-        y: -24
+        x: parent.width - width - 36
+        y: -21
         checked: root.checked
         onClicked: {
-            root.waves?.spawn(x + width / 2, 14, 0.8, null);
-            root.waves?.tear(0.4);
+            root.waves?.tear(0.6);
             root.toggled();
         }
     }
@@ -43,7 +40,7 @@ Part {
         anchors {
             fill: parent
             topMargin: holder.height > 0 ? holder.y + holder.height + 12 : 2
-            leftMargin: 2
+            leftMargin: 4
             rightMargin: 2
             bottomMargin: 2
         }

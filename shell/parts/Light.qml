@@ -6,13 +6,14 @@ import qs.services
 Part {
     id: root
 
+    title: "Light"
+
     // What was asked for, until the screen gets there.
     property real asked: -1
     readonly property real brightness: Daemon.brightness / 100
 
-    icon: "light_mode"
     onBrightnessChanged: {
-        if (!grip.pressed)
+        if (!slider.pressed)
             asked = -1;
     }
 
@@ -36,39 +37,21 @@ Part {
         id: mark
 
         target: root.asked >= 0 ? root.asked : root.brightness
-        stiffness: 170
-        damping: 15
+        held: slider.pressed
+        stiffness: 400
+        damping: 40
         precision: 0.0005
     }
 
-    Label {
-        x: parent.width - 12 - width
-        y: 10
-        text: Math.round(Math.max(0, Math.min(1, mark.value)) * 100)
-        zoom: 2
-    }
+    Slider {
+        id: slider
 
-    Marks {
-        id: field
-
-        readonly property real level: Math.max(0, mark.value)
-        readonly property real grab: grip.strength
-
-        x: 14
-        y: 10
-        width: parent.width - 28
-        height: parent.height - 18
-        shader: "sun"
-        z: -1
-    }
-
-    Grip {
-        id: grip
-
-        anchors.fill: field
-        anchors.leftMargin: -14
-        anchors.rightMargin: -14
-        margin: 14
+        x: 8
+        y: 8
+        width: parent.width - 16
+        title: "Brightness"
+        text: `${Math.round(Math.max(0, Math.min(1, mark.value)) * 100)}%`
+        level: mark.value
         onMoved: part => root.set(part)
         onTurned: step => root.set(mark.target + step * 0.04)
     }

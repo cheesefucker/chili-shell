@@ -1,5 +1,4 @@
 import QtQuick
-import qs.effects
 import qs.services
 
 // An icon that can be pressed, without a key around it.
@@ -11,30 +10,23 @@ Item {
     property bool active: false
     property color ink: active ? Theme.accent : Theme.text
     property real size: 30
+    readonly property alias hovered: area.containsMouse
 
     signal clicked
 
     implicitWidth: size
     implicitHeight: size
-    opacity: enabled ? 1 : 0.4
-
-    Spring {
-        id: press
-
-        target: area.pressed ? 1 : 0
-        stiffness: 500
-        damping: 14
-    }
+    opacity: enabled ? 1 : 0.35
 
     Rectangle {
         anchors.fill: parent
-        color: Theme.low
-        visible: area.containsMouse
+        radius: Theme.radius
+        color: area.pressed ? Theme.pick : Theme.hover
+        visible: area.containsMouse || area.pressed
     }
 
     Icon {
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: Math.round(press.value * 2) * 2
         text: root.icon
         zoom: root.zoom
         color: root.ink
@@ -45,9 +37,6 @@ Item {
 
         anchors.fill: parent
         hoverEnabled: true
-        onClicked: {
-            press.kick(12);
-            root.clicked();
-        }
+        onClicked: root.clicked()
     }
 }

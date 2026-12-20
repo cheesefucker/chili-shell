@@ -18,19 +18,20 @@ Row {
         anchors.verticalCenter: parent.verticalCenter
         width: 38
         height: 38
-        color: root.urgent ? Theme.error : Theme.text
+        radius: Theme.radius
+        color: root.urgent ? Theme.error : Theme.pick
 
         Icon {
             anchors.centerIn: parent
             visible: !root.toast?.badge
             text: root.toast?.icon ?? ""
-            color: Theme.surface
+            color: Theme.text
         }
 
         Label {
             anchors.centerIn: parent
             text: root.toast?.badge ?? ""
-            color: Theme.surface
+            color: Theme.text
         }
     }
 

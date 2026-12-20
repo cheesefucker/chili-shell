@@ -2,7 +2,7 @@ import QtQuick
 import qs.effects
 import qs.services
 
-// Text field with a block for a cursor. A password is shown as bars.
+// Text field. A password is shown as a bar.
 Item {
     id: root
 
@@ -30,21 +30,14 @@ Item {
         color: root.tone
     }
 
-    Marks {
-        // What is left of the line.
-        readonly property real skipped: root.secret ? 0 : Math.ceil((input.text === "" ? hint.implicitWidth : input.contentWidth) / 8 + 3) * 8
-        readonly property real level: root.secret && width > 0 ? Math.min(1, input.length * 8 / width) : 0
-        readonly property real second: 0
-        readonly property color other: fill
-
-        x: input.x + skipped
+    Rectangle {
+        x: input.x
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.max(0, Math.floor((input.width - skipped) / 8) * 8 - 2)
-        height: root.secret ? 16 : 4
-        shader: "meter"
-        fill: root.failed ? Theme.error : Theme.text
-        dim: Theme.low
-        visible: width > 0
+        width: Math.min(input.width, input.length * 8)
+        height: 10
+        radius: Theme.radius
+        color: root.failed ? Theme.error : Theme.pick
+        visible: root.secret
     }
 
     TextInput {
@@ -60,16 +53,13 @@ Item {
         selectionColor: root.secret ? "transparent" : Theme.textDim
         selectedTextColor: root.secret ? "transparent" : Theme.surface
         font.family: Theme.font
-        font.pixelSize: 8 * Theme.dot * root.zoom
-        font.hintingPreference: Font.PreferNoHinting
-        renderType: TextInput.NativeRendering
+        font.pixelSize: Theme.letters * root.zoom
         verticalAlignment: TextInput.AlignVCenter
         echoMode: root.secret ? TextInput.Password : TextInput.Normal
         inputMethodHints: root.secret ? Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : Qt.ImhNoPredictiveText
         onAccepted: root.accepted()
         onTextChanged: {
             caret.lit = true;
-            jump.kick(40);
             root.typed();
         }
 
@@ -81,20 +71,12 @@ Item {
 
         property bool lit: true
 
-        x: input.x + Math.round((Math.min(input.width - width, input.cursorRectangle.x) + jump.value) / 2) * 2
+        x: input.x + Math.round(Math.min(input.width - width, input.cursorRectangle.x))
         anchors.verticalCenter: parent.verticalCenter
-        width: 10 * root.zoom
+        width: 2
         height: 16 * root.zoom
         color: root.tone
         visible: input.activeFocus && !root.secret && lit
-
-        Spring {
-            id: jump
-
-            stiffness: 420
-            damping: 14
-            precision: 0.5
-        }
 
         Timer {
             interval: 560
@@ -108,12 +90,12 @@ Item {
         id: hint
 
         anchors.left: input.left
-        anchors.leftMargin: 16 * root.zoom
+        anchors.leftMargin: 6
         height: parent.height
-        width: Math.min(implicitWidth, input.width - 16 * root.zoom)
+        width: Math.min(implicitWidth, input.width - 6)
         visible: input.text === ""
         zoom: root.zoom
-        color: Theme.textDim
+        color: Theme.dull
         elide: Text.ElideRight
     }
 }

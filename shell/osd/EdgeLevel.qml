@@ -22,6 +22,8 @@ Scope {
     property bool hovered: false
     property bool flashed: false
     property bool dragged: false
+    // Where it was dragged to, until the sound gets there.
+    property real asked: -1
     property string kind: "volume"
     // The first values are not a change.
     property bool ready: false
@@ -53,7 +55,11 @@ Scope {
         if (open)
             loaded = true;
     }
-    onVolumeChanged: flash("volume")
+    onVolumeChanged: {
+        if (!dragged)
+            asked = -1;
+        flash("volume");
+    }
 
     Connections {
         target: Daemon
@@ -107,7 +113,8 @@ Scope {
             readonly property real at: upper + length * (1 - mark.value)
 
             function slide(y: real): void {
-                SystemStatus.setVolume(1 - (y - upper) / length);
+                root.asked = Math.max(0, Math.min(1, 1 - (y - upper) / length));
+                SystemStatus.setVolume(root.asked);
             }
 
             screen: root.screen
@@ -133,10 +140,10 @@ Scope {
                 property bool born: false
 
                 target: born && root.open ? 1 : 0
-                stiffness: 190
-                damping: 17
+                stiffness: 420
+                damping: 40
                 Component.onCompleted: born = true
-                onValueChanged: root.reach = 76 * Math.max(0, value)
+                onValueChanged: root.reach = 42 * Math.max(0, value)
                 onRunningChanged: {
                     if (!running && born && !root.open)
                         root.loaded = false;
@@ -146,7 +153,8 @@ Scope {
             Spring {
                 id: mark
 
-                target: Math.max(0, Math.min(1, window.bright ? Daemon.brightness / 100 : root.volume))
+                target: Math.max(0, Math.min(1, window.bright ? Daemon.brightness / 100 : root.asked >= 0 ? root.asked : root.volume))
+                held: root.dragged
                 stiffness: 300
                 damping: 21
                 precision: 0.0005
@@ -159,25 +167,30 @@ Scope {
                 anchors.fill: parent
             }
 
-            Marks {
-                readonly property real level: mark.value
-                readonly property real open_: Math.max(0, swell.value)
+            Rectangle {
+                x: parent.width - Daemon.frameThickness - root.reach / 2 - width / 2
+                y: window.upper
+                width: 26
+                height: window.length
+                radius: Theme.radius
+                color: Theme.field
+                opacity: Math.min(1, root.reach / 60)
 
-                y: Math.round(window.upper / 2) * 2
-                width: 80
-                height: Math.round(window.length / 2) * 2
-                anchors.right: parent.right
-                shader: "volume"
-                fill: window.muted ? Theme.textDim : Theme.text
+                Rectangle {
+                    y: parent.height - height
+                    width: parent.width
+                    height: parent.height * Math.max(0, Math.min(1, mark.value))
+                    radius: parent.radius
+                    color: window.muted ? Theme.hover : Theme.pick
+                }
             }
 
             Label {
-                x: parent.width - 26 - width
-                y: Math.round(window.at / 2) * 2 - height - 2
+                x: parent.width - Daemon.frameThickness - root.reach / 2 - width / 2
+                y: window.upper + window.length - height - 8
                 opacity: swell.value > 0.7 ? 1 : 0
                 text: Math.round(Math.max(0, Math.min(1, mark.value)) * 100)
-                zoom: 2
-                color: window.muted ? Theme.textDim : Theme.text
+                color: window.muted ? Theme.dull : Theme.text
             }
 
             // The pointer may leave before this window notices it.
@@ -206,8 +219,9 @@ Scope {
                         SystemStatus.mute();
                         return;
                     }
-                    root.dragged = true;
+                    root.kind = "volume";
                     window.slide(event.y);
+                    root.dragged = true;
                 }
                 onPositionChanged: event => {
                     if (root.dragged)

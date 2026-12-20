@@ -42,6 +42,7 @@ FocusScope {
     Tube {
         id: tube
 
+        psy: 0
         anchors.fill: parent
         margin: 0
 
@@ -138,8 +139,8 @@ FocusScope {
                 id: digits
 
                 x: 24
-                y: 24
-                cell: Math.max(4, Math.min(8, Math.floor((clock.wide ? root.width * 0.28 : root.width * 0.7) / 48)))
+                y: 12
+                size: Math.max(72, Math.min(150, (clock.wide ? root.width * 0.28 : root.width * 0.7) / 2.8))
                 text: `${Time.hours}:${Time.minutes}`
             }
 
@@ -156,7 +157,7 @@ FocusScope {
             x: clock.wide ? root.width - width - clock.x : Math.round((root.width - width) / 4) * 2
             y: clock.wide ? Theme.statusHeight + Math.round((clock.room - height) / 4) * 2 : clock.y + clock.height + 24
             width: 424
-            height: 272
+            height: 176
             visible: Players.active !== null && y + height < panel.y && root.width > 480
 
             Player {
@@ -173,7 +174,7 @@ FocusScope {
             y: Math.round((parent.height - Math.max(root.boardHeight, Daemon.frameThickness) - 24 - tall.value) / 2) * 2
             width: Math.min(root.width - 48, 520)
             height: Math.round(tall.value / 2) * 2
-            lit: true
+            bright: true
 
             Spring {
                 id: tall
@@ -242,7 +243,6 @@ FocusScope {
                             height: 20
                             part: Math.min(1, root.auth.buffer.length * 8 / width)
                             opacity: root.auth.busy ? 0.5 : 1
-                            dim: Theme.low
                             fill: root.auth.message !== "" ? Theme.error : Theme.text
                         }
                     }
