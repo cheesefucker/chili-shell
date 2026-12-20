@@ -339,7 +339,7 @@ Item {
         enabled: root.movable && (active || !(part.item?.busy ?? false))
         target: null
         // Until it is taken, it does not move at all.
-        dragThreshold: root.armed || active ? 0 : 100000
+        dragThreshold: root.armed || active ? 0 : 30000
         onActiveChanged: {
             if (active) {
                 Panels.hold();
