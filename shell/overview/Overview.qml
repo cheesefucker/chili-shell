@@ -288,33 +288,15 @@ Item {
         readonly property point at: hovered || root.carrying ? point.position : Qt.point(root.width * 0.3, root.height * 0.3)
     }
 
-    // One spring for both ways: every step of it moves the whole room.
-    FrameAnimation {
+    // The room follows the pointer at once. It runs while the pointer moves, and the pictures
+    // of the windows wait for it.
+    Timer {
         id: head
 
-        readonly property point target: Qt.point((pointer.at.x / Math.max(1, root.width) - 0.5) * -30, (pointer.at.y / Math.max(1, root.height) - 0.5) * 20)
-        property point turn: Qt.point(0, 0)
-        property point speed: Qt.point(0, 0)
+        readonly property point turn: Qt.point((pointer.at.x / Math.max(1, root.width) - 0.5) * -30, (pointer.at.y / Math.max(1, root.height) - 0.5) * 20)
 
-        onTargetChanged: start()
-        onTriggered: {
-            const step = Math.min(0.034, frameTime) / 4;
-            let x = turn.x, y = turn.y, u = speed.x, v = speed.y;
-            for (let i = 0; i < 4; i++) {
-                u += ((target.x - x) * 240 - u * 27) * step;
-                v += ((target.y - y) * 240 - v * 27) * step;
-                x += u * step;
-                y += v * step;
-            }
-            if (Math.hypot(target.x - x, target.y - y) < 0.01 && Math.hypot(u, v) < 0.1) {
-                x = target.x;
-                y = target.y;
-                u = v = 0;
-                stop();
-            }
-            speed = Qt.point(u, v);
-            turn = Qt.point(x, y);
-        }
+        interval: 150
+        onTurnChanged: restart()
     }
 
     WheelHandler {
