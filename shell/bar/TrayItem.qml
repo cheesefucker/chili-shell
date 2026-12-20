@@ -13,7 +13,6 @@ BarItem {
         menu.show(modelData, middle);
     }
 
-    tip: modelData.hasMenu ? "" : modelData.tooltipTitle || modelData.title
     onClicked: button => {
         if (button === Qt.MiddleButton)
             modelData.secondaryActivate();

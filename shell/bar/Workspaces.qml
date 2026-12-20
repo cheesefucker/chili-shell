@@ -142,7 +142,6 @@ Item {
                 bar: root.bar
                 height: length.value
                 clip: length.running
-                tip: windows[0]?.title ?? ""
                 onClicked: Compositor.focusWorkspace(workspace)
                 onTurned: step => {
                     const next = root.active - step;

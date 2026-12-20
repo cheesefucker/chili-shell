@@ -7,7 +7,6 @@ Item {
     id: root
 
     required property Bar bar
-    property string tip
     // The pressed area goes up this far, so that the pointer may be thrown into the corner.
     property real above: 0
     readonly property real middle: {
@@ -46,12 +45,6 @@ Item {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         onClicked: event => root.clicked(event.button)
-        onContainsMouseChanged: {
-            if (containsMouse)
-                root.bar.pointed = root;
-            else if (root.bar.pointed === root)
-                root.bar.pointed = null;
-        }
         onWheel: event => {
             // Two fingers are not a wheel.
             if (event.phase !== Qt.NoScrollPhase) {

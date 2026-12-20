@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Services.SystemTray
+import Quickshell.Services.UPower
 import qs.components
 import qs.effects
 import qs.services
@@ -15,12 +16,14 @@ Item {
     required property bool shown
     property bool unfolded: false
 
-    // What the pointer is on.
-    property Item pointed: null
+    // Where the pointer is.
     property real at: 0
+    // The button of the overview reaches this far down from the top of the screen.
+    readonly property real corner: upper.y + glance.height
+    readonly property bool cornerTaken: overview.hovered
 
     // The icons of the tray get smaller when there is little room.
-    readonly property real unit: Math.max(0.6, Math.min(1, (height - 156 - glance.height - upper.spacing - spaces.room - system.height - clock.height) / Math.max(1, 36 * SystemTray.items.values.length)))
+    readonly property real unit: Math.max(0.6, Math.min(1, (height - 168 - glance.height - upper.spacing - spaces.room - power.height - system.height - clock.height) / Math.max(1, 36 * SystemTray.items.values.length)))
 
     width: Theme.barWidth
 
@@ -59,11 +62,12 @@ Item {
             }
 
             Small {
+                id: overview
+
                 y: 4
                 // Up to the top of the screen.
                 above: upper.y + y
                 icon: "select_window"
-                tip: "Overview"
                 lit: Panels.open === "overview"
                 onClicked: Panels.toggle("overview")
             }
@@ -111,6 +115,17 @@ Item {
         }
     }
 
+    // The rest of the room is taken by empty islands, above the beams and below them.
+    Fill {
+        top: beams.from
+        bottom: beams.visible ? beams.y - 12 : beams.from + beams.room
+    }
+
+    Fill {
+        top: beams.y + beams.height + 12
+        bottom: beams.visible ? beams.from + beams.room : beams.from
+    }
+
     Surface {
         x: 10
         y: lower.y
@@ -124,8 +139,19 @@ Item {
         id: lower
 
         anchors {
-            bottom: system.top
+            bottom: power.top
             bottomMargin: height > 0 ? 12 : 0
+        }
+
+        // The tray unfolds under the pointer and folds a little after it has gone.
+        HoverHandler {
+            id: trayHover
+        }
+
+        Timer {
+            interval: 500
+            running: root.unfolded && !trayHover.hovered && !root.menu.shown
+            onTriggered: root.unfolded = false
         }
 
         // The icons come up from behind the arrow.
@@ -168,8 +194,50 @@ Item {
         Small {
             visible: SystemTray.items.values.length > 0
             icon: root.unfolded ? "expand_more" : "expand_less"
-            tip: root.unfolded ? "Hide the tray" : "Tray"
+            onHoveredChanged: {
+                if (hovered)
+                    root.unfolded = true;
+            }
             onClicked: root.unfolded = !root.unfolded
+        }
+    }
+
+    Surface {
+        x: 10
+        y: power.y
+        width: 52
+        height: power.height
+        corner: 14
+    }
+
+    // Saver, normal and turbo.
+    Column {
+        id: power
+
+        anchors {
+            bottom: system.top
+            bottomMargin: 12
+        }
+        topPadding: 4
+        bottomPadding: 4
+
+        Small {
+            icon: "energy_savings_leaf"
+            lit: PowerProfiles.profile === PowerProfile.PowerSaver
+            onClicked: PowerProfiles.profile = PowerProfile.PowerSaver
+        }
+
+        Small {
+            icon: "speed"
+            lit: PowerProfiles.profile === PowerProfile.Balanced
+            onClicked: PowerProfiles.profile = PowerProfile.Balanced
+        }
+
+        Small {
+            visible: PowerProfiles.hasPerformanceProfile
+            icon: "bolt"
+            lit: PowerProfiles.profile === PowerProfile.Performance
+            onClicked: PowerProfiles.profile = PowerProfile.Performance
         }
     }
 
@@ -194,13 +262,11 @@ Item {
         Small {
             visible: KeyboardLayout.several
             note: KeyboardLayout.layout
-            tip: KeyboardLayout.title
             onClicked: KeyboardLayout.next()
         }
 
         Small {
             icon: SystemStatus.networkIcon
-            tip: SystemStatus.networkName || "Not connected"
             lit: Panels.partOpen("wifi")
             onClicked: Panels.call("wifi", middle)
         }
@@ -208,7 +274,6 @@ Item {
         Small {
             visible: SystemStatus.hasBluetooth
             icon: SystemStatus.bluetoothIcon
-            tip: "Bluetooth"
             lit: Panels.partOpen("bluetooth")
             onClicked: Panels.call("bluetooth", middle)
         }
@@ -219,7 +284,6 @@ Item {
             icon: SystemStatus.batteryIcon
             note: `${SystemStatus.batteryPercent}`
             tone: SystemStatus.batteryLow ? Theme.error : Theme.dull
-            tip: SystemStatus.charging ? `Battery ${SystemStatus.batteryPercent}%, plugged in` : `Battery ${SystemStatus.batteryPercent}%`
             lit: Panels.partOpen("modes")
             onClicked: Panels.call("modes", middle)
         }
@@ -234,7 +298,6 @@ Item {
             bottomMargin: 20
         }
         height: 92
-        tip: Time.fullDate
         onClicked: button => {
             if (button === Qt.LeftButton)
                 Panels.call("clock", clock.middle);
@@ -317,6 +380,30 @@ Item {
                 text: small.note
                 font.pixelSize: small.icon !== "" ? 12 : 16
                 color: small.ink
+            }
+        }
+    }
+
+    component Fill: Item {
+        id: fill
+
+        required property real top
+        required property real bottom
+        readonly property real space: bottom - top
+        readonly property int count: space < 36 ? 0 : Math.max(1, Math.round((space + 12) / 152))
+        readonly property real each: count > 0 ? Math.floor((space - 12 * (count - 1)) / count / 2) * 2 : 0
+
+        Repeater {
+            model: fill.count
+
+            Surface {
+                required property int index
+
+                x: 10
+                y: Math.round(fill.top / 2) * 2 + index * (fill.each + 12)
+                width: 52
+                height: fill.each
+                corner: 14
             }
         }
     }

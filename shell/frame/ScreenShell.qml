@@ -232,6 +232,15 @@ Scope {
 
             readonly property alias pressed: press.active
 
+            // A quick click into the corner does not wait for the bar to come out.
+            TapHandler {
+                enabled: !Daemon.tablet
+                onTapped: point => {
+                    if (point.position.y < bar.corner && !bar.cornerTaken)
+                        Panels.toggle("overview");
+                }
+            }
+
             PointHandler {
                 id: press
             }
@@ -345,11 +354,6 @@ Scope {
                 y: trayMenu.center
             }
             to: trayMenu
-        }
-
-        BarTip {
-            bar: bar
-            edge: window.leftInset
         }
 
         HotEdge {
