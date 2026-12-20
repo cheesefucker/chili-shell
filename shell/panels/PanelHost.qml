@@ -244,6 +244,9 @@ Scope {
                     // It begins as a copy of the desktop, so it has to be there at once.
                     old: false
                     fault: 0
+                    // Calm, with only the magnet of the hand.
+                    psy: 0
+                    soft: true
                     warm: Math.max(0, Math.min(1, window.progress * 12))
                     sourceComponent: Overview {
                         screen: root.screen

@@ -77,16 +77,6 @@ Item {
             tone: Qt.alpha(root.target ? Theme.accent : root.near > 0.5 ? Theme.text : Theme.textDim, Math.min(1, root.part * 2))
         }
 
-        Marks {
-            readonly property real power: Math.max(0, held.value)
-
-            anchors.fill: parent
-            anchors.margins: 12
-            shader: "hatch"
-            opacity: 0.5 * Math.min(1, root.part)
-            visible: root.filled === 0 && root.part > 0.05
-        }
-
         TapHandler {
             gesturePolicy: TapHandler.ReleaseWithinBounds
             onTapped: root.overview.enter(root.workspace)

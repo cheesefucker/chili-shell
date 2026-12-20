@@ -65,6 +65,7 @@ Singleton {
                 Hyprland.refreshMonitors();
             else if (event.name === "configreloaded") {
                 scrolling.running = true;
+                root.still();
                 // A reload takes the edges back to what the config says.
                 if (root.dressing)
                     dressing_.restart();
@@ -114,6 +115,16 @@ Singleton {
         else
             Quickshell.execDetached(["hyprctl", "--batch", `keyword general:border_size ${width}; keyword general:col.active_border rgba(${lit}ff); keyword general:col.inactive_border rgba(${edge}ff); keyword decoration:rounding ${corner}; keyword decoration:rounding_power 2`]);
     }
+
+    // The shell moves its own layers. Hyprland would fade and slide them on top of that.
+    function still(): void {
+        if (Hyprland.usingLua)
+            Quickshell.execDetached(["hyprctl", "eval", `hl.layer_rule({ name = "chili-still", match = { namespace = "^chili%-.*$" }, no_anim = true })`]);
+        else
+            Quickshell.execDetached(["hyprctl", "keyword", "layerrule", "noanim,^(chili-.*)$"]);
+    }
+
+    Component.onCompleted: still()
 
     onEdgeLookChanged: dressing_.restart()
     onDressingChanged: dressing_.restart()

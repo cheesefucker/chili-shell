@@ -86,7 +86,8 @@ FrameAnimation {
             }
             return;
         }
-        const step = Math.min(0.034, frameTime) / 4;
+        // A frame that came late does not throw it forward: it waits instead of jumping.
+        const step = Math.min(1 / 60, frameTime) / 4;
         let v = value, s = velocity;
         for (let i = 0; i < 4; i++) {
             s += ((target - v) * stiffness - s * damping) * step;
