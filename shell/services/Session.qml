@@ -41,6 +41,12 @@ Singleton {
         }
     }
 
+    // chili-shell brings back both of them. Without it only the shell is loaded anew.
+    function restart(): void {
+        Panels.close();
+        restarter.running = true;
+    }
+
     Connections {
         target: Daemon
 
@@ -69,6 +75,24 @@ Singleton {
                 else
                     console.warn("cannot take the lock over: misc:allow_session_lock_restore is off");
             }
+        }
+    }
+
+    // The daemon and the shell are children of chili-shell, through a loop each.
+    Process {
+        id: restarter
+
+        command: ["sh", "-c", `shell=$1
+loop=$(ps -o ppid= -p "$shell" | tr -d ' ')
+top=$(ps -o ppid= -p "$loop" | tr -d ' ')
+[ "$(cat "/proc/$top/comm" 2>/dev/null)" = chili-shell ] || exit 1
+for loop in $(pgrep -P "$top"); do
+    pkill -P "$loop" -x chili-d
+done
+kill "$shell"`, "sh", String(Quickshell.processId)]
+        onExited: code => {
+            if (code !== 0)
+                Quickshell.reload(true);
         }
     }
 }

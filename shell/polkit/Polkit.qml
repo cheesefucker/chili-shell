@@ -147,6 +147,41 @@ Scope {
                             onAccepted: window.submit()
                         }
 
+                        // What the keys type now.
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Icon {
+                                visible: Daemon.capsLock
+                                text: "keyboard_capslock"
+                                color: Theme.error
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: Daemon.capsLock ? "Caps Lock is on" : ""
+                                textFormat: Text.PlainText
+                                color: Theme.error
+                            }
+
+                            Label {
+                                text: KeyboardLayout.layout
+                                textFormat: Text.PlainText
+                                color: layoutArea.containsMouse && KeyboardLayout.several ? Theme.text : Theme.textDim
+
+                                MouseArea {
+                                    id: layoutArea
+
+                                    anchors.fill: parent
+                                    anchors.margins: -6
+                                    enabled: KeyboardLayout.several
+                                    hoverEnabled: true
+                                    onClicked: KeyboardLayout.next()
+                                }
+                            }
+                        }
+
                         Label {
                             Layout.fillWidth: true
                             visible: text !== ""

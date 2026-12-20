@@ -60,6 +60,8 @@ Item {
 
             Small {
                 y: 4
+                // Up to the top of the screen.
+                above: upper.y + y
                 icon: "select_window"
                 tip: "Overview"
                 lit: Panels.open === "overview"

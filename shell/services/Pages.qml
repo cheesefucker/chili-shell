@@ -575,7 +575,7 @@ Singleton {
                     },
                     {
                         title: "Devices",
-                        rows: ["network", "bluetooth", "sound", "battery", "power", "rotation", "finger", "names"].map(need)
+                        rows: ["network", "bluetooth", "sound", "brightness", "battery", "power", "rotation", "finger", "names"].map(need)
                     },
                     {
                         title: "Tools",
@@ -600,6 +600,19 @@ Singleton {
                                 title: "Computer",
                                 words: "kernel uptime linux",
                                 tall: 96
+                            }
+                        ]
+                    },
+                    {
+                        title: "Shell",
+                        rows: [
+                            {
+                                kind: "button",
+                                title: "Restart",
+                                detail: "The shell and chili-d start anew, after an update or when something hangs",
+                                words: "restart reload daemon",
+                                icon: "restart_alt",
+                                run: () => Session.restart()
                             }
                         ]
                     },

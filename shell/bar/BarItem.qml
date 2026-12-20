@@ -8,6 +8,8 @@ Item {
 
     required property Bar bar
     property string tip
+    // The pressed area goes up this far, so that the pointer may be thrown into the corner.
+    property real above: 0
     readonly property real middle: {
         let y = height / 2;
         for (let item = root; item !== null && item !== bar; item = item.parent)
@@ -38,6 +40,7 @@ Item {
 
         // Up to the edge of the screen, where the pointer stops by itself.
         anchors.fill: parent
+        anchors.topMargin: -root.above
         anchors.leftMargin: -10
         anchors.rightMargin: 10
         hoverEnabled: true
