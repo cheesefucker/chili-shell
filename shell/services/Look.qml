@@ -75,7 +75,13 @@ Singleton {
     signal glitched
 
     function next(): void {
-        saved.tube = (saved.tube + 1) % tubes.length;
+        pick((saved.tube + 1) % tubes.length);
+    }
+
+    function pick(index: int): void {
+        if (index === saved.tube)
+            return;
+        saved.tube = index;
         shake.from = 1;
         shake.restart();
     }

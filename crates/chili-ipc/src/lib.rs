@@ -100,6 +100,7 @@ pub enum Panel {
     Wifi,
     Bluetooth,
     Wallpapers,
+    Settings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

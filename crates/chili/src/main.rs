@@ -129,6 +129,8 @@ enum PanelArg {
     Bluetooth,
     /// Pictures for the wallpaper
     Wallpapers,
+    /// All settings
+    Settings,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -245,6 +247,7 @@ fn open(panel: PanelArg, action: Visibility) -> Request {
             PanelArg::Wifi => Panel::Wifi,
             PanelArg::Bluetooth => Panel::Bluetooth,
             PanelArg::Wallpapers => Panel::Wallpapers,
+            PanelArg::Settings => Panel::Settings,
         },
         action,
     }

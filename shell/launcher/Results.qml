@@ -39,7 +39,7 @@ QtObject {
     // Apps and projects compete by the quality of the match, commands come last.
     function mixed(): var {
         const wanted = query.trim().toLowerCase();
-        const found = [...apps(limit), ...projects().slice(0, 3)];
+        const found = [...apps(limit), ...settings().slice(0, 2), ...projects().slice(0, 3)];
         const rated = found.map((item, index) => [item, Apps.best(item.title, wanted) - index * 0.1]);
         rated.sort(([, a], [, b]) => b - a);
         const rest = [...folders().slice(0, 2), ...music().slice(0, 2), ...commands().slice(0, 2)];
@@ -56,6 +56,21 @@ QtObject {
                     icon: "",
                     tag: "",
                     open: () => Apps.launch(entry)
+                }));
+    }
+
+    function settings(): var {
+        const wanted = query.trim().toLowerCase();
+        if (wanted.length < 2)
+            return [];
+        const pages = Pages.order.filter(name => Apps.best(Pages.pages[name].title, wanted) >= 15);
+        const all = "settings".startsWith(wanted) ? [Panels.page] : [];
+        return [...all, ...pages].map((name, index) => ({
+                    title: index < all.length ? "Settings" : Pages.pages[name].title,
+                    detail: index < all.length ? "Of the shell" : "Settings",
+                    icon: index < all.length ? "settings" : Pages.pages[name].icon,
+                    tag: "",
+                    open: () => Panels.settings(name)
                 }));
     }
 

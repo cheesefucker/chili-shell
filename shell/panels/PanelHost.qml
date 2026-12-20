@@ -7,6 +7,7 @@ import qs.overview
 import qs.pen
 import qs.power
 import qs.services
+import qs.settings
 
 // Holds the open panel. The window exists only while there is something to show.
 Scope {
@@ -183,6 +184,32 @@ Scope {
                         unfold: bloom.value
                         room: window.gap
                         held: root.pulling
+                    }
+                }
+
+                // The windows step back behind the settings.
+                Rectangle {
+                    x: Daemon.frameThickness
+                    y: root.topInset
+                    width: parent.width - 2 * x
+                    height: parent.height - y - (root.bottomInset > 0 ? 0 : Daemon.frameThickness)
+                    radius: Daemon.frameRounding
+                    color: Theme.surface
+                    opacity: 0.6 * window.clear
+                    visible: desk.active
+                }
+
+                Loader {
+                    id: desk
+
+                    active: window.ready && root.panel === "settings"
+                    focus: active
+                    anchors.centerIn: parent
+                    anchors.verticalCenterOffset: (root.topInset - (root.bottomInset > 0 ? 0 : Daemon.frameThickness)) / 2
+                    sourceComponent: SettingsPanel {
+                        room: Qt.size(area.width - 2 * Daemon.frameThickness - 40, area.height - root.topInset - 40)
+                        warm: window.clear
+                        moving: spring.running
                     }
                 }
 

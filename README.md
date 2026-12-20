@@ -50,7 +50,7 @@ chili mode auto|laptop|tablet|toggle     # auto follows the tablet switch
 chili bar show|hide|toggle               # show pins the bar
 chili keyboard show|hide|toggle          # opens by itself for text fields in tablet mode
 chili rotate auto|lock|normal|left|inverted|right
-chili toggle launcher|clipboard|emoji|power|overview|pen
+chili toggle launcher|clipboard|emoji|power|overview|pen|settings
 chili toggle control|dashboard           # groups of popups
 chili toggle sound|light|modes|news|wifi|bluetooth|models|wallpapers
 chili toggle clock|calendar|player|hardware|model
@@ -142,7 +142,9 @@ hook = "my-terminal-colours $CHILI_SCHEME"
 
 ## Configure
 
-Copy [config.example.toml](config.example.toml) to `~/.config/chili-shell/config.toml`. Changes apply on save.
+The gear in the modes popup, `settings` in the launcher, or `chili toggle settings` opens all settings: pages on the left, their parts on tabs. Just type to find one; Up and Down change the page. Changes work at once and go to `~/.config/chili-shell/config.toml`, where comments and everything else stay as written. A mark at the left shows what is set in the file; the arrow next to it brings the default back.
+
+Or by hand: copy [config.example.toml](config.example.toml) to `~/.config/chili-shell/config.toml`. Changes apply on save.
 
 `CHILI_SOCKET` and `CHILI_CONFIG` override the socket and config paths, which helps to run a second copy in a nested Hyprland.
 

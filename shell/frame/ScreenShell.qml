@@ -204,7 +204,7 @@ Scope {
 
             readonly property string panel: Panels.pulled !== "" ? Panels.pulled : Panels.open
             readonly property bool here: (Panels.pulled !== "" ? Panels.pulledScreen : Panels.screen) === root.modelData.name
-            readonly property real strength: !here ? 0 : panel === "launcher" ? 0.7 : panel === "overview" ? 0.8 : 0
+            readonly property real strength: !here ? 0 : panel === "launcher" ? 0.7 : panel === "overview" ? 0.8 : panel === "settings" ? 0.6 : 0
 
             x: root.thickness
             y: parent.height - height

@@ -14,6 +14,8 @@ Singleton {
     property string screen: ""
     // Tab of the launcher.
     property string tab: "all"
+    // Page of the settings.
+    property string page: "appearance"
 
     // Names of the open popups, and where the ones that were dragged away hang.
     property list<string> parts: []
@@ -286,6 +288,11 @@ Singleton {
         screen = focusedScreen();
         parts = parts.filter(part => places[part]);
         open = inside ? "launcher" : panel;
+    }
+
+    function settings(name: string): void {
+        page = name;
+        show("settings");
     }
 
     function hover(panel: string, name: string): void {

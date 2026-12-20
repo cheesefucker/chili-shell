@@ -247,7 +247,7 @@ Part {
         id: others
 
         readonly property bool pictures: Panels.exists("wallpapers")
-        readonly property real part: (width - (pictures ? 12 : 6)) / (pictures ? 3 : 2)
+        readonly property real part: (width - (pictures ? 18 : 12)) / (pictures ? 4 : 3)
 
         x: 12
         y: parent.height - height - 12
@@ -261,6 +261,13 @@ Part {
             icon: "image"
             active: Panels.partOpen("wallpapers")
             onClicked: Panels.part("wallpapers")
+        }
+
+        Button {
+            width: others.part
+            height: 34
+            icon: "settings"
+            onClicked: Panels.show("settings")
         }
 
         Button {
