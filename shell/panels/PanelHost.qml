@@ -63,6 +63,10 @@ Scope {
             readonly property bool ready: root.loaded && width > 1 && height > 1
 
             readonly property real progress: Math.max(0, spring.value)
+            // The overview first stands as an exact copy of the desktop, and the camera leaves
+            // only when a few frames of it are on the screen. A big window comes late at first.
+            property int shown: 0
+            readonly property bool primed: shown >= 3
             readonly property real clear: Math.min(1, progress)
             // Between a popup and the edge of the screen.
             readonly property real gap: 24 + (root.bottomInset > 0 ? 0 : Daemon.frameThickness)
@@ -72,7 +76,7 @@ Scope {
 
                 property bool born: false
 
-                target: !born || !window.ready || root.panel === "overview" && !(space.item?.ready ?? false) ? 0 : root.pulling ? Panels.pull : root.open ? 1 : 0
+                target: !born || !window.ready || root.panel === "overview" && !window.primed ? 0 : root.pulling ? Panels.pull : root.open ? 1 : 0
                 held: born && window.ready && root.pulling
                 // The camera is heavier than a panel.
                 readonly property bool heavy: root.panel === "overview"
@@ -87,9 +91,15 @@ Scope {
                 target: root
 
                 function onPanelChanged(): void {
+                    window.shown = 0;
                     if (root.panel === "overview")
                         spring.jump(0);
                 }
+            }
+
+            FrameAnimation {
+                running: window.ready && root.panel === "overview" && (root.open || root.pulling) && (space.item?.ready ?? false) && !window.primed
+                onTriggered: window.shown += 1
             }
 
             // The launcher comes in two steps: the search, and then what was found out of it.
@@ -98,8 +108,10 @@ Scope {
             readonly property bool resting: !spring.running && !climb.running && !bloom.running && spring.value === 0 && climb.value === 0
 
             onRestingChanged: {
-                if (resting && !root.open && !root.pulling)
+                if (resting && !root.open && !root.pulling) {
                     root.loaded = false;
+                    window.shown = 0;
+                }
             }
 
             Spring {
@@ -247,7 +259,10 @@ Scope {
                     // Calm, with only the magnet of the hand.
                     psy: 0
                     soft: true
-                    warm: Math.max(0, Math.min(1, window.progress * 12))
+                    // Whole from the first frame, as the desktop is. The lines of the tube come
+                    // with the way back, and leave with it.
+                    warm: root.open || root.pulling || window.progress > 0 ? 1 : 0
+                    lines: Math.min(1, window.progress * 3)
                     sourceComponent: Overview {
                         screen: root.screen
                         corner: Qt.point(space.x, space.y)
