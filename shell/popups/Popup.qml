@@ -16,8 +16,6 @@ Item {
     // The screen without what belongs to the borders.
     required property rect bounds
     required property size area
-    // Hit when the popup goes through the top or the bottom.
-    required property Item border
     required property bool open
     property int delay: 0
     // Pulled by a finger, or -1.
@@ -55,9 +53,6 @@ Item {
     width: size.width
     height: size.height
     visible: seen
-    function pluck(power: real): void {
-        border.hit(exit, last.x + width / 2, power);
-    }
 
     function appear(): void {
         if (tube.warm < 0.1 && pulled < 0) {
@@ -67,7 +62,6 @@ Item {
             down.jump((off.y + base.y) / 2);
         }
         started = true;
-        pluck(900);
         tube.waves.spawn(width / 2, height / 2, 0.5, Theme.textDim);
         tube.waves.tear(0.6);
     }
@@ -92,7 +86,6 @@ Item {
             return;
         last = Qt.point(across.target, down.target);
         started = false;
-        pluck(-700);
     }
 
     Timer {

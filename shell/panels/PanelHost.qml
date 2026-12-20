@@ -18,7 +18,6 @@ Scope {
     required property real dockHeight
     readonly property real bottomInset: keyboardHeight + dockHeight
     required property real topInset
-    required property Item border
 
     readonly property bool open: Panels.open !== "" && Panels.screen === screen.name
     readonly property bool pulling: Panels.pulled !== "" && Panels.groups[Panels.pulled] === undefined && Panels.pulledScreen === screen.name
@@ -72,10 +71,6 @@ Scope {
                 damping: root.pulling ? 40 : root.open ? 18 : 34
                 precision: 0.002
                 Component.onCompleted: born = true
-                onTargetChanged: {
-                    if (born && !root.pulling && root.panel !== "overview")
-                        root.border.hit("bottom", root.screen.width / 2, target > 0 ? 1100 : -700);
-                }
                 onRunningChanged: {
                     if (!running && value === 0 && !root.open && !root.pulling)
                         root.loaded = false;

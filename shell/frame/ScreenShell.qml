@@ -60,7 +60,6 @@ Scope {
 
     PanelHost {
         screen: root.modelData
-        border: border
         keyboardHeight: root.keyboardOpen ? root.keyboardHeight : 0
         dockHeight: root.dockOpen ? Theme.dockHeight : 0
         topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
@@ -112,7 +111,6 @@ Scope {
         screen: root.modelData
         topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
         bottomInset: root.keyboardOpen ? root.keyboardHeight : root.dockOpen ? Theme.dockHeight : root.thickness
-        border: border
         shell: window
         volume: level
     }
@@ -201,8 +199,6 @@ Scope {
         }
 
         Border {
-            id: border
-
             anchors.fill: parent
             leftInset: window.leftInset
             topInset: window.topInset
@@ -341,7 +337,6 @@ Scope {
                 stiffness: root.dockOpen ? 170 : 260
                 damping: root.dockOpen ? 16 : 32
                 precision: 0.002
-                onTargetChanged: border.hit("bottom", border.width / 2, target > 0 ? 900 : -600)
             }
         }
     }

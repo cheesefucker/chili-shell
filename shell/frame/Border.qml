@@ -1,8 +1,7 @@
 import QtQuick
 import qs.services
 
-// The border around the screen. Whatever comes out of the top or the bottom makes that edge
-// swing. The sides are straight.
+// The border around the screen.
 Item {
     id: root
 
@@ -12,14 +11,6 @@ Item {
 
     readonly property size area: Qt.size(width, height)
     readonly property vector4d inner: Qt.vector4d(leftInset, topInset, width - Daemon.frameThickness, height - bottomInset)
-
-    function hit(edge: string, at: real, power: real): void {
-        const side = {
-            top: top,
-            bottom: bottom
-        }[edge];
-        side?.hit(at, power);
-    }
 
     // The strips at the sides hold the corners.
     Side {
@@ -42,23 +33,19 @@ Item {
     }
 
     Side {
-        id: top
-
         area: root.area
         inner: root.inner
         x: left.width
         width: root.width - left.width - right.width
-        height: Math.ceil(root.topInset + most + 2)
+        height: Math.ceil(root.topInset + 2)
     }
 
     Side {
-        id: bottom
-
         area: root.area
         inner: root.inner
         x: left.width
         y: root.height - height
         width: root.width - left.width - right.width
-        height: Math.ceil(root.bottomInset + most + 2)
+        height: Math.ceil(root.bottomInset + 2)
     }
 }

@@ -12,7 +12,6 @@ Scope {
     required property ShellScreen screen
     required property real bottomInset
     required property real topInset
-    required property Item border
     required property var shell
     required property var volume
 
@@ -174,7 +173,6 @@ Scope {
                         size: wanted > 0 ? Qt.size(window.sizes[modelData].width, Math.round(Math.min(wanted + 30, window.lower - home.y) / 2) * 2) : window.sizes[modelData]
                         bounds: Qt.rect(window.start - 16, root.topInset + 10, window.end - window.start + 30, window.lower - root.topInset)
                         area: Qt.size(window.width, window.height)
-                        border: root.border
                         open: root.here && Panels.parts.includes(modelData) && !(modelData === "model" && window.crowded && Panels.parts.includes("player") && !Panels.places.model)
                         delay: Math.max(0, order) * 70
                         pulled: root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData) ? Panels.pull : -1

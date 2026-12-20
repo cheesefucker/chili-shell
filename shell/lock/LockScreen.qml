@@ -25,7 +25,6 @@ FocusScope {
     onEnteredChanged: {
         // Every key sends a wave from its bar through the clock.
         tube.waves.spawn(width / 2 + (entered.length - 12) * 14, panel.y + 40, 0.5, null);
-        border.hit("bottom", width / 2 + (entered.length - 12) * 14, 260);
     }
     Keys.onPressed: event => {
         event.accepted = true;
@@ -54,8 +53,6 @@ FocusScope {
         }
 
         Border {
-            id: border
-
             anchors.fill: parent
             leftInset: Daemon.frameThickness
             topInset: Theme.statusHeight
