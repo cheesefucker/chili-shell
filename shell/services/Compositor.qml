@@ -119,7 +119,7 @@ Singleton {
     // The shell moves its own layers. Hyprland would fade and slide them on top of that.
     function still(): void {
         if (Hyprland.usingLua)
-            Quickshell.execDetached(["hyprctl", "eval", `hl.layer_rule({ name = "chili-still", match = { namespace = "^chili%-.*$" }, no_anim = true })`]);
+            Quickshell.execDetached(["hyprctl", "eval", `hl.layer_rule({ name = "chili-still", match = { namespace = "^chili-.*$" }, no_anim = true })`]);
         else
             Quickshell.execDetached(["hyprctl", "keyword", "layerrule", "noanim,^(chili-.*)$"]);
     }

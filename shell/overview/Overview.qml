@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import qs.components
 import qs.effects
 import qs.gestures
@@ -64,7 +65,7 @@ Item {
     readonly property matrix4x4 view: lens.times(shift(0, 0, depth)).times(about(turn.x, turn.y))
     readonly property matrix4x4 lens: Qt.matrix4x4(1, 0, middle.x / focal, middle.x, 0, 1, middle.y / focal, middle.y, 0, 0, 0, 0, 0, 0, 1 / focal, 1)
     // Nothing moves.
-    readonly property bool calm: open && Math.abs(away - 1) < 0.001 && !head.running && !head.gliding && !slide.running
+    readonly property bool calm: open && Math.abs(away - 1) < 0.001 && !head.running && !slide.running
     // The wallpaper, one for all workspaces, and the part of it that is on the screen.
     readonly property alias picture: picture
     readonly property vector4d crop: {
@@ -200,6 +201,7 @@ Item {
 
     focus: true
     Component.onCompleted: {
+        cursor.running = true;
         current = active;
         slide.jump(active);
         Hyprland.refreshToplevels();
@@ -207,6 +209,7 @@ Item {
     }
     onOpenChanged: {
         if (open) {
+            cursor.running = true;
             current = active;
             slide.jump(active);
             Hyprland.refreshToplevels();
@@ -277,43 +280,46 @@ Item {
         }
     }
 
-    // The scene turns a little to the pointer.
+    // The scene turns a little to the pointer. Where the pointer leaves it, at the frame of the
+    // screen or over another surface, the room stays turned as it was.
     HoverHandler {
         id: pointer
 
-        readonly property point at: hovered || root.carrying ? point.position : Qt.point(root.width * 0.3, root.height * 0.3)
-    }
+        property point at: Qt.point(root.width / 2, root.height / 2)
 
-    // The room follows the pointer at once. When the pointer comes in or leaves, the room glides
-    // over instead of jumping. It runs while the pointer moves, and the pictures of the windows
-    // wait for it.
-    Timer {
-        id: head
-
-        readonly property bool following: pointer.hovered || root.carrying
-        readonly property point aim: Qt.point((pointer.at.x / Math.max(1, root.width) - 0.5) * -30, (pointer.at.y / Math.max(1, root.height) - 0.5) * 20)
-        property point from: aim
-        property real blend: 1
-        readonly property bool gliding: glide.running
-        readonly property point turn: Qt.point(from.x + (aim.x - from.x) * blend, from.y + (aim.y - from.y) * blend)
-
-        interval: 150
-        onTurnChanged: restart()
-        onFollowingChanged: {
-            from = turn;
-            glide.restart();
+        onPointChanged: {
+            if (hovered || root.carrying)
+                at = point.position;
         }
     }
 
-    NumberAnimation {
-        id: glide
+    // Where the pointer is when it opens, before it has moved.
+    Process {
+        id: cursor
 
-        target: head
-        property: "blend"
-        from: 0
-        to: 1
-        duration: 420
-        easing.type: Easing.OutCubic
+        command: ["hyprctl", "cursorpos", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const found = JSON.parse(text);
+                    if (!pointer.hovered)
+                        pointer.at = Qt.point(found.x - (root.monitor?.x ?? 0) - root.corner.x, found.y - (root.monitor?.y ?? 0) - root.corner.y);
+                } catch (error) {
+                    console.warn(`cursorpos: ${error.message}`);
+                }
+            }
+        }
+    }
+
+    // The room follows the pointer at once. It runs while the pointer moves, and the pictures
+    // of the windows wait for it.
+    Timer {
+        id: head
+
+        readonly property point turn: Qt.point((pointer.at.x / Math.max(1, root.width) - 0.5) * -30, (pointer.at.y / Math.max(1, root.height) - 0.5) * 20)
+
+        interval: 150
+        onTurnChanged: restart()
     }
 
     WheelHandler {
