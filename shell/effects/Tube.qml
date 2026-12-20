@@ -26,6 +26,8 @@ Item {
     property real psy: 0.4
     // Opens from a line, like an old screen.
     property bool old: true
+    // Lines and stripes of the screen. Small text reads better without them.
+    property bool crt: Look.crt
     property real time: Look.time
     readonly property bool glowing: psy > 0 && Look.glow
     // Something inside of it moves by itself.
@@ -225,7 +227,7 @@ Item {
         readonly property ShaderEffectSource lamp: root.glowing ? small : picture
         readonly property real lit: root.glowing ? 1 : 0
         readonly property real dot_: Theme.dot
-        readonly property real crt: Look.crt ? 1 : 0
+        readonly property real crt: root.crt ? 1 : 0
         readonly property real gauss: Look.degauss
         readonly property real flash: root.old && root.warm < 1 ? Math.max(0, 1 - Math.max(0, root.warm - 0.3) * 2.2) : 0
         readonly property real jolt: waves.jolt + (root.psy > 0 && Look.glitches ? root.fault * (1 - root.warm) : 0)
