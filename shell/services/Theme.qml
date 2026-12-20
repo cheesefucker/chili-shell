@@ -24,6 +24,9 @@ Singleton {
     readonly property color pick: mix(surface, textDim, 0.6)
     readonly property color dull: mix(textDim, text, 0.3)
     readonly property int radius: 8
+    // Of the plates, and of the windows when they wear the same edge.
+    readonly property int corner: 14
+    readonly property int edgeWidth: 2
     readonly property int letters: 16
     readonly property string font: letters.font.family
     readonly property string icons: symbols.font.family

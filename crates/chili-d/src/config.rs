@@ -83,6 +83,8 @@ pub enum Style {
 pub struct Frame {
     pub thickness: u8,
     pub rounding: u8,
+    /// Hyprland draws the edges of the windows like those of the panels.
+    pub windows: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -328,6 +330,7 @@ impl Default for Frame {
         Self {
             thickness: 10,
             rounding: 24,
+            windows: true,
         }
     }
 }

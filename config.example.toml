@@ -19,6 +19,9 @@ hook = ""
 [frame]
 thickness = 10
 rounding = 24
+# Hyprland draws the edges of the windows like those of the panels: their colour, width and
+# corners. Its own border settings are taken over while the shell runs.
+windows = true
 
 [bar]
 # Hide the laptop bar until the pointer touches the left edge. Drag the bar to the right to

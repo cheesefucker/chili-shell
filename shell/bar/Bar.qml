@@ -46,7 +46,7 @@ Item {
                 x: 10
                 width: 52
                 height: parent.height
-                corner: 14
+                corner: Theme.corner
                 quiet: true
             }
 
@@ -79,7 +79,7 @@ Item {
         width: 52
         height: Math.max(0, Math.round((lower.y - 12 - from) / 2) * 2)
         visible: height > 36
-        corner: 14
+        corner: Theme.corner
         quiet: true
         raised: false
     }
@@ -90,7 +90,7 @@ Item {
         width: 52
         height: lower.height
         visible: height > 0
-        corner: 14
+        corner: Theme.corner
         quiet: true
     }
 
@@ -166,7 +166,7 @@ Item {
         y: power.y
         width: 52
         height: power.height
-        corner: 14
+        corner: Theme.corner
         quiet: true
     }
 
@@ -206,7 +206,7 @@ Item {
         y: system.y
         width: 52
         height: system.height
-        corner: 14
+        corner: Theme.corner
         quiet: true
     }
 
@@ -270,7 +270,7 @@ Item {
             x: 10 + clock.lean
             width: 52
             height: parent.height
-            corner: 14
+            corner: Theme.corner
             quiet: true
             bright: clock.hovered || Panels.partOpen("clock")
         }

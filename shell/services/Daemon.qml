@@ -45,7 +45,8 @@ Singleton {
             },
             frame: {
                 thickness: 10,
-                rounding: 24
+                rounding: 24,
+                windows: true
             },
             bar: {
                 workspaces: 5

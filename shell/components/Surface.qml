@@ -11,7 +11,7 @@ Item {
     property bool raised: true
     // Without the lattice and the waves.
     property bool quiet: false
-    property real corner: Math.min(16, height / 3)
+    property real corner: Math.min(Theme.corner, height / 3)
 
     Marks {
         readonly property real corner: root.corner

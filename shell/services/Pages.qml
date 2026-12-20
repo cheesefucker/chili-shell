@@ -177,6 +177,12 @@ Singleton {
                                 from: 0,
                                 to: 48,
                                 unit: "px"
+                            },
+                            {
+                                kind: "switch",
+                                key: "frame.windows",
+                                title: "Windows like panels",
+                                detail: "Hyprland draws their edges in the colours, width and corners of the panels"
                             }
                         ]
                     },

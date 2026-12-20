@@ -104,7 +104,7 @@ Item {
         x: 10
         width: 52
         height: parent.height
-        corner: 14
+        corner: Theme.corner
         quiet: true
     }
 

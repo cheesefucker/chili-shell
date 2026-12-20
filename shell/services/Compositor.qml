@@ -63,8 +63,12 @@ Singleton {
         function onRawEvent(event: HyprlandEvent): void {
             if (event.name === "activespecial")
                 Hyprland.refreshMonitors();
-            else if (event.name === "configreloaded")
+            else if (event.name === "configreloaded") {
                 scrolling.running = true;
+                // A reload takes the edges back to what the config says.
+                if (root.dressing)
+                    dressing_.restart();
+            }
         }
     }
 
@@ -83,6 +87,43 @@ Singleton {
                 }
             }
         }
+    }
+
+    // Windows wear the edge of the plates: the bright one is that of a plate that is lit. Hyprland
+    // draws it outside of the corner of the window, so that corner is smaller by its width.
+    readonly property string edgeLook: {
+        const hex = colour => colour.toString().slice(1, 7);
+        return [hex(Theme.text), hex(Theme.mix(Theme.textDim, Theme.text, 0.25)), Theme.edgeWidth, Math.max(0, Theme.corner - Theme.edgeWidth)].join(" ");
+    }
+    readonly property bool dressing: Daemon.connected && (Daemon.config.frame?.windows ?? true)
+    property bool dressed: false
+
+    function dress(): void {
+        if (!dressing) {
+            // Its own config comes back.
+            if (dressed) {
+                dressed = false;
+                Quickshell.execDetached(["hyprctl", "reload", "config-only"]);
+            }
+            return;
+        }
+        const [lit, edge, width, corner] = edgeLook.split(" ");
+        dressed = true;
+        if (Hyprland.usingLua)
+            Quickshell.execDetached(["hyprctl", "eval", `hl.config({ general = { border_size = ${width}, col = { active_border = { colors = { "rgba(${lit}ff)" }, angle = 0 }, inactive_border = { colors = { "rgba(${edge}ff)" }, angle = 0 } } }, decoration = { rounding = ${corner}, rounding_power = 2 } })`]);
+        else
+            Quickshell.execDetached(["hyprctl", "--batch", `keyword general:border_size ${width}; keyword general:col.active_border rgba(${lit}ff); keyword general:col.inactive_border rgba(${edge}ff); keyword decoration:rounding ${corner}; keyword decoration:rounding_power 2`]);
+    }
+
+    onEdgeLookChanged: dressing_.restart()
+    onDressingChanged: dressing_.restart()
+
+    // Colours change several at a time.
+    Timer {
+        id: dressing_
+
+        interval: 300
+        onTriggered: root.dress()
     }
 
     // When a panel gives the keyboard back, Hyprland returns to the last window and to its
