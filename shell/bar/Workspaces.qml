@@ -15,7 +15,7 @@ Item {
     required property ShellScreen screen
     readonly property int active: Hyprland.monitorFor(screen)?.activeWorkspace?.id ?? 1
     readonly property int first: Math.floor((Math.max(active, 1) - 1) / Daemon.workspaces) * Daemon.workspaces + 1
-    readonly property int most: 4
+    readonly property int most: screen.height < 900 ? 2 : 4
     readonly property real cell: 36
     readonly property real gap: 6
     readonly property int windows: windowsOf(active).length

@@ -16,7 +16,7 @@ Scope {
     // Space at the bottom that belongs to the on-screen keyboard or the dock.
     required property real keyboardHeight
     required property real dockHeight
-    readonly property real bottomInset: keyboardHeight + (["launcher", "overview"].includes(panel) ? dockHeight : 0)
+    readonly property real bottomInset: keyboardHeight + dockHeight
     required property real topInset
     required property Item border
 

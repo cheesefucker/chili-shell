@@ -40,10 +40,14 @@ Scope {
             id: window
 
             readonly property real start: Daemon.tablet ? 24 : Theme.barWidth + 36
-            readonly property real upper: root.topInset + (Daemon.tablet ? 16 : 34)
+            readonly property real upper: root.topInset + (Daemon.tablet ? 16 : height < 820 ? 14 : 34)
             readonly property real lower: height - root.bottomInset - 14
             readonly property real end: width - Daemon.frameThickness - 24
             readonly property real gap: 16
+            // Low screens get three columns of the dashboard, and leave the model out if that is
+            // still not enough.
+            readonly property bool low: lower - upper < 310 + sizes.hardware.height + 120 + 2 * gap && end - 28 > 1072
+            readonly property bool crowded: lower - upper < 250 + 310 + 120 + 2 * gap
             readonly property bool dragging: popups.count > 0 && popups.held
             readonly property bool hovered: popups.touched
             property int stack: 1
@@ -83,12 +87,12 @@ Scope {
                 for (const name of Panels.lists)
                     result[name] = Qt.point(Math.max(24, right - sizes.sound.width - gap), Math.max(upper, Math.min(result.modes.y, lower - sizes[name].height)));
 
-                const x = Panels.central || start + 756 > end ? Math.max(14, (width - 756) / 2) : start;
+                const x = Panels.central || start + (low ? 1072 : 756) > end ? Math.max(14, (width - (low ? 1072 : 756)) / 2) : start;
                 result.clock = Qt.point(x, upper);
                 result.player = Qt.point(x, upper + 250 + gap);
                 result.calendar = Qt.point(x + 456, upper);
-                result.hardware = Qt.point(x + 456, upper + 310 + gap);
-                result.model = Qt.point(x, Math.min(lower - 120, Math.max(result.player.y + 310, result.hardware.y + sizes.hardware.height) + gap));
+                result.hardware = low ? Qt.point(x + 772, upper) : Qt.point(x + 456, upper + 310 + gap);
+                result.model = Qt.point(x, Math.min(lower - 120, Math.max(result.player.y + 310, low ? 0 : result.hardware.y + sizes.hardware.height) + gap));
                 return result;
             }
 
@@ -170,7 +174,7 @@ Scope {
                         bounds: Qt.rect(window.start - 16, root.topInset + 10, window.end - window.start + 30, window.lower - root.topInset)
                         area: Qt.size(window.width, window.height)
                         border: root.border
-                        open: root.here && Panels.parts.includes(modelData)
+                        open: root.here && Panels.parts.includes(modelData) && !(modelData === "model" && window.crowded && Panels.parts.includes("player") && !Panels.places.model)
                         delay: Math.max(0, order) * 70
                         pulled: root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData) ? Panels.pull : -1
                         push: root.volume.reach > 0 ? Math.min(0, window.width - Daemon.frameThickness - root.volume.reachAt(base.y, base.y + height) - 14 - base.x - width - (Panels.lists.includes(modelData) && !Panels.places[modelData] ? width + window.gap : 0)) : 0
