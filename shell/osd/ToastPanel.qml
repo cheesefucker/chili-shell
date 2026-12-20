@@ -4,19 +4,26 @@ import Quickshell.Wayland
 import qs.components
 import qs.services
 
-// Toasts, in a panel that grows out of the top border.
+// Toasts. Each one is a block of its own that hangs in the bottom right corner.
 Scope {
     id: root
 
     required property ShellScreen screen
     required property bool focused
-    required property real topInset
-    readonly property bool open: Toasts.open && focused && !Session.locked
+    required property real bottomInset
+    readonly property bool open: Toasts.list.length > 0 && focused && !Session.locked
     property bool loaded: false
 
     onOpenChanged: {
         if (open)
             loaded = true;
+    }
+
+    // Leaves time for the last block to slide away.
+    Timer {
+        interval: 600
+        running: root.loaded && !root.open
+        onTriggered: root.loaded = false
     }
 
     LazyLoader {
@@ -25,84 +32,63 @@ Scope {
         PanelWindow {
             id: window
 
-            property real progress: 0
-
-            Component.onCompleted: progress = Qt.binding(() => root.open ? 1 : 0)
-            onProgressChanged: {
-                if (progress === 0 && !root.open)
-                    root.loaded = false;
-            }
-
-            Behavior on progress {
-                Motion {
-                    duration: 300
-                }
-            }
-
             screen: root.screen
-            anchors.top: true
+            anchors {
+                right: true
+                bottom: true
+            }
             exclusionMode: ExclusionMode.Ignore
-            implicitWidth: Math.min(460, screen.width)
-            implicitHeight: root.topInset + 240
+            implicitWidth: Math.min(430, screen.width - 2 * Daemon.frameThickness)
+            implicitHeight: Math.min(root.bottomInset + 440, screen.height)
             color: "transparent"
             // Never in the way of a click.
             mask: Region {}
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "chili-toasts"
 
-            Rectangle {
-                id: panel
-
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: (root.topInset - Daemon.frameRounding - height) * (1 - window.progress)
-                width: Math.min(column.implicitWidth + 32, parent.width - 2 * Daemon.frameRounding)
-                height: root.topInset + column.implicitHeight + 12
-                bottomLeftRadius: 28
-                bottomRightRadius: 28
-                color: Theme.surface
-
-                Behavior on width {
-                    Motion {
-                        duration: Theme.durationShort
-                    }
+            ListView {
+                width: parent.width
+                height: parent.height - root.bottomInset - Theme.blockGap
+                spacing: 10
+                interactive: false
+                // New ones go on top, and the others stay where they are.
+                verticalLayoutDirection: ListView.BottomToTop
+                model: ScriptModel {
+                    values: root.open ? Toasts.list : []
+                    objectProp: "key"
                 }
-                Behavior on height {
+                displaced: Transition {
                     Motion {
-                        duration: Theme.durationShort
+                        property: "y"
                     }
                 }
 
-                Fillet {
-                    x: -width
-                    y: root.topInset - panel.y
-                    visible: window.progress > 0.5
-                    rotation: 270
-                }
+                delegate: EdgeBlock {
+                    id: block
 
-                Fillet {
-                    x: parent.width
-                    y: root.topInset - panel.y
-                    visible: window.progress > 0.5
-                    rotation: 180
-                }
+                    required property var modelData
+                    property var toast: modelData
 
-                Column {
-                    id: column
+                    width: ListView.view.width
+                    height: row.implicitHeight + 24
+                    blockWidth: row.implicitWidth + 24
 
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: root.topInset
-                    spacing: 6
+                    // The same toast may get a new text.
+                    Connections {
+                        target: Toasts
 
-                    Repeater {
-                        // By number, so that a toast changes in place.
-                        model: Toasts.list.length
-
-                        ToastRow {
-                            required property int index
-
-                            toast: Toasts.list[index] ?? null
-                            room: window.width - 2 * Daemon.frameRounding - 32
+                        function onListChanged(): void {
+                            block.toast = Toasts.list.find(toast => toast.key === block.toast.key) ?? block.toast;
                         }
+                    }
+
+                    ToastRow {
+                        id: row
+
+                        x: 12
+                        y: 12
+                        toast: block.toast
+                        room: window.width - 24 - 2 * Theme.blockGap - Daemon.frameThickness
                     }
                 }
             }

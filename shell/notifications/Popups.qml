@@ -4,7 +4,7 @@ import Quickshell.Wayland
 import qs.components
 import qs.services
 
-// New notifications, in a panel that grows out of the top right corner.
+// New notifications. Each one is a block of its own that hangs beside the right border.
 Scope {
     id: root
 
@@ -20,25 +20,20 @@ Scope {
     }
     Component.onCompleted: loaded = open
 
+    // Leaves time for the last block to slide away.
+    Timer {
+        interval: 600
+        running: root.loaded && !root.open
+        onTriggered: root.loaded = false
+    }
+
     LazyLoader {
         active: root.loaded
 
         PanelWindow {
             id: window
 
-            property real progress: 0
-
-            Component.onCompleted: progress = Qt.binding(() => root.open ? 1 : 0)
-            onProgressChanged: {
-                if (progress === 0 && !root.open)
-                    root.loaded = false;
-            }
-
-            Behavior on progress {
-                Motion {
-                    duration: root.open ? Theme.durationLong : Theme.durationShort
-                }
-            }
+            readonly property real blockWidth: Math.min(410, screen.width - 2 * (Daemon.frameThickness + Theme.blockGap))
 
             screen: root.screen
             anchors {
@@ -46,70 +41,72 @@ Scope {
                 right: true
             }
             exclusionMode: ExclusionMode.Ignore
-            implicitWidth: Math.min(440, screen.width) + Daemon.frameRounding
+            implicitWidth: blockWidth + 2 * Theme.blockGap + Daemon.frameThickness
             implicitHeight: screen.height
             color: "transparent"
             mask: Region {
-                item: panel
+                item: touchable
             }
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "chili-notifications"
             // For replies.
             WlrLayershell.keyboardFocus: Notifications.popups.some(n => n.hasInlineReply) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-            Rectangle {
-                id: panel
+            Item {
+                id: touchable
 
-                x: parent.width - width * window.progress
-                width: parent.width - Daemon.frameRounding
-                height: root.topInset + column.implicitHeight + 16
-                bottomLeftRadius: 32
-                color: Theme.surface
+                x: Theme.blockGap
+                y: list.y
+                width: window.blockWidth
+                height: root.open ? Math.min(list.contentHeight, list.height) : 0
+            }
 
-                Behavior on height {
-                    Motion {}
+            ListView {
+                id: list
+
+                y: root.topInset + Theme.blockGap
+                width: parent.width
+                height: parent.height - y
+                spacing: 10
+                interactive: false
+                model: ScriptModel {
+                    values: root.open ? Notifications.popups : []
+                }
+                displaced: Transition {
+                    Motion {
+                        property: "y"
+                    }
                 }
 
-                Fillet {
-                    x: -width
-                    y: root.topInset
-                    rotation: 270
-                }
+                delegate: EdgeBlock {
+                    id: block
 
-                Fillet {
-                    x: parent.width - Daemon.frameThickness - width
-                    y: parent.height
-                    rotation: 270
-                }
+                    required property var modelData
+                    readonly property real lifetime: Notifications.lifetime(modelData)
 
-                Column {
-                    id: column
+                    width: ListView.view.width
+                    height: card.implicitHeight
+                    blockWidth: window.blockWidth
+                    pushed: card.swipe
 
-                    x: 14
-                    y: root.topInset
-                    width: parent.width - 14 - Math.max(10, Daemon.frameThickness)
-                    spacing: 8
+                    // A closed notification keeps its text while it slides away.
+                    RetainableLock {
+                        object: block.modelData
+                        locked: true
+                    }
 
-                    Repeater {
-                        model: ScriptModel {
-                            values: Notifications.popups
-                        }
+                    NotificationCard {
+                        id: card
 
-                        NotificationCard {
-                            id: card
+                        width: parent.width
+                        attached: true
+                        notification: block.modelData
+                    }
 
-                            required property var modelData
-                            readonly property real lifetime: Notifications.lifetime(modelData)
-
-                            notification: modelData
-                            width: column.width
-
-                            Timer {
-                                interval: card.lifetime * 1000
-                                running: card.lifetime > 0 && !card.hovered
-                                onTriggered: Notifications.hide(card.modelData)
-                            }
-                        }
+                    Timer {
+                        interval: block.lifetime * 1000
+                        running: block.lifetime > 0 && !card.hovered && !block.leaving
+                        onTriggered: Notifications.hide(block.modelData)
                     }
                 }
             }

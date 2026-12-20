@@ -78,7 +78,7 @@ sleep_on_battery = 1200
 timeout = 5
 
 [toasts]
-# Short messages at the top of the screen. "locks" are Caps Lock and Num Lock, "sound" is
+# Short messages in the bottom right corner. "locks" are Caps Lock and Num Lock, "sound" is
 # the microphone and the output, "modes" are the switches of the quick settings.
 show = ["layout", "locks", "sound", "power", "connections", "modes"]
 

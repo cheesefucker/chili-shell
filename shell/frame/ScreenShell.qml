@@ -89,7 +89,7 @@ Scope {
     ToastPanel {
         screen: root.modelData
         focused: root.focused
-        topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
+        bottomInset: root.keyboardOpen ? root.keyboardHeight : root.dockOpen ? Theme.dockHeight : root.thickness
     }
 
     Osd {

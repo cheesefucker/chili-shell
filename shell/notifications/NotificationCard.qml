@@ -11,6 +11,9 @@ Item {
 
     required property var notification
     property bool expanded: false
+    // Part of a block that has a background and moves by itself.
+    property bool attached: false
+    property real swipe: 0
     readonly property alias hovered: hover.hovered
     readonly property bool urgent: notification?.urgency === NotificationUrgency.Critical
     readonly property date time: Notifications.arrived[notification?.id] ?? new Date()
@@ -21,10 +24,11 @@ Item {
     Rectangle {
         id: card
 
+        x: root.attached ? 0 : root.swipe
         width: parent.width
         implicitHeight: content.implicitHeight + 28
         radius: 22
-        color: root.urgent ? Theme.primaryContainer : Theme.surfaceContainer
+        color: root.attached ? "transparent" : root.urgent ? Theme.primaryContainer : Theme.surfaceContainer
         opacity: 1 - Math.min(1, Math.abs(x) / width)
 
         HoverHandler {
@@ -42,11 +46,16 @@ Item {
         }
 
         DragHandler {
+            target: null
             yAxis.enabled: false
+            onActiveTranslationChanged: {
+                if (active)
+                    root.swipe = root.attached ? Math.max(0, activeTranslation.x) : activeTranslation.x;
+            }
             onActiveChanged: {
                 if (active)
                     return;
-                if (Math.abs(card.x) > card.width * 0.3)
+                if (Math.abs(root.swipe) > card.width * 0.3)
                     root.notification.dismiss();
                 else
                     back.restart();
@@ -56,8 +65,8 @@ Item {
         NumberAnimation {
             id: back
 
-            target: card
-            property: "x"
+            target: root
+            property: "swipe"
             to: 0
             duration: Theme.durationShort
         }
@@ -78,13 +87,13 @@ Item {
                 implicitWidth: 44
                 implicitHeight: 44
                 radius: 14
-                color: Theme.surfaceContainerHighest
+                color: root.urgent ? Theme.error : Theme.surfaceContainerHighest
 
                 Icon {
                     anchors.centerIn: parent
                     visible: picture.status !== Image.Ready
                     text: root.urgent ? "priority_high" : "notifications"
-                    color: Theme.primary
+                    color: root.urgent ? Theme.surface : Theme.primary
                     font.pixelSize: 24
                 }
 

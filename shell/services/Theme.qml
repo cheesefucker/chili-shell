@@ -28,6 +28,8 @@ Singleton {
     readonly property int barWidth: 60
     readonly property int statusHeight: 44
     readonly property int dockHeight: 84
+    // Around the blocks that hang beside the border.
+    readonly property int blockGap: 14
     readonly property int touchTarget: 60
 
     readonly property int durationShort: 200

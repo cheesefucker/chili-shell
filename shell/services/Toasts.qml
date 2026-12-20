@@ -10,9 +10,8 @@ import Quickshell.Services.UPower
 Singleton {
     id: root
 
-    // Stays as it was while the panel goes away.
+    // Oldest first.
     property var list: []
-    property bool open: false
     // The first values are not a change.
     property bool ready: false
 
@@ -28,14 +27,13 @@ Singleton {
             urgent: false,
             until: Date.now() + (toast.urgent ? 6000 : 1800)
         }, toast);
-        const current = open ? list.slice() : [];
+        const current = list.slice();
         const at = current.findIndex(other => other.key === key);
         if (at >= 0)
             current[at] = next;
         else
             current.push(next);
         list = current.slice(-3);
-        open = true;
         arm();
     }
 
@@ -53,13 +51,9 @@ Singleton {
     }
 
     function expire(): void {
-        const left = list.filter(toast => toast.until > Date.now());
-        if (left.length === 0) {
-            open = false;
-            return;
-        }
-        list = left;
-        arm();
+        list = list.filter(toast => toast.until > Date.now());
+        if (list.length > 0)
+            arm();
     }
 
     Timer {
