@@ -268,9 +268,29 @@ Scope {
                         corner: Qt.point(space.x, space.y)
                         away: window.progress
                         open: root.open || root.pulling
-                        // Also over the frame of the screen, around it.
-                        beyond: pointer.hovered ? Qt.point(pointer.point.position.x - space.x, pointer.point.position.y - space.y) : null
                         waves: space.waves
+                    }
+                }
+
+                // Over the frame of the screen around the overview the pointer still turns it.
+                Repeater {
+                    model: root.panel === "overview" && space.item ? [Qt.rect(0, 0, area.width, space.y), Qt.rect(0, space.y, space.x, space.height), Qt.rect(space.x + space.width, space.y, area.width - space.x - space.width, space.height), Qt.rect(0, space.y + space.height, area.width, area.height - space.y - space.height)] : []
+
+                    Item {
+                        required property rect modelData
+
+                        z: 1001
+                        x: modelData.x
+                        y: modelData.y
+                        width: modelData.width
+                        height: modelData.height
+
+                        HoverHandler {
+                            onPointChanged: {
+                                if (hovered && space.item)
+                                    space.item.beyond = Qt.point(parent.x + point.position.x - space.x, parent.y + point.position.y - space.y);
+                            }
+                        }
                     }
                 }
 
