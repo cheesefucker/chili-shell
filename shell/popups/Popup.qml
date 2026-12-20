@@ -20,6 +20,9 @@ Item {
     // Pulled by a finger, or -1.
     property real pulled: -1
     property bool reached: false
+    // Pulled out far enough to be seen. The ones below come a little later.
+    property bool caught: false
+    readonly property bool lighted: started || caught
 
     readonly property point base: Panels.places[name] ?? home
     property point last: home
@@ -66,7 +69,6 @@ Item {
             down.jump((off.y + base.y) / 2);
         }
         started = true;
-        tube.waves.tear(0.9);
     }
 
     Component.onCompleted: {
@@ -80,12 +82,19 @@ Item {
     onPulledChanged: {
         const first = pulled >= 0 && !reached;
         reached = pulled >= 0;
-        // The fault comes once, with the first light, and not again when it is let go.
         if (first && !started && tube.warm < 0.1) {
             exit = edge;
             last = base;
-            tube.waves.tear(0.9);
         }
+        if (pulled < 0.05)
+            caught = false;
+        else if (pulled > 0.2 + delay * 0.0018)
+            caught = true;
+    }
+    // The fault comes once, with the first light, and not again when it is let go.
+    onLightedChanged: {
+        if (lighted)
+            tube.waves.tear(pulled >= 0 ? 1.3 : 0.9);
     }
     onOpenChanged: {
         if (open) {
@@ -185,8 +194,7 @@ Item {
     Tube {
         id: tube
 
-        // Pulled out it lights up early, and does not go out when it is let go.
-        property real lit: root.started ? 1 : Math.max(0, Math.min(1, root.pulled * 4))
+        property real lit: root.lighted ? 1 : 0
 
         anchors.fill: parent
         warm: lit
@@ -198,7 +206,7 @@ Item {
 
         Behavior on lit {
             NumberAnimation {
-                duration: root.started ? 180 : 120
+                duration: !root.lighted ? 120 : root.reached ? 260 : 180
             }
         }
 
