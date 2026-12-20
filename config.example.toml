@@ -80,7 +80,7 @@ timeout = 5
 
 [toasts]
 # Short messages in the bottom right corner. "locks" are Caps Lock and Num Lock, "sound" is
-# the microphone and the output, "modes" are the switches of the quick settings.
+# the microphone and the output, "modes" are the buttons in the popup of modes.
 show = ["layout", "locks", "sound", "power", "connections", "modes"]
 
 [pen]

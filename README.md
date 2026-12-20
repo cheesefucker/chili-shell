@@ -1,6 +1,6 @@
 # chili-shell
 
-A Hyprland shell that rearranges itself when a convertible laptop becomes a tablet. Material 3, colours from the wallpaper. Not tried on a convertible yet: see [docs/PLAN.md](docs/PLAN.md).
+A Hyprland shell that rearranges itself when a convertible laptop becomes a tablet. Everything is a small popup on springs that can be dragged around, drawn with blocks and characters in the colours of the wallpaper. Not tried on a convertible yet: see [docs/PLAN.md](docs/PLAN.md).
 
 ## Install
 
@@ -33,7 +33,7 @@ Optional programs add more: `iio-sensor-proxy` rotates the screen, `wl-clipboard
 
 ### From source
 
-Needs Hyprland, Quickshell 0.3+, Qt 6.7+, Rust, and the Material Symbols Rounded, JetBrains Mono Nerd and Rubik fonts (Rubik is in `assets/fonts`).
+Needs Hyprland, Quickshell 0.3+, Qt 6.9+, Rust, and the Material Symbols Rounded, JetBrains Mono Nerd and Rubik fonts (Rubik is in `assets/fonts`).
 
 ```sh
 cargo build --release
@@ -50,7 +50,10 @@ chili mode auto|laptop|tablet|toggle     # auto follows the tablet switch
 chili bar show|hide|toggle               # show pins the bar
 chili keyboard show|hide|toggle          # opens by itself for text fields in tablet mode
 chili rotate auto|lock|normal|left|inverted|right
-chili toggle launcher|clipboard|emoji|control|power|overview|pen|dashboard
+chili toggle launcher|clipboard|emoji|power|overview|pen
+chili toggle control|dashboard           # groups of popups
+chili toggle sound|light|modes|news|wifi|bluetooth|models
+chili toggle clock|calendar|player|hardware|model
 chili close                              # whatever is open
 chili brightness 60|+10|-10
 chili lock                               # --wait at login, until the shell starts
@@ -61,20 +64,22 @@ chili reload
 
 In the launcher Enter opens, Ctrl+Enter opens the other way (the folder of a project, a command in a terminal), Tab switches the tabs and Delete removes a clipboard entry. Arithmetic is calculated as you type. Folders from your home directory open in the default file manager.
 
-With nia installed the launcher also finds albums and artists: Enter plays, Ctrl+Enter opens the player. With `llamactl` quick settings and the dashboard get a page of local language models.
+With nia installed the launcher also finds albums and artists: Enter plays, Ctrl+Enter opens the player. With `llamactl` there are popups for local language models.
 
 ### Pointer
 
-In laptop mode panels open when the pointer stays at an edge of the screen, and close after it leaves:
+In laptop mode popups open when the pointer stays at an edge of the screen, and close after it leaves:
 
 | Edge | Opens |
 |---|---|
 | left | bar; drag it to the right to pin it, to the left to hide it again |
-| top, in the middle | dashboard: calendar, player, load of the computer, language models |
-| right | quick settings |
+| top, in the middle | dashboard: clock, calendar, player, load of the computer, the language model |
+| right | volume in the border itself, brightness, modes, notifications |
 | bottom, in the middle | launcher; it stays once something is typed |
 
 `bar.autohide = false` keeps the bar pinned from the start. The pointer on a tray icon opens its menu.
+
+Drag a popup away and it stays where it was dropped. Throw it over an edge of the screen to close it. The buttons of the bar open popups one by one, and the right button on the pepper closes them all and returns them to their places. The right button on a mode with a list, such as Wi-Fi, opens the list.
 
 ### Touch
 
@@ -83,7 +88,7 @@ Swipes work in tablet mode, from the very edge of the screen:
 | From | Opens |
 |---|---|
 | left | launcher |
-| right, top | quick settings |
+| right, top | volume, brightness, modes, notifications |
 | bottom, in the middle | overview of workspaces |
 | bottom, near a corner | keyboard |
 
@@ -91,11 +96,11 @@ A tap on the date opens the dashboard. In the overview drag a window to another 
 
 ### Toasts
 
-Short messages in the bottom right corner tell about the keyboard layout, Caps Lock and Num Lock, the microphone, the charger and a low battery, Wi-Fi and Bluetooth, and the switches of the quick settings. `toasts.show` chooses which. The locks are read from the keyboard lights, which needs the `input` group; the kernel keeps the keys themselves from the daemon.
+Short messages in the bottom right corner tell about the keyboard layout, Caps Lock and Num Lock, the microphone, the charger and a low battery, Wi-Fi and Bluetooth, and the modes. `toasts.show` chooses which. The locks are read from the keyboard lights, which needs the `input` group; the kernel keeps the keys themselves from the daemon.
 
 ### Hyprland
 
-[contrib/hyprland.lua](contrib/hyprland.lua) has the key bindings: Super opens the launcher, Super+Tab the overview, Super+A quick settings, Super+D the dashboard, Super+V the clipboard.
+[contrib/hyprland.lua](contrib/hyprland.lua) has the key bindings: Super opens the launcher, Super+Tab the overview, Super+A the modes, Super+D the dashboard, Super+V the clipboard.
 
 ## Lock screen
 

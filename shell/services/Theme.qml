@@ -18,10 +18,6 @@ Singleton {
     readonly property color textDim: role("onSurfaceVariant", "#bca6a1")
     readonly property color primary: role("primary", "#f9b7a5")
     readonly property color primaryText: role("onPrimary", "#613427")
-    readonly property color primaryContainer: role("primaryContainer", "#764638")
-    readonly property color primaryContainerText: role("onPrimaryContainer", "#ffdcd2")
-    readonly property color secondaryContainer: role("secondaryContainer", "#51342d")
-    readonly property color secondaryContainerText: role("onSecondaryContainer", "#dfb6ab")
     readonly property color error: role("error", "#fa746f")
     readonly property color success: role("success", "#b5ccba")
 
@@ -39,8 +35,6 @@ Singleton {
     readonly property int dashboardWidth: 880
     // The dock and the space under it.
     readonly property int dockHeight: 84 + 12 + Daemon.frameThickness
-    // Around the blocks that hang beside the border.
-    readonly property int blockGap: 14
     readonly property int touchTarget: 60
 
     readonly property int durationShort: 200
