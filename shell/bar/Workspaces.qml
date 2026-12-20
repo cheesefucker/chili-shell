@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Hyprland
 import qs.components
 import qs.effects
+import qs.gestures
 import qs.services
 
 // Workspaces. Each shows a small map of its windows, and the active one opens and shows
@@ -22,7 +23,7 @@ Item {
     readonly property int windows: windowsOf(active).length
     // Room for the longest workspace, so that the rest of the bar never moves.
     readonly property real room: Daemon.workspaces * (cell + gap) + open - cell + 8 + map
-    readonly property real start: (active - first) * (cell + gap)
+    readonly property real start: ((fingers.going ? fingers.at : active) - first) * (cell + gap)
     readonly property real end: start + lengthOf(active)
     property int last: active
 
@@ -55,6 +56,26 @@ Item {
         onTriggered: Hyprland.refreshToplevels()
     }
 
+    // The light goes with two fingers on a touchpad, and the workspaces with the light.
+    Fingers {
+        id: fingers
+
+        property int from: 1
+        property int asked: 1
+        property real at: 1
+
+        orientation: Qt.Vertical
+        onBeginning: from = asked = at = root.active
+        onMoved: {
+            at = Math.max(root.first, Math.min(root.first + Daemon.workspaces - 1, from + far / 45));
+            const next = Math.round(at);
+            if (next === asked)
+                return;
+            asked = next;
+            Compositor.focusWorkspace(next);
+        }
+    }
+
     onActiveChanged: {
         const down = active > last;
         last = active;
@@ -68,6 +89,7 @@ Item {
         id: head
 
         target: root.start
+        held: fingers.going
         precision: 0.05
     }
 

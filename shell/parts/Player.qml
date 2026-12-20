@@ -58,7 +58,7 @@ Part {
         id: place
 
         target: root.sought >= 0 ? root.sought : root.finite ? Players.progress : 0
-        held: grip.pressed
+        held: grip.held
         stiffness: 400
         damping: 40
         precision: 0.0005
@@ -209,6 +209,7 @@ Part {
         anchors.leftMargin: -18
         anchors.rightMargin: -18
         margin: 18
+        level: place.value
         enabled: root.finite && (root.player?.canSeek ?? false)
         onMoved: part => root.sought = Math.max(0, Math.min(1, part))
         onDropped: {

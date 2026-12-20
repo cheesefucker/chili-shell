@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Hyprland
 import qs.components
 import qs.effects
+import qs.gestures
 import qs.services
 
 // The desktop is taken apart: the camera goes back, and the windows rise over their workspace.
@@ -284,13 +285,37 @@ Item {
         property real turned: 0
 
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        blocking: false
         onWheel: event => {
+            if (event.phase !== Qt.NoScrollPhase)
+                return;
             turned += event.angleDelta.y + event.angleDelta.x;
             if (Math.abs(turned) < 120)
                 return;
             root.step(turned > 0 ? -1 : 1);
             turned = 0;
         }
+    }
+
+    // Two fingers on a touchpad turn the room with them, also up and down.
+    Turn {
+        id: turnAside
+
+        enabled: !turnUp.going && !root.carrying
+    }
+
+    Turn {
+        id: turnUp
+
+        orientation: Qt.Vertical
+        enabled: !turnAside.going && !root.carrying
+    }
+
+    component Turn: Fingers {
+        onBegan: swipe.begin()
+        // The way of the fingers is short.
+        onMoved: swipe.move(far * 2.6)
+        onDropped: swipe.end()
     }
 
     // A window at the edge calls the next workspace.

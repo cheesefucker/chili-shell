@@ -3,6 +3,8 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.effects
+import qs.gestures
+import qs.osd
 import qs.services
 
 // Holds the popups of a screen. The window exists only while there are any.
@@ -100,6 +102,8 @@ Scope {
                 }
                 return result;
             }
+            // From one theme to the next: far enough to be out of the screen.
+            readonly property real page: Math.max(homes.topics.x + 929, width - homes.topics.x) + 60
             readonly property real besideX: Theme.barWidth + 40
 
             // In the middle of the button, if there is room.
@@ -124,7 +128,7 @@ Scope {
 
             // Everything around the popups belongs to the windows.
             mask: Region {
-                width: window.dragging ? window.width : 0
+                width: window.dragging || reel.going || leaf.going || shove.going ? window.width : 0
                 height: window.height
                 regions: popups.regions
             }
@@ -138,7 +142,7 @@ Scope {
 
             Timer {
                 interval: 500
-                running: root.here && Panels.hovering && !Panels.edgeHovered && !window.hovered && !window.dragging
+                running: root.here && Panels.hovering && !Panels.edgeHovered && !window.hovered && !window.dragging && !leaf.busy && !shove.going
                 onTriggered: Panels.close()
             }
 
@@ -150,6 +154,66 @@ Scope {
                 Keys.onRightPressed: step(1)
                 Keys.onTabPressed: step(1)
                 Keys.onBacktabPressed: step(-1)
+
+                // The popup under the pointer tells what two fingers do: they turn the themes, push
+                // the drawer back, or send home what a button of the bar has called.
+                readonly property string under: popups.under
+                readonly property bool free: under !== "" && !Panels.places[under]
+
+                readonly property bool called: free && Panels.beside[under] !== undefined
+
+                // The themes of the dashboard are pages, and go with the fingers.
+                Leaf {
+                    id: leaf
+
+                    current: Panels.themeAt
+                    first: 0
+                    last: Panels.themes.length - 1
+                    free: root.here && Panels.partOpen("topics") && parent.free && !parent.called && Panels.groupOf(parent.under) === "dashboard"
+                    upright: parent.under === "topics"
+                    onChosen: index => Panels.choose(Panels.themes[index].name)
+                    onCurrentChanged: {
+                        if (!Panels.partOpen("topics"))
+                            jump();
+                    }
+                }
+
+                Binding {
+                    target: Panels
+                    property: "leaf"
+                    value: leaf.value
+                    when: root.here
+                    restoreMode: Binding.RestoreNone
+                }
+
+                // What a button of the bar has called goes home to the left.
+                Fingers {
+                    id: shove
+
+                    property Item taken: null
+
+                    enabled: going || parent.called
+                    onBeginning: {
+                        taken = popups.find(parent.under);
+                        taken.pushedBy = 0;
+                        taken.pushing = true;
+                    }
+                    onMoved: taken.pushedBy = far < 0 ? far * 1.6 : 24 * (1 - Math.exp(-far / 60))
+                    onDropped: {
+                        const enough = taken.pushedBy + speed * 0.25 < -taken.width * 0.3;
+                        taken.pushing = false;
+                        taken.pushedBy = 0;
+                        if (enough)
+                            Panels.shut(taken.name);
+                    }
+                }
+
+                Reel {
+                    id: reel
+
+                    screen: root.screen
+                    enabled: going || parent.free && Panels.drawerOpen && Panels.groupOf(parent.under) === "control" && Panels.beside[parent.under] === undefined
+                }
 
                 function step(way: int): void {
                     if (Panels.partOpen("topics"))
@@ -250,6 +314,7 @@ Scope {
                     property bool held: false
                     property Item carried: null
                     property bool touched: false
+                    property string under: ""
 
                     function find(name: string): Item {
                         return count > 0 ? itemAt(Panels.names.indexOf(name)) : null;
@@ -257,20 +322,21 @@ Scope {
 
                     function survey(): void {
                         const all = [];
-                        let drag = null, hover = false;
+                        let drag = null, hover = "";
                         for (let i = 0; i < count; i++) {
                             const item = itemAt(i);
                             if (item === null)
                                 continue;
                             all.push(item.region);
                             drag = item.dragging ? item : drag;
-                            hover = hover || item.hovered;
+                            hover = item.hovered && (hover === "" || item.z > find(hover).z) ? item.name : hover;
                         }
                         if (regions.length !== all.length)
                             regions = all;
                         carried = drag;
                         held = drag !== null;
-                        touched = hover;
+                        touched = hover !== "";
+                        under = hover;
                     }
 
                     model: Panels.names
@@ -311,7 +377,13 @@ Scope {
                         // What does not fit on a low screen is left out.
                         readonly property bool fits: Panels.places[modelData] !== undefined || near !== undefined || home.y + size.height <= window.lower + 2
 
-                        open: window.ready && root.here && Panels.parts.includes(modelData) && fits
+                        // The page it is on, if it is at its place there.
+                        readonly property int sheet: Panels.themes.findIndex(theme => [...theme.left, ...theme.right, ...theme.wide].includes(modelData))
+                        readonly property bool bound: sheet >= 0 && near === undefined && Panels.places[modelData] === undefined && root.here && Panels.partOpen("topics")
+
+                        aside: bound ? (sheet - leaf.value) * window.page : 0
+                        turned: () => sheet >= 0 && near === undefined && !Panels.places[modelData] && Panels.partOpen("topics") && Math.abs(sheet - leaf.value) > 0.02
+                        open: window.ready && root.here && fits && (bound ? Math.abs(sheet - leaf.value) < 0.98 && Panels.exists(modelData) : Panels.parts.includes(modelData))
                         delay: near !== undefined ? 0 : Math.max(0, order) * 45
                         pulled: window.ready && root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData) ? Panels.pull : -1
                         onDraggingChanged: {

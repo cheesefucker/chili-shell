@@ -23,12 +23,6 @@ DragHandler {
             back = Panels.drawerOpen;
             return;
         }
-        if (Panels.pulled !== "control")
-            return;
-        const speed = -centroid.velocity.x;
-        const enough = back ? Panels.pull > 0.75 && speed > -500 || speed > 500 : Panels.pull > 0.3 && speed > -300 || Panels.pull > 0.05 && speed > 500;
-        if (back && !enough)
-            Panels.close();
-        Panels.drop(enough && !back);
+        Panels.letGo(back, -centroid.velocity.x);
     }
 }

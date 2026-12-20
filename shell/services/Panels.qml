@@ -76,6 +76,9 @@ Singleton {
         }
     ].filter(theme => theme.name !== "models" || Tools.llama)
     property string theme: "today"
+    readonly property int themeAt: Math.max(0, themes.findIndex(other => other.name === theme))
+    // The same on its way from one to another.
+    property real leaf: themeAt
     readonly property var themed: themes.reduce((all, theme) => [...all, ...theme.left, ...theme.right, ...theme.wide], [])
 
     readonly property var groups: {
@@ -279,6 +282,19 @@ Singleton {
         // The right edge stretches a little further.
         pull = amount > 1 && panel === "control" ? 1 + 0.14 * (1 - Math.exp((1 - amount) * 4)) : Math.max(0, Math.min(1, amount));
         pulled = panel;
+    }
+
+    // The swipe of two fingers that goes on now.
+    property var hand: null
+
+    // Lets the drawer go. The speed is to the left, and back if it was open before.
+    function letGo(back: bool, speed: real): void {
+        if (pulled !== "control")
+            return;
+        const enough = back ? pull > 0.75 && speed > -500 || speed > 500 : pull > 0.3 && speed > -300 || pull > 0.05 && speed > 500;
+        if (back && !enough)
+            close();
+        drop(enough && !back);
     }
 
     // Lets the panel go: it opens, or slides back.

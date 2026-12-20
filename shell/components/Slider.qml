@@ -8,7 +8,7 @@ Item {
 
     property real level: 0
     property color fill: Theme.text
-    readonly property alias pressed: grip.pressed
+    readonly property alias pressed: grip.held
 
     signal moved(real part)
     signal dropped
@@ -33,6 +33,7 @@ Item {
         anchors.leftMargin: -margin
         anchors.rightMargin: -margin
         margin: 14
+        level: root.level
         hoverEnabled: true
         onMoved: part => root.moved(part)
         onDropped: root.dropped()

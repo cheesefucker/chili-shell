@@ -4,6 +4,7 @@ import Quickshell.Services.Notifications
 import Quickshell.Widgets
 import qs.components
 import qs.effects
+import qs.gestures
 import qs.services
 
 // Throw it aside, or tap for its default action.
@@ -24,7 +25,27 @@ Flyer {
     implicitHeight: card.height
     height: implicitHeight
     faulty: !plain
-    held: swipe.active
+    held: swipe.active || fingers.going
+
+    // Far enough it is gone.
+    function letGo(speed: real): void {
+        const far = pushed + speed * 0.16;
+        if (Math.abs(far) > card.width * 0.35) {
+            pushed = Math.sign(far) * card.width * 1.2;
+            notification.dismiss();
+        } else {
+            pushed = 0;
+        }
+    }
+
+    // It stays in place while the card goes away.
+    Fingers {
+        id: fingers
+
+        enabled: !root.leaving
+        onMoved: root.pushed = far * 1.6
+        onDropped: root.letGo(speed * 1.6)
+    }
 
     Surface {
         id: card
@@ -65,15 +86,8 @@ Flyer {
                     root.pushed = activeTranslation.x;
             }
             onActiveChanged: {
-                if (active)
-                    return;
-                const far = root.pushed + centroid.velocity.x * 0.16;
-                if (Math.abs(far) > card.width * 0.35) {
-                    root.pushed = Math.sign(far) * card.width * 1.2;
-                    root.notification.dismiss();
-                } else {
-                    root.pushed = 0;
-                }
+                if (!active)
+                    root.letGo(centroid.velocity.x);
             }
         }
 

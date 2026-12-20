@@ -21,6 +21,15 @@ Item {
     property real pulled: -1
     property bool reached: false
 
+    // It stands on a page that is turned: how far away it is now.
+    property real aside: 0
+    // It comes or goes with its page, and not by itself.
+    property var turned: () => false
+    // Two fingers push it to the side.
+    property real pushedBy: 0
+    property bool pushing: false
+    readonly property bool sliding: aside !== 0 || pushing || side.running
+
     readonly property point base: Panels.places[name] ?? home
     property point last: home
     property point held
@@ -56,7 +65,7 @@ Item {
         height: root.height + more
     }
 
-    x: across.value
+    x: across.value + aside + side.value
     y: down.value
     width: size.width
     height: size.height
@@ -116,6 +125,17 @@ Item {
         tube.warm = part <= 0 ? 0.01 : Math.min(1, 0.3 + 0.7 * part);
     }
     onOpenChanged: {
+        if (turned()) {
+            starting.stop();
+            lighting.stop();
+            exit = edge;
+            last = base;
+            started = open;
+            across.jump(across.target);
+            down.jump(down.target);
+            tube.warm = open ? 1 : 0;
+            return;
+        }
         if (open) {
             // It is already in the hand, and only goes on from there.
             if (pulled >= 0) {
@@ -170,6 +190,16 @@ Item {
         damping: across.damping
         precision: 0.05
         onRunningChanged: root.settle()
+    }
+
+    Spring {
+        id: side
+
+        target: root.pushedBy
+        held: root.pushing
+        stiffness: 420
+        damping: 40
+        precision: 0.05
     }
 
     Connections {
@@ -250,8 +280,8 @@ Item {
         anchors.fill: parent
         warm: 0
         place: Qt.point(root.x, root.y)
-        held: across.held
-        moving: across.running || down.running || root.dragging
+        held: across.held || root.sliding
+        moving: across.running || down.running || root.dragging || root.sliding
         // What was put somewhere may stay for the whole day: it lives under the pointer.
         alive: hover.hovered || Panels.places[root.name] === undefined
 

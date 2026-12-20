@@ -3,10 +3,14 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 
 // Hyprland commands, which are written differently for Lua and the old config.
 Singleton {
     id: root
+
+    // The content goes with the fingers on a touchpad.
+    property bool naturalScroll: true
 
     function run(lua: string, legacy: string): void {
         Hyprland.dispatch(Hyprland.usingLua ? `hl.dsp.${lua}` : legacy);
@@ -31,6 +35,25 @@ Singleton {
         function onRawEvent(event: HyprlandEvent): void {
             if (event.name === "activespecial")
                 Hyprland.refreshMonitors();
+            else if (event.name === "configreloaded")
+                scrolling.running = true;
+        }
+    }
+
+    Process {
+        id: scrolling
+
+        command: ["hyprctl", "getoption", "input:touchpad:natural_scroll", "-j"]
+        running: true
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const option = JSON.parse(text);
+                    root.naturalScroll = !!(option.bool ?? option.int);
+                } catch (error) {
+                    console.warn(`natural_scroll: ${error.message}`);
+                }
+            }
         }
     }
 

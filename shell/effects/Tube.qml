@@ -32,8 +32,8 @@ Item {
     property bool alive: psy > 0
     readonly property bool watching: alive && visible && warm > 0
     property real rush: 0
-    // The room around the picture for its light.
-    property real margin: glowing ? 46 : 8
+    // The room around the picture for its light, and for the shadows of plates without it too.
+    property real margin: 46
 
     // Leaves the trail of the last moments behind.
     property var past: []

@@ -1,6 +1,7 @@
 import QtQuick
 import qs.components
 import qs.effects
+import qs.gestures
 import qs.services
 
 // The laptop launcher: what was found in one popup, and the search box in another one below.
@@ -63,6 +64,21 @@ Item {
         Panels.tab = tabs[(tabs.indexOf(results.tab) + step + tabs.length) % tabs.length];
     }
 
+    // The tabs are pages, and go with two fingers.
+    Leaf {
+        id: leaf
+
+        current: Math.max(0, results.tabs.indexOf(results.tab))
+        first: 0
+        last: results.tabs.length - 1
+        onChosen: index => {
+            // What the other page knows already has not to be asked for again.
+            if (beside.item)
+                results.answers = Object.assign({}, beside.item.answers, results.answers);
+            Panels.tab = results.tabs[index];
+        }
+    }
+
     Results {
         id: results
 
@@ -76,6 +92,7 @@ Item {
     Tube {
         id: list
 
+        readonly property real aside: (leaf.current - leaf.value) * width
         readonly property real wanted: results.list.length === 0 ? 52 : (root.grid ? emoji.height : rows.height) + 12
 
         // Out of the box and back into it: the last line of the picture is on its edge.
@@ -108,12 +125,12 @@ Item {
 
         Item {
             anchors.fill: parent
-            clip: tall.running
+            clip: tall.running || leaf.busy
 
             Found {
                 id: rows
 
-                x: 6
+                x: 6 + list.aside
                 y: 6
                 visible: !root.grid && count > 0
                 width: parent.width - 12
@@ -127,7 +144,7 @@ Item {
             EmojiGrid {
                 id: emoji
 
-                x: 6
+                x: 6 + list.aside
                 y: 6
                 visible: root.grid && count > 0
                 width: parent.width - 12
@@ -136,8 +153,50 @@ Item {
                 onOpened: item => root.open(item, false)
             }
 
+            // The page that comes or goes beside this one.
+            Loader {
+                id: beside
+
+                readonly property int way: leaf.value > leaf.current ? 1 : -1
+                readonly property string tab: results.tabs[leaf.current + way] ?? ""
+
+                active: leaf.busy && Math.abs(leaf.value - leaf.current) > 0.002 && tab !== ""
+                x: list.aside + way * list.width
+                width: list.width
+                height: parent.height
+                sourceComponent: Item {
+                    readonly property alias answers: near.answers
+
+                    Results {
+                        id: near
+
+                        query: search.text
+                        tab: beside.tab
+                    }
+
+                    Found {
+                        x: 6
+                        y: 6
+                        visible: near.tab !== "emoji"
+                        width: parent.width - 12
+                        height: Math.min(count, near.limit) * 58
+                        clip: true
+                        items: near.tab === "emoji" ? [] : near.list
+                    }
+
+                    EmojiGrid {
+                        x: 6
+                        y: 6
+                        visible: near.tab === "emoji"
+                        width: parent.width - 12
+                        height: Math.min(5, Math.ceil(count / columns)) * cell
+                        model: near.tab === "emoji" ? near.list : []
+                    }
+                }
+            }
+
             Label {
-                x: 16
+                x: 16 + list.aside
                 height: 52
                 visible: results.list.length === 0
                 text: "Nothing found"
@@ -172,6 +231,7 @@ Item {
             y: 12
             model: results.tabs.map(name => [name, root.names[name]])
             current: results.tab
+            place: leaf.value
             padding: 12
             onPicked: name => {
                 Panels.tab = name;

@@ -19,6 +19,14 @@ Item {
     readonly property real from: chosen?.x ?? 0
     readonly property real to: from + (chosen?.width ?? 0)
     property real last: 0
+    // Between two of them, if the pages go with a hand.
+    property real place: -1
+
+    function between(side: var): real {
+        names.count;
+        const low = names.itemAt(Math.max(0, Math.floor(place))), high = names.itemAt(Math.min(names.count - 1, Math.ceil(place)));
+        return low && high ? side(low) + (side(high) - side(low)) * (place - Math.floor(place)) : 0;
+    }
 
     signal picked(string name)
 
@@ -48,8 +56,8 @@ Item {
     }
 
     Charge {
-        x: Math.round(Math.min(head.value, tail.value - 10) / 2) * 2
-        width: Math.round(Math.max(10, tail.value - head.value) / 2) * 2
+        x: root.place >= 0 ? root.between(tab => tab.x) : Math.round(Math.min(head.value, tail.value - 10) / 2) * 2
+        width: root.place >= 0 ? root.between(tab => tab.width) : Math.round(Math.max(10, tail.value - head.value) / 2) * 2
         height: root.tall
     }
 

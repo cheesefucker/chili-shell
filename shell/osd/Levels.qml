@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.components
 import qs.effects
+import qs.gestures
 import qs.services
 
 // Sound and brightness on an island at the right edge of the screen. It is there while the
@@ -118,7 +119,8 @@ Scope {
                 }
                 Region {
                     x: window.width - width
-                    width: root.hovered && !root.drawn || root.pulled ? window.margin + 4 : 0
+                    // The island goes away from under the pointer, and the fingers go on.
+                    width: reel.going ? window.width : root.hovered && !root.drawn || root.pulled ? window.margin + 4 : 0
                     height: window.height
                 }
             }
@@ -191,13 +193,29 @@ Scope {
                     screen: root.screen
                 }
 
-                // On the edge itself the wheel is for the sound.
+                Reel {
+                    id: reel
+
+                    screen: root.screen
+                }
+
+                // On the edge itself the wheel and the fingers are for the sound.
                 WheelHandler {
                     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    blocking: false
                     onWheel: event => {
-                        if (event.x > island.x + island.width)
+                        if (event.phase === Qt.NoScrollPhase && event.x > island.x + island.width)
                             SystemStatus.setVolume(root.volume + (event.angleDelta.y > 0 ? 0.03 : -0.03));
                     }
+                }
+
+                Fingers {
+                    property real from: 0
+
+                    orientation: Qt.Vertical
+                    enabled: going || over.point.position.x > island.x + island.width
+                    onBeginning: from = root.volume
+                    onMoved: SystemStatus.setVolume(Math.max(0, Math.min(1, from - far / 300)))
                 }
 
                 Tube {
@@ -323,7 +341,7 @@ Scope {
         width: 46
         height: parent.height
         onLevelChanged: {
-            if (!grip.pressed)
+            if (!grip.held)
                 asked = -1;
         }
 
@@ -333,7 +351,7 @@ Scope {
 
             interval: 800
             onTriggered: {
-                if (!grip.pressed)
+                if (!grip.held)
                     column.asked = -1;
             }
         }
@@ -342,7 +360,7 @@ Scope {
             id: mark
 
             target: column.asked >= 0 ? column.asked : Math.min(1, column.level)
-            held: grip.pressed
+            held: grip.held
             stiffness: 400
             damping: 36
             precision: 0.0005
@@ -351,7 +369,7 @@ Scope {
         Spring {
             id: grab
 
-            target: grip.pressed ? 1 : 0
+            target: grip.held ? 1 : 0
             stiffness: 260
             damping: 20
         }
@@ -397,9 +415,12 @@ Scope {
                 preventStealing: true
                 hoverEnabled: true
                 cursorShape: Qt.SizeVerCursor
-                onPressedChanged: {
-                    root.dragged = pressed;
-                    if (!pressed)
+                readonly property bool held: pressed || fingers.going
+
+                onHeldChanged: {
+                    window.strain = 0;
+                    root.dragged = held;
+                    if (!held)
                         waiting.restart();
                 }
                 onPressed: event => column.ask(part(event.y))
@@ -407,7 +428,22 @@ Scope {
                     if (pressed)
                         column.ask(part(event.y));
                 }
-                onWheel: event => column.ask(mark.target + (event.angleDelta.y > 0 ? 0.03 : -0.03))
+                onWheel: event => {
+                    if (event.phase !== Qt.NoScrollPhase)
+                        event.accepted = false;
+                    else
+                        column.ask(mark.target + (event.angleDelta.y > 0 ? 0.03 : -0.03));
+                }
+
+                Fingers {
+                    id: fingers
+
+                    property real from: 0
+
+                    orientation: Qt.Vertical
+                    onBeginning: from = mark.value
+                    onMoved: column.ask(from - far * 1.3 / grip.height)
+                }
             }
         }
 

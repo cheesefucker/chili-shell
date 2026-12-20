@@ -79,7 +79,20 @@ In laptop mode popups open when the pointer stays at an edge of the screen, and 
 
 The overview takes the desktop apart: the camera goes back, the windows rise over their workspace by how lately they were used, and the other workspaces stand at the sides. The room turns to the pointer. The wheel, Tab, the arrows or a drag of the empty room go to the next workspace; a click or Enter flies into it, Escape returns. A middle click closes a window. Special workspaces stand to the left of the first one while they have windows, and those named in `overview.special` always.
 
-`bar.autohide = false` keeps the bar pinned from the start. The bar has the workspaces, the tray, the state of the system and the clock. The arrow unfolds the tray, and the pointer on a tray icon opens its menu. A click on the layout switches it.
+Two fingers on a touchpad go further than the wheel, and what they move goes with them. Let go early and it returns:
+
+| Where | Swipe |
+|---|---|
+| overview | turns the room with the fingers |
+| right edge, or the island there | to the left pulls the notifications and modes out, to the right pushes them back |
+| bar | to the right pins it, to the left hides it; up and down on the workspaces moves the light over them |
+| dashboard | to the sides turns the themes like pages, and over the calendar the months |
+| popup beside the bar | to the left closes it |
+| notification | to the side throws it away |
+| launcher | to the sides turns the tabs like pages |
+| sliders | change with the fingers |
+
+`bar.autohide = false` keeps the bar pinned from the start. The bar has a button for the overview, the workspaces, the tray, the state of the system and the clock. The arrow unfolds the tray, and the pointer on a tray icon opens its menu. A click on the layout switches it.
 
 Drag a popup away and it stays where it was dropped. Throw it over an edge of the screen to close it. The buttons of the bar open popups beside themselves, one at a time, and the right button on the clock returns them all to their places. The right button on a mode with a list, such as Wi-Fi, opens the list.
 

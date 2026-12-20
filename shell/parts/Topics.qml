@@ -4,7 +4,8 @@ import qs.effects
 import qs.services
 
 
-// The themes of the dashboard. The wheel and the arrows go through them.
+// The themes of the dashboard. The wheel and the arrows go through them, and the light
+// goes with the pages, see PopupHost.
 Part {
     id: root
 
@@ -15,7 +16,11 @@ Part {
         property real rolled: 0
 
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        // Two fingers are not a wheel, and go to the pages.
+        blocking: false
         onWheel: event => {
+            if (event.phase !== Qt.NoScrollPhase)
+                return;
             rolled += event.angleDelta.y;
             if (Math.abs(rolled) < 120)
                 return;
@@ -24,17 +29,8 @@ Part {
         }
     }
 
-    Spring {
-        id: at
-
-        target: Math.max(0, root.shown.findIndex(theme => theme.name === Panels.theme)) * root.cell
-        stiffness: 420
-        damping: 36
-        precision: 0.05
-    }
-
     Charge {
-        x: 6 + Math.round(at.value / 2) * 2
+        x: 6 + Math.round(Panels.leaf * root.cell / 2) * 2
         y: 6
         width: root.cell
         height: parent.height - 12

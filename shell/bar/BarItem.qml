@@ -50,6 +50,11 @@ Item {
                 root.bar.pointed = null;
         }
         onWheel: event => {
+            // Two fingers are not a wheel.
+            if (event.phase !== Qt.NoScrollPhase) {
+                event.accepted = false;
+                return;
+            }
             turn += event.angleDelta.y;
             if (Math.abs(turn) < 60)
                 return;

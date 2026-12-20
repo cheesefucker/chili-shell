@@ -119,16 +119,20 @@ Scope {
         readonly property bool barOpen: !Daemon.tablet && (Daemon.barVisible || edge.revealed)
         // The edges feel the pointer even if there is no border.
         readonly property int hotThickness: Math.max(2, root.thickness)
-        readonly property real leftInset: Math.max(0, leftSpring.value)
+        readonly property real leftInset: Math.max(root.thickness, leftSpring.value)
+        // Where the edge of the hidden bar is: its shadow is out of the screen too.
+        readonly property real barAway: -46
         readonly property real topInset: Math.max(0, topSpring.value)
         readonly property real bottomInset: Math.max(0, bottomSpring.value)
 
         Spring {
             id: leftSpring
 
-            target: window.barOpen ? Theme.barWidth : root.thickness
-            stiffness: 210
-            damping: 19
+            target: edge.taken ? edge.from + edge.pulled : window.barOpen ? Theme.barWidth : window.barAway
+            held: edge.taken
+            // It swings when it comes. On its way out it would look in again.
+            stiffness: window.barOpen ? 210 : 260
+            damping: window.barOpen ? 19 : 33
             precision: 0.05
         }
 
@@ -168,7 +172,7 @@ Scope {
             }
             // A swipe goes on outside of the bar.
             Region {
-                width: swipe.active ? window.width : 0
+                width: edge.taken ? window.width : 0
                 height: window.height
             }
             Region {
@@ -205,7 +209,8 @@ Scope {
 
             property bool revealed: false
 
-            width: Math.max(window.hotThickness, window.leftInset)
+            // It does not slip away from under the pointer while it is pulled.
+            width: Math.max(window.hotThickness, window.leftInset, taken ? Theme.barWidth : 0)
             height: parent.height
 
             HoverHandler {
@@ -219,11 +224,53 @@ Scope {
 
             Timer {
                 interval: 400
-                running: edge.revealed && !hover.hovered && !trayMenu.shown && !swipe.active && !Panels.besideOpen
+                running: edge.revealed && !hover.hovered && !trayMenu.shown && !edge.taken && !Panels.besideOpen
                 onTriggered: edge.revealed = false
             }
 
-            // A swipe to the right pins the bar, and one to the left hides it.
+            // The bar goes with the hand: to the right it is pinned, and to the left it hides.
+            property bool taken: false
+            property real from: 0
+            property real pulled: 0
+
+            function take(): void {
+                from = leftSpring.value;
+                pulled = 0;
+                taken = true;
+            }
+
+            function pull(far: real): void {
+                pulled = far < 0 ? far : 18 * (1 - Math.exp(-far / 50));
+            }
+
+            function letGo(far: real, speed: real): void {
+                if (far + speed * 0.1 > 40)
+                    pin(true);
+                else if (far + speed * 0.1 < -24)
+                    pin(false);
+                taken = false;
+            }
+
+            // With two fingers on a touchpad.
+            Fingers {
+                enabled: going || !Daemon.tablet && window.barOpen
+                onBeginning: edge.take()
+                onMoved: edge.pull(far)
+                onDropped: edge.letGo(far, speed)
+            }
+
+            function pin(on: bool): void {
+                if (!on) {
+                    revealed = false;
+                    trayMenu.shown = false;
+                }
+                if (on !== Daemon.barVisible)
+                    Daemon.send({
+                        cmd: "bar",
+                        bar: on ? "show" : "hide"
+                    });
+            }
+
             DragHandler {
                 id: swipe
 
@@ -231,26 +278,22 @@ Scope {
                 target: null
                 yAxis.enabled: false
                 onActiveTranslationChanged: {
-                    if (!active || Math.abs(activeTranslation.x) < 20)
-                        return;
-                    const pin = activeTranslation.x > 0;
-                    if (!pin) {
-                        edge.revealed = false;
-                        trayMenu.shown = false;
-                    }
-                    if (pin !== Daemon.barVisible)
-                        Daemon.send({
-                            cmd: "bar",
-                            bar: pin ? "show" : "hide"
-                        });
+                    if (active)
+                        edge.pull(activeTranslation.x);
+                }
+                onActiveChanged: {
+                    if (active)
+                        edge.take();
+                    else
+                        edge.letGo(activeTranslation.x, centroid.velocity.x);
                 }
             }
 
             Tube {
-                x: parent.width - width
+                x: leftSpring.value - width
                 width: Theme.barWidth
                 height: parent.height
-                visible: edge.width > root.thickness
+                visible: leftSpring.value > window.barAway + 1
                 // It may be there all day: it lives while the pointer is on it.
                 alive: hover.hovered || trayMenu.shown
 
@@ -313,6 +356,10 @@ Scope {
             height: parent.height
 
             Pull {
+                screen: root.modelData
+            }
+
+            Reel {
                 screen: root.modelData
             }
         }

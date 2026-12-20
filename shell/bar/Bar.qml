@@ -20,7 +20,7 @@ Item {
     property real at: 0
 
     // The icons of the tray get smaller when there is little room.
-    readonly property real unit: Math.max(0.6, Math.min(1, (height - 156 - spaces.room - system.height - clock.height) / Math.max(1, 36 * SystemTray.items.values.length)))
+    readonly property real unit: Math.max(0.6, Math.min(1, (height - 156 - glance.height - upper.spacing - spaces.room - system.height - clock.height) / Math.max(1, 36 * SystemTray.items.values.length)))
 
     width: Theme.barWidth
 
@@ -44,6 +44,28 @@ Item {
 
         y: 20
         spacing: 12
+
+        Item {
+            id: glance
+
+            width: Theme.barWidth
+            height: 44
+
+            Surface {
+                x: 10
+                width: 52
+                height: parent.height
+                corner: 14
+            }
+
+            Small {
+                y: 4
+                icon: "select_window"
+                tip: "Overview"
+                lit: Panels.open === "overview"
+                onClicked: Panels.toggle("overview")
+            }
+        }
 
         Workspaces {
             id: spaces
