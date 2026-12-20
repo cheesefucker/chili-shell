@@ -117,13 +117,13 @@ Item {
 
     // The rest of the room is taken by empty islands, above the beams and below them.
     Fill {
-        top: beams.from
-        bottom: beams.visible ? beams.y - 12 : beams.from + beams.room
+        from: beams.from
+        to: beams.visible ? beams.y - 12 : beams.from + beams.room
     }
 
     Fill {
-        top: beams.y + beams.height + 12
-        bottom: beams.visible ? beams.from + beams.room : beams.from
+        from: beams.y + beams.height + 12
+        to: beams.visible ? beams.from + beams.room : beams.from
     }
 
     Surface {
@@ -387,9 +387,9 @@ Item {
     component Fill: Item {
         id: fill
 
-        required property real top
-        required property real bottom
-        readonly property real space: bottom - top
+        required property real from
+        required property real to
+        readonly property real space: to - from
         readonly property int count: space < 36 ? 0 : Math.max(1, Math.round((space + 12) / 152))
         readonly property real each: count > 0 ? Math.floor((space - 12 * (count - 1)) / count / 2) * 2 : 0
 
@@ -400,7 +400,7 @@ Item {
                 required property int index
 
                 x: 10
-                y: Math.round(fill.top / 2) * 2 + index * (fill.each + 12)
+                y: Math.round(fill.from / 2) * 2 + index * (fill.each + 12)
                 width: 52
                 height: fill.each
                 corner: 14
