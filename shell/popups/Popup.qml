@@ -20,9 +20,6 @@ Item {
     // Pulled by a finger, or -1.
     property real pulled: -1
     property bool reached: false
-    // Pulled out far enough to be seen. The ones below come a little later.
-    property bool caught: false
-    readonly property bool lighted: started || caught
 
     readonly property point base: Panels.places[name] ?? home
     property point last: home
@@ -69,6 +66,16 @@ Item {
             down.jump((off.y + base.y) / 2);
         }
         started = true;
+        tube.fault = 0.7;
+        light(180);
+        tube.waves.tear(0.9);
+    }
+
+    // Goes on from the light that it has.
+    function light(duration: int): void {
+        lighting.to = started ? 1 : 0;
+        lighting.duration = duration;
+        lighting.restart();
     }
 
     Component.onCompleted: {
@@ -86,23 +93,29 @@ Item {
             exit = edge;
             last = base;
         }
-        if (pulled < 0.05)
-            caught = false;
-        else if (pulled > 0.2 + delay * 0.0018)
-            caught = true;
-    }
-    // The fault comes once, with the first light, and not again when it is let go.
-    onLightedChanged: {
-        if (lighted)
-            tube.waves.tear(pulled >= 0 ? 1.3 : 0.9);
+        if (started)
+            return;
+        if (pulled < 0) {
+            light(120);
+            return;
+        }
+        // The picture gathers itself under the hand, and falls apart on the way back. The ones
+        // below are a little late.
+        lighting.stop();
+        tube.fault = 1.5;
+        const part = (pulled - 0.02 - delay * 0.001) / 0.7;
+        // Up to 0.3 it is only a line.
+        tube.warm = part <= 0 ? 0.01 : Math.min(1, 0.3 + 0.7 * part);
     }
     onOpenChanged: {
         if (open) {
             // It is already in the hand, and only goes on from there.
-            if (pulled >= 0)
+            if (pulled >= 0) {
                 started = true;
-            else
+                light(60 + 200 * (1 - tube.warm));
+            } else {
                 starting.start();
+            }
             return;
         }
         starting.stop();
@@ -110,6 +123,14 @@ Item {
             return;
         last = Qt.point(across.target, down.target);
         started = false;
+        light(120);
+    }
+
+    NumberAnimation {
+        id: lighting
+
+        target: tube
+        property: "warm"
     }
 
     Timer {
@@ -194,21 +215,13 @@ Item {
     Tube {
         id: tube
 
-        property real lit: root.lighted ? 1 : 0
-
         anchors.fill: parent
-        warm: lit
+        warm: 0
         place: Qt.point(root.x, root.y)
         held: across.held
         moving: across.running || down.running || root.dragging
         // What was put somewhere may stay for the whole day: it lives under the pointer.
         alive: hover.hovered || Panels.places[root.name] === undefined
-
-        Behavior on lit {
-            NumberAnimation {
-                duration: !root.lighted ? 120 : root.reached ? 260 : 180
-            }
-        }
 
         // Clicks do not go through.
         MouseArea {

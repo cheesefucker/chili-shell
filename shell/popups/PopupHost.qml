@@ -17,7 +17,8 @@ Scope {
 
     readonly property bool here: Panels.partsScreen === screen.name && Panels.parts.length > 0
     readonly property bool pulling: Panels.pulledScreen === screen.name && Panels.groups[Panels.pulled] !== undefined
-    readonly property bool wanted: here || pulling
+    // The window is there before the hand begins to pull.
+    readonly property bool wanted: here || pulling || levels.hovered
     property bool loaded: false
 
     onWantedChanged: {

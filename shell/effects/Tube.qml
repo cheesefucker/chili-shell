@@ -18,6 +18,8 @@ Item {
     property point place: Qt.point(0, 0)
     property bool faulty: true
     property real strong: 0
+    // How much it is torn before it is warm.
+    property real fault: 0.7
     // How strange the picture is.
     property real psy: 0.4
     // Opens from a line, like an old screen.
@@ -184,7 +186,7 @@ Item {
         readonly property real crt: Look.crt ? 1 : 0
         readonly property real gauss: Look.degauss
         readonly property real flash: root.old && root.warm < 1 ? Math.max(0, 1 - Math.max(0, root.warm - 0.3) * 2.2) : 0
-        readonly property real jolt: waves.jolt + (root.psy > 0 && Look.glitches ? 0.7 * (1 - root.warm) : 0)
+        readonly property real jolt: waves.jolt + (root.psy > 0 && Look.glitches ? root.fault * (1 - root.warm) : 0)
         readonly property real seed: waves.seed + (root.psy > 0 ? root.warm : 0)
         readonly property real grip: root.grip + root.margin
         readonly property real margin: root.margin
