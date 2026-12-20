@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use chili_ipc::Event;
 use inotify::{Inotify, WatchMask};
 
-use crate::{config::Config, hub::Hub, palette};
+use crate::{config::Config, hub::Hub, palette, programs};
 
 /// Reloads the config whenever it is saved. Directories are watched instead of the
 /// file because editors replace it, and the symlink target because dotfiles are linked.
@@ -34,6 +34,7 @@ pub fn run(path: &Path, hub: &Arc<Hub>) -> Result<()> {
                 Ok(config) => {
                     hub.set_config(config);
                     palette::refresh(hub);
+                    programs::refresh(hub, false);
                 }
                 Err(error) => {
                     log::error!("{error:#}; keeping the previous config");

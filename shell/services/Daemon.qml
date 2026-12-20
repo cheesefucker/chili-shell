@@ -40,7 +40,8 @@ Singleton {
         })
     property var config: ({
             theme: {
-                scheme: ""
+                scheme: "",
+                programs: false
             },
             frame: {
                 thickness: 10,
@@ -87,6 +88,7 @@ Singleton {
         })
 
     property bool greeted: false
+    readonly property alias connected: socket.connected
     property bool screenLocked: false
 
     signal lockRequested(locked: bool)

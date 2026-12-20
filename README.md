@@ -148,12 +148,33 @@ The picture in the head of the modes popup, the right button on the palette, or 
 
 ## Colours
 
-A new wallpaper makes a Material 3 palette from the picture and saves it to `~/.local/state/chili-shell/scheme.json`. The Wall palette of the shell comes from it. `theme.style` changes how bold both are: `accents` puts bold colours on black, `neutral` leaves black, grey and a small accent, `monochrome` no colour at all. `theme.mode` is for other programs, and `theme.hook` runs a command after every change, for example to recolour a terminal:
+A new wallpaper makes a Material 3 palette from the picture and saves it to `~/.local/state/chili-shell/scheme.json`. The Wall palette of the shell comes from it. `theme.style` changes how bold both are: `accents` puts bold colours on black, `neutral` leaves black, grey and a small accent, `monochrome` no colour at all.
+
+### Colours of other programs
+
+With `theme.programs` other programs take the colours that the shell has now, of the wallpaper or of a ready palette, and change together with it. `theme.mode` makes them dark or light.
 
 ```toml
 [theme]
-hook = "my-terminal-colours $CHILI_SCHEME"
+programs = true
 ```
+
+| Program | What it needs |
+|---|---|
+| terminals | nothing for those that are open; a new one can print `~/.local/state/chili-shell/sequences.txt`, or have a template |
+| GTK | `adw-gtk-theme`; programs with libadwaita take the colours when they are started |
+| Qt | `qtengine` and `QT_QPA_PLATFORMTHEME=qtengine` |
+| btop | `color_theme = "chili"` |
+| fuzzel | a `fuzzel.ini`; only its `[colors]` change |
+| Hyprland | `dofile` of `~/.config/hypr/scheme/current.lua`, a table of colours, and `hyprctl reload config-only` in the hook |
+
+Every file in `~/.config/chili-shell/templates` is filled and put into `~/.local/state/chili-shell/theme`, where a program can include it. `{{ primary.hex }}` stands for a colour without `#`, and there are `.hexalpha`, `.rgb`, `.rgbalpha` and `{{ mode }}`; the names are in `~/.local/state/chili-shell/programs.json`. `chili reload` fills them again. `theme.hook` runs a command after every change, for example to tell a program to read its colours again:
+
+```toml
+hook = "pkill -USR1 -x kitty"
+```
+
+It gets the file with the colours in `$CHILI_SCHEME`. What was set up for caelestia-cli goes on working: its templates, `scheme.json` and hooks are used in the same places. Before a file of yours is changed for the first time, a copy of it is kept beside it, with `.before-chili` at the end. The templates of GTK, Qt and btop come from [caelestia-cli](https://github.com/caelestia-dots/cli).
 
 `theme.scheme` takes a ready palette instead, such as the one caelestia keeps in `~/.local/state/caelestia/scheme.json`.
 

@@ -75,10 +75,17 @@ Singleton {
                                 hint: "From the wallpaper"
                             },
                             {
+                                kind: "switch",
+                                key: "theme.programs",
+                                title: "Colours of the shell",
+                                detail: "For terminals, GTK, Qt, btop, fuzzel and your own templates",
+                                words: "theme palette gtk qt terminal kitty"
+                            },
+                            {
                                 kind: "text",
                                 key: "theme.hook",
                                 title: "After a change",
-                                detail: "A command. It gets the palette in $CHILI_SCHEME",
+                                detail: "A command. It gets the colours in $CHILI_SCHEME",
                                 hint: "Nothing"
                             }
                         ]

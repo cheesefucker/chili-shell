@@ -17,7 +17,7 @@ use crate::{
     config::Config,
     folders::Folders,
     hub::{Hub, line},
-    palette,
+    palette, programs,
     projects::Projects,
     search,
     stats::Monitor,
@@ -165,12 +165,17 @@ impl Services {
                 palette::refresh(hub);
                 state
             }
+            Request::Tube { colours } => {
+                programs::recolour(hub, &colours)?;
+                hub.state()
+            }
             Request::Search { .. } | Request::Stats => {
                 unreachable!("these are answered separately")
             }
             Request::Reload => {
                 let state = hub.set_config(Config::load(&self.config_path)?);
                 palette::refresh(hub);
+                programs::refresh(hub, true);
                 state
             }
         })

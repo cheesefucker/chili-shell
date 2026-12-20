@@ -151,6 +151,26 @@ Singleton {
     // Nobody touched anything for a while: what only moves to look nice stands still.
     readonly property alias resting: rest.isIdle
 
+    // The same colours for other programs. While the palette of the wallpaper is not there yet, they
+    // are not known.
+    readonly property string inks: Daemon.connected && (tube !== tubes[0] || own !== null || palette.primary !== undefined) ? tube.colors.map(colour => `${Qt.color(colour)}`.slice(-6)).join(" ") : ""
+
+    onInksChanged: telling.restart()
+
+    // Somebody who looks through the palettes does not repaint everything at each of them.
+    Timer {
+        id: telling
+
+        interval: 500
+        onTriggered: {
+            if (root.inks !== "")
+                Daemon.send({
+                    cmd: "tube",
+                    colours: root.inks.split(" ")
+                });
+        }
+    }
+
     signal glitched
 
     function next(): void {

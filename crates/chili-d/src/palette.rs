@@ -3,7 +3,6 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::{Arc, Mutex, PoisonError},
     thread,
 };
@@ -50,19 +49,16 @@ pub fn refresh(hub: &Arc<Hub>) {
         }
         *last = Some(wanted);
         match generate(Path::new(&image), &theme) {
-            Ok((path, changed)) => {
-                hub.set_scheme(Some(path.clone()));
-                if changed {
-                    run_hook(&theme.hook, &path);
-                }
+            Ok(path) => {
+                hub.set_scheme(Some(path));
             }
             Err(error) => log::error!("no palette from {image}: {error:#}"),
         }
     });
 }
 
-/// Writes the palette and tells whether it is a new one.
-fn generate(image: &Path, theme: &Theme) -> Result<(PathBuf, bool)> {
+/// Writes the palette, if it is a new one.
+fn generate(image: &Path, theme: &Theme) -> Result<PathBuf> {
     let picture = ImageReader::open(image)?
         .with_guessed_format()?
         .decode()
@@ -71,14 +67,14 @@ fn generate(image: &Path, theme: &Theme) -> Result<(PathBuf, bool)> {
     let dir = wallpaper::state_dir()?;
     let path = dir.join("scheme.json");
     if fs::read_to_string(&path).is_ok_and(|old| old == text) {
-        return Ok((path, false));
+        return Ok(path);
     }
     fs::create_dir_all(&dir)?;
     // A reader never sees a half-written file.
     let draft = dir.join("scheme.json.new");
     fs::write(&draft, text)?;
     fs::rename(&draft, &path)?;
-    Ok((path, true))
+    Ok(path)
 }
 
 fn palette(picture: &DynamicImage, theme: &Theme) -> Value {
@@ -275,23 +271,6 @@ fn camel_case(name: &str) -> String {
         .collect()
 }
 
-/// Lets other programs take the new colours.
-fn run_hook(command: &str, scheme: &Path) {
-    if command.is_empty() {
-        return;
-    }
-    let result = Command::new("sh")
-        .args(["-c", command])
-        .env("CHILI_SCHEME", scheme)
-        .stdin(Stdio::null())
-        .status();
-    match result {
-        Ok(status) if status.success() => {}
-        Ok(status) => log::warn!("theme hook: {status}"),
-        Err(error) => log::warn!("theme hook: {error}"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use image::{Rgb as Pixel, RgbImage};
@@ -337,7 +316,11 @@ mod tests {
         let accents = chroma(Style::Accents);
         assert!(accents[..2].iter().all(|part| *part < 9.0));
         assert!(accents[2] > 35.0 && accents[4] > 35.0);
-        assert!(chroma(Style::Monochrome)[..5].iter().all(|part| *part < 4.0));
+        assert!(
+            chroma(Style::Monochrome)[..5]
+                .iter()
+                .all(|part| *part < 4.0)
+        );
         assert!(chroma(Style::Vibrant)[2] > chroma(Style::Calm)[2]);
     }
 

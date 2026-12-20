@@ -8,6 +8,7 @@ mod keymap;
 mod leds;
 mod palette;
 mod pen;
+mod programs;
 mod projects;
 mod regions;
 mod search;

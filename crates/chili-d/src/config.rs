@@ -35,7 +35,9 @@ pub struct Theme {
     pub scheme: String,
     pub mode: Mode,
     pub style: Style,
-    /// Command to run after the palette changes. Gets the file in `$CHILI_SCHEME`.
+    /// Give the colours of the shell to other programs.
+    pub programs: bool,
+    /// Command to run after the colours change. Gets them in the file `$CHILI_SCHEME`.
     pub hook: String,
 }
 
@@ -296,6 +298,7 @@ impl Default for Theme {
             scheme: String::new(),
             mode: Mode::Dark,
             style: Style::Calm,
+            programs: false,
             hook: String::new(),
         }
     }
@@ -377,13 +380,17 @@ pub fn path() -> Result<PathBuf> {
     if let Some(path) = env::var_os("CHILI_CONFIG") {
         return Ok(path.into());
     }
-    let base = match env::var_os("XDG_CONFIG_HOME") {
+    Ok(home()?.join("chili-shell/config.toml"))
+}
+
+/// The user's config directory.
+pub fn home() -> Result<PathBuf> {
+    Ok(match env::var_os("XDG_CONFIG_HOME") {
         Some(dir) => PathBuf::from(dir),
         None => env::home_dir()
             .context("home directory is unknown")?
             .join(".config"),
-    };
-    Ok(base.join("chili-shell/config.toml"))
+    })
 }
 
 #[cfg(test)]

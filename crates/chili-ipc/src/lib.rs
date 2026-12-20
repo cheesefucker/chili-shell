@@ -199,6 +199,10 @@ pub enum Request {
     Wallpaper {
         path: String,
     },
+    /// The colours that the shell draws with: background, low, middle, ink, accent, alarm.
+    Tube {
+        colours: [String; 6],
+    },
     /// Measure the load of the computer.
     Stats,
     /// Read the config file again.

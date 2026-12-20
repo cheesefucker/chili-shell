@@ -8,7 +8,10 @@ scheme = ""
 mode = "dark"
 # "calm", "accents", "vibrant", "expressive", "neutral" or "monochrome"
 style = "calm"
-# Runs after the palette changes, with the file in $CHILI_SCHEME.
+# Give the colours of the shell to terminals, GTK, Qt, btop, fuzzel, Hyprland and the files in
+# ~/.config/chili-shell/templates.
+programs = false
+# Runs after the colours change, with a file of them in $CHILI_SCHEME.
 hook = ""
 
 [frame]
