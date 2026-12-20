@@ -16,8 +16,6 @@ Item {
     required property bool shown
     property bool unfolded: false
 
-    // Where the pointer is.
-    property real at: 0
     // The button of the overview reaches this far down from the top of the screen.
     readonly property real corner: upper.y + glance.height
     readonly property bool cornerTaken: overview.hovered
@@ -30,16 +28,6 @@ Item {
     onShownChanged: {
         if (!shown)
             unfolded = false;
-    }
-
-    HoverHandler {
-        id: hover
-
-        // Stays at the last place when the pointer leaves.
-        onPointChanged: {
-            if (hovered)
-                root.at = point.position.y;
-        }
     }
 
     Column {
@@ -81,49 +69,17 @@ Item {
         }
     }
 
-    // The beams float in the middle of what is left.
+    // A quiet island takes the rest of the room.
     Surface {
-        id: beams
-
         readonly property real from: upper.y + upper.height + 12
-        readonly property real room: lower.y - 12 - from
 
         x: 10
-        y: Math.round((from + (room - height) / 2) / 2) * 2
+        y: Math.round(from / 2) * 2
         width: 52
-        height: Math.max(0, Math.round(Math.min(220, room) / 2) * 2)
+        height: Math.max(0, Math.round((lower.y - 12 - from) / 2) * 2)
+        visible: height > 36
         corner: 14
-        visible: height > 90
-
-        Marks {
-            readonly property real time: visible ? Look.drift : 0
-            readonly property real touch: root.at - beams.y - y
-            readonly property real near: near_.value
-
-            y: 6
-            width: parent.width
-            height: Math.max(0, parent.height - 12)
-            shader: "spine"
-
-            Spring {
-                id: near_
-
-                target: hover.hovered ? 1 : 0
-                stiffness: 260
-                damping: 30
-            }
-        }
-    }
-
-    // The rest of the room is taken by empty islands, above the beams and below them.
-    Fill {
-        from: beams.from
-        to: beams.visible ? beams.y - 12 : beams.from + beams.room
-    }
-
-    Fill {
-        from: beams.y + beams.height + 12
-        to: beams.visible ? beams.from + beams.room : beams.from
+        outlined: false
     }
 
     Surface {
@@ -380,30 +336,6 @@ Item {
                 text: small.note
                 font.pixelSize: small.icon !== "" ? 12 : 16
                 color: small.ink
-            }
-        }
-    }
-
-    component Fill: Item {
-        id: fill
-
-        required property real from
-        required property real to
-        readonly property real space: to - from
-        readonly property int count: space < 36 ? 0 : Math.max(1, Math.round((space + 12) / 152))
-        readonly property real each: count > 0 ? Math.floor((space - 12 * (count - 1)) / count / 2) * 2 : 0
-
-        Repeater {
-            model: fill.count
-
-            Surface {
-                required property int index
-
-                x: 10
-                y: Math.round(fill.from / 2) * 2 + index * (fill.each + 12)
-                width: 52
-                height: fill.each
-                corner: 14
             }
         }
     }
