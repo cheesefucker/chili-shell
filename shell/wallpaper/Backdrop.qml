@@ -32,6 +32,8 @@ Item {
             readonly property real grown: Math.max(0, birth.value)
 
             shader: "scene"
+            fill: Theme.accent
+            hot: Theme.error
             // One sample for every dot is enough.
             layer.enabled: true
             layer.smooth: false
