@@ -27,7 +27,9 @@ Singleton {
     property string waiting: ""
 
     function run(args: var): void {
-        Quickshell.execDetached(["llamactl", ...args]);
+        Quickshell.execDetached({
+            command: ["env", `PATH=${Tools.path}`, "llamactl", ...args]
+        });
     }
 
     function toggleService(): void {
@@ -69,7 +71,7 @@ Singleton {
     }
 
     Process {
-        command: ["llamactl", "watch", "--interval", "1"]
+        command: ["env", `PATH=${Tools.path}`, "llamactl", "watch", "--interval", "1"]
         running: root.watchers > 0
         stdout: SplitParser {
             onRead: line => root.receive(line)

@@ -1,9 +1,12 @@
 import QtQuick
+import Quickshell
 import qs.components
 import qs.effects
+import qs.gestures
 import qs.services
 
-// The tablet launcher: popups with the search, the projects and the apps over the dimmed screen.
+// The menu of apps of a tablet, pulled up from the bottom: the search, the projects, the apps
+// that were chosen to be first, and all of them.
 Rectangle {
     id: root
 
@@ -11,7 +14,7 @@ Rectangle {
     readonly property real margin: portrait ? 32 : 64
     readonly property bool searching: search.text.trim() !== "" || results.tab !== "all"
 
-    color: Qt.alpha(Theme.surface, 0.7)
+    color: Qt.alpha(Theme.surface, 0.94)
 
     function open(item: var): void {
         Panels.close();
@@ -32,6 +35,12 @@ Rectangle {
     MouseArea {
         anchors.fill: parent
         onClicked: Panels.close()
+    }
+
+    Closer {
+        panel: "launcher"
+        way: 1
+        reach: root.height
     }
 
     Results {
@@ -177,12 +186,53 @@ Rectangle {
     }
 
     Surface {
-        id: page
+        id: favourites
+
+        readonly property var items: {
+            // Looking an entry up does not subscribe to the list, which loads later.
+            DesktopEntries.applications.values;
+            return Daemon.dockApps.map(id => DesktopEntries.heuristicLookup(id)).filter(Boolean).slice(0, apps.columns).map(entry => ({
+                        title: entry.name,
+                        image: Apps.icon(entry, entry.id),
+                        open: () => Apps.launch(entry)
+                    }));
+        }
 
         anchors {
             left: head.left
             right: head.right
             top: projects.visible ? projects.bottom : head.bottom
+            topMargin: 16
+        }
+        visible: !root.searching && items.length > 0
+        height: visible ? 138 : 0
+
+        MouseArea {
+            anchors.fill: parent
+        }
+
+        Row {
+            x: 6
+            y: 3
+
+            Repeater {
+                model: favourites.items
+
+                App {
+                    width: apps.cellWidth
+                    height: apps.cellHeight
+                }
+            }
+        }
+    }
+
+    Surface {
+        id: page
+
+        anchors {
+            left: head.left
+            right: head.right
+            top: favourites.visible ? favourites.bottom : projects.visible ? projects.bottom : head.bottom
             bottom: parent.bottom
             topMargin: 16
             bottomMargin: 24
@@ -208,53 +258,14 @@ Rectangle {
             cellHeight: 132
             model: visible ? results.apps() : []
 
-            delegate: Item {
-                id: app
-
-                required property var modelData
-
+            // Pulled down from its beginning, it goes away.
+            onDragEnded: {
+                if (contentY < originY - topMargin - 90)
+                    Panels.close();
+            }
+            delegate: App {
                 width: apps.cellWidth
                 height: apps.cellHeight
-
-                Spring {
-                    id: give
-
-                    target: press.pressed ? 1 : 0
-                    stiffness: 500
-                    damping: 12
-                }
-
-                Tone {
-                    anchors.fill: parent
-                    anchors.margins: 4
-                    fill: Theme.low
-                    level: Math.max(0, give.value)
-                    visible: level > 0.02
-                }
-
-                Emblem {
-                    x: Math.round((parent.width - 64) / 2)
-                    y: 14 + Math.round(give.value * 3) * 2
-                    size: 64
-                    image: app.modelData.image
-                }
-
-                Label {
-                    y: 92
-                    width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    leftPadding: 6
-                    rightPadding: 6
-                    text: app.modelData.title
-                    elide: Text.ElideRight
-                }
-
-                MouseArea {
-                    id: press
-
-                    anchors.fill: parent
-                    onClicked: root.open(app.modelData)
-                }
             }
         }
 
@@ -288,6 +299,52 @@ Rectangle {
             visible: root.searching && results.list.length === 0
             text: "Nothing found"
             color: Theme.textDim
+        }
+    }
+
+    component App: Item {
+        id: app
+
+        required property var modelData
+
+        Spring {
+            id: give
+
+            target: press.pressed ? 1 : 0
+            stiffness: 500
+            damping: 12
+        }
+
+        Tone {
+            anchors.fill: parent
+            anchors.margins: 4
+            fill: Theme.low
+            level: Math.max(0, give.value)
+            visible: level > 0.02
+        }
+
+        Emblem {
+            x: Math.round((parent.width - 64) / 2)
+            y: 14 + Math.round(give.value * 3) * 2
+            size: 64
+            image: app.modelData.image
+        }
+
+        Label {
+            y: 92
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            leftPadding: 6
+            rightPadding: 6
+            text: app.modelData.title
+            elide: Text.ElideRight
+        }
+
+        MouseArea {
+            id: press
+
+            anchors.fill: parent
+            onClicked: root.open(app.modelData)
         }
     }
 }

@@ -10,7 +10,7 @@ Item {
     required property Item to
     // From a button of the bar: it leaves to the right, and ends at about the same height.
     property bool leash: false
-    readonly property bool shown: from !== null && to !== null && from.seen && to.seen
+    readonly property bool shown: from !== null && to !== null && from.seen && to.seen && !from.loose && !to.loose
     readonly property real share: shown ? Math.min(from.lit, to.lit) : 0
     readonly property color tone: shown ? Theme.textDim : "transparent"
 

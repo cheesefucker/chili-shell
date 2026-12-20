@@ -52,51 +52,25 @@ Scope {
             readonly property bool dragging: popups.count > 0 && popups.held
             readonly property bool hovered: popups.touched
             property int stack: 1
-            // What belongs together.
+            // From the modes to the list that they have opened. What was dragged away is free.
             readonly property var wires: {
-                const open = name => Panels.parts.includes(name);
-                // A group is one piece until it is taken apart.
-                const atHome = name => !Panels.lists.includes(name) && !Panels.places[name];
-                const column = Panels.groups.control.filter(open);
-                const links = [["clock", "calendar"], ["clock", "passed"], ["calendar", "host"], ["passed", "battery"], ["player", "sound"], ["sound", "mixer"], ["player", "devices"], ["processor", "memory"], ["processor", "network"], ["memory", "storage"], ["network", "processes"], ["model", "engine"], ["model", "shelf"], ["engine", "events"], ["model", "models"], ...Panels.lists.filter(name => name !== "models").map(name => ["modes", name])];
-                return [...column.slice(1).map((name, i) => [column[i], name]), ...links.filter(link => link.every(open) && !link.some(name => Panels.lists.includes(name) && Panels.beside[name] !== undefined))].filter(link => !link.every(atHome));
+                const open = name => Panels.parts.includes(name) && !Panels.places[name];
+                return open("modes") ? Panels.lists.filter(name => open(name) && Panels.beside[name] === undefined).map(name => ["modes", name]) : [];
             }
 
             readonly property var sizes: {
                 const right = Theme.drawerWidth(screen);
                 const modes = 138 + Math.ceil(Panels.modes.filter(name => !["wifi", "bluetooth"].includes(name)).length / 5) * 68;
-                const computing = 236 + Math.max(1, Monitor.coreRows) * 26;
-                const shelf = 54 + Math.max(2, Math.min(5, Llama.models.length)) * 58;
-                return {
+                return Object.assign({}, Panels.sizes, {
                     modes: Qt.size(right, modes),
                     // Takes the rest of the height.
                     news: Qt.size(right, Math.max(200, lower - upper - modes - gap)),
-                    sound: Qt.size(375, 148),
-                    clock: Qt.size(530, 222),
-                    calendar: Qt.size(375, 322),
-                    player: Qt.size(530, 342),
-                    topics: Qt.size(929, 52),
-                    passed: Qt.size(530, 196),
-                    host: Qt.size(375, 96),
-                    battery: Qt.size(929, 130),
-                    mixer: Qt.size(375, 170),
-                    devices: Qt.size(929, 92 + Math.max(1, SystemStatus.sinks.length, SystemStatus.sources.length) * 38),
-                    processor: Qt.size(530, computing),
-                    memory: Qt.size(375, computing),
-                    network: Qt.size(530, 190),
-                    graphics: Qt.size(375, 128),
-                    storage: Qt.size(375, Math.max(Monitor.gpu !== null ? 0 : 190, 20 + Math.min(3, Monitor.disks.length) * 96)),
-                    processes: Qt.size(929, 238),
-                    model: Qt.size(530, 310),
-                    engine: Qt.size(375, 310),
-                    shelf: Qt.size(530, shelf),
-                    events: Qt.size(375, shelf),
                     wifi: Qt.size(right, Math.min(620, lower - upper)),
                     bluetooth: Qt.size(right, Math.min(620, lower - upper)),
                     models: Qt.size(right, Math.min(880, lower - upper)),
                     wallpapers: Qt.size(right, Math.min(760, lower - upper)),
                     effects: Qt.size(right, Math.min(412, lower - upper))
-                };
+                });
             }
             readonly property var homes: {
                 const result = {};

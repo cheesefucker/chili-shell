@@ -52,14 +52,15 @@ Part {
             height: 30
 
             Words {
-                width: 210
+                width: 250
                 height: parent.height
+                font.pixelSize: 18
                 text: row.task?.name ?? ""
                 elide: Text.ElideRight
             }
 
             Words {
-                x: 220
+                x: 262
                 height: parent.height
                 visible: row.task?.count > 1
                 text: `×${row.task?.count}`
@@ -67,17 +68,18 @@ Part {
             }
 
             Meter {
-                x: 280
-                y: 8
-                width: parent.width - 470
-                height: 14
+                x: 320
+                y: 9
+                width: parent.width - 530
+                height: 12
                 part: (row.task?.[root.order] ?? 0) / root.summit
                 fill: row.index === 0 ? Theme.accent : Theme.text
             }
 
             Words {
-                x: parent.width - 90 - width
+                x: parent.width - 110 - width
                 height: parent.height
+                font.pixelSize: 19
                 text: `${((row.task?.cpu ?? 0) * 100).toFixed(1)}%`
                 color: root.order === "cpu" ? Theme.text : Theme.textDim
             }
@@ -85,6 +87,7 @@ Part {
             Words {
                 anchors.right: parent.right
                 height: parent.height
+                font.pixelSize: 19
                 text: Monitor.size(row.task?.memory ?? 0)
                 color: root.order === "memory" ? Theme.text : Theme.textDim
             }

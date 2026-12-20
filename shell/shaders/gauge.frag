@@ -54,12 +54,13 @@ void main() {
             result = vec4(hot.rgb, 1.0);
     } else if (look < 2.5) {
         vec2 c = floor((p - 1.0) / 4.0), in_ = mod(p - 1.0, 4.0);
-        float cells = floor((a.x - 1.0) / 4.0);
-        if (max(in_.x, in_.y) < 3.0 && c.x < cells && c.x >= 0.0 && c.y >= 0.0) {
+        float cells = floor((a.x - 1.0) / 4.0), rows = floor((a.y - 1.0) / 4.0);
+        if (max(in_.x, in_.y) < 3.0 && c.x < cells && c.x >= 0.0 && c.y >= 0.0 && c.y < rows) {
             float mark = random(c + 3.0), live = random(c + floor(time * 1.5 + mark * 9.0));
-            bool used = mark < part;
+            // Filled from the left, so that the share can be seen.
+            bool used = (c.x + (c.y + 0.5) / rows) / cells < part;
             if (used)
-                result = vec4(live > 0.96 ? hot.rgb : live > 0.6 ? fill.rgb : mix(dim.rgb, fill.rgb, 0.35), 1.0);
+                result = vec4(live > 0.99 ? hot.rgb : mix(dim.rgb, fill.rgb, 0.45 + 0.55 * live), 1.0);
             else if (in_ == vec2(1.0))
                 result = vec4(dim.rgb * 0.7, 1.0);
         }

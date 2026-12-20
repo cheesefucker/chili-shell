@@ -33,7 +33,7 @@ Part {
                 required property var modelData
 
                 width: parent.width
-                height: 33
+                height: 36
 
                 Words {
                     height: parent.height
@@ -43,15 +43,16 @@ Part {
 
                 Meter {
                     x: 72
-                    y: 8
-                    width: parent.width - 138
-                    height: 17
+                    y: 12
+                    width: parent.width - 144
+                    height: 12
                     part: row.modelData[1]
                 }
 
                 Words {
                     anchors.right: parent.right
                     height: parent.height
+                    font.pixelSize: 19
                     text: `${Math.floor(row.modelData[1] * 100)}%`
                 }
             }
@@ -59,20 +60,20 @@ Part {
     }
 
     Rule {
-        y: 151
+        y: 164
         width: parent.width
     }
 
     Words {
         x: 18
-        y: 152
+        y: 165
         height: 42
         text: `Week ${root.week}`
     }
 
     Words {
         x: parent.width - width - 18
-        y: 152
+        y: 165
         height: 42
         text: `Day ${root.number} of ${root.length}`
         color: Theme.textDim

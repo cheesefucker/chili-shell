@@ -75,13 +75,27 @@ Part {
         property var values: []
         property real total: 0
 
-        y: 15
+        y: 10
         width: (root.width - 42) / 2
-        height: 160
+        height: 150
+
+        Icon {
+            height: 38
+            text: flow.symbol
+            color: Theme.accent
+        }
+
+        Words {
+            x: 30
+            height: 38
+            text: `${Monitor.size(flow.values[flow.values.length - 1] ?? 0)}/s`
+            font.pixelSize: 25
+        }
 
         Screen {
+            y: 44
             width: parent.width
-            height: 90
+            height: 62
 
             Scope {
                 anchors.fill: parent
@@ -91,26 +105,12 @@ Part {
             }
         }
 
-        Icon {
-            y: 98
-            height: 30
-            text: flow.symbol
-            color: Theme.accent
-        }
-
-        Words {
-            x: 28
-            y: 98
-            height: 30
-            text: `${Monitor.size(flow.values[flow.values.length - 1] ?? 0)}/s`
-        }
-
-        Words {
-            anchors.right: parent.right
-            y: 98
-            height: 30
+        Pair {
+            x: 3
+            y: 112
+            width: parent.width - 6
+            title: "In all"
             text: Monitor.size(flow.total)
-            color: Theme.textDim
         }
     }
 }

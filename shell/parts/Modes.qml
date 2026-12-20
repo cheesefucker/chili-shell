@@ -10,6 +10,12 @@ import qs.services
 Part {
     id: root
 
+    // The buttons below the switches.
+    property bool footer: true
+    // Where the lists go, and which one is there.
+    property var opener: name => Panels.part(name)
+    property string shown: ""
+    readonly property real needed: grid.y + grid.height + 12 + (footer ? 46 : 0)
     readonly property int profile: PowerProfiles.profile
     readonly property var list: ({
             wifi: {
@@ -87,8 +93,8 @@ Part {
             models: {
                 icon: "neurology",
                 title: "Models",
-                active: Panels.partOpen("models"),
-                run: () => Panels.part("models"),
+                active: pageOpen("models"),
+                run: () => opener("models"),
                 page: "models"
             },
             screenshot: {
@@ -126,6 +132,10 @@ Part {
 
     readonly property var wide: ["wifi", "bluetooth"].filter(name => Panels.modes.includes(name))
     readonly property var small: Panels.modes.filter(name => !wide.includes(name))
+
+    function pageOpen(name: string): bool {
+        return shown === name || Panels.partOpen(name);
+    }
 
     function press(mode: var): void {
         waves?.tear(0.5);
@@ -172,8 +182,9 @@ Part {
                         if (event.button === Qt.LeftButton)
                             root.press(link.mode);
                         else
-                            Panels.part(link.mode.page);
+                            root.opener(link.mode.page);
                     }
+                    onPressAndHold: root.opener(link.mode.page)
                 }
 
                 Icon {
@@ -205,9 +216,10 @@ Part {
                 IconButton {
                     x: parent.width - width - 6
                     anchors.verticalCenter: parent.verticalCenter
-                    icon: "chevron_left"
-                    active: Panels.partOpen(link.mode.page)
-                    onClicked: Panels.part(link.mode.page)
+                    size: Daemon.tablet ? 48 : 30
+                    icon: root.footer ? "chevron_left" : "chevron_right"
+                    active: root.pageOpen(link.mode.page)
+                    onClicked: root.opener(link.mode.page)
                 }
             }
         }
@@ -238,7 +250,7 @@ Part {
                 pulsing: mode.alarm === true && active
                 tone: mode.alarm ? Theme.error : Theme.pick
                 onClicked: root.press(mode)
-                onOpened: Panels.part(mode.page)
+                onOpened: root.opener(mode.page)
             }
         }
     }
@@ -253,6 +265,7 @@ Part {
         y: parent.height - height - 12
         width: parent.width - 24
         spacing: 6
+        visible: root.footer
 
         Button {
             width: others.part

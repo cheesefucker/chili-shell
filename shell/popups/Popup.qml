@@ -31,6 +31,8 @@ Item {
     property bool started: false
     property bool pushed: false
     readonly property alias dragging: drag.active
+    // It was taken out of its place, so no wire holds it.
+    readonly property bool loose: dragging || carried || Panels.places[name] !== undefined
     readonly property alias hovered: hover.hovered
     readonly property bool seen: started || pulled >= 0 || tube.warm > 0
     // The height that the content asks for.

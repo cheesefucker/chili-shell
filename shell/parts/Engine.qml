@@ -25,7 +25,8 @@ Part {
 
     Words {
         x: used.x + used.width + 8
-        y: 38
+        y: 34
+        font.pixelSize: 19
         text: `/ ${Llama.gigabytes(root.gpu?.vramTotal ?? 0)} GB`
         color: Theme.textDim
     }
@@ -36,11 +37,18 @@ Part {
         text: "Video"
     }
 
+    Words {
+        x: parent.width - width - 18
+        y: 37
+        text: `${Math.round(root.taken * 100)}%`
+        font.pixelSize: 23
+    }
+
     Screen {
         x: 15
         y: 76
         width: parent.width - 30
-        height: 92
+        height: 52
 
         Scope {
             anchors.fill: parent
@@ -52,7 +60,7 @@ Part {
 
     Column {
         x: 18
-        y: 174
+        y: 142
         width: parent.width - 36
 
         Pair {

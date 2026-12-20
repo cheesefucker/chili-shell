@@ -1,11 +1,16 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import qs.components
 import qs.effects
+import qs.gestures
 import qs.services
 
+// The time and the state of the system. A tap or a pull brings the shade.
 Item {
     id: root
+
+    required property ShellScreen screen
 
     clip: true
 
@@ -18,9 +23,13 @@ Item {
             color: Theme.surface
         }
 
-        MouseArea {
+        Edge {
             anchors.fill: parent
-            onClicked: Panels.toggle("control")
+            screen: root.screen
+            panel: "shade"
+            direction: Qt.vector2d(0, 1)
+            reach: root.screen.height * 0.8
+            tappable: true
         }
 
         RowLayout {
@@ -34,24 +43,32 @@ Item {
             height: Theme.statusHeight
             spacing: 16
 
-            Label {
-                id: clock
-
+            Words {
                 text: `${Time.hours}:${Time.minutes}`
-                color: Theme.accent
+                font.pixelSize: 20
             }
 
             Label {
                 Layout.fillWidth: true
                 text: Time.longDate
                 color: Theme.textDim
+            }
 
-                MouseArea {
-                    x: -clock.width - 40
-                    width: parent.contentWidth - x + 16
-                    height: parent.height
-                    onClicked: Panels.toggle("dashboard")
-                }
+            IconButton {
+                size: Theme.statusHeight
+                visible: Daemon.penUsed
+                icon: "stylus"
+                onClicked: Panels.toggle("pen")
+            }
+
+            IconButton {
+                size: Theme.statusHeight
+                icon: "keyboard"
+                active: Daemon.keyboardVisible
+                onClicked: Daemon.send({
+                    cmd: "keyboard",
+                    keyboard: "toggle"
+                })
             }
 
             Icon {
@@ -73,17 +90,16 @@ Item {
                 text: SystemStatus.volumeIcon
             }
 
-            Meter {
+            Icon {
                 visible: SystemStatus.hasBattery
-                Layout.preferredWidth: 60
-                Layout.preferredHeight: 16
-                part: SystemStatus.batteryPercent / 100
-                fill: SystemStatus.batteryLow ? Theme.error : Theme.text
+                text: SystemStatus.batteryIcon
+                color: SystemStatus.batteryLow ? Theme.error : Theme.text
             }
 
-            Label {
+            Words {
                 visible: SystemStatus.hasBattery
                 text: `${SystemStatus.batteryPercent}%`
+                color: SystemStatus.batteryLow ? Theme.error : Theme.text
             }
         }
     }

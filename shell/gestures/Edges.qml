@@ -1,10 +1,11 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import qs.components
 import qs.services
 
-// Swipes from the edges of the screen in tablet mode. Above everything, so that they
-// also work in fullscreen programs.
+// Swipes from the edges of the screen in tablet mode, as on a phone. Above everything, so that
+// they also work in fullscreen programs.
 PanelWindow {
     id: root
 
@@ -33,122 +34,99 @@ PanelWindow {
             item: top
         }
         Region {
-            item: bottomLeft
-        }
-        Region {
             item: bottom
         }
-        Region {
-            item: bottomRight
-        }
     }
 
-    Edge {
+    Side {
         id: left
 
-        panel: "launcher"
         direction: Qt.vector2d(1, 0)
-        width: root.thickness
-        height: root.height - root.keyboardHeight
     }
 
-    Edge {
+    Side {
         id: right
 
-        panel: "control"
         direction: Qt.vector2d(-1, 0)
         x: root.width - width
-        width: root.thickness
-        height: root.height - root.keyboardHeight
     }
 
     Edge {
         id: top
 
-        panel: "control"
+        screen: root.screen
+        panel: "shade"
         direction: Qt.vector2d(0, 1)
+        reach: root.height * 0.8
         x: root.thickness
         width: root.width - 2 * x
         height: root.thickness
         tappable: true
     }
 
+    // The apps follow the finger. If it stops, the workspaces come instead.
     Edge {
         id: bottom
 
-        panel: "overview"
+        screen: root.screen
+        panel: "launcher"
         direction: Qt.vector2d(0, -1)
-        x: root.width / 4
-        y: root.height - height
-        width: root.width / 2
-        height: root.keyboardHeight > 0 ? 0 : root.thickness
-    }
-
-    component KeyboardEdge: Edge {
-        direction: Qt.vector2d(0, -1)
-        y: root.height - height
-        width: root.width / 4 - root.thickness
-        height: root.keyboardHeight > 0 ? 0 : root.thickness
-        onSwiped: Daemon.send({
-            cmd: "keyboard",
-            keyboard: "show"
-        })
-    }
-
-    KeyboardEdge {
-        id: bottomLeft
-
+        reach: root.height
+        holdable: true
         x: root.thickness
+        y: root.height - height
+        width: root.width - 2 * x
+        height: root.keyboardHeight > 0 ? 0 : root.thickness + 6
+        onHeld: Panels.recents(root.screen.name)
     }
 
-    KeyboardEdge {
-        id: bottomRight
+    // Where the bottom one is.
+    Rectangle {
+        x: Math.round((root.width - width) / 2)
+        y: root.height - height - 3
+        width: bottom.active ? 260 : 200
+        height: 4
+        radius: 2
+        visible: bottom.height > 0
+        color: bottom.active ? Theme.accent : Theme.text
+        opacity: 0.8
 
-        x: root.width - width - root.thickness
+        Behavior on width {
+            NumberAnimation {
+                duration: 120
+            }
+        }
     }
 
-    component Edge: Item {
-        id: edge
+    // Goes back.
+    component Side: Edge {
+        id: side
 
-        // The panel that follows the finger, if any.
-        property string panel: ""
-        property vector2d direction
-        property bool tappable: false
-        signal swiped
+        readonly property real far: Math.max(0, Math.min(1, pulled / 110))
 
-        function along(vector: var): real {
-            return vector.x * direction.x + vector.y * direction.y;
-        }
+        screen: root.screen
+        y: root.thickness
+        width: root.thickness
+        height: root.height - root.keyboardHeight - 2 * root.thickness
+        onSwiped: Panels.back()
 
-        DragHandler {
-            property real pulled: 0
+        Rectangle {
+            x: side.direction.x > 0 ? side.width + 34 * side.far - width : -34 * side.far
+            y: Math.round(side.at.y - height / 2)
+            width: 48
+            height: 48
+            radius: 24
+            color: Theme.surface
+            border.width: 2
+            border.color: side.far === 1 ? Theme.accent : Theme.textDim
+            visible: side.active && side.far > 0
+            opacity: side.far
 
-            target: null
-            dragThreshold: 6
-            onActiveTranslationChanged: {
-                if (!active)
-                    return;
-                pulled = edge.along(activeTranslation);
-                if (edge.panel !== "")
-                    Panels.drag(edge.panel, root.screen.name, pulled / 320);
+            Icon {
+                anchors.centerIn: parent
+                text: side.direction.x > 0 ? "chevron_left" : "chevron_right"
+                color: side.far === 1 ? Theme.accent : Theme.text
             }
-            onActiveChanged: {
-                if (active) {
-                    pulled = 0;
-                    return;
-                }
-                const speed = edge.along(centroid.velocity);
-                const enough = pulled > 110 && speed > -200 || pulled > 24 && speed > 500;
-                if (edge.panel !== "")
-                    Panels.drop(enough);
-                else if (enough)
-                    edge.swiped();
-            }
-        }
-
-        TapHandler {
-            enabled: edge.tappable
-            onTapped: Panels.toggle(edge.panel)
         }
     }
 }

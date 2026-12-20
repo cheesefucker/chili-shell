@@ -85,6 +85,33 @@ Singleton {
             dashboard: ["topics", ...shown.left, ...shown.right, ...shown.wide]
         };
     }
+    // Of the blocks of the dashboard.
+    readonly property var sizes: {
+        const computing = 196 + Math.max(1, Monitor.coreRows) * 42;
+        const shelf = 54 + Math.max(2, Math.min(5, Llama.models.length)) * 58;
+        return {
+            sound: Qt.size(375, 148),
+            clock: Qt.size(530, 222),
+            calendar: Qt.size(375, 322),
+            player: Qt.size(530, 342),
+            topics: Qt.size(929, 52),
+            passed: Qt.size(530, 210),
+            host: Qt.size(375, 110),
+            battery: Qt.size(929, 130),
+            mixer: Qt.size(375, 170),
+            devices: Qt.size(929, 92 + Math.max(1, SystemStatus.sinks.length, SystemStatus.sources.length) * 38),
+            processor: Qt.size(530, computing),
+            memory: Qt.size(375, computing),
+            network: Qt.size(530, 200),
+            graphics: Qt.size(375, 128),
+            storage: Qt.size(375, Math.max(Monitor.gpu !== null ? 0 : 200, 20 + Math.min(3, Monitor.disks.length) * 96)),
+            processes: Qt.size(929, 238),
+            model: Qt.size(530, 310),
+            engine: Qt.size(375, 310),
+            shelf: Qt.size(530, shelf),
+            events: Qt.size(375, shelf)
+        };
+    }
     // These share a place.
     readonly property var lists: ["wifi", "bluetooth", "models", "wallpapers", "effects"]
     readonly property var names: ["news", "modes", "topics", ...themed, ...lists]
@@ -272,7 +299,41 @@ Singleton {
         pulled = "";
     }
 
-    function show(panel: string): void {
+    // Lets the panel go where it was before.
+    function release(): void {
+        pulled = "";
+    }
+
+    // The finger that pulled the apps has stopped: the workspaces come instead.
+    function recents(name: string): void {
+        hovering = false;
+        screen = name;
+        parts = parts.filter(part => places[part]);
+        open = "overview";
+        pulled = "";
+        pull = 0;
+    }
+
+    // One step back: what is open, then the keyboard, then the program itself.
+    function back(): void {
+        if (open !== "" || loose.length > 0)
+            close();
+        else if (Daemon.keyboardVisible)
+            Daemon.send({
+                cmd: "keyboard",
+                keyboard: "hide"
+            });
+        else
+            Compositor.back();
+    }
+
+    // A tablet has all of the groups in the shade.
+    function known(panel: string): string {
+        return Daemon.tablet && groups[panel] ? "shade" : panel;
+    }
+
+    function show(wanted: string): void {
+        const panel = known(wanted);
         hovering = false;
         if (groups[panel]) {
             showGroup(panel, focusedScreen());
@@ -323,7 +384,8 @@ Singleton {
         hovering = false;
     }
 
-    function toggle(panel: string): void {
+    function toggle(wanted: string): void {
+        const panel = known(wanted);
         if (groups[panel]) {
             if (loose.some(part => groups[panel].includes(part)))
                 close();
@@ -345,6 +407,13 @@ Singleton {
 
     Connections {
         target: Daemon
+
+        // The shade and the popups belong to their own modes.
+        function onTabletChanged(): void {
+            root.pulled = "";
+            if (root.open === "shade" || root.open === "launcher" || root.loose.length > 0)
+                root.close();
+        }
 
         function onPanelRequested(panel: string, action: string): void {
             if (action === "toggle")

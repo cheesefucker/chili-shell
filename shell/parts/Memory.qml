@@ -25,7 +25,8 @@ Part {
 
     Words {
         x: used.x + used.width + 8
-        y: 38
+        y: 34
+        font.pixelSize: 19
         text: `/ ${Monitor.gigabytes(Monitor.memory?.total ?? 0)} GB`
         color: Theme.textDim
     }
@@ -36,11 +37,19 @@ Part {
         text: "Memory"
     }
 
+    Words {
+        x: parent.width - width - 18
+        y: 37
+        text: `${Math.round(root.taken * 100)}%`
+        font.pixelSize: 23
+        color: root.taken > 0.9 ? Theme.error : Theme.text
+    }
+
     Screen {
         x: 15
         y: 76
         width: parent.width - 30
-        height: 104
+        height: 52
 
         Scope {
             anchors.fill: parent
@@ -53,8 +62,14 @@ Part {
 
     Column {
         x: 18
-        y: 186
+        y: 140
         width: parent.width - 36
+
+        Pair {
+            width: parent.width
+            title: "Free"
+            text: `${Monitor.gigabytes((Monitor.memory?.total ?? 0) - (Monitor.memory?.used ?? 0))} GB`
+        }
 
         Pair {
             width: parent.width
@@ -68,9 +83,14 @@ Part {
             text: Monitor.swap.total > 0 ? `${Monitor.gigabytes(Monitor.swap.used)} / ${Monitor.gigabytes(Monitor.swap.total)} GB` : "None"
         }
 
+        Item {
+            width: 1
+            height: 6
+        }
+
         Meter {
             width: parent.width
-            height: 14
+            height: 12
             visible: Monitor.swap.total > 0
             part: Monitor.part(Monitor.swap)
             fill: part > 0.8 ? Theme.error : Theme.text

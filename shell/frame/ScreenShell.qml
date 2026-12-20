@@ -23,7 +23,6 @@ Scope {
     readonly property bool focused: (Hyprland.focusedMonitor?.name ?? modelData.name) === modelData.name
     readonly property bool keyboardOpen: Daemon.keyboardVisible && focused
     readonly property real keyboardHeight: Theme.keyboardHeight(modelData)
-    readonly property bool dockOpen: Daemon.tablet && !keyboardOpen
 
     Reserve {
         screen: root.modelData
@@ -46,7 +45,7 @@ Scope {
     Reserve {
         screen: root.modelData
         anchors.bottom: true
-        exclusiveZone: root.keyboardOpen ? 0 : root.dockOpen ? Theme.dockHeight : root.thickness
+        exclusiveZone: root.keyboardOpen ? 0 : root.thickness
     }
 
     LazyLoader {
@@ -61,7 +60,6 @@ Scope {
     PanelHost {
         screen: root.modelData
         keyboardHeight: root.keyboardOpen ? root.keyboardHeight : 0
-        dockHeight: root.dockOpen ? Theme.dockHeight : 0
         topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
     }
 
@@ -91,7 +89,7 @@ Scope {
     ToastPanel {
         screen: root.modelData
         focused: root.focused
-        bottomInset: root.keyboardOpen ? root.keyboardHeight : root.dockOpen ? Theme.dockHeight : root.thickness
+        bottomInset: root.keyboardOpen ? root.keyboardHeight : root.thickness
     }
 
     Levels {
@@ -110,7 +108,7 @@ Scope {
     PopupHost {
         screen: root.modelData
         topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
-        bottomInset: root.keyboardOpen ? root.keyboardHeight : root.dockOpen ? Theme.dockHeight : root.thickness
+        bottomInset: root.keyboardOpen ? root.keyboardHeight : root.thickness
         shell: window
         levels: level
     }
@@ -168,9 +166,6 @@ Scope {
             Region {
                 item: statusLine
             }
-            Region {
-                item: dock
-            }
             // A swipe goes on outside of the bar.
             Region {
                 width: swipe.active ? window.width : 0
@@ -196,33 +191,6 @@ Scope {
         IdleInhibitor {
             window: window
             enabled: Session.awake
-        }
-
-        // The panels that darken the screen end above the dock.
-        Rectangle {
-            id: dark
-
-            readonly property string panel: Panels.pulled !== "" ? Panels.pulled : Panels.open
-            readonly property bool here: (Panels.pulled !== "" ? Panels.pulledScreen : Panels.screen) === root.modelData.name
-            readonly property real strength: !here ? 0 : panel === "launcher" ? 0.7 : panel === "overview" ? 0.8 : panel === "settings" ? 0.6 : 0
-
-            x: root.thickness
-            y: parent.height - height
-            width: parent.width - 2 * x
-            height: Theme.dockHeight
-            visible: root.dockOpen && shade.value > 0.002
-            color: Theme.surface
-            opacity: shade.value
-
-            Spring {
-                id: shade
-
-                target: dark.strength * (Panels.pulled !== "" ? Math.min(1, Panels.pull) : 1)
-                held: Panels.pulled !== ""
-                stiffness: 420
-                damping: 40
-                precision: 0.002
-            }
         }
 
         Border {
@@ -363,27 +331,11 @@ Scope {
         StatusLine {
             id: statusLine
 
+            screen: root.modelData
             y: window.topInset - height
             width: parent.width
             height: Daemon.tablet ? Theme.statusHeight : 0
             visible: window.topInset > root.thickness
-        }
-
-        Dock {
-            id: dock
-
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: parent.height - height * rise.value
-            visible: rise.value > 0.01
-
-            Spring {
-                id: rise
-
-                target: root.dockOpen ? 1 : 0
-                stiffness: root.dockOpen ? 170 : 260
-                damping: root.dockOpen ? 16 : 32
-                precision: 0.002
-            }
         }
     }
 }

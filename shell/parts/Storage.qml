@@ -23,16 +23,20 @@ Part {
             required property int index
             readonly property var entry: Monitor.disks[index] ?? null
             readonly property real taken: Monitor.part(entry)
+            readonly property string spare: Monitor.size((entry?.total ?? 0) - (entry?.used ?? 0))
 
             x: 15
             y: 10 + index * root.share
             width: root.width - 30
             height: root.share
 
+            // A disk that is alone has the room to tell more.
+            readonly property bool alone: height > 150
+
             Words {
                 x: 3
                 width: parent.width - percent.width - 14
-                height: 30
+                height: 34
                 text: disk.entry?.path === "/" ? "Disk" : (disk.entry?.path ?? "").split("/").pop()
                 elide: Text.ElideRight
             }
@@ -41,15 +45,16 @@ Part {
                 id: percent
 
                 x: parent.width - width - 3
-                height: 30
+                height: 34
                 text: `${Math.round(disk.taken * 100)}%`
+                font.pixelSize: 25
                 color: disk.taken > 0.9 ? Theme.error : Theme.text
             }
 
             Screen {
-                y: 32
+                y: 36
                 width: parent.width
-                height: Math.max(14, parent.height - 66)
+                height: disk.alone ? Math.min(52, parent.height - 130) : Math.max(14, parent.height - 72)
 
                 Scope {
                     anchors.fill: parent
@@ -60,20 +65,31 @@ Part {
                 }
             }
 
-            Words {
+            Column {
                 x: 3
-                y: parent.height - 32
-                height: 30
-                text: Monitor.size(disk.entry?.used ?? 0)
-                color: Theme.textDim
-            }
+                anchors.bottom: parent.bottom
+                width: parent.width - 6
 
-            Words {
-                x: parent.width - width - 3
-                y: parent.height - 32
-                height: 30
-                text: `${Monitor.size((disk.entry?.total ?? 0) - (disk.entry?.used ?? 0))} free`
-                color: Theme.textDim
+                Pair {
+                    width: parent.width
+                    visible: disk.alone
+                    title: "Whole"
+                    text: Monitor.size(disk.entry?.total ?? 0)
+                }
+
+                Pair {
+                    width: parent.width
+                    visible: disk.alone
+                    title: "Used"
+                    text: Monitor.size(disk.entry?.used ?? 0)
+                }
+
+                Pair {
+                    width: parent.width
+                    title: "Free"
+                    text: disk.alone ? disk.spare : `${disk.spare} of ${Monitor.size(disk.entry?.total ?? 0)}`
+                    bad: disk.taken > 0.9
+                }
             }
         }
     }

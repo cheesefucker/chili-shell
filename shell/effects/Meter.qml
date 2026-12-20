@@ -1,7 +1,7 @@
 import QtQuick
 import qs.services
 
-// A share of the whole as a bar code, and a second one after it.
+// A share of the whole as a bar of marks, and a second one after it.
 Marks {
     id: root
 

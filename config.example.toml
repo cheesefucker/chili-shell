@@ -22,7 +22,8 @@ autohide = true
 workspaces = 5
 
 [dock]
-# Desktop entry ids, for example ["firefox", "kitty"]. Running apps are always shown.
+# Apps that come first in the menu of apps in tablet mode.
+# Desktop entry ids, for example ["firefox", "kitty"].
 apps = []
 
 [keyboard]

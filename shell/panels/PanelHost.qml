@@ -8,16 +8,16 @@ import qs.pen
 import qs.power
 import qs.services
 import qs.settings
+import qs.tablet
 
 // Holds the open panel. The window exists only while there is something to show.
 Scope {
     id: root
 
     required property ShellScreen screen
-    // Space at the bottom that belongs to the on-screen keyboard or the dock.
+    // Space at the bottom that belongs to the on-screen keyboard.
     required property real keyboardHeight
-    required property real dockHeight
-    readonly property real bottomInset: keyboardHeight + dockHeight
+    readonly property real bottomInset: keyboardHeight
     required property real topInset
 
     readonly property bool open: Panels.open !== "" && Panels.screen === screen.name
@@ -80,6 +80,16 @@ Scope {
                 damping: heavy ? root.open ? 17.5 : 28 : root.open ? 40 : 45
                 precision: 0.002
                 Component.onCompleted: born = true
+            }
+
+            // The desktop is taken apart from the beginning, whatever was pulled before.
+            Connections {
+                target: root
+
+                function onPanelChanged(): void {
+                    if (root.panel === "overview")
+                        spring.jump(0);
+                }
             }
 
             // The launcher comes in two steps: the search, and then what was found out of it.
@@ -149,7 +159,7 @@ Scope {
                 onTriggered: Panels.close()
             }
 
-            // The keyboard and the dock keep their own touches. Everything around a panel
+            // The keyboard keeps its own touches. Everything around a panel
             // that was opened by the pointer belongs to the windows.
             mask: Region {
                 item: window.hovered
@@ -215,10 +225,16 @@ Scope {
                     }
                 }
 
-                Whole {
+                Sheet {
                     name: "launcher"
                     live: Daemon.tablet
                     sourceComponent: TabletLauncher {}
+                }
+
+                Sheet {
+                    name: "shade"
+                    upper: true
+                    sourceComponent: Shade {}
                 }
 
                 Whole {
@@ -246,6 +262,29 @@ Scope {
                 Rise {
                     name: "power"
                     sourceComponent: PowerMenu {}
+                }
+
+                // From the lower edge up is the way home.
+                Item {
+                    z: 1000
+                    y: parent.height - height
+                    width: parent.width
+                    height: Daemon.tablet && root.bottomInset === 0 ? 22 : 0
+
+                    DragHandler {
+                        property bool done: false
+
+                        target: null
+                        xAxis.enabled: false
+                        grabPermissions: PointerHandler.CanTakeOverFromAnything
+                        onActiveChanged: done = false
+                        onActiveTranslationChanged: {
+                            if (!active || done || activeTranslation.y > -60)
+                                return;
+                            done = true;
+                            Panels.close();
+                        }
+                    }
                 }
             }
         }
@@ -284,6 +323,26 @@ Scope {
         x: Math.round((parent.width - width) / 4) * 2
         y: Math.round((parent.height + 30 - (height + 30 + window.gap) * window.progress) / 2) * 2
         place: Qt.point(0, y)
+    }
+
+    // Covers everything, and follows the finger from its edge. It is one picture that slides.
+    component Sheet: Panel {
+        property bool upper: false
+        readonly property real lower: root.bottomInset > 0 ? 0 : Daemon.frameThickness
+        readonly property real away: 1 - Math.min(1, window.progress)
+
+        whole: true
+        margin: 0
+        old: false
+        fault: 0
+        held: false
+        moving: false
+        alive: away === 0
+        warm: away < 1 ? 1 : 0
+        x: Daemon.frameThickness
+        y: Math.round(root.topInset + (upper ? -(height + root.topInset) : parent.height - root.topInset) * away)
+        width: parent.width - 2 * x
+        height: parent.height - root.topInset - lower
     }
 
     // Takes everything inside of the border.

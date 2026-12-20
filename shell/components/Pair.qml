@@ -10,7 +10,7 @@ Item {
     property bool bad: false
     property color tone: Theme.text
 
-    implicitHeight: 26
+    implicitHeight: 30
 
     Words {
         id: name
@@ -25,6 +25,7 @@ Item {
         width: Math.min(implicitWidth, parent.width - name.width - 10)
         height: parent.height
         text: root.text
+        font.pixelSize: 19
         color: root.bad ? Theme.error : root.tone
         elide: Text.ElideRight
     }

@@ -87,14 +87,14 @@ Drag a popup away and it stays where it was dropped. Throw it over an edge of th
 
 Swipes work in tablet mode, from the very edge of the screen:
 
-| From | Opens |
+| Swipe | Does |
 |---|---|
-| left | launcher |
-| right, top | volume, brightness, modes, notifications |
-| bottom, in the middle | overview of workspaces |
-| bottom, near a corner | keyboard |
+| down from the top | opens the shade: modes, brightness, volume, notifications, and the dashboard in tabs |
+| up from the bottom | opens the menu of apps |
+| up from the bottom, and hold | opens the workspaces and their windows |
+| from the left or the right | goes back: closes a panel or the keyboard, or presses Back in the program |
 
-A tap on the date opens the dashboard. In the overview drag a window to a workspace at the side, to the edge or to a number below; drop it on the bin at the top to close it. A button for pen tools appears in the dock while a pen is in use.
+In an open panel a swipe up from the bottom returns to the desktop. A tap on the status line opens the shade too. In the overview drag a window to a workspace at the side, to the edge or to a number below; drop it on the bin at the top to close it. The status line has a button for the keyboard, and one for pen tools while a pen is in use.
 
 ### Toasts
 

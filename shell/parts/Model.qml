@@ -17,8 +17,9 @@ Part {
 
     Words {
         x: 18
-        y: 13
+        y: 10
         width: parent.width - 200
+        font.pixelSize: 19
         text: root.model?.name ?? Llama.info?.loading ?? (Llama.waiting || "No model")
         elide: Text.ElideRight
     }
@@ -61,7 +62,7 @@ Part {
         x: 15
         y: 76
         width: parent.width - 30
-        height: 92
+        height: 60
 
         Scope {
             anchors.fill: parent
@@ -75,7 +76,7 @@ Part {
 
     Pair {
         x: 18
-        y: 174
+        y: 144
         width: parent.width - 36
         title: "Context"
         text: `${Llama.tokens(root.model?.used)} / ${Llama.tokens(root.model?.nCtx)}`
@@ -83,9 +84,9 @@ Part {
 
     Meter {
         x: 18
-        y: 202
+        y: 177
         width: parent.width - 36
-        height: 14
+        height: 12
         part: root.model?.nCtx ? root.model.used / root.model.nCtx : 0
         fill: part > 0.9 ? Theme.error : Theme.text
     }
@@ -94,7 +95,7 @@ Part {
         id: grid
 
         x: 18
-        y: 224
+        y: 202
         width: parent.width - 36
         columns: 2
         columnSpacing: 28

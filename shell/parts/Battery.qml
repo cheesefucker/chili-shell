@@ -17,7 +17,7 @@ Part {
     Words {
         x: 18
         y: 8
-        text: SystemStatus.batteryPercent
+        text: `${SystemStatus.batteryPercent}%`
         font.pixelSize: 58
         color: SystemStatus.batteryLow ? Theme.error : Theme.text
     }
@@ -30,10 +30,10 @@ Part {
     }
 
     Screen {
-        x: 150
-        y: 14
-        width: 420
-        height: parent.height - 28
+        x: 190
+        y: 16
+        width: 220
+        height: parent.height - 32
 
         Scope {
             anchors.fill: parent
@@ -44,13 +44,20 @@ Part {
         }
     }
 
-    Column {
-        x: 594
-        y: 13
-        width: parent.width - x - 18
+    Grid {
+        id: facts
 
-        Pair {
-            width: parent.width
+        readonly property real cell: (width - columnSpacing) / 2
+
+        x: 436
+        y: 12
+        width: parent.width - x - 18
+        columns: 2
+        columnSpacing: 24
+        rowSpacing: 2
+
+        Fact {
+            width: facts.cell
             title: SystemStatus.charging ? "Full in" : "Empty in"
             text: {
                 const left = (SystemStatus.charging ? root.battery?.timeToFull : root.battery?.timeToEmpty) ?? 0;
@@ -58,21 +65,21 @@ Part {
             }
         }
 
-        Pair {
-            width: parent.width
+        Fact {
+            width: facts.cell
             title: "Flow"
             text: root.rate > 0.05 ? `${SystemStatus.charging ? "+" : "-"}${root.rate.toFixed(1)} W` : "0 W"
             tone: Theme.accent
         }
 
-        Pair {
-            width: parent.width
+        Fact {
+            width: facts.cell
             title: "Energy"
-            text: `${(root.battery?.energy ?? 0).toFixed(1)}/${(root.battery?.energyCapacity ?? 0).toFixed(1)} Wh`
+            text: `${(root.battery?.energy ?? 0).toFixed(1)} / ${(root.battery?.energyCapacity ?? 0).toFixed(1)} Wh`
         }
 
-        Pair {
-            width: parent.width
+        Fact {
+            width: facts.cell
             title: "Health"
             text: root.cell ? `${Math.round(root.cell.healthPercentage)}%` : "–"
             bad: root.cell !== null && root.cell.healthPercentage < 50

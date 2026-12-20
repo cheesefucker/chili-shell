@@ -29,16 +29,16 @@ Part {
 
     Words {
         x: 130
-        y: 36
+        y: 33
         width: parent.width - x - 18
         horizontalAlignment: Text.AlignRight
         text: Monitor.gpu?.temperature ? `${Monitor.gpu.temperature}°` : ""
-        color: Theme.textDim
+        font.pixelSize: 23
     }
 
     Pair {
         x: 18
-        y: 66
+        y: 64
         width: parent.width - 36
         title: "Video memory"
         text: `${Monitor.gigabytes(Monitor.gpu?.memory?.used ?? 0)} / ${Monitor.gigabytes(Monitor.gpu?.memory?.total ?? 0)} GB`
@@ -46,9 +46,9 @@ Part {
 
     Meter {
         x: 18
-        y: 96
+        y: 98
         width: parent.width - 36
-        height: 16
+        height: 14
         part: Monitor.part(Monitor.gpu?.memory)
     }
 }

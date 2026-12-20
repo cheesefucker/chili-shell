@@ -192,13 +192,13 @@ Singleton {
                         ]
                     },
                     {
-                        title: "Dock",
+                        title: "Favourites",
                         rows: [
                             {
                                 kind: "list",
                                 key: "dock.apps",
-                                title: "Apps that stay in the dock",
-                                detail: "In tablet mode. Names of their desktop files",
+                                title: "Apps that come first",
+                                detail: "In the menu of apps in tablet mode. Names of their desktop files",
                                 hint: "Add an app, like firefox"
                             }
                         ]

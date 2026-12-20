@@ -74,7 +74,7 @@ pub struct Bar {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Dock {
-    /// Desktop entry ids that stay in the dock when the app is closed.
+    /// Desktop entry ids that come first in the menu of apps of a tablet.
     pub apps: Vec<String>,
 }
 

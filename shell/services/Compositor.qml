@@ -40,6 +40,11 @@ Singleton {
         run(`window.move({ window = "address:0x${address}", workspace = "${workspace}", follow = false })`, `movetoworkspacesilent ${workspace},address:0x${address}`);
     }
 
+    // The key that browsers and file managers know.
+    function back(): void {
+        run(`send_shortcut({ mods = "", key = "XF86Back", window = "activewindow" })`, "sendshortcut ,XF86Back,activewindow");
+    }
+
     function setScreens(on: bool): void {
         run(`dpms({ action = "${on ? "enable" : "disable"}" })`, `dpms ${on ? "on" : "off"}`);
     }

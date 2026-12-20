@@ -276,7 +276,7 @@ Item {
 
         Swipe {
             scene: root.overview.swipe
-            enabled: !root.station.current
+            enabled: !root.station.current || Daemon.tablet
         }
 
         DragHandler {
@@ -299,6 +299,8 @@ Item {
 
             target: null
             enabled: root.station.current || carried
+            // A finger that goes to the side turns the room, and up or down it takes the window.
+            xAxis.enabled: !Daemon.tablet
             // The room below wants to turn with the same movement.
             grabPermissions: PointerHandler.CanTakeOverFromAnything
             onActiveChanged: {
