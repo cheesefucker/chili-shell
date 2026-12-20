@@ -181,32 +181,32 @@ Scope {
                 return pairs;
             }
             // The point of the grid nearest to the wanted one where a block of this size stands
-            // inside of the room and a cell away from the others.
+            // inside of the room and a cell away from the others. It is the wanted point itself,
+            // or one beside an edge of another block.
             function clear(wanted: point, size: size, taken: var): point {
                 const grid = 16;
                 const most = Qt.point(Math.max(room.x, room.right - size.width), Math.max(room.y, room.bottom - size.height));
-                const fit = (at, from, to) => Math.max(from, Math.min(to, Math.round(at / grid) * grid));
-                const start = Qt.point(fit(wanted.x, room.x, most.x), fit(wanted.y, room.y, most.y));
+                const keep = (at, from, to) => Math.max(from, Math.min(to, at));
+                const start = Qt.point(keep(Math.round(wanted.x / grid) * grid, room.x, most.x), keep(Math.round(wanted.y / grid) * grid, room.y, most.y));
+                if (room.width < size.width || room.height < size.height)
+                    return start;
                 const free = (x, y) => taken.every(box => x + size.width + grid <= box.x || box.right + grid <= x || y + size.height + grid <= box.y || box.bottom + grid <= y);
-                const reach = Math.ceil(Math.max(room.width, room.height) / grid);
-                for (let ring = 0; ring <= reach; ring++) {
-                    let best = null, near = 0;
-                    for (let i = -ring; i <= ring; i++) {
-                        for (let j = -ring; j <= ring; j++) {
-                            if (Math.max(Math.abs(i), Math.abs(j)) !== ring)
-                                j = ring;
-                            const x = start.x + i * grid, y = start.y + j * grid;
-                            const far = Math.hypot(x - wanted.x, y - wanted.y);
-                            if (x >= room.x && x <= most.x && y >= room.y && y <= most.y && free(x, y) && (best === null || far < near)) {
-                                best = Qt.point(x, y);
-                                near = far;
-                            }
+                const xs = [start.x], ys = [start.y];
+                for (const box of taken) {
+                    xs.push(Math.floor((box.x - grid - size.width) / grid) * grid, Math.ceil((box.right + grid) / grid) * grid);
+                    ys.push(Math.floor((box.y - grid - size.height) / grid) * grid, Math.ceil((box.bottom + grid) / grid) * grid);
+                }
+                let best = null, near = 0;
+                for (const x of xs) {
+                    for (const y of ys) {
+                        const far = Math.hypot(x - wanted.x, y - wanted.y);
+                        if (x >= room.x && x <= most.x && y >= room.y && y <= most.y && (best === null || far < near) && free(x, y)) {
+                            best = Qt.point(x, y);
+                            near = far;
                         }
                     }
-                    if (best !== null)
-                        return best;
                 }
-                return start;
+                return best ?? start;
             }
 
             // Where the block would stand if it was dropped here.
