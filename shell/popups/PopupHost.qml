@@ -116,11 +116,16 @@ Scope {
                     const top = upper + sizes.topics.height + gap;
                     stack(theme.wide, x, Math.max(stack(theme.left, x, top), stack(theme.right, x + 554, top)));
                 }
-                // Where they were dragged to, if the screen still has room for it there.
-                for (const name of Panels.themed) {
-                    const at = Panels.spot(screen.name, name), size = sizes[name];
-                    if (at !== undefined && size)
-                        result[name] = Qt.point(Math.max(room.x, Math.min(room.right - size.width, at.x)), Math.max(room.y, Math.min(room.bottom - size.height, at.y)));
+                // Where they were dragged to come first, and the others make room for them.
+                for (const theme of Panels.themes) {
+                    const names = [...theme.left, ...theme.right, ...theme.wide].filter(name => Panels.exists(name) && sizes[name]);
+                    const moved = names.filter(name => Panels.spot(screen.name, name) !== undefined);
+                    const taken = [Qt.rect(result.topics.x, result.topics.y, sizes.topics.width, sizes.topics.height)];
+                    for (const name of [...moved, ...names.filter(name => !moved.includes(name))]) {
+                        const at = clear(Panels.spot(screen.name, name) ?? result[name], sizes[name], taken);
+                        result[name] = at;
+                        taken.push(Qt.rect(at.x, at.y, sizes[name].width, sizes[name].height));
+                    }
                 }
                 return result;
             }
@@ -134,14 +139,15 @@ Scope {
                 const bottom = Math.floor(lower / grid) * grid;
                 return Qt.rect(left, top, right - left, bottom - top);
             }
-            // The blocks of the theme that is shown hang on wires from the topics: each one from
-            // the nearest of those that hang already, so that no wire goes over another block.
+            // The blocks of the theme that is shown are tied by wires: each one to the nearest of
+            // those that are tied already, so that no wire goes over another block.
             readonly property var tied: {
                 const theme = Panels.themes.find(other => other.name === Panels.theme) ?? Panels.themes[0];
                 const box = name => Qt.rect(homes[name]?.x ?? 0, homes[name]?.y ?? 0, sizes[name]?.width ?? 0, sizes[name]?.height ?? 0);
                 const apart = (a, b) => Math.hypot(Math.max(0, a.x - b.right, b.x - a.right), Math.max(0, a.y - b.bottom, b.y - a.bottom)) + 0.01 * Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2);
-                const hung = ["topics"], pairs = [];
-                let rest = [...theme.left, ...theme.right, ...theme.wide].filter(Panels.exists);
+                const blocks = [...theme.left, ...theme.right, ...theme.wide].filter(Panels.exists);
+                const hung = blocks.slice(0, 1), pairs = [];
+                let rest = blocks.slice(1);
                 while (rest.length > 0) {
                     let best = null;
                     for (const from of hung) {
@@ -157,6 +163,43 @@ Scope {
                 }
                 return pairs;
             }
+            // The point of the grid nearest to the wanted one where a block of this size stands
+            // inside of the room and a cell away from the others.
+            function clear(wanted: point, size: size, taken: var): point {
+                const grid = 16;
+                const most = Qt.point(Math.max(room.x, room.right - size.width), Math.max(room.y, room.bottom - size.height));
+                const fit = (at, from, to) => Math.max(from, Math.min(to, Math.round(at / grid) * grid));
+                const start = Qt.point(fit(wanted.x, room.x, most.x), fit(wanted.y, room.y, most.y));
+                const free = (x, y) => taken.every(box => x + size.width + grid <= box.x || box.right + grid <= x || y + size.height + grid <= box.y || box.bottom + grid <= y);
+                const reach = Math.ceil(Math.max(room.width, room.height) / grid);
+                for (let ring = 0; ring <= reach; ring++) {
+                    let best = null, near = 0;
+                    for (let i = -ring; i <= ring; i++) {
+                        for (let j = -ring; j <= ring; j++) {
+                            if (Math.max(Math.abs(i), Math.abs(j)) !== ring)
+                                j = ring;
+                            const x = start.x + i * grid, y = start.y + j * grid;
+                            const far = Math.hypot(x - wanted.x, y - wanted.y);
+                            if (x >= room.x && x <= most.x && y >= room.y && y <= most.y && free(x, y) && (best === null || far < near)) {
+                                best = Qt.point(x, y);
+                                near = far;
+                            }
+                        }
+                    }
+                    if (best !== null)
+                        return best;
+                }
+                return start;
+            }
+
+            // Where the block would stand if it was dropped here.
+            function landing(name: string, at: point): point {
+                const theme = Panels.themes.find(other => [...other.left, ...other.right, ...other.wide].includes(name));
+                const others = theme ? [...theme.left, ...theme.right, ...theme.wide].filter(other => other !== name && Panels.exists(other) && homes[other]) : [];
+                const taken = [...others, "topics"].map(other => Qt.rect(homes[other].x, homes[other].y, sizes[other].width, sizes[other].height));
+                return clear(at, sizes[name], taken);
+            }
+
             // From one theme to the next: far enough to be out of the screen.
             readonly property real page: width + 60
             readonly property real besideX: Theme.barWidth + 40
@@ -311,6 +354,23 @@ Scope {
                             duration: 120
                         }
                     }
+                }
+
+                // Where what is held would land, away from the others.
+                Rectangle {
+                    readonly property Item target: popups.carried
+                    readonly property point at: target !== null && target.movable ? window.landing(target.name, target.held) : Qt.point(0, 0)
+
+                    x: at.x
+                    y: at.y
+                    width: target?.width ?? 0
+                    height: target?.height ?? 0
+                    visible: window.dragging && target !== null && target.movable
+                    radius: Theme.corner
+                    color: Qt.alpha(Theme.accent, 0.08)
+                    border.width: 2
+                    border.color: Theme.accent
+                    opacity: 0.7
                 }
 
                 // The edges of what is held go on over the whole screen.
@@ -477,6 +537,7 @@ Scope {
                         size: Qt.size(window.sizes[modelData].width, tall)
                         bounds: window.room
                         movable: Panels.themed.includes(modelData) && near === undefined
+                        closable: Panels.groupOf(modelData) !== "dashboard" || near !== undefined
                         area: Qt.size(window.width, window.height)
                         // What does not fit on a low screen is left out.
                         readonly property bool fits: near !== undefined || home.y + size.height <= window.lower + 2
@@ -491,7 +552,7 @@ Scope {
                         open: window.ready && root.here && fits && (bound ? Math.abs(sheet - leaf.value) < 0.98 && Panels.exists(modelData) : Panels.parts.includes(modelData))
                         delay: near !== undefined ? 0 : Math.max(0, order) * 45
                         pulled: window.ready && root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData) ? Panels.pull : -1
-                        onPlaced: at => Panels.place(root.screen.name, modelData, at)
+                        onPlaced: at => Panels.place(root.screen.name, modelData, window.landing(modelData, at))
                         onDraggingChanged: {
                             popups.survey();
                             z = window.stack++;

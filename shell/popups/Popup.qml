@@ -18,6 +18,7 @@ Item {
     required property bool open
     // Only the blocks of the dashboard go with the hand.
     property bool movable: false
+    property bool closable: true
     property int delay: 0
     // Pulled by a finger, or -1.
     property real pulled: -1
@@ -63,7 +64,7 @@ Item {
 
     readonly property Region region: Region {
         // The cross is a little outside.
-        readonly property real more: root.hovered || Daemon.tablet ? 10 : 0
+        readonly property real more: root.closable && (root.hovered || Daemon.tablet) ? 10 : 0
 
         x: Math.round(root.x)
         y: Math.round(root.y - more)
@@ -347,7 +348,7 @@ Item {
             width: 26
             height: 26
             radius: 13
-            visible: hover.hovered && !root.dragging || Daemon.tablet
+            visible: root.closable && (hover.hovered && !root.dragging || Daemon.tablet)
             color: cross.containsMouse ? Theme.error : Theme.surface
             border.width: 2
             border.color: Theme.text
