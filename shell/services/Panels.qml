@@ -12,11 +12,28 @@ Singleton {
     property string screen: ""
     // Tab of the launcher.
     property string tab: "all"
+    // Tab of the dashboard.
+    property string page: "overview"
+    // The panel was opened by the pointer, and goes away after it.
+    property bool hovering: false
+    // The pointer is on an edge that opens a panel.
+    property bool edgeHovered: false
+    readonly property alias justClosed: closing.running
 
-    onOpenChanged: Daemon.send({
-        cmd: "shown",
-        shown: open !== ""
-    })
+    onOpenChanged: {
+        if (open === "")
+            closing.restart();
+        Daemon.send({
+            cmd: "shown",
+            shown: open !== ""
+        });
+    }
+
+    Timer {
+        id: closing
+
+        interval: 500
+    }
 
     // A panel that is being pulled out by a finger, from 0 to 1.
     property string pulled: ""
@@ -36,6 +53,7 @@ Singleton {
             return;
         if (enough) {
             tab = "all";
+            hovering = false;
             screen = pulledScreen;
             open = panel;
         }
@@ -46,12 +64,28 @@ Singleton {
         // The clipboard and emoji are tabs of the launcher.
         const inside = ["clipboard", "emoji"].includes(panel);
         tab = inside ? panel : "all";
+        hovering = false;
         screen = Hyprland.focusedMonitor?.name ?? Quickshell.screens[0].name;
         open = inside ? "launcher" : panel;
     }
 
+    function hover(panel: string, name: string): void {
+        if (open !== "" || pulled !== "")
+            return;
+        tab = "all";
+        screen = name;
+        hovering = true;
+        open = panel;
+    }
+
+    // Keeps a panel that was opened by the pointer until it is closed.
+    function hold(): void {
+        hovering = false;
+    }
+
     function close(): void {
         open = "";
+        hovering = false;
     }
 
     function toggle(panel: string): void {

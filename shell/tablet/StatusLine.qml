@@ -25,6 +25,8 @@ Item {
         spacing: 16
 
         Label {
+            id: clock
+
             text: `${Time.hours}:${Time.minutes}`
             font.family: Daemon.monoFont
         }
@@ -33,6 +35,13 @@ Item {
             Layout.fillWidth: true
             text: Time.longDate
             color: Theme.textDim
+
+            MouseArea {
+                x: -clock.width - 40
+                width: parent.contentWidth - x + 16
+                height: parent.height
+                onClicked: Panels.toggle("dashboard")
+            }
         }
 
         Icon {

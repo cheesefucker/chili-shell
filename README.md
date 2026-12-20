@@ -47,10 +47,10 @@ PATH="$PWD/target/release:$PATH" CHILI_SHELL_DIR="$PWD/shell" bin/chili-shell
 ```sh
 chili status                             # add --json for scripts
 chili mode auto|laptop|tablet|toggle     # auto follows the tablet switch
-chili bar show|hide|toggle               # a hidden bar appears at the left edge
+chili bar show|hide|toggle               # show pins the bar
 chili keyboard show|hide|toggle          # opens by itself for text fields in tablet mode
 chili rotate auto|lock|normal|left|inverted|right
-chili toggle launcher|clipboard|emoji|control|power|overview|pen
+chili toggle launcher|clipboard|emoji|control|power|overview|pen|dashboard
 chili close                              # whatever is open
 chili brightness 60|+10|-10
 chili lock                               # --wait at login, until the shell starts
@@ -61,7 +61,20 @@ chili reload
 
 In the launcher Enter opens, Ctrl+Enter opens the other way (the folder of a project, a command in a terminal), Tab switches the tabs and Delete removes a clipboard entry. Arithmetic is calculated as you type. Folders from your home directory open in the default file manager.
 
-With nia installed the launcher also finds albums and artists: Enter plays, Ctrl+Enter opens the player. With `llamactl` quick settings get a page of local language models.
+With nia installed the launcher also finds albums and artists: Enter plays, Ctrl+Enter opens the player. With `llamactl` quick settings and the dashboard get a page of local language models.
+
+### Pointer
+
+In laptop mode panels open when the pointer stays at an edge of the screen, and close after it leaves:
+
+| Edge | Opens |
+|---|---|
+| left | bar; drag it to the right to pin it, to the left to hide it again |
+| top, in the middle | dashboard: calendar, player, load of the computer, language models |
+| right | quick settings |
+| bottom, in the middle | launcher; it stays once something is typed |
+
+`bar.autohide = false` keeps the bar pinned from the start. The pointer on a tray icon opens its menu.
 
 ### Touch
 
@@ -74,7 +87,7 @@ Swipes work in tablet mode, from the very edge of the screen:
 | bottom, in the middle | overview of workspaces |
 | bottom, near a corner | keyboard |
 
-In the overview drag a window to another workspace, or flick it up to close it. A button for pen tools appears in the dock while a pen is in use.
+A tap on the date opens the dashboard. In the overview drag a window to another workspace, or flick it up to close it. A button for pen tools appears in the dock while a pen is in use.
 
 ### Toasts
 
@@ -82,7 +95,7 @@ Short messages in the bottom right corner tell about the keyboard layout, Caps L
 
 ### Hyprland
 
-[contrib/hyprland.lua](contrib/hyprland.lua) has the key bindings: Super opens the launcher, Super+Tab the overview, Super+A quick settings, Super+V the clipboard.
+[contrib/hyprland.lua](contrib/hyprland.lua) has the key bindings: Super opens the launcher, Super+Tab the overview, Super+A quick settings, Super+D the dashboard, Super+V the clipboard.
 
 ## Lock screen
 

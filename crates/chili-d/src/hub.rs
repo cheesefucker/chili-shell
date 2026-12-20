@@ -415,15 +415,15 @@ mod tests {
     #[test]
     fn unrelated_config_change_keeps_the_bar() {
         let hub = Hub::new(Config::default());
-        hub.request_bar(Visibility::Hide);
+        hub.request_bar(Visibility::Show);
 
         let mut config = Config::default();
         config.frame.thickness = 4;
-        assert!(!hub.set_config(config.clone()).bar_visible);
+        assert!(hub.set_config(config.clone()).bar_visible);
 
-        config.bar.autohide = true;
-        hub.request_bar(Visibility::Show);
-        assert!(!hub.set_config(config).bar_visible);
+        config.bar.autohide = false;
+        hub.request_bar(Visibility::Hide);
+        assert!(hub.set_config(config).bar_visible);
     }
 
     #[test]

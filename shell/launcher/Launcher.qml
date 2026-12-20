@@ -18,7 +18,7 @@ BottomPanel {
     readonly property bool grid: results.tab === "emoji"
     readonly property Item view: grid ? emoji : rows
 
-    width: 700
+    width: Theme.launcherWidth
     height: column.implicitHeight + 20 + 14 + Daemon.frameThickness
 
     Behavior on height {

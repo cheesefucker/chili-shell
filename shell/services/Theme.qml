@@ -27,6 +27,8 @@ Singleton {
 
     readonly property int barWidth: 60
     readonly property int statusHeight: 44
+    readonly property int launcherWidth: 700
+    readonly property int dashboardWidth: 880
     readonly property int dockHeight: 84
     // Around the blocks that hang beside the border.
     readonly property int blockGap: 14

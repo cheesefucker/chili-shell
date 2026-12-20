@@ -1,0 +1,27 @@
+import QtQuick
+import qs.services
+
+// A part of the border that opens a panel when the pointer stays on it.
+Item {
+    id: root
+
+    required property string panel
+    required property string screen
+    // The pointer came here by itself, and was not left behind by a closed panel.
+    property bool entered: false
+
+    HoverHandler {
+        id: hover
+
+        onHoveredChanged: {
+            Panels.edgeHovered = hovered;
+            root.entered = hovered && !Panels.justClosed;
+        }
+    }
+
+    Timer {
+        interval: 120
+        running: root.entered
+        onTriggered: Panels.hover(root.panel, root.screen)
+    }
+}

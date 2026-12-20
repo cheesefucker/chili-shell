@@ -7,20 +7,21 @@ IconImage {
     id: root
 
     required property SystemTrayItem modelData
-    required property var window
+    required property TrayMenu menu
 
     Layout.alignment: Qt.AlignHCenter
     implicitSize: 20
     source: modelData.icon
 
     function openMenu(): void {
-        const point = mapToItem(null, width + 12, 0);
-        modelData.display(window, point.x, point.y);
+        menu.show(modelData, mapToItem(null, 0, height / 2).y);
     }
 
     MouseArea {
         anchors.fill: parent
         anchors.margins: -6
+        hoverEnabled: true
+        onEntered: root.openMenu()
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         onClicked: event => {
             if (event.button === Qt.MiddleButton)

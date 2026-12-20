@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.components
 import qs.control
+import qs.dashboard
 import qs.launcher
 import qs.overview
 import qs.pen
@@ -84,10 +85,27 @@ Scope {
             color: "transparent"
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "chili-panel"
-            WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+            WlrLayershell.keyboardFocus: !root.open ? WlrKeyboardFocus.None : Panels.hovering && root.panel !== "launcher" ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
 
-            // The keyboard and the dock keep their own touches.
+            // Something was typed, so the panel is in use even without the pointer.
+            readonly property bool typed: (area.Window.activeFocusItem?.text ?? "") !== ""
+            readonly property Item hovered: !Panels.hovering || !root.open ? null : root.panel === "launcher" ? launcher : root.panel === "control" ? control : dashboard
+
+            onTypedChanged: {
+                if (typed)
+                    Panels.hold();
+            }
+
+            Timer {
+                interval: 350
+                running: root.open && Panels.hovering && !Panels.edgeHovered && !pointer.hovered
+                onTriggered: Panels.close()
+            }
+
+            // The keyboard and the dock keep their own touches. Everything around a panel
+            // that was opened by the pointer belongs to the windows.
             mask: Region {
+                item: window.hovered
                 width: root.open ? window.width : 0
                 height: root.open ? window.height - root.bottomInset : 0
             }
@@ -105,7 +123,13 @@ Scope {
                 focus: true
                 Keys.onEscapePressed: Panels.close()
 
+                HoverHandler {
+                    id: pointer
+                }
+
                 Loader {
+                    id: launcher
+
                     active: root.panel === "launcher" && !Daemon.tablet
                     x: (parent.width - width) / 2
                     y: parent.height - height * window.progress
@@ -165,6 +189,23 @@ Scope {
                 }
 
                 Loader {
+                    id: dashboard
+
+                    active: root.panel === "dashboard"
+                    focus: active
+                    x: (parent.width - width) / 2
+                    y: -height * (1 - window.progress)
+
+                    sourceComponent: Dashboard {
+                        width: Math.min(Theme.dashboardWidth, area.width - 2 * (Daemon.frameThickness + Daemon.frameRounding))
+                        topInset: root.topInset
+                        room: area.height - Daemon.frameThickness - Theme.blockGap
+                    }
+                }
+
+                Loader {
+                    id: control
+
                     active: root.panel === "control"
                     x: parent.width - width * window.progress
                     width: Math.min(470, parent.width)

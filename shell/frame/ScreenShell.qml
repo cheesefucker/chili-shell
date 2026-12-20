@@ -100,6 +100,8 @@ Scope {
         id: window
 
         readonly property bool barOpen: !Daemon.tablet && (Daemon.barVisible || edge.revealed)
+        // The edges feel the pointer even if there is no border.
+        readonly property int hotThickness: Math.max(2, root.thickness)
         property real leftInset: barOpen ? Theme.barWidth : root.thickness
         property real topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
         property real bottomInset: root.keyboardOpen ? root.keyboardHeight : root.thickness
@@ -135,11 +137,40 @@ Scope {
             Region {
                 item: dock
             }
+            // A swipe goes on outside of the bar.
+            Region {
+                width: swipe.active ? window.width : 0
+                height: window.height
+            }
+            Region {
+                x: trayMenu.x
+                y: trayMenu.y
+                width: trayMenu.ready ? trayMenu.width : 0
+                height: trayMenu.height
+            }
+            Region {
+                item: topEdge
+            }
+            Region {
+                item: rightEdge
+            }
+            Region {
+                item: bottomEdge
+            }
         }
 
         IdleInhibitor {
             window: window
             enabled: Session.awake
+        }
+
+        // Under the border, so that it comes from behind the bar.
+        TrayMenu {
+            id: trayMenu
+
+            edge: window.leftInset
+            upper: window.topInset
+            lower: window.height - window.bottomInset
         }
 
         Border {
@@ -154,7 +185,7 @@ Scope {
 
             property bool revealed: false
 
-            width: window.leftInset
+            width: Math.max(window.hotThickness, window.leftInset)
             height: parent.height
             clip: true
 
@@ -169,8 +200,31 @@ Scope {
 
             Timer {
                 interval: 400
-                running: edge.revealed && !hover.hovered
+                running: edge.revealed && !hover.hovered && !trayMenu.shown && !swipe.active
                 onTriggered: edge.revealed = false
+            }
+
+            // A swipe to the right pins the bar, and one to the left hides it.
+            DragHandler {
+                id: swipe
+
+                enabled: !Daemon.tablet
+                target: null
+                yAxis.enabled: false
+                onActiveTranslationChanged: {
+                    if (!active || Math.abs(activeTranslation.x) < 20)
+                        return;
+                    const pin = activeTranslation.x > 0;
+                    if (!pin) {
+                        edge.revealed = false;
+                        trayMenu.shown = false;
+                    }
+                    if (pin !== Daemon.barVisible)
+                        Daemon.send({
+                            cmd: "bar",
+                            bar: pin ? "show" : "hide"
+                        });
+                }
             }
 
             Bar {
@@ -178,8 +232,39 @@ Scope {
                 height: parent.height
                 visible: edge.width > root.thickness
                 screen: root.modelData
-                window: window
+                menu: trayMenu
             }
+        }
+
+        HotEdge {
+            id: topEdge
+
+            panel: "dashboard"
+            screen: root.modelData.name
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Daemon.tablet ? 0 : Theme.dashboardWidth
+            height: window.hotThickness
+        }
+
+        HotEdge {
+            id: rightEdge
+
+            panel: "control"
+            screen: root.modelData.name
+            x: parent.width - width
+            width: Daemon.tablet ? 0 : window.hotThickness
+            height: parent.height
+        }
+
+        HotEdge {
+            id: bottomEdge
+
+            panel: "launcher"
+            screen: root.modelData.name
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: parent.height - height
+            width: Daemon.tablet ? 0 : Theme.launcherWidth
+            height: window.hotThickness
         }
 
         StatusLine {

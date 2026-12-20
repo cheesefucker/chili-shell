@@ -20,6 +20,7 @@ use crate::{
     palette,
     projects::Projects,
     search,
+    stats::Monitor,
     typing::Typist,
     wallpaper,
 };
@@ -48,6 +49,7 @@ pub struct Services {
     pub projects: Projects,
     pub folders: Folders,
     pub backlight: UnboundedSender<u8>,
+    pub monitor: Monitor,
     pub config_path: PathBuf,
 }
 
@@ -86,6 +88,11 @@ fn serve(stream: UnixStream, services: &Arc<Services>) -> Result<()> {
                         log::debug!("search: {error:#}");
                     }
                 });
+                continue;
+            }
+            Ok(Request::Stats) => {
+                let event = Event::Stats(services.monitor.stats());
+                services.hub.reply(&mut writer, &event)?;
                 continue;
             }
             Ok(request) => services.handle(request),
@@ -157,7 +164,9 @@ impl Services {
                 palette::refresh(hub);
                 state
             }
-            Request::Search { .. } => unreachable!("searches are answered separately"),
+            Request::Search { .. } | Request::Stats => {
+                unreachable!("these are answered separately")
+            }
             Request::Reload => {
                 let state = hub.set_config(Config::load(&self.config_path)?);
                 palette::refresh(hub);

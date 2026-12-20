@@ -1,0 +1,64 @@
+pragma Singleton
+
+import QtQuick
+import Quickshell
+
+// Load of the computer. It is measured only while somebody looks at it.
+Singleton {
+    id: root
+
+    readonly property int historyLength: 40
+
+    property int watchers: 0
+    property var stats: null
+    readonly property var cpu: stats?.cpu ?? null
+    readonly property var gpu: stats?.gpu ?? null
+    readonly property var memory: stats?.memory ?? null
+    readonly property var disks: stats?.disks ?? []
+    readonly property var network: stats?.network ?? null
+    // Bytes per second in both directions, oldest first.
+    property var traffic: []
+    // The first answer is about the time when nobody looked.
+    property bool fresh: false
+
+    function part(usage: var): real {
+        return usage?.total ? usage.used / usage.total : 0;
+    }
+
+    function size(bytes: real): string {
+        const units = ["B", "KB", "MB", "GB", "TB"];
+        let unit = 0;
+        while (bytes >= 1000 && unit < units.length - 1) {
+            bytes /= 1024;
+            unit++;
+        }
+        return `${bytes.toFixed(unit > 0 && bytes < 100 ? 1 : 0)} ${units[unit]}`;
+    }
+
+    onWatchersChanged: {
+        if (watchers === 0)
+            fresh = false;
+    }
+
+    Timer {
+        interval: root.fresh ? 1000 : 250
+        repeat: true
+        running: root.watchers > 0
+        triggeredOnStart: true
+        onTriggered: Daemon.send({
+            cmd: "stats"
+        })
+    }
+
+    Connections {
+        target: Daemon
+
+        function onStatsReceived(stats: var): void {
+            if (root.stats === null || root.fresh)
+                root.stats = stats;
+            if (root.fresh)
+                root.traffic = [...root.traffic.slice(1 - root.historyLength), stats.network.received + stats.network.sent];
+            root.fresh = root.watchers > 0;
+        }
+    }
+}

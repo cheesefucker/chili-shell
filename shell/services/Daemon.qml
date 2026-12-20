@@ -39,7 +39,7 @@ Singleton {
 
     property var state: ({
             mode: "laptop",
-            bar_visible: true
+            bar_visible: false
         })
     property var config: ({
             language: "",
@@ -98,6 +98,7 @@ Singleton {
     signal screenshotRequested(area: string)
     signal panelRequested(panel: string, action: string)
     signal resultsReceived(kind: string, text: string, items: var)
+    signal statsReceived(stats: var)
 
     function send(request: var): void {
         if (socket.connected) {
@@ -130,6 +131,8 @@ Singleton {
             panelRequested(event.panel, event.action);
         else if (event.type === "results")
             resultsReceived(event.kind, event.text, event.items);
+        else if (event.type === "stats")
+            statsReceived(event);
         else if (event.type === "error")
             fail(event.message);
         else

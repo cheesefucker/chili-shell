@@ -86,6 +86,7 @@ pub enum Panel {
     Power,
     Overview,
     Pen,
+    Dashboard,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,8 +184,53 @@ pub enum Request {
     Wallpaper {
         path: String,
     },
+    /// Measure the load of the computer.
+    Stats,
     /// Read the config file again.
     Reload,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usage {
+    /// Bytes.
+    pub used: u64,
+    pub total: u64,
+}
+
+/// The processor or the graphics card.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Processor {
+    pub name: String,
+    pub percent: u8,
+    /// Degrees Celsius; `None` without a sensor.
+    pub temperature: Option<u8>,
+    /// Its own memory, if it has any.
+    pub memory: Option<Usage>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Disk {
+    pub path: String,
+    #[serde(flatten)]
+    pub usage: Usage,
+}
+
+/// Bytes per second.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Network {
+    pub received: u64,
+    pub sent: u64,
+}
+
+/// Load of the computer since the previous request.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stats {
+    pub cpu: Processor,
+    /// `None` if no card reports its load.
+    pub gpu: Option<Processor>,
+    pub memory: Usage,
+    pub disks: Vec<Disk>,
+    pub network: Network,
 }
 
 /// Kind of the focused text field, as far as the keyboard cares.
@@ -248,6 +294,7 @@ pub enum Event<C> {
         text: String,
         items: Vec<Item>,
     },
+    Stats(Stats),
 }
 
 /// `$CHILI_SOCKET`, or `chili.sock` in the runtime directory.

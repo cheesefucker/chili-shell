@@ -30,7 +30,7 @@ enum Command {
     },
     /// Switch between the laptop and tablet layouts
     Mode { mode: ModeArg },
-    /// Show or hide the laptop bar
+    /// Pin the laptop bar, or hide it until the pointer touches the left edge
     Bar { action: VisibilityArg },
     /// Show or hide the on-screen keyboard
     Keyboard { action: VisibilityArg },
@@ -101,6 +101,8 @@ enum PanelArg {
     Overview,
     /// Tools for the pen
     Pen,
+    /// Calendar, player, performance and language models
+    Dashboard,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -203,6 +205,7 @@ fn open(panel: PanelArg, action: Visibility) -> Request {
             PanelArg::Power => Panel::Power,
             PanelArg::Overview => Panel::Overview,
             PanelArg::Pen => Panel::Pen,
+            PanelArg::Dashboard => Panel::Dashboard,
         },
         action,
     }

@@ -21,8 +21,9 @@ thickness = 10
 rounding = 24
 
 [bar]
-# Hide the laptop bar until the pointer touches the left edge.
-autohide = false
+# Hide the laptop bar until the pointer touches the left edge. Drag the bar to the right to
+# pin it, and to the left to hide it again.
+autohide = true
 workspaces = 5
 
 [dock]

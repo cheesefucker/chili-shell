@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 
 Singleton {
+    readonly property date today: now.date
     readonly property string hours: format("HH")
     readonly property string minutes: format("mm")
     readonly property string shortDate: format("ddd d")

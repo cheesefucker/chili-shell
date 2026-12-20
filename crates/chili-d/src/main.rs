@@ -13,6 +13,7 @@ mod search;
 mod sensors;
 mod server;
 mod session;
+mod stats;
 mod tablet;
 mod typing;
 mod wallpaper;
@@ -26,7 +27,7 @@ use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::{
     backlight::Backlight, clipboard::Clipboard, config::Config, folders::Folders, hub::Hub,
-    projects::Projects, server::Services, typing::Typist,
+    projects::Projects, server::Services, stats::Monitor, typing::Typist,
 };
 
 fn main() -> Result<()> {
@@ -80,6 +81,7 @@ fn main() -> Result<()> {
             projects: Projects::default(),
             folders: Folders::default(),
             backlight,
+            monitor: Monitor::find(),
             config_path,
         },
     )

@@ -69,6 +69,7 @@ pub struct Frame {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Bar {
+    /// Hide the bar until the pointer touches the left edge or a swipe pins it.
     pub autohide: bool,
     pub workspaces: u8,
 }
@@ -304,7 +305,7 @@ impl Default for Frame {
 impl Default for Bar {
     fn default() -> Self {
         Self {
-            autohide: false,
+            autohide: true,
             workspaces: 5,
         }
     }
@@ -383,8 +384,8 @@ mod tests {
 
     #[test]
     fn partial_config_keeps_other_defaults() {
-        let config = Config::parse("[bar]\nautohide = true").unwrap();
-        assert!(config.bar.autohide);
+        let config = Config::parse("[bar]\nautohide = false").unwrap();
+        assert!(!config.bar.autohide);
         assert_eq!(config.bar.workspaces, 5);
         assert_eq!(config.frame, Frame::default());
     }

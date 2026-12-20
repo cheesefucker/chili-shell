@@ -25,6 +25,7 @@ optdepends=(
     'fprintd: unlock with a finger'
     'gpu-screen-recorder: screen recording'
     'grim: screenshots'
+    'hwdata: name of the graphics card'
     'hyprsunset: night light'
     'iio-sensor-proxy: automatic rotation'
     'networkmanager: Wi-Fi'

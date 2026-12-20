@@ -1,63 +1,22 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Io
 import qs.components
 import qs.services
 
-// Local language models, through llamactl. It is asked only while the page is open.
+// Local language models.
 Page {
-    id: root
-
-    property var info: null
-    readonly property var loaded: info?.model ?? null
-    readonly property var gpu: info?.gpu ?? null
-    readonly property bool running: info?.service === "active"
-    // What was asked for last, until the answer shows it.
-    property string waiting: ""
-
-    function run(args: var): void {
-        Quickshell.execDetached(["llamactl", ...args]);
-    }
-
-    function gigabytes(bytes: real): string {
-        return (bytes / 1073741824).toFixed(1);
-    }
-
     title: "llama.cpp"
-    checked: running
+    checked: Llama.running
     empty: Tr.t("No models")
-    onToggled: run([running ? "pause" : info?.service === "paused" ? "resume" : "start"])
+    onToggled: Llama.toggleService()
 
-    Process {
-        command: ["llamactl", "watch", "--interval", "2"]
-        running: true
-        stdout: SplitParser {
-            onRead: line => {
-                try {
-                    const next = JSON.parse(line);
-                    if (next.error)
-                        return;
-                    root.info = next;
-                    const asked = next.models?.find(model => model.name === root.waiting);
-                    if (asked?.status === "loaded" || next.model?.name === root.waiting)
-                        root.waiting = "";
-                } catch (error) {
-                    console.warn("llamactl:", error.message);
-                }
-            }
-        }
-    }
-
-    Timer {
-        interval: 120000
-        running: root.waiting !== ""
-        onTriggered: root.waiting = ""
-    }
+    Component.onCompleted: Llama.watchers++
+    Component.onDestruction: Llama.watchers--
 
     card: Rectangle {
         Layout.fillWidth: true
-        visible: root.info !== null
+        visible: Llama.info !== null
         implicitHeight: card.implicitHeight + 36
         radius: 24
         color: Theme.primaryContainer
@@ -79,67 +38,57 @@ Page {
 
                 Icon {
                     text: "neurology"
-                    filled: root.loaded !== null
+                    filled: Llama.loaded !== null
                     color: Theme.primaryContainerText
                     font.pixelSize: 26
                 }
 
                 Label {
                     Layout.fillWidth: true
-                    text: root.loaded?.name ?? root.info?.loading ?? (root.running ? Tr.t("No model loaded") : Tr.t("Stopped"))
+                    text: Llama.loaded?.name ?? Llama.info?.loading ?? (Llama.running ? Tr.t("No model loaded") : Tr.t("Stopped"))
                     color: Theme.primaryContainerText
                     font.pixelSize: 17
                     elide: Text.ElideRight
                 }
 
                 Label {
-                    visible: root.loaded !== null
-                    text: {
-                        const speed = root.loaded?.phase === "idle" ? root.loaded.avgGen : root.loaded?.genSpeed;
-                        return `${(speed ?? 0).toFixed(1)} ${Tr.t("t/s")}`;
-                    }
+                    visible: Llama.loaded !== null
+                    text: `${Llama.speed.toFixed(1)} ${Tr.t("t/s")}`
                     color: Theme.primaryContainerText
                 }
             }
 
             Gauge {
-                visible: root.loaded !== null
+                visible: Llama.loaded !== null
                 title: Tr.t("Context")
-                part: root.loaded?.nCtx ? root.loaded.used / root.loaded.nCtx : 0
-                detail: `${root.loaded?.used ?? 0} / ${root.loaded?.nCtx ?? 0}`
+                part: Llama.loaded?.nCtx ? Llama.loaded.used / Llama.loaded.nCtx : 0
+                detail: `${Llama.loaded?.used ?? 0} / ${Llama.loaded?.nCtx ?? 0}`
             }
 
             Gauge {
-                visible: root.gpu !== null
+                visible: Llama.gpu !== null
                 title: "VRAM"
-                part: root.gpu?.vramTotal ? root.gpu.vramUsed / root.gpu.vramTotal : 0
-                detail: `${root.gigabytes(root.gpu?.vramUsed ?? 0)} / ${root.gigabytes(root.gpu?.vramTotal ?? 0)} GB`
+                part: Llama.gpu?.vramTotal ? Llama.gpu.vramUsed / Llama.gpu.vramTotal : 0
+                detail: `${Llama.gigabytes(Llama.gpu?.vramUsed ?? 0)} / ${Llama.gigabytes(Llama.gpu?.vramTotal ?? 0)} GB`
             }
         }
     }
 
     model: ScriptModel {
-        values: root.info?.models ?? []
+        values: Llama.info?.models ?? []
         objectProp: "name"
     }
     delegate: DeviceRow {
         required property var modelData
         // Some versions of Quickshell keep old data in a row that stays.
-        readonly property var entry: root.info?.models?.find(model => model.name === modelData.name) ?? modelData
+        readonly property var entry: Llama.info?.models?.find(model => model.name === modelData.name) ?? modelData
 
         icon: entry.vision ? "visibility" : "deployed_code"
         title: entry.name
-        detail: `${Math.round(entry.limit / 1024)}k${entry.size ? ` · ${root.gigabytes(entry.size)} GB` : ""}`
+        detail: `${Math.round(entry.limit / 1024)}k${entry.size ? ` · ${Llama.gigabytes(entry.size)} GB` : ""}`
         active: entry.status === "loaded"
-        busy: root.waiting === entry.name || entry.status === "loading"
-        onClicked: {
-            if (active) {
-                root.run(["unload", entry.name]);
-            } else if (root.running && !busy) {
-                root.waiting = entry.name;
-                root.run(["load", entry.name]);
-            }
-        }
+        busy: Llama.waiting === entry.name || entry.status === "loading"
+        onClicked: Llama.toggleModel(entry.name, entry.status)
     }
 
     component Gauge: ColumnLayout {

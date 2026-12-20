@@ -9,7 +9,7 @@ Item {
     id: root
 
     required property ShellScreen screen
-    required property var window
+    required property TrayMenu menu
 
     width: Theme.barWidth
 
@@ -44,11 +44,15 @@ Item {
         Group {
             visible: SystemTray.items.values.length > 0
 
+            HoverHandler {
+                onHoveredChanged: root.menu.trayHovered = hovered
+            }
+
             Repeater {
                 model: SystemTray.items
 
                 TrayItem {
-                    window: root.window
+                    menu: root.menu
                 }
             }
         }
