@@ -221,6 +221,8 @@ Scope {
                 Tube {
                     id: island
 
+                    // While the window is one point, nothing in it follows the time.
+                    visible: window.ready
                     x: Math.round(parent.width - window.margin - width - shift.value + (1 - out.value) * (width + window.margin + 20))
                     y: Math.round((root.topInset + parent.height - root.bottomInset - height) / 2 + give.value)
                     width: handle.width + columns.width + 12
@@ -391,7 +393,7 @@ Scope {
             Marks {
                 readonly property real level: Math.max(0, Math.min(1, mark.value))
                 readonly property real grab: grab_.value
-                readonly property real time: Look.time
+                readonly property real time: visible ? Look.time : 0
                 readonly property Spring grab_: grab
 
                 anchors.centerIn: parent

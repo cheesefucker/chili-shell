@@ -63,6 +63,18 @@ Item {
     readonly property point turn: Qt.point(head.turn.x * part, head.turn.y * part)
     readonly property matrix4x4 view: lens.times(shift(0, 0, depth)).times(about(turn.x, turn.y))
     readonly property matrix4x4 lens: Qt.matrix4x4(1, 0, middle.x / focal, middle.x, 0, 1, middle.y / focal, middle.y, 0, 0, 0, 0, 0, 0, 1 / focal, 1)
+    // Nothing moves.
+    readonly property bool calm: open && Math.abs(away - 1) < 0.001 && !head.running && !slide.running
+    // The wallpaper, one for all workspaces, and the part of it that is on the screen.
+    readonly property alias picture: picture
+    readonly property vector4d crop: {
+        const w = picture.implicitWidth, h = picture.implicitHeight;
+        if (w < 1 || h < 1)
+            return Qt.vector4d(0, 0, 1, 1);
+        const scale = Math.max(wide / w, high / h);
+        const x = wide / (w * scale), y = high / (h * scale);
+        return Qt.vector4d((1 - x) / 2, (1 - y) / 2, x, y);
+    }
     // Which workspace is in front of the camera. At the desktop it is exactly the chosen one.
     readonly property real place: current + (slide.value - current) * Math.min(1, part)
 
@@ -160,6 +172,30 @@ Item {
             binArmed = true;
         binned = inside && binArmed;
         hovered = binned ? nowhere : workspaceAt(at);
+    }
+
+    Image {
+        id: picture
+
+        visible: false
+        source: Daemon.config.wallpaper.enabled && Daemon.state.wallpaper ? `file://${Daemon.state.wallpaper.split("/").map(encodeURIComponent).join("/")}` : ""
+        // The same as on the desktop, so that it is already in memory.
+        sourceSize: Qt.size(root.wide * Screen.devicePixelRatio, root.high * Screen.devicePixelRatio)
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        mipmap: true
+    }
+
+    // Time to take new pictures of the windows.
+    signal looked
+
+    // Live pictures would draw the whole room anew for every frame of every window, even of
+    // those that do not change. So they are taken now and then, while the camera stands.
+    Timer {
+        interval: SystemStatus.onBattery || Look.resting ? 1000 : 125
+        repeat: true
+        running: root.calm && !root.carrying
+        onTriggered: root.looked()
     }
 
     focus: true

@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
+import Quickshell.Wayland
 
 // How the picture looks: the palette and the faults of the tube. It is remembered between
 // sessions.
@@ -145,6 +146,10 @@ Singleton {
     property int ticks: 0
     readonly property bool smooth: PowerProfiles.profile === PowerProfile.Performance && !SystemStatus.onBattery
     property int watchers: 0
+    // How many pictures move over the screen now.
+    property int movers: 0
+    // Nobody touched anything for a while: what only moves to look nice stands still.
+    readonly property alias resting: rest.isIdle
 
     signal glitched
 
@@ -168,6 +173,14 @@ Singleton {
         }
     }
 
+    IdleMonitor {
+        id: rest
+
+        timeout: 20
+        // A film keeps the screen on, but it does not need the waves.
+        respectInhibitors: false
+    }
+
     NumberAnimation {
         id: shake
 
@@ -185,7 +198,7 @@ Singleton {
 
         interval: root.smooth ? 33 : 100
         repeat: true
-        running: root.watchers > 0 && root.motion && !SystemStatus.onBattery
+        running: root.watchers > 0 && root.motion && !root.resting && !SystemStatus.onBattery
         onRunningChanged: last = Date.now()
         onTriggered: {
             const now = Date.now();
@@ -202,7 +215,7 @@ Singleton {
     Timer {
         interval: 14000
         repeat: true
-        running: root.glitches && root.crt && !SystemStatus.onBattery
+        running: root.glitches && root.crt && !root.resting && !SystemStatus.onBattery
         onTriggered: {
             interval = 9000 + Math.random() * 20000;
             root.glitched();

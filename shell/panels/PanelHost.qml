@@ -348,6 +348,7 @@ Scope {
     // Takes everything inside of the border.
     component Whole: Panel {
         whole: true
+        restless: true
         margin: 0
         anchors {
             fill: parent

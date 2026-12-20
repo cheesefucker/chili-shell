@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell.Hyprland
-import Quickshell.Widgets
 import qs.components
 import qs.effects
 import qs.popups
@@ -31,7 +30,7 @@ Item {
     property bool carrying: false
     // Windows that have a picture.
     property int pictured: 0
-    readonly property bool ready: pictured >= filled && picture.status !== Image.Loading
+    readonly property bool ready: pictured >= filled && overview.picture.status !== Image.Loading
 
     function covers(at: point): bool {
         const inside = overview.under(stand, at, 0);
@@ -67,47 +66,25 @@ Item {
             matrix: root.stand.times(root.overview.shift(-root.wide / 2, -root.high / 2, -120 * held.value))
         }
 
-        ClippingRectangle {
+        Card {
             anchors.fill: parent
-            color: Theme.surface
+            source: root.overview.picture
+            crop: root.overview.crop
             // The desktop has no corners of its own.
-            radius: 34 * Math.min(1, root.part)
-
-            Image {
-                id: picture
-
-                anchors.fill: parent
-                source: Daemon.config.wallpaper.enabled && Daemon.state.wallpaper ? `file://${Daemon.state.wallpaper.split("/").map(encodeURIComponent).join("/")}` : ""
-                sourceSize: Qt.size(root.wide, root.high)
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-            }
-
-            Rectangle {
-                anchors.fill: parent
-                color: Theme.surface
-                opacity: Math.min(1, root.part) * (root.target ? 0.35 : 0.62 + 0.14 * (1 - root.near))
-            }
-
-            Marks {
-                readonly property real power: Math.max(0, held.value)
-
-                anchors.fill: parent
-                anchors.margins: 12
-                shader: "hatch"
-                opacity: 0.5 * Math.min(1, root.part)
-                visible: root.filled === 0 && root.part > 0.05
-            }
+            corner: 34 * Math.min(1, root.part)
+            veil: Math.min(1, root.part) * (root.target ? 0.35 : 0.62 + 0.14 * (1 - root.near))
+            edge_: root.target ? 6 : 3
+            tone: Qt.alpha(root.target ? Theme.accent : root.near > 0.5 ? Theme.text : Theme.textDim, Math.min(1, root.part * 2))
         }
 
-        Rectangle {
+        Marks {
+            readonly property real power: Math.max(0, held.value)
+
             anchors.fill: parent
-            color: "transparent"
-            radius: 34
-            antialiasing: true
-            border.width: root.target ? 6 : 3
-            border.color: root.target || root.near > 0.5 ? root.target ? Theme.accent : Theme.text : Theme.textDim
-            opacity: Math.min(1, root.part * 2)
+            anchors.margins: 12
+            shader: "hatch"
+            opacity: 0.5 * Math.min(1, root.part)
+            visible: root.filled === 0 && root.part > 0.05
         }
 
         TapHandler {

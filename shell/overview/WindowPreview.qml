@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell.Wayland
-import Quickshell.Widgets
 import qs.components
 import qs.effects
 import qs.popups
@@ -167,62 +166,63 @@ Item {
             matrix: root.place
         }
 
-        ClippingRectangle {
+        ScreencopyView {
+            id: view
+
             anchors.fill: parent
-            color: Theme.surface
-            radius: 16
-
-            ScreencopyView {
-                id: view
-
-                anchors.fill: parent
-                captureSource: root.modelData.wayland
-                // The others are drawn once, which is enough to recognize them.
-                live: root.station.current && root.overview.open
-                // Capturing ends when the window changes its size.
-                onStopped: again.restart()
-                onHasContentChanged: {
-                    if (!hasContent || root.pictured)
-                        return;
-                    root.pictured = true;
-                    root.station.pictured++;
-                }
-            }
-
-            Timer {
-                id: again
-
-                interval: 250
-                onTriggered: {
-                    view.captureSource = null;
-                    view.captureSource = Qt.binding(() => root.modelData.wayland);
-                }
-            }
-
-            Emblem {
-                anchors.centerIn: parent
-                visible: !view.hasContent && root.station.part > 0.3
-                size: 64
-                image: Apps.icon(null, root.info?.class ?? "")
-            }
-
-            Rectangle {
-                anchors.fill: parent
-                color: Theme.surface
-                // A white window would blind the glass.
-                opacity: Math.min(1, root.station.part) * (root.lit ? 0.28 : 0.36 + 0.2 * (1 - root.station.near))
-                visible: opacity > 0
+            captureSource: root.modelData.wayland
+            // Capturing ends when the window changes its size.
+            onStopped: again.restart()
+            onHasContentChanged: {
+                if (!hasContent || root.pictured)
+                    return;
+                root.pictured = true;
+                root.station.pictured++;
             }
         }
 
-        Rectangle {
+        Connections {
+            target: root.overview
+            enabled: root.station.current && view.hasContent && !drag.active
+
+            function onLooked(): void {
+                view.captureFrame();
+            }
+        }
+
+        Timer {
+            id: again
+
+            interval: 250
+            onTriggered: {
+                view.captureSource = null;
+                view.captureSource = Qt.binding(() => root.modelData.wayland);
+            }
+        }
+
+        ShaderEffectSource {
+            id: shot
+
+            sourceItem: view
+            hideSource: true
+            visible: false
+        }
+
+        Card {
             anchors.fill: parent
-            color: "transparent"
-            radius: 16
-            antialiasing: true
-            border.width: root.lit ? 4 : 3
-            border.color: drag.carried && root.overview.binned ? Theme.error : root.lit ? Theme.accent : root.station.near > 0.5 ? Theme.text : Theme.textDim
-            opacity: Math.min(1, root.station.part * 2)
+            source: shot
+            corner: 16
+            // A white window would blind the glass.
+            veil: Math.min(1, root.station.part) * (root.lit ? 0.28 : 0.36 + 0.2 * (1 - root.station.near))
+            edge_: root.lit ? 4 : 3
+            tone: Qt.alpha(drag.carried && root.overview.binned ? Theme.error : root.lit ? Theme.accent : root.station.near > 0.5 ? Theme.text : Theme.textDim, Math.min(1, root.station.part * 2))
+        }
+
+        Emblem {
+            anchors.centerIn: parent
+            visible: !view.hasContent && root.station.part > 0.3
+            size: 64
+            image: Apps.icon(null, root.info?.class ?? "")
         }
 
         // What it is.

@@ -92,9 +92,9 @@ void main() {
     apart += min(6.0, rush * 0.004) * psy;
     vec2 at = (p + shift) / size;
     vec2 off = vec2(apart + (0.35 + 0.9 * strong) * crt + 0.45 * psy, 0.0) / size + astray / size;
-    vec4 middle = texture(source, at);
-    vec3 color = vec3(texture(source, at - off).r, middle.g, texture(source, at + off).b);
-    float there = max(middle.a, max(texture(source, at - off).a, texture(source, at + off).a) * step(0.5, apart));
+    vec4 middle = texture(source, at), before = texture(source, at - off), after = texture(source, at + off);
+    vec3 color = vec3(before.r, middle.g, after.b);
+    float there = max(middle.a, max(before.a, after.a) * step(0.5, apart));
     vec3 light_ = vec3(0.0);
     if (psy > 0.0) {
         vec4 soft = lit > 0.5 ? texture(lamp, at) : vec4(0.0, 0.0, 0.0, 0.5);

@@ -30,6 +30,8 @@ Item {
     readonly property bool glowing: psy > 0 && Look.glow
     // Something inside of it moves by itself.
     property bool alive: psy > 0
+    // What is inside changes with every tick.
+    property bool restless: false
     readonly property bool watching: alive && visible && warm > 0
     property real rush: 0
     // The room around the picture for its light, and for the shadows of plates without it too.
@@ -84,7 +86,11 @@ Item {
     }
 
     onWatchingChanged: Look.watchers += watching ? 1 : -1
+    readonly property bool gliding: moving || following.running
+    onGlidingChanged: Look.movers += gliding ? 1 : -1
     Component.onDestruction: {
+        if (gliding)
+            Look.movers--;
         if (watching)
             Look.watchers--;
     }
@@ -206,8 +212,10 @@ Item {
     Glass {
         ghost: 0
         visible: root.warm > 0
-        // Drawn once and shown again, while something else moves.
-        layer.enabled: root.psy > 0 && root.warm === 1 && !following.running && !root.moving
+        // Drawn once and shown again, while something else moves. Only then: a change of a layer
+        // makes the window draw twice. What is inside of a restless one does that anyway, and
+        // the second time is cheaper with a layer.
+        layer.enabled: root.psy > 0 && (root.restless || Look.movers > 0) && root.warm === 1 && !following.running && !root.moving
     }
 
     component Glass: ShaderEffect {
