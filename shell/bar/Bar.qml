@@ -69,7 +69,7 @@ Item {
         }
     }
 
-    // A quiet island takes the rest of the room.
+    // A quiet island takes the rest of the room: it lies low, with a thin dim edge.
     Surface {
         readonly property real from: upper.y + upper.height + 12
 
@@ -79,7 +79,7 @@ Item {
         height: Math.max(0, Math.round((lower.y - 12 - from) / 2) * 2)
         visible: height > 36
         corner: 14
-        outlined: false
+        raised: false
     }
 
     Surface {
