@@ -39,7 +39,7 @@ Singleton {
             dashboard: ["clock", "calendar", "player", "hardware", "model"]
         })
     // These share a place.
-    readonly property var lists: ["wifi", "bluetooth", "models"]
+    readonly property var lists: ["wifi", "bluetooth", "models", "wallpapers"]
     readonly property var names: [...groups.control, ...groups.dashboard, ...lists]
 
     // The modes that this computer has.
@@ -79,6 +79,8 @@ Singleton {
             return Daemon.brightness >= 0;
         if (part === "sound")
             return SystemStatus.sink !== null;
+        if (part === "wallpapers")
+            return Daemon.config.wallpaper.enabled;
         return Tools.llama || part !== "model" && part !== "models";
     }
 

@@ -11,7 +11,6 @@ Scope {
     required property ShellScreen screen
     required property bool focused
     required property real bottomInset
-    signal hit(real at)
     readonly property bool open: Toasts.list.length > 0 && focused && !Session.locked
     property bool loaded: false
 
@@ -73,7 +72,6 @@ Scope {
                     width: ListView.view.width
                     height: row.implicitHeight + 16
                     bodyWidth: Math.ceil(row.implicitWidth / 2) * 2 + 20
-                    onLanded: root.hit(root.screen.height - root.bottomInset - 60)
 
                     // The same toast may get a new text.
                     Connections {

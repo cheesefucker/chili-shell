@@ -112,7 +112,8 @@ Part {
                 title: Look.tube.name,
                 active: false,
                 once: true,
-                run: () => Look.next()
+                run: () => Look.next(),
+                page: Panels.exists("wallpapers") ? "wallpapers" : undefined
             },
             crt: {
                 icon: "crt",
@@ -135,12 +136,23 @@ Part {
         })
 
     icon: "tune"
-    room: 68
+    room: wallpapers.visible ? 102 : 68
 
     // In the head, next to the cross.
     Row {
         x: parent.width - width - 32
         y: -27
+
+        IconButton {
+            id: wallpapers
+
+            size: 26
+            width: 34
+            visible: Panels.exists("wallpapers")
+            icon: "image"
+            active: Panels.partOpen("wallpapers")
+            onClicked: Panels.part("wallpapers")
+        }
 
         IconButton {
             size: 26

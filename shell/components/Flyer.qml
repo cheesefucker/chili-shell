@@ -15,7 +15,6 @@ Item {
     property alias faulty: body.faulty
     readonly property alias out: out.value
     readonly property alias speed: out.velocity
-    signal landed
 
     ListView.onRemove: {
         ListView.delayRemove = true;
@@ -25,10 +24,7 @@ Item {
     Timer {
         interval: root.delay + 1
         running: true
-        onTriggered: {
-            out.born = true;
-            root.landed();
-        }
+        onTriggered: out.born = true
     }
 
     Spring {

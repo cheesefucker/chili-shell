@@ -12,24 +12,17 @@ Item {
 
     required property ShellScreen screen
     required property TrayMenu menu
-    required property Item border
     // It is on the screen at all.
     required property bool shown
 
     // What the pointer is on.
     property Item pointed: null
-    readonly property alias reach: reach.value
     readonly property alias at: at.value
 
     // The lower part gets smaller when there is little room.
     readonly property real unit: Math.max(0.6, Math.min(1, (height - 28 - logo.height - 12 - spaces.room - clock.height - 16) / lower.wanted))
 
     width: Theme.barWidth
-
-    function near(y: real): real {
-        const far = (y - at.value) / 46;
-        return Math.max(0, reach.value) * Math.exp(-far * far);
-    }
 
     function turn(amount: real): void {
         Daemon.send({
@@ -45,14 +38,6 @@ Item {
     }
 
     Spring {
-        id: reach
-
-        target: hover.hovered ? 1 : 0
-        stiffness: 220
-        damping: 20
-    }
-
-    Spring {
         id: at
 
         target: hover.hovered ? hover.point.position.y : value
@@ -65,7 +50,7 @@ Item {
         id: hover
 
         onHoveredChanged: {
-            if (hovered && reach.value < 0.05)
+            if (hovered)
                 at.jump(point.position.y);
         }
     }

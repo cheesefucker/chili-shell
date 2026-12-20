@@ -6,7 +6,7 @@ import qs.effects
 import qs.frame
 import qs.services
 
-// Volume at the right edge of the screen. The border swells where the level is while the
+// Volume at the right edge of the screen. The border gets wider while the
 // pointer is there, and for a moment after the volume or the brightness changes. It is over
 // fullscreen programs too.
 Scope {
@@ -26,14 +26,11 @@ Scope {
     // The first values are not a change.
     property bool ready: false
     property bool loaded: false
+    // How far it comes out of the border.
     property real reach: 0
     readonly property bool open: hovered && SystemStatus.sink !== null || flashed || dragged
 
     readonly property real volume: SystemStatus.sink?.audio?.volume ?? -1
-
-    function reachAt(from: real, to: real): real {
-        return window?.side.reach(from, to) ?? 0;
-    }
 
     function flash(what: string): void {
         if (!ready || !focused || Session.locked)
@@ -103,7 +100,6 @@ Scope {
         PanelWindow {
             id: window
 
-            readonly property alias side: side
             readonly property bool bright: root.kind === "brightness"
             readonly property bool muted: !bright && SystemStatus.muted
             readonly property real upper: root.topInset + 60
@@ -140,7 +136,7 @@ Scope {
                 stiffness: 190
                 damping: 17
                 Component.onCompleted: born = true
-                onValueChanged: root.reach = value
+                onValueChanged: root.reach = 76 * Math.max(0, value)
                 onRunningChanged: {
                     if (!running && born && !root.open)
                         root.loaded = false;
@@ -157,16 +153,10 @@ Scope {
             }
 
             Side {
-                id: side
-
                 area: Qt.size(root.screen.width, root.screen.height)
-                inner: Qt.vector4d(-100, root.topInset, area.width - Daemon.frameThickness, area.height - root.bottomInset)
+                inner: Qt.vector4d(-100, root.topInset, area.width - Daemon.frameThickness - root.reach, area.height - root.bottomInset)
                 place: Qt.point(area.width - width, 0)
-                vertical: true
                 anchors.fill: parent
-                at: window.at
-                pull: 84 * Math.max(0, swell.value)
-                spread: 84
             }
 
             Marks {
@@ -182,7 +172,7 @@ Scope {
             }
 
             Label {
-                x: parent.width - 72 - width
+                x: parent.width - 26 - width
                 y: Math.round(window.at / 2) * 2 - height - 2
                 opacity: swell.value > 0.7 ? 1 : 0
                 text: Math.round(Math.max(0, Math.min(1, mark.value)) * 100)

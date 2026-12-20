@@ -52,7 +52,7 @@ chili keyboard show|hide|toggle          # opens by itself for text fields in ta
 chili rotate auto|lock|normal|left|inverted|right
 chili toggle launcher|clipboard|emoji|power|overview|pen
 chili toggle control|dashboard           # groups of popups
-chili toggle sound|light|modes|news|wifi|bluetooth|models
+chili toggle sound|light|modes|news|wifi|bluetooth|models|wallpapers
 chili toggle clock|calendar|player|hardware|model
 chili close                              # whatever is open
 chili brightness 60|+10|-10
@@ -123,9 +123,13 @@ The last row of the modes popup changes the screen itself:
 
 The choice is remembered. Other programs do not change.
 
+## Wallpaper
+
+The picture in the head of the modes popup, the right button on the palette, or `chili toggle wallpapers` shows the pictures from `~/Pictures/Wallpapers`; a click sets one. `wallpaper.dirs` chooses other directories. `chili wallpaper image.jpg` sets any file.
+
 ## Colours
 
-`chili wallpaper` makes a Material 3 palette from the picture and saves it to `~/.local/state/chili-shell/scheme.json`. The Wall palette of the shell comes from it. `theme.mode` and `theme.style` change its look, and `theme.hook` runs a command after every change, for example to recolour a terminal:
+A new wallpaper makes a Material 3 palette from the picture and saves it to `~/.local/state/chili-shell/scheme.json`. The Wall palette of the shell comes from it. `theme.mode` and `theme.style` change its look, and `theme.hook` runs a command after every change, for example to recolour a terminal:
 
 ```toml
 [theme]

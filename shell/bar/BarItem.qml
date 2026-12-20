@@ -2,7 +2,7 @@ import QtQuick
 import qs.effects
 import qs.services
 
-// Anything on the bar that grows when the pointer comes near.
+// Anything on the bar that can be pressed.
 Item {
     id: root
 
@@ -14,9 +14,8 @@ Item {
             y += item.y;
         return y;
     }
-    readonly property real near: bar.near(middle)
-    // How far it leans out of the bar. Whole dots only.
-    readonly property real lean: Math.round(Math.max(0, near) * 5 - size.value * 3) * 2
+    // Moves away from a press. Whole dots only.
+    readonly property real lean: -Math.round(size.value * 3) * 2
     readonly property alias hovered: area.containsMouse
     readonly property alias pressed: area.pressed
     signal clicked(int button)

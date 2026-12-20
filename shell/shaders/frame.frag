@@ -1,7 +1,7 @@
 #version 440
 
-// One side of the border. Its inner edge is a string: the displacement of 64 points along it
-// comes in four matrices.
+// One side of the border. The edge of the top and the bottom is a string: the displacement of
+// 64 points along it comes in four matrices.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
@@ -12,7 +12,6 @@ layout(std140, binding = 0) uniform buf {
     float radius;
     // Between two points of the string.
     float pitch;
-    float upright;
     vec4 fill;
     vec4 line;
     // The inside of the border: left, top, right, bottom.
@@ -45,9 +44,8 @@ void main() {
     vec2 extent = (inner.zw - inner.xy) / 2.0;
     vec2 q = abs(p - (inner.xy + inner.zw) / 2.0) - extent + radius;
     float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
-    float along = upright > 0.5 ? p.y : p.x;
-    d += string(along);
-    float slope = (string(along + dot_) - string(along - dot_)) / (2.0 * dot_);
+    d += string(p.x);
+    float slope = (string(p.x + dot_) - string(p.x - dot_)) / (2.0 * dot_);
     float far = d / sqrt(1.0 + slope * slope);
     vec4 color = far >= dot_ ? fill : far >= -0.01 ? line : vec4(0.0);
     fragColor = color * qt_Opacity;

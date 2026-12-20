@@ -306,8 +306,6 @@ FocusScope {
         function onFailed(): void {
             shake.kick(900);
             tube.waves.tear(1);
-            for (const edge of ["left", "right"])
-                border.hit(edge, root.height / 2, -1400);
         }
     }
 

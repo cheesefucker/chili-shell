@@ -16,7 +16,7 @@ Item {
     // The screen without what belongs to the borders.
     required property rect bounds
     required property size area
-    // Hit when the popup goes through an edge.
+    // Hit when the popup goes through the top or the bottom.
     required property Item border
     required property bool open
     property int delay: 0
@@ -56,8 +56,7 @@ Item {
     height: size.height
     visible: seen
     function pluck(power: real): void {
-        const place = exit === "left" || exit === "right" ? last.y + height / 2 : last.x + width / 2;
-        border.hit(exit, place, power);
+        border.hit(exit, last.x + width / 2, power);
     }
 
     function appear(): void {

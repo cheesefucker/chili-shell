@@ -11,7 +11,6 @@ Scope {
     required property ShellScreen screen
     required property bool focused
     required property real topInset
-    signal hit(real at)
     readonly property bool open: focused && Notifications.popups.length > 0 && !Panels.partOpen("news") && !Session.locked
     // The column of popups is in their place.
     readonly property bool crowded: Panels.partsScreen === screen.name && Panels.loose.some(part => Panels.groups.control.includes(part))
@@ -91,7 +90,6 @@ Scope {
                     notification: modelData
                     width: ListView.view.width
                     bodyWidth: window.blockWidth
-                    onLanded: root.hit(list.y + y + height / 2)
 
                     // A closed notification keeps its text while it flies away.
                     RetainableLock {

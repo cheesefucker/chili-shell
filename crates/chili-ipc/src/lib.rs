@@ -99,6 +99,7 @@ pub enum Panel {
     Models,
     Wifi,
     Bluetooth,
+    Wallpapers,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,7 +109,7 @@ pub enum Area {
     Region,
 }
 
-/// What the launcher cannot find by itself.
+/// What the shell cannot find by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SearchKind {
@@ -117,6 +118,7 @@ pub enum SearchKind {
     Clipboard,
     Emoji,
     Commands,
+    Wallpapers,
 }
 
 /// A search result.

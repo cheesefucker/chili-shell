@@ -12,7 +12,7 @@ Rectangle {
     required property real edge
     property string shown
 
-    x: Math.round((edge - 10 + 30 * out.value) / 2) * 2
+    x: Math.round((edge - 10 + 20 * out.value) / 2) * 2
     y: Math.round((bar.at - height / 2) / 2) * 2
     width: Math.round(label.width / 2 * Math.max(0, Math.min(1, out.value))) * 2 + 16
     height: 26

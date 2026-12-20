@@ -118,6 +118,8 @@ pub struct Clipboard {
 pub struct Wallpaper {
     /// Turn off to draw it with another program.
     pub enabled: bool,
+    /// Where the pictures to choose from are.
+    pub dirs: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -210,7 +212,10 @@ impl Default for Pen {
 
 impl Default for Wallpaper {
     fn default() -> Self {
-        Self { enabled: true }
+        Self {
+            enabled: true,
+            dirs: vec!["~/Pictures/Wallpapers".into()],
+        }
     }
 }
 

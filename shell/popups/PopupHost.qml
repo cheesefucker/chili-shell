@@ -66,7 +66,8 @@ Scope {
                     model: Qt.size(740, 120),
                     wifi: Qt.size(right, Math.min(480, lower - upper)),
                     bluetooth: Qt.size(right, Math.min(480, lower - upper)),
-                    models: Qt.size(right, Math.min(720, lower - upper))
+                    models: Qt.size(right, Math.min(720, lower - upper)),
+                    wallpapers: Qt.size(right, Math.min(620, lower - upper))
                 };
             }
             readonly property var homes: {
@@ -177,7 +178,7 @@ Scope {
                         open: root.here && Panels.parts.includes(modelData) && !(modelData === "model" && window.crowded && Panels.parts.includes("player") && !Panels.places.model)
                         delay: Math.max(0, order) * 70
                         pulled: root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData) ? Panels.pull : -1
-                        push: root.volume.reach > 0 ? Math.min(0, window.width - Daemon.frameThickness - root.volume.reachAt(base.y, base.y + height) - 14 - base.x - width - (Panels.lists.includes(modelData) && !Panels.places[modelData] ? width + window.gap : 0)) : 0
+                        push: root.volume.reach > 0 ? Math.min(0, window.width - Daemon.frameThickness - root.volume.reach - 14 - base.x - width - (Panels.lists.includes(modelData) && !Panels.places[modelData] ? width + window.gap : 0)) : 0
                         onDraggingChanged: {
                             popups.survey();
                             z = window.stack++;

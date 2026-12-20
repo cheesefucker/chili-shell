@@ -54,8 +54,10 @@ open = "xdg-terminal-exec"
 history = true
 
 [wallpaper]
-# Set an image with `chili wallpaper`. Turn off to draw it with another program.
+# Turn off to draw it with another program.
 enabled = true
+# The pictures in these directories can be chosen in the popup of wallpapers.
+dirs = ["~/Pictures/Wallpapers"]
 
 [lock]
 before_sleep = true

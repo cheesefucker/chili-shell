@@ -119,6 +119,7 @@ impl Services {
             SearchKind::Clipboard => self.clipboard.list(),
             SearchKind::Emoji => search::emoji(text),
             SearchKind::Commands => search::commands(text),
+            SearchKind::Wallpapers => wallpaper::list(&self.hub.config().wallpaper.dirs),
         }
     }
 

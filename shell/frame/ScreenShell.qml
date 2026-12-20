@@ -87,14 +87,12 @@ Scope {
         screen: root.modelData
         focused: root.focused
         topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
-        onHit: at => border.hit("right", at, 900)
     }
 
     ToastPanel {
         screen: root.modelData
         focused: root.focused
         bottomInset: root.keyboardOpen ? root.keyboardHeight : root.dockOpen ? Theme.dockHeight : root.thickness
-        onHit: at => border.hit("right", at, 600)
     }
 
     EdgeLevel {
@@ -206,8 +204,6 @@ Scope {
             id: border
 
             anchors.fill: parent
-            leftAt: bar.at
-            leftPull: 30 * bar.reach * Math.min(1, window.leftInset / Theme.barWidth)
             leftInset: window.leftInset
             topInset: window.topInset
             bottomInset: window.bottomInset
@@ -269,7 +265,6 @@ Scope {
                 Bar {
                     id: bar
 
-                    border: border
                     shown: window.barOpen
                     height: parent.height
                     screen: root.modelData

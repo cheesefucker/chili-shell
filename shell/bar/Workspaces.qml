@@ -43,7 +43,6 @@ Item {
         head.damping = down ? 20 : 30;
         tail.stiffness = down ? 420 : 200;
         tail.damping = down ? 30 : 20;
-        bar.border.hit("left", mapToItem(bar, 0, start + cell / 2).y, 600);
     }
 
     Spring {
