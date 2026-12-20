@@ -6,8 +6,6 @@ import qs.services
 Part {
     id: root
 
-    title: "Light"
-
     // What was asked for, until the screen gets there.
     property real asked: -1
     readonly property real brightness: Daemon.brightness / 100

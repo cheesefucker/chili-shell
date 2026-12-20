@@ -18,6 +18,9 @@ Singleton {
     // Names of the open popups, and where the ones that were dragged away hang.
     property list<string> parts: []
     property var places: ({})
+    // Popups that were called from the bar hang beside it, at the height of their buttons.
+    property var beside: ({})
+    readonly property bool besideOpen: loose.some(part => beside[part] !== undefined)
     property string partsScreen: ""
     // The group for the top edge is in the middle, the popups of the bar are beside it.
     property bool central: false
@@ -103,6 +106,17 @@ Singleton {
         const list = wanted.some(part => lists.includes(part));
         const rest = parts.filter(part => !list || !lists.includes(part));
         parts = [...rest, ...wanted.filter(part => exists(part) && !rest.includes(part))];
+        forget();
+    }
+
+    // Only what is open belongs to a button.
+    function forget(): void {
+        const called = {};
+        for (const part in beside) {
+            if (parts.includes(part))
+                called[part] = beside[part];
+        }
+        beside = called;
     }
 
     // Opens or closes one popup.
@@ -117,8 +131,28 @@ Singleton {
         add([name], focusedScreen());
     }
 
+    // Opens or closes a popup beside the button of the bar. There is one at a time.
+    function call(name: string, middle: real): void {
+        if (parts.includes(name) && !hovering && (places[name] || beside[name] !== undefined)) {
+            shut(name);
+            return;
+        }
+        const beyond = beside.modes !== undefined ? lists : [];
+        parts = parts.filter(part => part === name || places[part] || beside[part] === undefined && !beyond.includes(part));
+        beside = Object.assign({}, beside, {
+            [name]: middle
+        });
+        hovering = false;
+        add([name], focusedScreen());
+    }
+
     function shut(name: string): void {
-        parts = parts.filter(part => part !== name);
+        // The list that was opened from the modes goes with them.
+        const led = name === "modes" && beside.modes !== undefined ? lists : [];
+        parts = parts.filter(part => part !== name && (places[part] || !led.includes(part)));
+        const called = Object.assign({}, beside);
+        delete called[name];
+        beside = called;
         const left = Object.assign({}, places);
         delete left[name];
         places = left;
@@ -133,6 +167,12 @@ Singleton {
 
     // Everything returns to its place.
     function tidy(): void {
+        // Only one fits beside the bar.
+        const last = Object.keys(beside).pop();
+        if (last !== undefined)
+            beside = {
+                [last]: beside[last]
+            };
         places = {};
         hovering = false;
     }
@@ -141,6 +181,7 @@ Singleton {
         central = true;
         // Groups need the same room.
         parts = parts.filter(part => places[part]);
+        forget();
         add(groups[group], name);
     }
 
@@ -210,6 +251,7 @@ Singleton {
             closing.restart();
         open = "";
         parts = parts.filter(part => places[part]);
+        forget();
         hovering = false;
     }
 

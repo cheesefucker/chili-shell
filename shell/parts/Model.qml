@@ -7,8 +7,6 @@ import qs.services
 Part {
     id: root
 
-    title: "Model"
-
     readonly property var model: Llama.loaded
     readonly property bool working: model?.phase === "generating" || model?.phase === "prompt"
 

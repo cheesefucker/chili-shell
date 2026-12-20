@@ -177,9 +177,9 @@ Scope {
                 height: window.height
             }
             Region {
-                x: trayMenu.x
+                x: trayMenu.x - trayMenu.gap
                 y: trayMenu.y
-                width: trayMenu.ready ? trayMenu.width : 0
+                width: trayMenu.ready ? trayMenu.width + trayMenu.gap : 0
                 height: trayMenu.height
             }
             Region {
@@ -200,7 +200,7 @@ Scope {
 
         Border {
             anchors.fill: parent
-            leftInset: window.leftInset
+            leftInset: root.thickness
             topInset: window.topInset
             bottomInset: window.bottomInset
         }
@@ -224,7 +224,7 @@ Scope {
 
             Timer {
                 interval: 400
-                running: edge.revealed && !hover.hovered && !trayMenu.shown && !swipe.active
+                running: edge.revealed && !hover.hovered && !trayMenu.shown && !swipe.active && !Panels.besideOpen
                 onTriggered: edge.revealed = false
             }
 
@@ -255,11 +255,13 @@ Scope {
                 x: parent.width - width
                 width: Theme.barWidth
                 height: parent.height
-                margin: 0
                 visible: edge.width > root.thickness
 
                 Bar {
                     id: bar
+
+                    // The islands end where the windows begin.
+                    x: 10
 
                     shown: window.barOpen
                     height: parent.height
@@ -275,6 +277,18 @@ Scope {
             edge: window.leftInset
             upper: window.topInset
             lower: window.height - window.bottomInset
+        }
+
+        Wire {
+            leash: true
+            from: Item {
+                readonly property bool seen: true
+                readonly property real lit: 1
+
+                x: window.leftInset
+                y: trayMenu.center
+            }
+            to: trayMenu
         }
 
         BarTip {

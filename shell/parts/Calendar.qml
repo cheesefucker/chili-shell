@@ -7,8 +7,6 @@ import qs.services
 Part {
     id: root
 
-    title: "Calendar"
-
     property int year: Time.today.getFullYear()
     property int month: Time.today.getMonth()
     readonly property int firstDay: Time.locale.firstDayOfWeek % 7

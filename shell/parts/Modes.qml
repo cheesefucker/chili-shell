@@ -133,46 +133,6 @@ Part {
             }
         })
 
-    title: "Modes"
-    actions: buttons.width + 8
-
-    // In the head, next to the cross.
-    Row {
-        id: buttons
-
-        x: parent.width - width - 40
-        y: -25
-        spacing: 4
-
-        IconButton {
-            id: wallpapers
-
-            size: 20
-            width: 30
-            backed: true
-            visible: Panels.exists("wallpapers")
-            icon: "image"
-            active: Panels.partOpen("wallpapers")
-            onClicked: Panels.part("wallpapers")
-        }
-
-        IconButton {
-            size: 20
-            width: 30
-            backed: true
-            icon: "lock"
-            onClicked: Session.lock()
-        }
-
-        IconButton {
-            size: 20
-            width: 30
-            backed: true
-            icon: "power_settings_new"
-            onClicked: Panels.show("power")
-        }
-    }
-
     Grid {
         id: grid
 
@@ -203,6 +163,41 @@ Part {
                 }
                 onOpened: Panels.part(mode.page)
             }
+        }
+    }
+
+    Row {
+        id: others
+
+        readonly property bool pictures: Panels.exists("wallpapers")
+        readonly property real part: (width - (pictures ? 12 : 6)) / (pictures ? 3 : 2)
+
+        x: 12
+        y: grid.y + grid.height + 10
+        width: parent.width - 24
+        spacing: 6
+
+        Button {
+            width: others.part
+            height: 34
+            visible: others.pictures
+            icon: "image"
+            active: Panels.partOpen("wallpapers")
+            onClicked: Panels.part("wallpapers")
+        }
+
+        Button {
+            width: others.part
+            height: 34
+            icon: "lock"
+            onClicked: Session.lock()
+        }
+
+        Button {
+            width: others.part
+            height: 34
+            icon: "power_settings_new"
+            onClicked: Panels.show("power")
         }
     }
 }

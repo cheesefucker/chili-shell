@@ -16,24 +16,24 @@ Item {
     readonly property int active: Hyprland.monitorFor(screen)?.activeWorkspace?.id ?? 1
     readonly property int first: Math.floor((Math.max(active, 1) - 1) / Daemon.workspaces) * Daemon.workspaces + 1
     readonly property int most: screen.height < 900 ? 2 : 4
-    readonly property real cell: 28
-    readonly property real gap: 4
+    readonly property real cell: 40
+    readonly property real gap: 6
     readonly property int windows: windowsOf(active).length
     // Room for the longest workspace, so that the rest of the bar never moves.
-    readonly property real room: Daemon.workspaces * (cell + gap) + 4 + most * 26
+    readonly property real room: Daemon.workspaces * (cell + gap) + 12 + most * 30
     readonly property real start: (active - first) * (cell + gap)
     readonly property real end: start + lengthOf(active)
     property int last: active
 
     width: Theme.barWidth
-    height: column.height
+    height: column.height + 8
 
     function windowsOf(id: int): var {
         return (Hyprland.workspaces.values.find(workspace => workspace.id === id)?.toplevels.values ?? []).slice(0, most);
     }
 
     function lengthOf(id: int): real {
-        return id === active ? cell + (windows > 0 ? 4 + windows * 26 : 0) : cell;
+        return id === active ? cell + (windows > 0 ? 4 + windows * 30 : 0) : cell;
     }
 
     onActiveChanged: {
@@ -59,40 +59,67 @@ Item {
         precision: 0.05
     }
 
+    Surface {
+        x: 10
+        width: 52
+        height: parent.height
+        corner: 14
+    }
+
     Repeater {
         model: Daemon.workspaces
 
-        Tone {
-            required property int index
-            readonly property Item pill: pills.itemAt(index)
+        Rectangle {
+            id: frame
 
-            x: 12 + (pill?.lean ?? 0)
-            y: Math.round((pill?.y ?? 0) / 2) * 2
-            width: 36
-            height: Math.round((pill?.height ?? 0) / 2) * 2
-            fill: Theme.textDim
-            level: 0.4
-            visible: (pill?.windows.length ?? 0) > 0
+            required property int index
+            readonly property BarItem pill: pills.itemAt(index) as BarItem
+            readonly property bool full: root.windowsOf(root.first + index).length > 0
+
+            x: 14 + (pill?.lean ?? 0)
+            y: column.y + (pill?.y ?? 0)
+            width: 44
+            height: pill?.height ?? 0
+            radius: 10
+            color: pill?.hovered ? Theme.hover : full ? Theme.field : "transparent"
+            border.width: 1
+            border.color: pill?.hovered ? Theme.text : full ? Theme.edge : Theme.low
+
+            // As many dots as windows.
+            Row {
+                x: Math.round((parent.width - width) / 2)
+                y: 31
+                spacing: 3
+                visible: root.first + frame.index !== root.active
+
+                Repeater {
+                    model: root.windowsOf(root.first + frame.index).length
+
+                    Rectangle {
+                        width: 3
+                        height: 3
+                        color: Theme.accent
+                    }
+                }
+            }
         }
     }
 
-    Rectangle {
+    Charge {
         // Thin while it runs.
         readonly property real thin: Math.min(5, Math.round(Math.abs(head.velocity) * 0.006)) * 2
 
-        x: 10 + thin / 2
-        y: Math.round(Math.min(head.value, tail.value - 18) / 2) * 2
-        width: 40 - thin
+        x: 14 + thin / 2
+        corner: 10
+        y: column.y + Math.round(Math.min(head.value, tail.value - 18) / 2) * 2
+        width: 44 - thin
         height: Math.round(Math.max(18, tail.value - head.value) / 2) * 2
-        radius: Theme.radius
-        color: Theme.pick
-        border.width: 1
-        border.color: Theme.mix(Theme.pick, Theme.text, 0.65)
     }
 
     Column {
         id: column
 
+        y: 4
         spacing: root.gap
 
         Repeater {
@@ -132,7 +159,7 @@ Item {
                     x: pill.lean
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
-                    height: root.cell
+                    height: root.cell - (pill.current || pill.windows.length === 0 ? 0 : 6)
                     text: pill.workspace
                     color: pill.current || pill.windows.length > 0 ? Theme.text : Theme.dull
                 }
@@ -146,10 +173,10 @@ Item {
                         required property var modelData
                         required property int index
 
-                        x: 19
-                        y: root.cell + index * 26
-                        width: 22
-                        height: 22
+                        x: 24
+                        y: root.cell + index * 30
+                        width: 24
+                        height: 24
 
                         IconImage {
                             id: image

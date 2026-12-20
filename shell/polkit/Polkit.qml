@@ -93,14 +93,13 @@ Scope {
                 x: Math.round(((parent.width - width) / 2 + shake.value) / 2) * 2
                 y: Math.round((parent.height - window.bottomInset - height) / 4) * 2
                 width: Math.round(Math.min(460, parent.width - 40) / 2) * 2
-                height: Math.ceil(content.implicitHeight / 2) * 2 + 58
+                height: Math.ceil(content.implicitHeight / 2) * 2 + 34
                 warm: Math.max(0, Math.min(1, grow.value))
                 place: Qt.point(x, y)
                 moving: shake.running
 
                 Surface {
                     anchors.fill: parent
-                    title: "Authentication"
                     bright: true
                 }
 
@@ -117,7 +116,7 @@ Scope {
                             right: parent.right
                             top: parent.top
                             margins: 16
-                            topMargin: 42
+                            topMargin: 18
                         }
                         spacing: 12
 

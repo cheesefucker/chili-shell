@@ -8,6 +8,8 @@ layout(std140, binding = 0) uniform buf {
     COMMON
     float time;
     float roll;
+    // How far the copies go: 1 is for big letters.
+    float reach;
 };
 
 #include "dots.glsl"
@@ -21,12 +23,12 @@ void main() {
     vec2 p = qt_TexCoord0 * size;
     float row = floor(p.y / 2.0) * 2.0;
     float flow = sin(row * 0.055 + time * 1.1) * 0.6 + sin(row * 0.021 - time * 0.7) * 0.6;
-    float torn = random(vec2(floor(row / 4.0), floor(time * 18.0))) < roll ? (random(vec2(row, floor(time * 18.0))) - 0.5) * 60.0 * roll : 0.0;
+    float torn = random(vec2(floor(row / 4.0), floor(time * 18.0))) < roll ? (random(vec2(row, floor(time * 18.0))) - 0.5) * 60.0 * roll * reach : 0.0;
     p.x += torn;
     vec4 result = vec4(0.0);
     for (int i = 7; i > 0; i--) {
         float far = float(i);
-        vec2 off = vec2(far * (2.6 + flow * 2.4), far * 0.9 * sin(time * 0.5));
+        vec2 off = reach * vec2(far * (2.6 + flow * 2.4), far * 0.9 * sin(time * 0.5));
         if (letter(p - off) > 0.5 && dither(here(), 0.78 - far * 0.09))
             result = vec4(mix(hot.rgb, dim.rgb, (far - 1.0) / 6.0), 1.0);
     }

@@ -28,7 +28,7 @@ Singleton {
     readonly property string font: letters.font.family
     readonly property string icons: symbols.font.family
 
-    readonly property int barWidth: 60
+    readonly property int barWidth: 72
     readonly property int statusHeight: 44
     readonly property int launcherWidth: 800
     readonly property int dashboardWidth: 940

@@ -7,8 +7,6 @@ import qs.services
 Part {
     id: root
 
-    title: "Hardware"
-
     property var processor: []
     readonly property real peak: Math.max(10240, ...Monitor.traffic)
 

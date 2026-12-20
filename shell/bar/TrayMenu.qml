@@ -23,6 +23,11 @@ Item {
     readonly property real room: lower - upper - 2 * Daemon.frameRounding
     readonly property bool ready: shown && (pages.currentItem?.filled ?? false)
     readonly property real progress: out.value
+    // For the wire.
+    readonly property bool seen: visible
+    readonly property real lit: Math.max(0, Math.min(1, progress))
+    // Between the bar and the menu.
+    readonly property real gap: 34
 
     function show(next: SystemTrayItem, at: real): void {
         if (!next.hasMenu) {
@@ -34,7 +39,7 @@ Item {
         shown = true;
     }
 
-    x: Math.round((edge + 10 - 60 * (1 - progress)) / 2) * 2
+    x: Math.round((edge + gap - 60 * (1 - progress)) / 2) * 2
     y: Math.round(Math.max(upper + Daemon.frameRounding, Math.min(lower - Daemon.frameRounding - height, center - height / 2)))
     width: pages.implicitWidth + 12
     height: Math.round(pages.implicitHeight / 2) * 2 + 12
@@ -61,6 +66,9 @@ Item {
 
     HoverHandler {
         id: hover
+
+        // The pointer may go over the gap.
+        margin: root.gap
     }
 
     Tube {

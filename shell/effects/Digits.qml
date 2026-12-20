@@ -7,6 +7,7 @@ Item {
 
     property string text
     property real size: 98
+    property color tone: Theme.text
 
     implicitWidth: plain.implicitWidth + 48
     implicitHeight: plain.implicitHeight
@@ -41,10 +42,12 @@ Item {
     Marks {
         readonly property ShaderEffectSource source: picture
         readonly property real time: Look.time
+        readonly property real reach: Math.min(1, root.size / 98)
         property real roll: 0
 
         anchors.fill: parent
         shader: "echo"
+        ink: root.tone
 
         NumberAnimation on roll {
             id: rolling

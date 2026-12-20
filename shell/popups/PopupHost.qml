@@ -57,21 +57,21 @@ Scope {
                 const atHome = name => !Panels.lists.includes(name) && !Panels.places[name];
                 const column = Panels.groups.control.filter(open);
                 const links = [["clock", "calendar"], ["clock", "player"], ["calendar", "hardware"], ["hardware", "model"], ["player", "sound"], ["model", "models"], ...Panels.lists.filter(name => name !== "models").map(name => ["modes", name])];
-                return [...column.slice(1).map((name, i) => [column[i], name]), ...links.filter(link => link.every(open))].filter(link => !link.every(atHome));
+                return [...column.slice(1).map((name, i) => [column[i], name]), ...links.filter(link => link.every(open) && !link.some(name => Panels.lists.includes(name) && Panels.beside[name] !== undefined))].filter(link => !link.every(atHome));
             }
 
             readonly property var sizes: {
                 const right = Math.min(475, end - 24);
                 return {
-                    sound: Qt.size(right, 178),
-                    light: Qt.size(right, 88),
-                    modes: Qt.size(right, 48 + Math.ceil(Panels.modes.length / 4) * 74),
-                    news: Qt.size(right, 76),
-                    clock: Qt.size(530, 252),
-                    calendar: Qt.size(375, 350),
-                    player: Qt.size(530, 372),
-                    hardware: Qt.size(375, 48 + Math.ceil(Monitor.rows / 2) * 113),
-                    model: Qt.size(929, 122),
+                    sound: Qt.size(right, 148),
+                    light: Qt.size(right, 58),
+                    modes: Qt.size(right, 64 + Math.ceil(Panels.modes.length / 4) * 74),
+                    news: Qt.size(right, 46),
+                    clock: Qt.size(530, 222),
+                    calendar: Qt.size(375, 322),
+                    player: Qt.size(530, 342),
+                    hardware: Qt.size(375, 16 + Math.ceil(Monitor.rows / 2) * 113),
+                    model: Qt.size(929, 92),
                     wifi: Qt.size(right, Math.min(620, lower - upper)),
                     bluetooth: Qt.size(right, Math.min(620, lower - upper)),
                     models: Qt.size(right, Math.min(880, lower - upper)),
@@ -80,6 +80,7 @@ Scope {
             }
             readonly property var homes: {
                 const result = {};
+                const near = Panels.places.modes ? undefined : Panels.beside.modes;
                 let right = end - sizes.sound.width;
                 let y = upper;
                 // What does not fit below goes beside.
@@ -94,8 +95,10 @@ Scope {
                     result[name] = Qt.point(right, y);
                     y += sizes[name].height + gap;
                 }
+                if (near !== undefined)
+                    result.modes = Qt.point(besideX, besideY(near, sizes.modes.height));
                 for (const name of Panels.lists)
-                    result[name] = Qt.point(Math.max(24, result.modes.x - sizes.sound.width - gap), Math.max(upper, Math.min(result.modes.y, lower - sizes[name].height)));
+                    result[name] = Qt.point(near !== undefined ? besideX + sizes.modes.width + gap : Math.max(24, result.modes.x - sizes.sound.width - gap), Math.max(upper, Math.min(result.modes.y, lower - sizes[name].height)));
                 const wide = low ? 1328 : 929;
                 const x = Panels.central || start + wide > end ? Math.max(14, (width - wide) / 2) : start;
                 result.clock = Qt.point(x, upper);
@@ -105,6 +108,13 @@ Scope {
                 result.model = Qt.point(x, Math.min(lower - sizes.model.height, Math.max(result.player.y + sizes.player.height, low ? 0 : result.hardware.y + sizes.hardware.height) + gap));
                 return result;
             }
+            readonly property real besideX: Theme.barWidth + 40
+
+            // In the middle of the button, if there is room.
+            function besideY(middle: real, tall: real): real {
+                return Math.round(Math.max(upper, Math.min(middle - tall / 2, lower - tall)));
+            }
+
             screen: root.screen
             anchors {
                 left: true
@@ -191,6 +201,45 @@ Scope {
                     }
                 }
 
+                // From the buttons of the bar to what they have called.
+                Repeater {
+                    model: ["wifi", "bluetooth", "modes", "clock"]
+
+                    Wire {
+                        id: leash
+
+                        required property string modelData
+                        readonly property var near: Panels.beside[modelData]
+                        readonly property bool live: to?.seen ?? false
+                        // Holds until the popup is gone.
+                        property bool tied: false
+                        property real middle: 0
+
+                        function tie(): void {
+                            if (near !== undefined) {
+                                middle = near;
+                                tied = true;
+                            } else if (!live || Panels.partOpen(modelData)) {
+                                tied = false;
+                            }
+                        }
+
+                        z: 100000
+                        leash: true
+                        from: Item {
+                            readonly property bool seen: leash.tied
+                            readonly property real lit: 1
+
+                            x: root.shell.leftInset
+                            y: leash.middle
+                        }
+                        to: popups.find(modelData)
+                        onNearChanged: tie()
+                        onLiveChanged: tie()
+                        Component.onCompleted: tie()
+                    }
+                }
+
                 Repeater {
                     id: popups
 
@@ -230,14 +279,22 @@ Scope {
                         required property string modelData
                         readonly property int order: Panels.groups[Panels.groupOf(modelData)].indexOf(modelData)
 
+                        // The middle of the button that called it.
+                        readonly property var near: Panels.beside[modelData]
+                        readonly property real tall: {
+                            const usual = window.sizes[modelData].height;
+                            const most = near === undefined ? window.lower - home.y : Panels.lists.includes(modelData) ? usual : window.lower - window.upper;
+                            return wanted > 0 ? Math.round(Math.min(wanted + 2, most) / 2) * 2 : usual;
+                        }
+
                         name: modelData
-                        edge: ["clock", "hardware", "calendar"].includes(modelData) ? "top" : modelData === "player" ? "left" : modelData === "model" ? "bottom" : "right"
-                        home: window.homes[modelData] ?? Qt.point(0, 0)
-                        size: wanted > 0 ? Qt.size(window.sizes[modelData].width, Math.round(Math.min(wanted + head + 2, window.lower - home.y) / 2) * 2) : window.sizes[modelData]
+                        edge: near !== undefined ? "left" : ["clock", "hardware", "calendar"].includes(modelData) ? "top" : modelData === "player" ? "left" : modelData === "model" ? "bottom" : "right"
+                        home: near !== undefined ? Qt.point(window.besideX, window.besideY(near, height)) : window.homes[modelData] ?? Qt.point(0, 0)
+                        size: Qt.size(window.sizes[modelData].width, tall)
                         bounds: Qt.rect(window.start - 16, root.topInset + 10, window.end - window.start + 30, window.lower - root.topInset)
                         area: Qt.size(window.width, window.height)
                         open: root.here && Panels.parts.includes(modelData) && !(modelData === "model" && window.crowded && Panels.parts.includes("player") && !Panels.places.model)
-                        delay: Math.max(0, order) * 70
+                        delay: near !== undefined ? 0 : Math.max(0, order) * 70
                         pulled: root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData) ? Panels.pull : -1
                         push: root.volume.reach > 0 ? Math.min(0, window.width - Daemon.frameThickness - root.volume.reach - 14 - base.x - width - (Panels.lists.includes(modelData) && !Panels.places[modelData] ? width + window.gap : 0)) : 0
                         onDraggingChanged: {

@@ -36,7 +36,10 @@ Item {
 
         property real turn: 0
 
+        // Up to the edge of the screen, where the pointer stops by itself.
         anchors.fill: parent
+        anchors.leftMargin: -10
+        anchors.rightMargin: 10
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         onClicked: event => root.clicked(event.button)

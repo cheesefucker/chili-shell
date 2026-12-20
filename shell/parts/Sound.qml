@@ -9,8 +9,6 @@ Part {
 
     readonly property real volume: SystemStatus.volume
     readonly property bool muted: SystemStatus.muted
-    title: "Sound"
-
     // What was asked for, until the sound gets there.
     property real asked: -1
 

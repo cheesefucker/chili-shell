@@ -11,8 +11,6 @@ Part {
     property var pictures: []
     property bool ready: false
 
-    title: "Wallpapers"
-
     Component.onCompleted: Daemon.send({
         cmd: "search",
         kind: "wallpapers",

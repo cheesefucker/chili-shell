@@ -10,14 +10,21 @@ Singleton {
 
     property string layout
     property string title
+    // There is something to switch to.
+    property bool several: false
     property bool stale: false
     property string keyboard
+
+    function next(): void {
+        Quickshell.execDetached(["hyprctl", "switchxkblayout", keyboard, "next"]);
+    }
 
     // The on-screen keyboard is a device too, but its layout is its own business.
     function update(json: string): void {
         const physical = JSON.parse(json).keyboards.filter(k => !k.name.startsWith("hl-virtual-keyboard"));
         const current = physical.find(k => k.main) ?? physical.find(k => k.name === keyboard) ?? physical.find(k => k.layout.includes(","));
         keyboard = current?.name ?? "";
+        several = (current?.layout ?? "").includes(",");
         const code = current?.layout.split(",")[current.active_layout_index]?.trim() ?? "";
         title = ({
                 us: "English",

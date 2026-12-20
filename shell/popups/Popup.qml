@@ -34,7 +34,6 @@ Item {
     readonly property bool seen: started || pulled >= 0 || tube.warm > 0
     // The height that the content asks for.
     readonly property real wanted: part.item?.wanted ?? 0
-    readonly property real head: plate.head
     readonly property real lit: tube.warm
     readonly property point off: exit === "right" ? Qt.point(area.width, last.y) : exit === "left" ? Qt.point(Theme.barWidth - size.width, last.y) : exit === "top" ? Qt.point(last.x, -size.height) : Qt.point(last.x, area.height)
     readonly property point goal: {
@@ -45,10 +44,13 @@ Item {
         return started ? base : off;
     }
     readonly property Region region: Region {
+        // The cross is a little outside.
+        readonly property real more: root.hovered || Daemon.tablet ? 10 : 0
+
         x: Math.round(root.x)
-        y: Math.round(root.y)
-        width: root.started ? root.width : 0
-        height: root.height
+        y: Math.round(root.y - more)
+        width: root.started ? root.width + more : 0
+        height: root.height + more
     }
 
     x: across.value + shift.value
@@ -71,6 +73,10 @@ Item {
     Component.onCompleted: {
         if (open)
             starting.start();
+    }
+    onEdgeChanged: {
+        if (started)
+            exit = edge;
     }
     onPulledChanged: {
         if (pulled >= 0 && !seen) {
@@ -128,6 +134,8 @@ Item {
 
     HoverHandler {
         id: hover
+
+        margin: 10
     }
 
     DragHandler {
@@ -200,15 +208,8 @@ Item {
         }
 
         Surface {
-            id: plate
-
             anchors.fill: parent
-            title: part.item?.title || " "
-            actions: part.item?.actions ?? 0
             bright: hover.hovered || root.dragging
-            closable: hover.hovered || pinned || Daemon.tablet
-            pinned: Panels.places[root.name] !== undefined
-            onClosed: Panels.shut(root.name)
         }
 
         // Where it is, while it is carried.
@@ -224,12 +225,41 @@ Item {
         Loader {
             id: part
 
-            y: root.head
             width: parent.width
-            height: parent.height - y
+            height: parent.height
             active: root.seen
             source: Qt.resolvedUrl(`../parts/${root.name[0].toUpperCase()}${root.name.slice(1)}.qml`)
             onLoaded: item.waves = tube.waves
+        }
+
+        // Sits on the corner, so that nothing is under it.
+        Rectangle {
+            readonly property bool pinned: Panels.places[root.name] !== undefined
+
+            x: parent.width - 17
+            y: -9
+            width: 26
+            height: 26
+            radius: 13
+            visible: hover.hovered && !root.dragging || Daemon.tablet
+            color: cross.containsMouse ? Theme.error : pinned ? Theme.accent : Theme.surface
+            border.width: 2
+            border.color: Theme.text
+
+            Icon {
+                anchors.centerIn: parent
+                text: "close"
+                font.pixelSize: 16
+                color: cross.containsMouse || parent.pinned ? Theme.surface : Theme.text
+            }
+
+            MouseArea {
+                id: cross
+
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: Panels.shut(root.name)
+            }
         }
     }
 }

@@ -9,29 +9,22 @@ import qs.services
 Part {
     id: root
 
-    title: Notifications.silent ? "Notifications, silent" : "Notifications"
-    wanted: Notifications.count === 0 ? 44 : list.contentHeight + 8
-    actions: Notifications.count > 0 ? 38 : 0
-
+    wanted: Notifications.count === 0 ? 44 : list.contentHeight + 58
     Words {
         x: 14
         height: parent.height
         visible: Notifications.count === 0
-        text: "Nothing new"
+        text: Notifications.silent ? "Silent, nothing new" : "Nothing new"
         color: Theme.textDim
     }
 
-    IconButton {
-        x: parent.width - width - 40
-        y: -25
-        size: 20
-        width: 30
-        backed: true
+    Button {
+        x: 12
+        y: parent.height - height - 12
+        width: parent.width - 24
         visible: Notifications.count > 0
-        icon: "delete"
-        onClicked: {
-            Notifications.dismissAll();
-        }
+        text: "Clear"
+        onClicked: Notifications.dismissAll()
     }
 
     ListView {
@@ -39,7 +32,8 @@ Part {
 
         x: 4
         width: parent.width - 6
-        height: parent.height - 6
+        y: 4
+        height: parent.height - 56
         clip: true
         boundsBehavior: Flickable.DragOverBounds
         model: ScriptModel {

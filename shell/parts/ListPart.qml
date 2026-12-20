@@ -3,10 +3,11 @@ import qs.components
 import qs.effects
 import qs.services
 
-// A list with a switch in the header.
+// A list of something that can be switched off.
 Part {
     id: root
 
+    property string title
     property bool checked: false
     property alias model: list.model
     property alias delegate: list.delegate
@@ -15,11 +16,16 @@ Part {
     property alias card: holder.data
     signal toggled
 
-    actions: 46
+    Words {
+        x: 18
+        height: 46
+        text: root.title
+        color: root.checked ? Theme.text : Theme.textDim
+    }
 
     Toggle {
-        x: parent.width - width - 40
-        y: -24
+        x: parent.width - width - 18
+        y: 14
         checked: root.checked
         onClicked: {
             root.waves?.tear(0.6);
@@ -31,7 +37,7 @@ Part {
         id: holder
 
         x: 14
-        y: 12
+        y: 52
         width: parent.width - 28
         spacing: 8
     }
@@ -41,7 +47,7 @@ Part {
 
         anchors {
             fill: parent
-            topMargin: holder.height > 0 ? holder.y + holder.height + 12 : 6
+            topMargin: holder.height > 0 ? holder.y + holder.height + 12 : 46
             leftMargin: 6
             rightMargin: 6
             bottomMargin: 6

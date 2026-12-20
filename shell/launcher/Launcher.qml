@@ -123,8 +123,7 @@ Item {
 
         anchors.bottom: parent.bottom
         width: parent.width
-        height: 136
-        title: "Find"
+        height: 108
         bright: true
 
         MouseArea {
@@ -133,7 +132,7 @@ Item {
 
         Tabs {
             x: 12
-            y: 40
+            y: 12
             model: results.tabs.map(name => [name, root.names[name]])
             current: results.tab
             padding: 12
@@ -147,7 +146,7 @@ Item {
             id: search
 
             x: 16
-            y: 76
+            y: 48
             width: parent.width - 32
             implicitHeight: 54
             zoom: 2

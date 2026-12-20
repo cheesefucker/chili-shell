@@ -8,8 +8,6 @@ import qs.services
 Part {
     id: root
 
-    title: "Clock"
-
     SystemClock {
         id: ticking
 

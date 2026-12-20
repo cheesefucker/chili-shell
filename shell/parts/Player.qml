@@ -9,8 +9,6 @@ import qs.services
 Part {
     id: root
 
-    title: "Player"
-
     readonly property MprisPlayer player: Players.active
     readonly property bool playing: active && (player?.isPlaying ?? false)
     readonly property string track: player?.trackTitle ?? ""

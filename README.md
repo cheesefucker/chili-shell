@@ -77,9 +77,9 @@ In laptop mode popups open when the pointer stays at an edge of the screen, and 
 | right | volume in the border itself, brightness, modes, notifications |
 | bottom, in the middle | launcher; it stays once something is typed |
 
-`bar.autohide = false` keeps the bar pinned from the start. The bar has the workspaces, Wi-Fi, Bluetooth and the clock. The arrow unfolds the tray, and the pointer on a tray icon opens its menu.
+`bar.autohide = false` keeps the bar pinned from the start. The bar has the workspaces, the tray, the state of the system and the clock. The arrow unfolds the tray, and the pointer on a tray icon opens its menu. A click on the layout switches it.
 
-Drag a popup away and it stays where it was dropped. Throw it over an edge of the screen to close it. The buttons of the bar open popups one by one, and the right button on the logo at the top closes them all and returns them to their places. The right button on a mode with a list, such as Wi-Fi, opens the list.
+Drag a popup away and it stays where it was dropped. Throw it over an edge of the screen to close it. The buttons of the bar open popups beside themselves, one at a time, and the right button on the logo at the top closes them all and returns them to their places. The right button on a mode with a list, such as Wi-Fi, opens the list.
 
 ### Touch
 
