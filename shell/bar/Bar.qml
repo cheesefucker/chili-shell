@@ -280,6 +280,7 @@ Item {
             y: 6
             height: 40
             size: 32
+            echoes: false
             text: Time.hours
         }
 
@@ -288,6 +289,7 @@ Item {
             y: 46
             height: 40
             size: 32
+            echoes: false
             tone: Theme.accent
             text: Time.minutes
         }

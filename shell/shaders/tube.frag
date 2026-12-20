@@ -93,7 +93,9 @@ void main() {
     vec2 at = (p + shift) / size;
     vec2 off = vec2(apart + (0.35 + 0.9 * strong) * crt + 0.45 * psy, 0.0) / size + astray / size;
     vec4 middle = texture(source, at), before = texture(source, at - off), after = texture(source, at + off);
-    vec3 color = vec3(before.r, middle.g, after.b);
+    // Lines, letters and icons stay sharp, the noise lives on the dark ground around them.
+    float sharp = smoothstep(0.22, 0.5, max(max(middle.r, max(middle.g, middle.b)), max(max(before.r, max(before.g, before.b)), max(after.r, max(after.g, after.b)))));
+    vec3 color = mix(vec3(before.r, middle.g, after.b), middle.rgb, sharp);
     float there = max(middle.a, max(before.a, after.a) * step(0.5, apart));
     vec3 light_ = vec3(0.0);
     if (psy > 0.0) {
@@ -113,13 +115,13 @@ void main() {
         float light = max(color.r, max(color.g, color.b));
         // The dark line is the lower half of every dot.
         float line = step(0.5, fract(p.y / dot_));
-        color *= mix(1.0, 1.0 - line * (0.4 - 0.2 * light + 0.12 * strong - 0.1 * psy), crt);
+        color *= mix(1.0, 1.0 - line * (0.4 - 0.2 * light + 0.12 * strong - 0.1 * psy), crt * (1.0 - sharp));
         float stripe = mod(floor(p.x * ratio), 3.0);
-        color *= mix(vec3(1.0), stripe < 1.0 ? vec3(1.09, 0.95, 0.95) : stripe < 2.0 ? vec3(0.95, 1.09, 0.95) : vec3(0.95, 0.95, 1.09), crt * 0.8);
+        color *= mix(vec3(1.0), stripe < 1.0 ? vec3(1.09, 0.95, 0.95) : stripe < 2.0 ? vec3(0.95, 1.09, 0.95) : vec3(0.95, 0.95, 1.09), crt * 0.8 * (1.0 - sharp));
         color *= 1.0 + 0.14 * crt;
         vec2 far = qt_TexCoord0 * 2.0 - 1.0;
         color *= 1.0 - strong * crt * (0.1 + 0.4 * smoothstep(0.5, 1.9, dot(far, far)));
-        color += (random(floor(p * ratio)) - 0.5) * 0.035 * crt * there;
+        color += (random(floor(p * ratio)) - 0.5) * 0.035 * crt * there * (1.0 - sharp);
     }
     if (field != 0.0) {
         float strength = min(1.0, abs(field));
@@ -137,7 +139,7 @@ void main() {
         float grain = random(bit + fract(beat * 7.13) * 91.0) - 0.5;
         float rough = random(floor(bit / 2.0) + fract(beat * 5.7) * 57.0) - 0.5;
         float bright = max(color.r, max(color.g, color.b));
-        color += (grain * 0.2 + rough * 0.12) * (0.35 + 0.65 * smoothstep(0.0, 0.25, bright)) * (1.0 - 0.6 * smoothstep(0.6, 1.0, bright)) * there * sqrt(psy);
+        color += (grain * 0.2 + rough * 0.12) * (0.35 + 0.65 * smoothstep(0.0, 0.25, bright)) * (1.0 - 0.6 * smoothstep(0.6, 1.0, bright)) * there * sqrt(psy) * (1.0 - sharp);
         color = clamp(color, 0.0, there);
         light_ *= 1.0 + grain * 1.1;
     }

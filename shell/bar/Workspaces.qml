@@ -227,6 +227,7 @@ Item {
         y: column.y + Math.round(head.value / 2) * 2
         height: root.open
         size: 28
+        echoes: false
         text: root.active
     }
 }

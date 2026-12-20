@@ -319,9 +319,6 @@ Scope {
                 width: Theme.barWidth
                 height: parent.height
                 visible: leftSpring.value > window.barAway + 1
-                // Small icons and digits have to be read at a glance.
-                crt: false
-                psy: 0
                 // It may be there all day: it lives while the pointer is on it.
                 alive: hover.hovered || trayMenu.shown
 
