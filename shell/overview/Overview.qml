@@ -70,8 +70,12 @@ Item {
     readonly property bool calm: open && Math.abs(away - 1) < 0.001 && !head.running && !slide.running
     // The wallpaper, one for all workspaces, and the part of it that is on the screen.
     readonly property alias picture: picture
-    readonly property vector4d crop: {
-        const w = picture.implicitWidth, h = picture.implicitHeight;
+    readonly property vector4d crop: cropOf(picture.implicitWidth, picture.implicitHeight)
+    // The wallpaper as clear windows show it on the desktop, blurred.
+    readonly property alias mist: mist
+    readonly property vector4d mistCrop: cropOf(mist.implicitWidth, mist.implicitHeight)
+
+    function cropOf(w: real, h: real): vector4d {
         if (w < 1 || h < 1)
             return Qt.vector4d(0, 0, 1, 1);
         const scale = Math.max(wide / w, high / h);
@@ -187,6 +191,18 @@ Item {
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         mipmap: true
+    }
+
+    // So small that drawn large it is soft.
+    Image {
+        id: mist
+
+        visible: false
+        source: picture.source
+        sourceSize: Qt.size(root.wide / 14, root.high / 14)
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        smooth: true
     }
 
     // Time to take new pictures of the windows.

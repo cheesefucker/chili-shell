@@ -30,7 +30,7 @@ Item {
     property bool carrying: false
     // Windows that have a picture.
     property int pictured: 0
-    readonly property bool ready: pictured >= filled && overview.picture.status !== Image.Loading
+    readonly property bool ready: pictured >= filled && overview.picture.status !== Image.Loading && overview.mist.status !== Image.Loading
 
     function covers(at: point): bool {
         const inside = overview.under(stand, at, 0);

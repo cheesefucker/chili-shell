@@ -209,13 +209,33 @@ Item {
         }
 
         Card {
+            // At the desktop it wears the edge that Hyprland gives the window, around it.
+            readonly property real desk: Compositor.dressing ? 1 - Math.min(1, root.station.part * 2) : 0
+            readonly property real out: Theme.edgeWidth * desk
+
             anchors.fill: parent
+            anchors.margins: -out
             source: shot
-            corner: 16
+            crop: Qt.vector4d(-out / Math.max(1, root.wide), -out / Math.max(1, root.high), 1 + 2 * out / Math.max(1, root.wide), 1 + 2 * out / Math.max(1, root.high))
+            corner: 16 + (Theme.corner - 16) * desk
+            // At the desktop a clear window shows the wallpaper behind it, and on the way the
+            // background comes under it.
+            under: root.overview.mist.status === Image.Ready ? root.overview.mist : shot
+            below: {
+                const c = root.overview.mistCrop, w = root.station.wide, h = root.station.high;
+                return Qt.vector4d(c.x + c.z * (root.homeX / w + 0.5), c.y + c.w * (root.homeY / h + 0.5), c.z * root.wide / w, c.w * root.high / h);
+            }
+            fill: root.overview.mist.status === Image.Ready ? Math.min(1, root.station.part * 1.6) : 1
             // A white window would blind the glass.
             veil: Math.min(1, root.station.part) * (root.lit ? 0.28 : 0.36 + 0.2 * (1 - root.station.near))
-            edge_: root.lit ? 4 : 3
-            tone: Qt.alpha(drag.carried && root.overview.binned ? Theme.error : root.lit ? Theme.accent : root.station.near > 0.5 ? Theme.text : Theme.textDim, Math.min(1, root.station.part * 2))
+            edge_: (root.lit ? 4 : 3) * (1 - desk) + Theme.edgeWidth * desk
+            tone: {
+                const room = Qt.alpha(drag.carried && root.overview.binned ? Theme.error : root.lit ? Theme.accent : root.station.near > 0.5 ? Theme.text : Theme.textDim, Math.min(1, root.station.part * 2));
+                if (desk <= 0)
+                    return room;
+                const home = root.modelData.activated ? Theme.text : Theme.mix(Theme.textDim, Theme.text, 0.25);
+                return Theme.mix(room, home, desk);
+            }
         }
 
         Emblem {

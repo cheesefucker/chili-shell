@@ -262,6 +262,8 @@ Scope {
                     // Whole from the first frame, as the desktop is. The lines of the tube come
                     // with the way back, and leave with it.
                     warm: root.open || root.pulling || window.progress > 0 ? 1 : 0
+                    // Until its pictures are on the screen the desktop under it shows instead.
+                    opacity: window.primed || window.progress > 0 ? 1 : 0.004
                     lines: Math.min(1, window.progress * 3)
                     sourceComponent: Overview {
                         screen: root.screen
