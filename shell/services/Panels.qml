@@ -88,6 +88,26 @@ Singleton {
         hovering = false;
     }
 
+    function partOpen(name: string): bool {
+        return false;
+    }
+
+    function part(name: string): void {
+        const pages = {
+            clock: "overview",
+            calendar: "overview",
+            player: "player",
+            hardware: "resources",
+            models: "models"
+        };
+        if (pages[name]) {
+            page = pages[name];
+            toggle("dashboard");
+        } else {
+            toggle("control");
+        }
+    }
+
     function toggle(panel: string): void {
         const inside = ["clipboard", "emoji"].includes(panel);
         const same = open === (inside ? "launcher" : panel) && (open !== "launcher" || tab === (inside ? panel : "all"));

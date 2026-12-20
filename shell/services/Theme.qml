@@ -25,7 +25,15 @@ Singleton {
     readonly property color error: role("error", "#fa746f")
     readonly property color success: role("success", "#b5ccba")
 
-    readonly property int barWidth: 60
+    // Daylight, and the lights of the waves. They do not depend on the wallpaper.
+    readonly property color sun: "#ffce74"
+    readonly property list<color> flashes: ["#ff705c", "#68beff", "#ffc85c", "#ba9aff", "#6ee6b4"]
+    // Hatch and other marks for what is left.
+    readonly property color hatch: mix(surface, textDim, 0.45)
+    // A hairline around everything that floats.
+    readonly property color ring: Qt.alpha(text, 0.12)
+
+    readonly property int barWidth: 64
     readonly property int statusHeight: 44
     readonly property int launcherWidth: 700
     readonly property int dashboardWidth: 880
@@ -42,6 +50,10 @@ Singleton {
         const landscape = screen.width > screen.height;
         const size = landscape ? Math.min(426, screen.height * 0.42) : Math.min(460, screen.height * 0.27);
         return Math.round(size * Daemon.keyboard.scale);
+    }
+
+    function mix(a: color, b: color, part: real): color {
+        return Qt.rgba(a.r + (b.r - a.r) * part, a.g + (b.g - a.g) * part, a.b + (b.b - a.b) * part, a.a + (b.a - a.a) * part);
     }
 
     function role(name: string, fallback: color): color {

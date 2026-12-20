@@ -25,6 +25,13 @@ Singleton {
 
     readonly property var ru: ({
             "All": "Всё",
+            "Launcher": "Запуск",
+            "Workspace": "Стол",
+            "empty": "пусто",
+            "Calendar": "Календарь",
+            "Volume": "Громкость",
+            "Brightness": "Яркость",
+            "Modes": "Режимы",
             "Apps": "Приложения",
             "Projects": "Проекты",
             "Music": "Музыка",

@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.bar
 import qs.components
+import qs.effects
 import qs.gestures
 import qs.keyboard
 import qs.notifications
@@ -102,18 +103,33 @@ Scope {
         readonly property bool barOpen: !Daemon.tablet && (Daemon.barVisible || edge.revealed)
         // The edges feel the pointer even if there is no border.
         readonly property int hotThickness: Math.max(2, root.thickness)
-        property real leftInset: barOpen ? Theme.barWidth : root.thickness
-        property real topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
-        property real bottomInset: root.keyboardOpen ? root.keyboardHeight : root.thickness
+        readonly property real leftInset: Math.max(0, leftSpring.value)
+        readonly property real topInset: Math.max(0, topSpring.value)
+        readonly property real bottomInset: Math.max(0, bottomSpring.value)
 
-        Behavior on leftInset {
-            Motion {}
+        Spring {
+            id: leftSpring
+
+            target: window.barOpen ? Theme.barWidth : root.thickness
+            stiffness: 210
+            damping: 19
+            precision: 0.05
         }
-        Behavior on topInset {
-            Motion {}
+
+        Spring {
+            id: topSpring
+
+            target: Daemon.tablet ? Theme.statusHeight : root.thickness
+            damping: 22
+            precision: 0.05
         }
-        Behavior on bottomInset {
-            Motion {}
+
+        Spring {
+            id: bottomSpring
+
+            target: root.keyboardOpen ? root.keyboardHeight : root.thickness
+            damping: 26
+            precision: 0.05
         }
 
         screen: root.modelData
@@ -164,17 +180,12 @@ Scope {
             enabled: Session.awake
         }
 
-        // Under the border, so that it comes from behind the bar.
-        TrayMenu {
-            id: trayMenu
-
-            edge: window.leftInset
-            upper: window.topInset
-            lower: window.height - window.bottomInset
-        }
-
         Border {
+            id: border
+
             anchors.fill: parent
+            leftAt: bar.at
+            leftPull: 30 * bar.reach * Math.min(1, window.leftInset / Theme.barWidth)
             leftInset: window.leftInset
             topInset: window.topInset
             bottomInset: window.bottomInset
@@ -187,7 +198,6 @@ Scope {
 
             width: Math.max(window.hotThickness, window.leftInset)
             height: parent.height
-            clip: true
 
             HoverHandler {
                 id: hover
@@ -228,12 +238,28 @@ Scope {
             }
 
             Bar {
+                id: bar
+
+                border: border
+                shown: window.barOpen
                 x: parent.width - width
                 height: parent.height
                 visible: edge.width > root.thickness
                 screen: root.modelData
                 menu: trayMenu
             }
+        }
+
+        TrayMenu {
+            id: trayMenu
+
+            edge: window.leftInset
+            upper: window.topInset
+            lower: window.height - window.bottomInset
+        }
+
+        BarTip {
+            bar: bar
         }
 
         HotEdge {

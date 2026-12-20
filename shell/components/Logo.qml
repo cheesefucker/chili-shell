@@ -17,7 +17,7 @@ Item {
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
-            fillColor: Theme.primary
+            fillColor: Theme.error
             strokeColor: "transparent"
 
             PathSvg {

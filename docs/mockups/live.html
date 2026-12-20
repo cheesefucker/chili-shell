@@ -1,0 +1,388 @@
+<!doctype html><meta charset=utf-8>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&display=swap&amp;text=%E2%94%80%E2%94%82%E2%94%8C%E2%94%90%E2%94%94%E2%94%98%E2%94%9C%E2%94%A4%E2%94%AC%E2%94%B4%E2%95%AD%E2%95%AE%E2%95%B0%E2%95%AF%E2%95%B1%E2%95%B2%E2%94%81%E2%95%90%E2%97%8F%E2%96%A0%E2%96%BA%E2%97%84%C3%97" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,0..1,0&amp;icon_names=bedtime,bluetooth,calendar_month,chat,code,coffee,do_not_disturb_on,folder,keyboard,language,light_mode,memory,music_note,neurology,notifications,screen_record,screen_rotation,screenshot_region,speed,sports_esports,system_update_alt,tablet,terminal,tune,volume_up,wifi&amp;display=block" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#a9cae8}a:hover{color:#fff}
+#live section{position:absolute;left:0;top:0;border-radius:26px;background:#0b0f11;box-shadow:0 0 0 1px #ffffff1c,0 12px 28px #0000004d;cursor:grab;touch-action:none;will-change:transform}
+#live section canvas{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+#live button{position:absolute;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;border-radius:18px;touch-action:none}
+.ic{font:normal 24px/1 "Material Symbols Rounded";font-variant-ligatures:normal;font-feature-settings:"liga";white-space:nowrap;display:block;pointer-events:none;transition:font-variation-settings .25s}
+[aria-pressed=true]>.ic{font-variation-settings:"FILL" 1}
+#live input{position:absolute;margin:0;opacity:0;cursor:ew-resize;touch-action:none}
+#live input::-webkit-slider-thumb{appearance:none;width:1px;height:100px}
+#live button:focus-visible{outline:2px solid #a9cae8}
+#live section:has(input:focus-visible){outline:2px solid #a9cae8;outline-offset:3px}
+</style>
+
+<div id="live"  style="position: relative; width: 1440px; height: 960px; overflow: hidden; background: #0b0f11; color: #e0e6ee; font: 500 15px/1.3 'JetBrains Mono', monospace; font-variant-ligatures: none; user-select: none">
+<svg aria-hidden="true" width="1440" height="960" style="position: absolute; inset: 0"><rect width="1440" height="960" fill="#d8d0bd"/><circle id="orb" cx="0" cy="0" r="300" fill="#3f6d8c" transform="translate(900 520)"/><path id="hill2" d="M-200 720C200 600 520 760 860 690S1400 640 1700 720v400H-200z" fill="#5f87a1"/><path id="hill1" d="M-200 800C160 700 420 860 760 800S1300 720 1700 830v300H-200z" fill="#1d2d3a"/><rect id="shade" width="1440" height="960" fill="#05080a" opacity=".1"/><rect id="warm" width="1440" height="960" fill="#ff8a3c" opacity="0"/></svg>
+<canvas id="frame" aria-hidden="true" style="position: absolute; inset: 0; width: 1440px; height: 960px; pointer-events: none"></canvas>
+<nav aria-label="Рабочие столы и попапы" style="position: absolute; left: 0; top: 0; width: 64px; height: 960px">
+<button data-home="1" aria-label="Вернуть всё на места" data-tip="Всё на места" style="left: 10px; top: 14px; width: 44px; height: 44px"><svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" style="display: block; margin: 7px"><path d="M15.5 7.2c3.4-.6 5.2 1.3 4.6 4.3C19 17 13 21.300 4 20.600c-.9-.1-.9-1.100 0-1.300 5.200-1.300 7.600-4.100 8.300-8.300.3-2 1.300-3.500 3.200-3.800z" fill="#fa746f"/><path d="M16.500 8c-.3-2 .4-3.800 2.300-4.900" stroke="#b5ccba" stroke-width="2" stroke-linecap="round"/></svg></button>
+<button data-space="0" data-tip="Стол 1" data-wins="2" aria-label="Рабочий стол 1, окон: 2" style="left: 10px; top: 72px; width: 44px; height: 36px; overflow: hidden"><span style="position: absolute; left: 0; right: 0; top: 8px; font-weight: 700">1</span><i aria-hidden="true" class="ic"  style="font-size: 20px; position: absolute; left: 12px; top: 36px">terminal</i><i aria-hidden="true" class="ic"  style="font-size: 20px; position: absolute; left: 12px; top: 62px">code</i></button><button data-space="1" data-tip="Стол 2" data-wins="3" aria-label="Рабочий стол 2, окон: 3" style="left: 10px; top: 112px; width: 44px; height: 36px; overflow: hidden"><span style="position: absolute; left: 0; right: 0; top: 8px; font-weight: 700">2</span><i aria-hidden="true" class="ic"  style="font-size: 20px; position: absolute; left: 12px; top: 36px">language</i><i aria-hidden="true" class="ic"  style="font-size: 20px; position: absolute; left: 12px; top: 62px">chat</i><i aria-hidden="true" class="ic"  style="font-size: 20px; position: absolute; left: 12px; top: 88px">folder</i></button><button data-space="2" data-tip="Стол 3" data-wins="1" aria-label="Рабочий стол 3, окон: 1" style="left: 10px; top: 152px; width: 44px; height: 36px; overflow: hidden"><span style="position: absolute; left: 0; right: 0; top: 8px; font-weight: 700">3</span><i aria-hidden="true" class="ic"  style="font-size: 20px; position: absolute; left: 12px; top: 36px">sports_esports</i></button><button data-space="3" data-tip="Стол 4" data-wins="0" aria-label="Рабочий стол 4, окон: 0" style="left: 10px; top: 192px; width: 44px; height: 36px; overflow: hidden"><span style="position: absolute; left: 0; right: 0; top: 8px; font-weight: 700">4</span></button><button data-space="4" data-tip="Стол 5" data-wins="0" aria-label="Рабочий стол 5, окон: 0" style="left: 10px; top: 232px; width: 44px; height: 36px; overflow: hidden"><span style="position: absolute; left: 0; right: 0; top: 8px; font-weight: 700">5</span></button>
+<button data-open="cal" data-tip="Календарь" aria-label="Календарь" style="left: 10px; top: 412px; width: 44px; height: 44px"><i aria-hidden="true" class="ic"  style="font-size: 24px; margin: 10px">calendar_month</i></button><button data-open="player" data-tip="Плеер" aria-label="Плеер" style="left: 10px; top: 464px; width: 44px; height: 44px"><i aria-hidden="true" class="ic"  style="font-size: 24px; margin: 10px">music_note</i></button><button data-open="hw" data-tip="Железо" aria-label="Железо" style="left: 10px; top: 516px; width: 44px; height: 44px"><i aria-hidden="true" class="ic"  style="font-size: 24px; margin: 10px">memory</i></button><button data-open="model" data-tip="Модель" aria-label="Модель" style="left: 10px; top: 568px; width: 44px; height: 44px"><i aria-hidden="true" class="ic"  style="font-size: 24px; margin: 10px">neurology</i></button><button data-open="sound" data-tip="Громкость" aria-label="Громкость" style="left: 10px; top: 620px; width: 44px; height: 44px"><i aria-hidden="true" class="ic"  style="font-size: 24px; margin: 10px">volume_up</i></button><button data-open="light" data-tip="Яркость" aria-label="Яркость" style="left: 10px; top: 672px; width: 44px; height: 44px"><i aria-hidden="true" class="ic"  style="font-size: 24px; margin: 10px">light_mode</i></button><button data-open="modes" data-tip="Режимы" aria-label="Режимы" style="left: 10px; top: 724px; width: 44px; height: 44px"><i aria-hidden="true" class="ic"  style="font-size: 24px; margin: 10px">tune</i></button><button data-open="news" data-tip="Уведомления" aria-label="Уведомления" style="left: 10px; top: 776px; width: 44px; height: 44px"><i aria-hidden="true" class="ic"  style="font-size: 24px; margin: 10px">notifications</i></button>
+<button data-open="clock" data-tip="Часы" aria-label="Часы" style="left: 10px; top: 864px; width: 44px; height: 64px; font-size: 20px; font-weight: 700; line-height: 25px"><span data-t="hh">22</span><br><span data-t="mm" style="color: #a9cae8">52</span></button>
+</nav>
+<section data-m="clock" aria-label="Часы" style="width: 440px; height: 250px; transform: translate(100px, 44px)"><canvas aria-hidden="true"></canvas><span data-t="date" style="position: absolute; right: 22px; top: 28px; text-align: right; line-height: 22px; white-space: pre-line">суббота
+19 декабря</span></section>
+<section data-m="hw" aria-label="Железо" style="width: 284px; height: 250px; transform: translate(556px, 44px); visibility: hidden"><canvas aria-hidden="true"></canvas><span style="position: absolute; left: 20px; top: 18px">Процессор</span><span data-t="cpu" style="position: absolute; right: 20px; top: 18px">4%</span><span style="position: absolute; left: 20px; top: 94px">Память</span><span data-t="ram" style="position: absolute; right: 20px; top: 94px">45%</span><span style="position: absolute; left: 20px; top: 170px">Диск</span><span data-t="disk" style="position: absolute; right: 20px; top: 170px">81%</span></section>
+<section data-m="cal" aria-label="Календарь" style="width: 300px; height: 310px; transform: translate(100px, 310px)"><canvas aria-hidden="true"></canvas><h2 data-t="month" style="position: absolute; left: 20px; top: 18px; margin: 0; font-size: 16px; font-weight: 500">декабрь 2026</h2><button data-go="-1" aria-label="Прошлый месяц" style="left: 196px; top: 6px; width: 44px; height: 44px">&lt;</button><button data-go="1" aria-label="Следующий месяц" style="left: 244px; top: 6px; width: 44px; height: 44px">&gt;</button></section>
+<section data-m="player" aria-label="Плеер" style="width: 424px; height: 310px; transform: translate(416px, 310px)"><canvas aria-hidden="true"></canvas><h2 data-t="track" style="position: absolute; left: 22px; top: 20px; margin: 0; font-size: 22px; font-weight: 500">Длинная дорога домой</h2><span data-t="artist" style="position: absolute; left: 22px; top: 52px; color: #8f9ba7">Кактусы</span><input id="seek" type="range" min="0" max="100" value="34" aria-label="Перемотка" style="left: 22px; top: 88px; width: 380px; height: 104px"><span data-t="pos" style="position: absolute; left: 22px; top: 200px">1:14</span><span data-t="len" style="position: absolute; right: 22px; top: 200px; color: #8f9ba7">3:35</span><button data-key="0" aria-label="Предыдущая" style="left: 82px; top: 236px; width: 76px; height: 52px"></button><button data-key="1" aria-label="Играть или пауза" style="left: 168px; top: 236px; width: 88px; height: 52px"></button><button data-key="2" aria-label="Следующая" style="left: 266px; top: 236px; width: 76px; height: 52px"></button></section>
+<section data-m="model" aria-label="Модель" style="width: 740px; height: 120px; transform: translate(100px, 636px); visibility: hidden"><canvas aria-hidden="true"></canvas><span style="position: absolute; left: 22px; top: 22px; font-size: 22px">qwen4</span><span data-t="mstate" style="position: absolute; left: 22px; top: 62px; color: #8f9ba7">выгружена</span><button data-model="1" aria-label="Загрузить или выгрузить модель" aria-pressed="false" style="left: 190px; top: 10px; width: 540px; height: 100px"></button></section>
+<section data-m="sound" aria-label="Громкость" style="width: 400px; height: 160px; transform: translate(980px, 44px)"><canvas aria-hidden="true"></canvas><h2 style="position: absolute; left: 20px; top: 16px; margin: 0; font-size: 16px; font-weight: 500; line-height: 22px">Громкость</h2><input id="vol" type="range" min="0" max="100" value="64" aria-label="Громкость" style="left: 20px; top: 48px; width: 360px; height: 104px"></section>
+<section data-m="light" aria-label="Яркость" style="width: 400px; height: 230px; transform: translate(980px, 220px)"><canvas aria-hidden="true"></canvas><h2 style="position: absolute; left: 20px; top: 16px; margin: 0; font-size: 16px; font-weight: 500; line-height: 22px">Яркость</h2><input id="sun" type="range" min="0" max="100" value="72" aria-label="Яркость" style="left: 20px; top: 52px; width: 360px; height: 168px"></section>
+<section data-m="modes" aria-label="Режимы" style="width: 400px; height: 310px; transform: translate(980px, 466px)"><canvas aria-hidden="true"></canvas><h2 style="position: absolute; left: 20px; top: 16px; margin: 0; font-size: 16px; font-weight: 500; line-height: 22px">Режимы</h2><button data-mode="wifi" aria-pressed="false" style="left: 20px; top: 46px; width: 90px; height: 84px"><i aria-hidden="true" class="ic"  style="font-size: 28px; position: absolute; left: 31px; top: 16px">wifi</i><span data-l="1" style="position: absolute; left: 0; right: 0; bottom: 1px; font-size: 14px">Wi-Fi</span></button><button data-mode="bt" aria-pressed="false" style="left: 110px; top: 46px; width: 90px; height: 84px"><i aria-hidden="true" class="ic"  style="font-size: 28px; position: absolute; left: 31px; top: 16px">bluetooth</i><span data-l="1" style="position: absolute; left: 0; right: 0; bottom: 1px; font-size: 14px">Bluetooth</span></button><button data-mode="dnd" aria-pressed="false" style="left: 200px; top: 46px; width: 90px; height: 84px"><i aria-hidden="true" class="ic"  style="font-size: 28px; position: absolute; left: 31px; top: 16px">do_not_disturb_on</i><span data-l="1" style="position: absolute; left: 0; right: 0; bottom: 1px; font-size: 14px">Тишина</span></button><button data-mode="night" aria-pressed="false" style="left: 290px; top: 46px; width: 90px; height: 84px"><i aria-hidden="true" class="ic"  style="font-size: 28px; position: absolute; left: 31px; top: 16px">bedtime</i><span data-l="1" style="position: absolute; left: 0; right: 0; bottom: 1px; font-size: 14px">Ночь</span></button><button data-mode="awake" aria-pressed="false" style="left: 20px; top: 132px; width: 90px; height: 84px"><i aria-hidden="true" class="ic"  style="font-size: 28px; position: absolute; left: 31px; top: 16px">coffee</i><span data-l="1" style="position: absolute; left: 0; right: 0; bottom: 1px; font-size: 14px">Без сна</span></button><button data-mode="rotate" aria-pressed="false" style="left: 110px; top: 132px; width: 90px; height: 84px"><i aria-hidden="true" class="ic"  style="font-size: 28px; position: absolute; left: 31px; top: 16px">screen_rotation</i><span data-l="1" style="position: absolute; left: 0; right: 0; bottom: 1px; font-size: 14px">Поворот</span></button><button data-mode="tablet" aria-pressed="false" style="left: 200px; top: 132px; width: 90px; height: 84px"><i aria-hidden="true" class="ic"  style="font-size: 28px; position: absolute; left: 31px; top: 16px">tablet</i><span data-l="1" style="position: absolute; left: 0; right: 0; bottom: 1px; font-size: 14px">Планшет</span></button><button data-mode="keys" aria-pressed="false" style="left: 290px; top: 132px; width: 90px; height: 84px"><i aria-hidden="true" class="ic"  style="font-size: 28px; position: absolute; left: 31px; top: 16px">keyboard</i><span data-l="1" style="position: absolute; left: 0; right: 0; bottom: 1px; font-size: 14px">Клавиши</span></button><button data-mode="power" aria-pressed="false" style="left: 20px; top: 218px; width: 90px; height: 84px"><i aria-hidden="true" class="ic"  style="font-size: 28px; position: absolute; left: 31px; top: 16px">speed</i><span data-l="1" style="position: absolute; left: 0; right: 0; bottom: 1px; font-size: 14px">Баланс</span></button><button data-mode="models" aria-pressed="false" style="left: 110px; top: 218px; width: 90px; height: 84px"><i aria-hidden="true" class="ic"  style="font-size: 28px; position: absolute; left: 31px; top: 16px">neurology</i><span data-l="1" style="position: absolute; left: 0; right: 0; bottom: 1px; font-size: 14px">Модели</span></button><button data-mode="shot" aria-pressed="false" style="left: 200px; top: 218px; width: 90px; height: 84px"><i aria-hidden="true" class="ic"  style="font-size: 28px; position: absolute; left: 31px; top: 16px">screenshot_region</i><span data-l="1" style="position: absolute; left: 0; right: 0; bottom: 1px; font-size: 14px">Снимок</span></button><button data-mode="rec" aria-pressed="false" style="left: 290px; top: 218px; width: 90px; height: 84px"><i aria-hidden="true" class="ic"  style="font-size: 28px; position: absolute; left: 31px; top: 16px">screen_record</i><span data-l="1" style="position: absolute; left: 0; right: 0; bottom: 1px; font-size: 14px">Запись</span></button></section>
+<section data-m="n1" aria-label="Уведомление Telegram" style="width: 400px; height: 66px; transform: translate(980px, 792px)"><canvas aria-hidden="true"></canvas><i aria-hidden="true" class="ic"  style="font-size: 22px; position: absolute; left: 22px; top: 22px; color: #0b0f11">chat</i><span style="position: absolute; left: 62px; top: 12px; line-height: 21px">Сборка готова, проверяй<br><span style="font-size: 14px; color: #8f9ba7">Telegram, 2 минуты назад</span></span><button data-close="n1" aria-label="Убрать уведомление" style="right: 10px; top: 11px; width: 44px; height: 44px; font-size: 20px">×</button></section>
+<section data-m="n2" aria-label="Уведомление pacman" style="width: 400px; height: 66px; transform: translate(980px, 874px)"><canvas aria-hidden="true"></canvas><i aria-hidden="true" class="ic"  style="font-size: 22px; position: absolute; left: 22px; top: 22px; color: #a9cae8">system_update_alt</i><span style="position: absolute; left: 62px; top: 12px; line-height: 21px">Обновлений: 14<br><span style="font-size: 14px; color: #8f9ba7">pacman, час назад</span></span><button data-close="n2" aria-label="Убрать уведомление" style="right: 10px; top: 11px; width: 44px; height: 44px; font-size: 20px">×</button></section>
+<div id="tip" aria-hidden="true" style="position: absolute; left: 0; top: 0; height: 40px; padding: 0 16px; border-radius: 20px; background: #26313a; box-shadow: 0 0 0 1px #ffffff1c, 0 8px 20px #0000004d; line-height: 40px; white-space: nowrap; pointer-events: none; opacity: 0; z-index: 9999"></div>
+<div id="edge" style="position: absolute; right: 0; top: 60px; width: 40px; height: 840px; cursor: ns-resize; touch-action: none"></div>
+</div>
+<script>class DCLogic{constructor(){this.props={}}}</script><script>const MODS = {"clock": [100, 44, 440, 250, "top", true], "hw": [556, 44, 284, 250, "top", false], "cal": [100, 310, 300, 310, "left", true], "player": [416, 310, 424, 310, "bottom", true], "model": [100, 636, 740, 120, "bottom", false], "sound": [980, 44, 400, 160, "right", true], "light": [980, 220, 400, 230, "right", true], "modes": [980, 466, 400, 310, "right", true], "n1": [980, 792, 400, 66, "right", true], "n2": [980, 874, 400, 66, "right", true]};
+const C = { ink: [224, 230, 238], dim: [78, 92, 104], note: [143, 155, 167], pri: [169, 202, 232], hot: [250, 116, 111], sun: [255, 206, 116], dark: [11, 15, 17], box: [27, 34, 40] };
+const FLASH = [[255, 112, 92], [104, 190, 255], [255, 200, 92], [186, 154, 255], [110, 230, 180]];
+const FONT = { 0: '111101101101111', 1: '010110010010111', 2: '111001111100111', 3: '111001111001111', 4: '101101111001001', 5: '111100111001111', 6: '111100111101111', 7: '111001001001001', 8: '111101111101111', 9: '111101111001111', ' ': '000000000000000' };
+const MODE_IDS = ['wifi', 'bt', 'dnd', 'night', 'awake', 'rotate', 'tablet', 'keys', 'power', 'models', 'shot', 'rec'];
+const TRACKS = [['Длинная дорога домой', 'Кактусы', 215], ['Ночной трамвай', 'Кактусы', 188], ['Тёплый асфальт', 'Южный ветер', 242]];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const mix = (a, b, k) => `rgb(${Math.round(a[0] + (b[0] - a[0]) * k)},${Math.round(a[1] + (b[1] - a[1]) * k)},${Math.round(a[2] + (b[2] - a[2]) * k)})`;
+const clockText = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+let calm = false, tune = 1;
+class Spring {
+  constructor(v, k = 260, d = 20, eps = .004) { this.v = this.t = v; this.s = 0; this.k = k; this.d = d; this.eps = eps; }
+  step(dt) {
+    if (calm) { this.v = this.t; this.s = 0; return false; }
+    this.s += ((this.t - this.v) * this.k * tune - this.s * this.d) * dt; this.v += this.s * dt;
+    if (Math.abs(this.s) < this.eps * 10 && Math.abs(this.t - this.v) < this.eps) { this.v = this.t; this.s = 0; return false; }
+    return true;
+  }
+}
+class Pane {
+  constructor(el, w, h) {
+    this.el = el; this.w = w; this.h = h; this.cv = el.querySelector('canvas'); this.cv.width = w * 2; this.cv.height = h * 2; this.ctx = this.cv.getContext('2d');
+    this.hover = new Spring(0, 180, 20); this.px = w / 2; this.py = h / 2; this.waves = []; this.bits = {}; this.live = true;
+  }
+  wave(x, y, power = 1, color) { if (!calm) this.waves.push({ x, y, power, age: 0, color: color || FLASH[Pane.n++ % FLASH.length] }); this.live = true; }
+  begin(dt) {
+    const c = this.ctx; c.setTransform(2, 0, 0, 2, 0, 0); c.globalAlpha = 1; c.clearRect(0, 0, this.w, this.h); c.textAlign = 'center'; c.textBaseline = 'middle';
+    this.waves.forEach(w => { w.age += dt; }); this.waves = this.waves.filter(w => w.age < 1.3);
+    return this.hover.step(dt) || this.waves.length > 0;
+  }
+  bend(x, y) {
+    let dx = 0, dy = 0, e = 0, col = C.ink;
+    for (const w of this.waves) {
+      const ax = x - w.x, ay = y - w.y, d = Math.hypot(ax, ay) || 1, q = d - w.age * 560;
+      if (Math.abs(q) < 64) { const p = Math.cos(q / 64 * Math.PI / 2) ** 2 * w.power * Math.exp(-w.age * 2.4); dx += ax / d * p * 11; dy += ay / d * p * 11; if (p > e) { e = p; col = w.color; } }
+    }
+    if (this.hover.v > .01) { const ax = x - this.px, ay = y - this.py, d = Math.hypot(ax, ay) || 1; if (d < 60) { const p = (1 - d / 60) ** 2 * this.hover.v; dx += ax / d * p * 7 * (this.soft ?? 1); dy += ay / d * p * 7 * (this.soft ?? 1); if (p * .5 > e) { e = p * .5; } } }
+    return [x + dx, y + dy, Math.min(1, e * 1.3), col];
+  }
+  glyph(ch, x, y, color, scale = 1, alpha = 1, size = 16) {
+    if (alpha < .02 || scale < .03) return;
+    const c = this.ctx, [X, Y, e, f] = this.bend(x, y), k = scale * (1 + e * .35) * 2;
+    c.setTransform(k, 0, 0, k, X * 2, Y * 2); c.font = `700 ${size}px "JetBrains Mono", monospace`; c.globalAlpha = Math.min(1, alpha); c.fillStyle = mix(color, f, e); c.fillText(ch, 0, 0);
+  }
+  text(str, x, y, color, size = 16, step = size * .6) { [...str].forEach((ch, i) => { if (ch !== ' ') this.glyph(ch, x + (i + .5) * step, y, color, 1, 1, size); }); }
+  rect(x, y, w, h, r, color, alpha = 1, bend = true) {
+    if (w <= 0 || h <= 0 || alpha < .02) return;
+    const c = this.ctx, [X, Y, e, f] = bend ? this.bend(x + w / 2, y + h / 2) : [x + w / 2, y + h / 2, 0, color];
+    c.setTransform(2, 0, 0, 2, 0, 0); c.globalAlpha = Math.min(1, alpha); c.fillStyle = mix(color, f, e); c.beginPath(); c.roundRect(X - w / 2, Y - h / 2, w, h, Math.min(r, w / 2, h / 2)); c.fill();
+  }
+  digits(key, str, x, y, p, color, dt, hatch = false) {
+    const b = this.bits[key] = this.bits[key] || []; let at = x, live = false;
+    [...str].forEach((ch, n) => {
+      if (ch === ':') { this.rect(at + 1, y + p + 1, p - 2, p - 2, p * .3, color); this.rect(at + 1, y + 3 * p + 1, p - 2, p - 2, p * .3, color); at += p * 2; return; }
+      [...FONT[ch]].forEach((bit, i) => {
+        const id = n * 15 + i; if (!b[id]) b[id] = new Spring(+bit, 320, 17); b[id].t = +bit; if (b[id].step(dt)) live = true;
+        const v = Math.max(0, b[id].v), s = (p - 1) * v, cx = at + (i % 3 + .5) * p, cy = y + (Math.floor(i / 3) + .5) * p;
+        if (hatch && v > .05) this.glyph('/', cx + p * .55, cy + p * .6, C.dim, v);
+        if (v > .03) this.rect(cx - s / 2, cy - s / 2, s, s, p * .22 + (1 - Math.min(1, v)) * p * .3, color);
+      });
+      at += p * 4;
+    });
+    return live;
+  }
+}
+Pane.n = 0;
+class Component extends DCLogic {
+  renderVals() { return { root: el => { this.el = el; } }; }
+  componentDidMount() {
+    const el = this.el && this.el.querySelector ? this.el : document.getElementById('live'); if (!el) return;
+    this.el = el; this.q = matchMedia('(prefers-reduced-motion: reduce)'); calm = this.q.matches;
+    this.onCalm = () => { calm = this.q.matches; this.wakeAll(); }; this.q.addEventListener('change', this.onCalm);
+    this.$ = s => el.querySelector(s); this.txt = {}; el.querySelectorAll('[data-t]').forEach(n => { this.txt[n.dataset.t] = n; });
+    this.vol = new Spring(64, 300, 21, .02); this.volGrab = new Spring(0); this.light = new Spring(72, 170, 15, .02); this.lightGrab = new Spring(0);
+    this.sec = 74; this.seekX = new Spring(74 / 215, 260, 21, .0005); this.seekGrab = new Spring(0); this.playing = !calm; this.beat = new Spring(this.playing ? 1 : 0, 90, 12); this.track = 0; this.swap = new Spring(1, 120, 12);
+    this.keys = [0, 1, 2].map(() => new Spring(1, 420, 17)); this.mode = {};
+    const on = { wifi: 1, bt: 1, awake: 1, rotate: 1, power: 1 };
+    MODE_IDS.forEach(k => { const b = this.$(`[data-mode="${k}"]`); this.mode[k] = { on: !!on[k], p: new Spring(on[k] ? 1 : 0, 170, 11), press: new Spring(1, 380, 13), icon: b.querySelector('.ic'), label: b.querySelector('[data-l]'), from: [0, 0] }; this.press(`[data-mode="${k}"]`, !!on[k]); });
+    this.loaded = false; this.slots = Array.from({ length: 16 }, () => new Spring(0, 260, 16)); this.cpu = Array.from({ length: 24 }, () => new Spring(.1, 120, 14)); this.ram = new Spring(45, 120, 13, .02); this.cpuAt = 0;
+    const now = new Date(); this.base = [now.getFullYear(), now.getMonth()]; this.days = Array.from({ length: 42 }, () => ({ h: new Spring(0, 320, 20), p: new Spring(1, 240, 15) })); this.setMonth(0);
+    this.space = 1; this.orb = [new Spring(900, 60, 11, .1), new Spring(520, 60, 11, .1)]; this.tint = new Spring(0, 60, 14); this.pill = [new Spring(112, 420, 30, .05), new Spring(226, 200, 20, .05)];
+    this.spaces = [...el.querySelectorAll('[data-space]')].map((b, i) => ({ b, wins: +b.dataset.wins, h: new Spring(i === 1 ? 40 + b.dataset.wins * 26 : 36, 240, 20, .05), k: new Spring(1, 300, 18) }));
+    this.items = [...el.querySelectorAll('[data-open]')].map(b => ({ b, id: b.dataset.open, y: parseFloat(b.style.top), h: parseFloat(b.style.height), k: new Spring(1, 300, 17), lit: new Spring(0, 160, 16), level: new Spring(0, 110, 11) }));
+    this.home = { b: this.$('[data-home]'), k: new Spring(1, 300, 12) }; this.barOn = new Spring(0, 220, 20); this.barY = new Spring(480, 320, 26, .05); this.tip = this.$('#tip'); this.tipOn = new Spring(0, 260, 20); this.bell = new Spring(0, 260, 7);
+    this.edgeOn = new Spring(0, 190, 17); this.str = {}; ['left', 'right', 'top', 'bottom'].forEach(k => { const n = k === 'left' || k === 'right' ? 49 : 73; this.str[k] = { u: new Float32Array(n), s: new Float32Array(n) }; });
+    this.mods = {}; this.z = 5;
+    for (const [id, [x, y, w, h, edge, open]] of Object.entries(MODS)) {
+      const node = this.$(`[data-m="${id}"]`), off = this.away(x, y, w, h, edge), m = { id, node, w, h, edge, open, home: [x, y], x: new Spring(calm ? x : off[0], 150, 17, .05), y: new Spring(calm ? y : off[1], 150, 17, .05), k: new Spring(calm ? 1 : .5, 190, 15), push: new Spring(0, 260, 22, .05), pane: new Pane(node, w, h), shown: open };
+      this.mods[id] = m; if (!open) { m.x.v = off[0]; m.y.v = off[1]; m.k.v = .5; m.x.t = off[0]; m.y.t = off[1]; m.k.t = .5; }
+    }
+    this.order = 0; Object.values(this.mods).filter(m => m.open).forEach((m, i) => { m.wait = calm ? 0 : .12 + i * .07; m.x.t = m.home[0]; m.y.t = m.home[1]; m.k.t = 1; });
+    this.fr = this.$('#frame'); this.fr.width = 2160; this.fr.height = 1440; this.fc = this.fr.getContext('2d');
+    this.bind(); this.clock(); this.timer = setInterval(() => this.clock(), 1000); this.marks();
+    this.tick = t => { this.raf = 0; const dt = Math.min(.034, (t - (this.last || t - 16)) / 1000); this.last = t; if (this.frame(dt, t / 1000)) this.wake(); else this.last = 0; };
+    this.wakeAll(); if (document.fonts) document.fonts.load('700 16px "JetBrains Mono"', 'aЖ/─●').then(() => this.wakeAll());
+  }
+  componentWillUnmount() { cancelAnimationFrame(this.raf); clearInterval(this.timer); this.off.forEach(f => f()); this.q.removeEventListener('change', this.onCalm); this.tick = null; }
+  componentDidUpdate() { if (this.mods) this.wakeAll(); }
+  wake() { if (!this.raf && this.tick) this.raf = requestAnimationFrame(this.tick); }
+  wakeAll() { Object.values(this.mods).forEach(m => { m.pane.live = true; }); this.frameLive = true; this.wake(); }
+  press(sel, on) { const n = this.$(sel); if (n) n.setAttribute('aria-pressed', String(on)); }
+  say(key, text) { if (this.txt[key] && this.txt[key].textContent !== text) this.txt[key].textContent = text; }
+  away(x, y, w, h, edge) { return edge === 'right' ? [1440, y] : edge === 'left' ? [64 - w, y] : edge === 'top' ? [x, -h] : [x, 960]; }
+  clock() {
+    const d = new Date(); this.now = d.getHours() + d.getMinutes() / 60; const t = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    if (t !== this.time) { this.time = t; this.say('hh', t.slice(0, 2)); this.say('mm', t.slice(3)); this.say('date', d.toLocaleDateString('ru', { weekday: 'long' }) + '\n' + d.toLocaleDateString('ru', { day: 'numeric', month: 'long' })); this.mods.clock.pane.live = true; this.wake(); }
+  }
+  setMonth(shift) {
+    this.shift = shift; const d = new Date(this.base[0], this.base[1] + shift, 1), now = new Date(); this.first = (d.getDay() + 6) % 7; this.count = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    this.today = shift === 0 ? now.getDate() : shift < 0 ? 99 : 0; this.say('month', d.toLocaleDateString('ru', { month: 'long' }) + ' ' + d.getFullYear());
+    this.days.forEach((s, i) => { if (!calm) { s.p.v = -i * .05; s.p.s = 0; } });
+  }
+  isOpen(id) { return (id === 'news' ? ['n1', 'n2'] : [id]).some(i => this.mods[i].open); }
+  marks() {
+    this.items.forEach(i => { const on = this.isOpen(i.id); i.lit.t = +on; i.b.setAttribute('aria-pressed', String(on)); });
+    this.spaces.forEach((w, i) => { const on = i === this.space; w.h.t = on ? 40 + w.wins * 26 : 36; w.b.setAttribute('aria-pressed', String(on)); w.b.style.color = on ? '#0b0f11' : w.wins ? '#e0e6ee' : '#5f6d79'; });
+    this.frameLive = true; this.wake();
+  }
+  level(id) {
+    if (id === 'sound') return this.vol.v / 100; if (id === 'light') return this.light.v / 100; if (id === 'player') return this.sec / TRACKS[this.track][2];
+    if (id === 'hw') return this.cpu[23].t; if (id === 'model') return this.slots.filter(s => s.v > .5).length / 16; return 0;
+  }
+  tipText(b) {
+    const id = b.dataset.open, n = b.dataset.tip; if (id === 'sound') return `${n} ${this.volValue ?? 64}%`; if (id === 'light') return `${n} ${Math.round(clamp(this.light.v, 0, 100))}%`; if (id === 'player') return TRACKS[this.track][0];
+    if (id === 'hw') return `Процессор ${Math.round(this.cpu[23].t * 100)}%`; if (id === 'model') return this.loaded ? 'qwen4 работает' : 'Модель выгружена'; if (id === 'news') return `Уведомлений: ${['n1', 'n2'].filter(i => !this.mods[i].gone).length}`; if (id === 'clock') return this.txt.date.textContent.replace('\n', ', ');
+    if (b.dataset.space) { const w = this.spaces[+b.dataset.space].wins; return `${n}, ${w ? 'окон: ' + w : 'пусто'}`; } return n;
+  }
+  hit(edge, at, power) { const s = this.str[edge], i = Math.round(at / 20); for (let k = -4; k <= 4; k++) if (s.s[i + k] !== undefined) s.s[i + k] += power * Math.exp(-k * k / 6); this.frameLive = true; this.wake(); }
+  show(id, on, home = true) {
+    const m = this.mods[id]; if (home) m.home = MODS[id].slice(0, 2); const at = m.edge === 'left' || m.edge === 'right' ? m.home[1] + m.h / 2 : m.home[0] + m.w / 2;
+    m.open = on; m.node.style.zIndex = ++this.z;
+    if (on) { const a = this.away(...m.home, m.w, m.h, m.edge); if (!m.shown) { m.x.v = a[0]; m.y.v = a[1]; m.k.v = .5; } m.x.t = m.home[0]; m.y.t = m.home[1]; m.k.t = 1; m.pane.wave(m.w / 2, m.h / 2, .9); }
+    else { const a = this.away(m.x.t, m.y.t, m.w, m.h, m.edge); m.x.t = a[0]; m.y.t = a[1]; m.k.t = .5; }
+    m.shown = true; m.pane.live = true; this.hit(m.edge, at, on ? 900 : -700); this.marks();
+  }
+  volume(v, from) { v = clamp(Math.round(v), 0, 100); const old = Math.round(this.volValue ?? 64); if (Math.floor(v / 10) !== Math.floor(old / 10)) { const p = this.mods.sound.pane; p.wave(20 + v * 3.6, 120, .55); } this.volValue = v; if (from !== 'input') this.$('#vol').value = v; }
+  bind() {
+    const el = this.el, offs = this.off = []; const listen = (n, t, f, o) => { n.addEventListener(t, f, o); offs.push(() => n.removeEventListener(t, f, o)); };
+    const spot = e => { const r = el.getBoundingClientRect(), k = 1440 / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k]; };
+    const inside = (m, p) => [p[0] - m.x.v - m.push.v, p[1] - m.y.v];
+    const slide = (id, lx) => {
+      if (id === 'vol') { const raw = (lx - 20) / 3.6; this.volume(raw); this.vol.t = raw < 0 ? -6 * (1 - Math.exp(raw / 18)) : raw > 100 ? 100 + 6 * (1 - Math.exp((100 - raw) / 18)) : raw; this.mods.sound.pane.live = this.frameLive = true; }
+      if (id === 'sun') { const raw = clamp((lx - 20) / 3.6, 0, 100); this.light.t = raw; this.$('#sun').value = Math.round(raw); this.mods.light.pane.live = this.frameLive = true; }
+      if (id === 'seek') { const k = clamp((lx - 22) / 380, 0, 1); this.sec = k * TRACKS[this.track][2]; this.seekX.t = k; this.$('#seek').value = Math.round(k * 100); this.mods.player.pane.live = true; }
+      this.wake();
+    };
+    const grabOf = id => ({ vol: this.volGrab, sun: this.lightGrab, seek: this.seekGrab })[id];
+    listen(el, 'pointerdown', e => {
+      const p = spot(e), sec = e.target.closest('section'), btn = e.target.closest('button'), inp = e.target.closest('input');
+      if (e.target.id === 'edge') { this.act = { edge: true }; this.edgeDrag(p[1]); e.preventDefault(); return; }
+      const nb = e.target.closest('nav button'); if (nb) { const o = nb.dataset.open ? this.items.find(i => i.b === nb) : nb.dataset.space ? this.spaces[+nb.dataset.space] : this.home; o.k.v = .8; this.frameLive = true; this.wake(); }
+      if (!sec) return;
+      const m = this.mods[sec.dataset.m], l = inside(m, p); m.node.style.zIndex = ++this.z; m.pane.wave(l[0], l[1], 1);
+      if (inp) { this.act = { slide: inp.id, m }; grabOf(inp.id).t = 1; slide(inp.id, l[0]); e.preventDefault(); inp.focus({ focusVisible: false }); }
+      else if (btn) { const s = btn.dataset.mode ? this.mode[btn.dataset.mode].press : btn.dataset.key ? this.keys[btn.dataset.key] : null; if (s) { if (btn.dataset.mode) this.mode[btn.dataset.mode].from = [l[0], l[1]]; s.t = .82; this.act = { btn: s, m }; } }
+      else { this.act = { drag: m, dx: p[0] - m.x.t, dy: p[1] - m.y.t, p, v: [0, 0], time: performance.now() }; m.k.t = 1.04; m.node.style.cursor = 'grabbing'; e.preventDefault(); }
+      this.wake();
+    });
+    listen(window, 'pointermove', e => {
+      const p = spot(e), a = this.act, near = p[0] > 1400 && p[0] < 1441 && p[1] > 60 && p[1] < 900; this.edgeOn.t = near && !(a && a.drag) || a && a.edge ? 1 : 0; if (this.edgeOn.t !== this.edgeOn.v) this.frameLive = true;
+      const sec = e.target.closest && e.target.closest('section'), bb = e.target.closest && e.target.closest('nav button');
+      this.barOn.t = p[0] >= 0 && p[0] < 64 && !(a && a.drag) ? 1 : 0; if (this.barOn.t) { if (this.barOn.v < .05) this.barY.v = p[1]; this.barY.t = p[1]; } this.tipFor = this.barOn.t && bb ? bb : null; this.tipOn.t = this.tipFor ? 1 : 0; if (this.barOn.t || this.barOn.v > 0 || this.tipOn.v > 0) this.frameLive = true;
+      for (const m of Object.values(this.mods)) { const on = sec === m.node; if (on) { const l = inside(m, p); m.pane.px = l[0]; m.pane.py = l[1]; m.pane.live = true; } if (m.pane.hover.t !== +on) { m.pane.hover.t = +on; m.pane.live = true; } }
+      if (a && a.edge) this.edgeDrag(p[1]);
+      if (a && a.slide) slide(a.slide, inside(a.m, p)[0]);
+      if (a && a.drag) { const t = performance.now(), dt = Math.max(4, t - a.time) / 1000; a.v = [a.v[0] * .6 + (p[0] - a.p[0]) / dt * .4, a.v[1] * .6 + (p[1] - a.p[1]) / dt * .4]; a.p = p; a.time = t; a.drag.x.t = p[0] - a.dx; a.drag.y.t = p[1] - a.dy; a.drag.x.k = a.drag.y.k = 520; a.drag.x.d = a.drag.y.d = 34; a.drag.pane.live = true; }
+      this.wake();
+    });
+    const up = () => {
+      const a = this.act; this.act = null; if (!a) return;
+      if (a.slide) { grabOf(a.slide).t = 0; if (a.slide === 'vol') this.vol.t = this.volValue; a.m.pane.live = true; }
+      if (a.edge) this.vol.t = this.volValue;
+      if (a.btn) { a.btn.t = 1; a.m.pane.live = true; }
+      if (a.drag) {
+        const m = a.drag; m.node.style.cursor = ''; [m.x, m.y].forEach(s => { s.k = 150; s.d = 17; }); m.k.t = 1;
+        const cx = m.x.t + m.w / 2 + a.v[0] * .16, cy = m.y.t + m.h / 2 + a.v[1] * .16, edge = cx > 1428 ? 'right' : cx < 64 ? 'left' : cy < 12 ? 'top' : cy > 948 ? 'bottom' : null;
+        if (edge) { if (m.id[0] === 'n') { m.gone = true; this.bell.s = 14; } const was = m.edge; m.edge = edge; m.home = [m.x.t, m.y.t]; this.show(m.id, false, false); m.edge = was; m.node.dataset.edge = edge; }
+        else if (Math.hypot(m.x.t - m.home[0], m.y.t - m.home[1]) < 8) { m.x.t = m.home[0]; m.y.t = m.home[1]; }
+        else { m.x.t = clamp(Math.round(m.x.t / 20) * 20, 80, 1420 - m.w); m.y.t = clamp(Math.round(m.y.t / 20) * 20, 20, 940 - m.h); m.home = [m.x.t, m.y.t]; m.pane.wave(m.w / 2, m.h / 2, .6); }
+      }
+      this.wake();
+    };
+    listen(window, 'pointerup', up); listen(window, 'pointercancel', up);
+    listen(el, 'input', e => { if (this.act && this.act.slide) return; const v = +e.target.value; if (e.target.id === 'vol') { this.volume(v, 'input'); this.vol.t = v; this.mods.sound.pane.live = true; } if (e.target.id === 'sun') { this.light.t = v; this.mods.light.pane.live = true; } if (e.target.id === 'seek') { this.sec = v / 100 * TRACKS[this.track][2]; this.seekX.t = v / 100; this.mods.player.pane.live = true; } this.frameLive = true; this.wake(); });
+    listen(el, 'wheel', e => { const sec = e.target.closest('section'); const nb = e.target.closest('nav button'); if (nb && nb.dataset.open === 'light') { e.preventDefault(); this.light.t = clamp(this.light.t - Math.sign(e.deltaY) * 4, 0, 100); this.$('#sun').value = this.light.t; this.mods.light.pane.live = this.frameLive = true; this.wake(); return; } if (nb && nb.dataset.space) { e.preventDefault(); const t = performance.now(); if (t - (this.wheelAt || 0) > 160) { this.wheelAt = t; this.spaces[clamp(this.space + Math.sign(e.deltaY), 0, 4)].b.click(); } return; } if (nb && nb.dataset.open === 'sound' || e.target.id === 'edge' || sec && sec.dataset.m === 'sound') { e.preventDefault(); this.volume((this.volValue ?? 64) - Math.sign(e.deltaY) * 3); this.vol.t = this.volValue; this.mods.sound.pane.live = this.frameLive = true; this.wake(); } }, { passive: false });
+    listen(el, 'click', e => {
+      const b = e.target.closest('button'); if (!b) return; const d = b.dataset, sec = b.closest('section'), m = sec && this.mods[sec.dataset.m];
+      if (d.mode) { const s = this.mode[d.mode]; s.on = !s.on; s.p.t = +s.on; s.age = 0; b.setAttribute('aria-pressed', String(s.on)); if (s.on) m.pane.wave(parseFloat(b.style.left) + 45, parseFloat(b.style.top) + 32, 1.1); if (d.mode === 'night') { this.tint.t = +s.on; this.frameLive = true; } if (d.mode === 'power') b.firstElementChild.textContent = s.on ? 'Баланс' : 'Эконом'; }
+      if (d.go) { this.setMonth(this.shift + +d.go); m.pane.wave(d.go > 0 ? m.w : 0, 160, .8); }
+      if (d.key === '1') { this.playing = !this.playing; this.beat.t = +this.playing; }
+      if (d.key === '0' || d.key === '2') { this.track = (this.track + (d.key === '2' ? 1 : 2)) % 3; this.sec = 0; this.seekX.t = 0; this.swap.v = 0; this.swap.s = 0; this.say('track', TRACKS[this.track][0]); this.say('artist', TRACKS[this.track][1]); this.say('len', clockText(TRACKS[this.track][2])); m.pane.wave(d.key === '2' ? m.w : 0, 140, 1.2); }
+      if (d.model) { this.loaded = !this.loaded; this.slots.forEach((s, i) => { s.wait = (this.loaded ? i : 15 - i) * .05; s.next = this.loaded && i < 13 ? 1 : 0; }); b.setAttribute('aria-pressed', String(this.loaded)); this.say('mstate', this.loaded ? 'токенов в секунду' : 'выгружена'); m.pane.wave(200, 60, 1.2); this.mods.hw.pane.live = true; }
+      if (d.close) { this.mods[d.close].gone = true; this.bell.s = 14; this.show(d.close, false); }
+      if (d.open) { const ids = d.open === 'news' ? ['n1', 'n2'] : [d.open], on = !ids.some(i => this.mods[i].open); ids.forEach(i => { this.mods[i].gone = false; this.show(i, on); }); if (d.open === 'news') this.bell.s = 14; }
+      if (d.home) Object.keys(MODS).filter(i => this.mods[i].open).forEach(i => this.show(i, true));
+      if (d.space) { const n = +d.space, down = n > this.space; this.space = n; this.pill[0].k = down ? 200 : 420; this.pill[0].d = down ? 20 : 30; this.pill[1].k = down ? 420 : 200; this.pill[1].d = down ? 30 : 20; const o = [[500, 300], [900, 520], [1180, 300], [300, 600], [760, 160]][n]; this.orb[0].t = o[0]; this.orb[1].t = o[1]; this.hit('left', 92 + n * 40, 600); this.marks(); }
+      if (m) m.pane.live = true; this.wake();
+    });
+  }
+  edgeDrag(y) { const raw = (880 - y) / 8; this.volume(raw); this.vol.t = clamp(raw, -4, 104); this.edgeOn.t = 1; this.mods.sound.pane.live = this.frameLive = true; this.wake(); }
+  frame(dt, t) {
+    tune = this.props.spring ?? 1; const hex = this.props.accent ?? '#a9cae8'; C.pri = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+    let busy = false; const half = dt / 2;
+    const run = s => { s.step(half); const r = s.step(half); if (r) busy = true; return r; };
+    if (run(this.vol) | run(this.volGrab)) this.mods.sound.pane.live = this.frameLive = true;
+    if (run(this.light) | run(this.lightGrab)) this.mods.light.pane.live = this.frameLive = true;
+    for (const m of Object.values(this.mods)) {
+      if (m.wait > 0) { m.wait -= dt; busy = true; if (m.wait <= 0) { this.hit(m.edge, m.edge === 'right' || m.edge === 'left' ? m.home[1] + m.h / 2 : m.home[0] + m.w / 2, 900); m.pane.wave(m.w / 2, m.h / 2, .8); } }
+      else if (run(m.x) | run(m.y) | run(m.k)) m.moving = true; else if (!m.open) m.shown = false;
+      if (m.open) { const i = clamp(Math.round((m.y.v + m.h / 2) / 20), 0, 48); let bulge = 0; for (let k = -2; k <= 2; k++) bulge = Math.max(bulge, this.str.right.u[clamp(i + k, 0, 48)]); m.push.t = Math.min(0, 1428 - bulge - 14 - m.x.v - m.w); if (!(this.edgeOn.t)) m.push.t = 0; } else m.push.t = 0;
+      run(m.push);
+      const speed = clamp(m.x.s * .004, -7, 7), vis = clamp((m.k.v - .5) * 4, 0, 1), sx = m.k.v * (1 + Math.min(.06, Math.abs(m.x.s) * .00004)), sy = m.k.v * (1 + Math.min(.06, Math.abs(m.y.s) * .00004));
+      m.node.style.visibility = m.shown ? 'visible' : 'hidden'; m.node.style.opacity = vis; m.node.style.transform = `translate(${(m.x.v + m.push.v).toFixed(2)}px, ${m.y.v.toFixed(2)}px) rotate(${calm ? 0 : speed.toFixed(2)}deg) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+      if (m.shown && (m.pane.live || m.id === 'player' && (this.beat.v > .01 || this.playing) || m.id === 'hw')) { m.pane.live = m.pane.begin(dt); if (this['draw_' + m.id] ? this['draw_' + m.id](m.pane, dt, t) : this.toast(m.pane, m.id)) m.pane.live = true; if (m.pane.live) busy = true; }
+    }
+    if (this.playing && t - (this.barAt || 0) > 1 || this.slots.some(s => s.s)) { this.barAt = t; this.frameLive = true; }
+    if (this.frameLive) { this.frameLive = this.drawFrame(dt); if (this.frameLive) busy = true; }
+    return busy;
+  }
+  drawFrame(dt) {
+    let live = false; const one = s => { s.step(dt / 2); if (s.step(dt / 2)) live = true; }; [...this.orb, this.tint, ...this.pill, this.edgeOn].forEach(one); if (this.vol.s) live = true;
+    const y0 = 880 - this.vol.v * 8, H = Math.max(0, this.edgeOn.v);
+    for (const [k, s] of Object.entries(this.str)) { const n = s.u.length; for (let r = 0; r < 3; r++) for (let i = 2; i < n - 2; i++) { const goal = k === 'right' ? 186 * H * Math.exp(-(((i * 20 - y0) / 92) ** 2)) : k === 'left' ? 30 * this.barOn.v * Math.exp(-(((i * 20 - this.barY.v) / 70) ** 2)) : 0; s.s[i] += ((goal - s.u[i]) * 190 + (s.u[i - 1] + s.u[i + 1] - 2 * s.u[i]) * 900 - s.s[i] * 13) * dt / 3; s.u[i] += s.s[i] * dt / 3; if (calm) { s.u[i] = goal; s.s[i] = 0; } if (Math.abs(s.s[i]) > .5) live = true; } }
+    const c = this.fc, S = this.str; c.setTransform(1.5, 0, 0, 1.5, 0, 0); c.clearRect(0, 0, 1440, 960);
+    const pts = []; const L = 64, R = 1428, T = 12, B = 948;
+    for (let x = L + 36; x <= R - 36; x += 20) pts.push([x, T + S.top.u[Math.round(x / 20)] * Math.min(1, (x - L - 30) / 60, (R - 30 - x) / 60)]);
+    const nT = pts.length; for (let y = T + 36; y <= B - 36; y += 20) pts.push([R - S.right.u[Math.round(y / 20)], y]);
+    const nR = pts.length; for (let x = R - 36; x >= L + 36; x -= 20) pts.push([x, B - S.bottom.u[Math.round(x / 20)] * Math.min(1, (x - L - 30) / 60, (R - 30 - x) / 60)]);
+    const nB = pts.length; for (let y = B - 36; y >= T + 36; y -= 20) pts.push([L + S.left.u[Math.round(y / 20)], y]);
+    const corner = { [nT]: [R, T], [nR]: [R, B], [nB]: [L, B] };
+    c.beginPath(); c.rect(0, 0, 1440, 960); c.moveTo(...pts[0]);
+    for (let i = 1; i < pts.length; i++) { if (corner[i]) { c.lineTo(...pts[i - 1]); const q = corner[i], a = pts[i - 1], b = pts[i]; c.bezierCurveTo(a[0] + (q[0] - a[0]) * .7, a[1] + (q[1] - a[1]) * .7, b[0] + (q[0] - b[0]) * .7, b[1] + (q[1] - b[1]) * .7, ...b); } else { const a = pts[i - 1], b = pts[i]; c.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); } }
+    const z = pts[pts.length - 1]; c.lineTo(...z); c.bezierCurveTo(L, T + 11, L + 11, T, ...pts[0]); c.closePath(); c.fillStyle = '#0b0f11'; c.fill('evenodd');
+    if (this.drawBar(c, dt)) live = true;
+    if (H > .02) {
+      c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '700 16px "JetBrains Mono", monospace';
+      for (let i = 0; i <= 50; i++) { const y = 880 - i * 16, g = Math.exp(-(((y - y0) / 62) ** 2)), len = (6 + 46 * g) * Math.min(1, H), lit = y >= y0 - 2; c.globalAlpha = Math.min(1, H); if (lit) { c.fillStyle = mix(C.pri, C.ink, g); c.beginPath(); c.roundRect(1440 - len, y - 6, len + 6, 12, 5); c.fill(); } else { c.fillStyle = mix(C.dim, C.note, g); for (let x = 5; x < len; x += 10) c.fillText('/', 1440 - x, y); } }
+      c.fillStyle = mix(C.hot, C.hot, 0); c.beginPath(); c.roundRect(1440 - 58 * H, y0 - 5, 70, 10, 5); c.fill();
+      c.font = '700 34px "JetBrains Mono", monospace'; c.fillStyle = mix(C.ink, C.ink, 0); c.globalAlpha = clamp(H * 1.6 - .6, 0, 1); c.fillText(String(clamp(Math.round(this.vol.v), 0, 100)), 1440 - 62 * H - 30, y0 + 2); c.globalAlpha = 1;
+    }
+    this.$('#orb').setAttribute('transform', `translate(${this.orb[0].v.toFixed(1)} ${this.orb[1].v.toFixed(1)})`); const px = (900 - this.orb[0].v) * .1; this.$('#hill2').setAttribute('transform', `translate(${(px * .7).toFixed(1)} 0)`); this.$('#hill1').setAttribute('transform', `translate(${(px * 1.8).toFixed(1)} 0)`);
+    this.$('#shade').setAttribute('opacity', clamp(((100 - this.light.v) / 100) ** 1.5 * .68, 0, .7).toFixed(3)); this.$('#warm').setAttribute('opacity', clamp(this.tint.v * .3, 0, .4).toFixed(3));
+    return live || this.edgeOn.t !== this.edgeOn.v;
+  }
+  drawBar(c, dt) {
+    let live = false; const go = s => { s.step(dt / 2); if (s.step(dt / 2)) live = true; return s.v; }, near = y => this.barOn.v * Math.exp(-(((y - this.barY.v) / 46) ** 2)), bar = this.barOn; [bar, this.barY, this.tipOn, this.bell].forEach(go);
+    const css = k => mix(k, k, 0); c.globalAlpha = 1; let y = 72, goal = 72;
+    this.spaces.forEach((w, i) => {
+      const h = go(w.h), n = near(y + h / 2); w.k.t = 1 + n * .1; const k = go(w.k), x = 10 + n * 7, on = i === this.space; if (on) { this.pill[0].t = goal; this.pill[1].t = goal + w.h.t; }
+      if (w.wins && !on) { c.fillStyle = css(C.box); c.beginPath(); c.roundRect(x + 22 - 22 * k, y + h / 2 - h / 2 * k, 44 * k, h * k, 14); c.fill(); }
+      w.b.style.top = y.toFixed(2) + 'px'; w.b.style.height = h.toFixed(2) + 'px'; w.b.style.transform = `translateX(${(n * 7).toFixed(2)}px) scale(${k.toFixed(3)})`; y += h + 6; goal += w.h.t + 6;
+    });
+    const a = this.pill[0].v, b = this.pill[1].v, act = this.spaces[this.space], pn = near((a + b) / 2), w = 44 - Math.min(14, Math.abs(this.pill[0].s) * .012); c.fillStyle = css(C.pri); c.beginPath(); c.roundRect(32 - w / 2 * act.k.v + pn * 7, a, w * act.k.v, Math.max(18, b - a), 16); c.fill();
+    const now = performance.now() / 1000;
+    this.items.forEach(i => {
+      const cy = i.y + i.h / 2, n = near(cy); i.k.t = 1 + n * .2; const k = go(i.k), lit = clamp(go(i.lit), 0, 1), x = 32 + n * 9, hw = 22 * k, hh = i.h / 2 * k; i.level.t = this.level(i.id); const lv = clamp(go(i.level), 0, 1);
+      c.save(); c.beginPath(); c.roundRect(x - hw, cy - hh, hw * 2, hh * 2, 22 - 8 * lit); c.fillStyle = mix(C.box, C.pri, lit * .16); c.fill(); c.clip();
+      if (lv > .005) { const top = cy + hh - hh * 2 * lv, amp = Math.min(5, Math.abs(i.level.s) * 5 + n * 1.6); c.fillStyle = mix(C.box, i.id === 'light' ? C.sun : i.id === 'hw' && lv > .75 ? C.hot : C.pri, .42); c.beginPath(); c.moveTo(x - hw, cy + hh); for (let q = 0; q <= 8; q++) c.lineTo(x - hw + hw * q / 4, top + Math.sin(q * .9 + now * 7) * amp); c.lineTo(x + hw, cy + hh); c.fill(); if (n > .05 && !calm) live = true; }
+      c.restore();
+      if (lit > .02) { c.fillStyle = css(C.pri); c.beginPath(); c.roundRect(0, cy - 10 * lit, 4 * lit, 20 * lit, 2); c.fill(); }
+      const swing = i.id === 'news' ? this.bell.v * 22 : 0; i.b.style.transform = `translateX(${(n * 9).toFixed(2)}px) rotate(${swing.toFixed(2)}deg) scale(${k.toFixed(3)})`; i.b.style.color = mix(C.ink, C.pri, i.id === 'clock' ? 0 : lit);
+      if (i.id === 'news') { const num = ['n1', 'n2'].filter(q => !this.mods[q].gone).length; if (num) { c.fillStyle = css(C.hot); c.beginPath(); c.arc(x + hw - 5, cy - hh + 5, 6 * k, 0, 7); c.fill(); } }
+    });
+    this.home.k.t = 1 + near(36) * .2; const hk = go(this.home.k); this.home.b.style.transform = `translateX(${(near(36) * 7).toFixed(2)}px) rotate(${(this.home.k.s * 5).toFixed(2)}deg) scale(${hk.toFixed(3)})`;
+    if (this.tipFor) { const t = this.tipText(this.tipFor); if (this.tip.textContent !== t) this.tip.textContent = t; }
+    const tv = this.tipOn.v; this.tip.style.opacity = clamp(tv * 1.4 - .2, 0, 1); this.tip.style.transform = `translate(${(40 + 66 * tv).toFixed(2)}px, ${(this.barY.v - 20).toFixed(2)}px) scale(${(.6 + .4 * tv).toFixed(3)})`;
+    return live;
+  }
+  draw_clock(p, dt) {
+    const live = p.digits('t', this.time, 22, 24, 13, C.ink, dt, true), n = 40, at = this.now / 24 * n;
+    for (let i = 0; i < n; i++) {
+      const h = i / n * 24, sun = h > 5 && h < 21 ? Math.sin((h - 5) / 16 * Math.PI) : 0, top = 10 + 78 * sun, x = 25 + i * 10, past = i < at, col = h > 8 && h < 17 ? C.sun : C.pri;
+      if (past) p.rect(x - 4, 212 - top, 8, top, 4, col, .95); else for (let y = 0; y < top; y += 15) p.glyph('/', x, 205 - y, C.dim);
+    }
+    const mx = 20 + at * 10; p.rect(mx - 2.5, 112, 5, 104, 3, C.hot);
+    [0, 6, 12, 18, 24].forEach(h => p.text(String(h), clamp(20 + h / 24 * 400 - (h > 9 ? 9 : 4), 18, 402), 230, C.note, 14));
+    return live;
+  }
+  draw_hw(p, dt, t) {
+    if (t - this.cpuAt > .45) { this.cpuAt = t; for (let i = 0; i < 23; i++) this.cpu[i].t = this.cpu[i + 1].t; this.cpu[23].t = calm ? .3 : (this.loaded ? .35 : .04) + Math.random() * (this.loaded ? .5 : .12); this.say('cpu', Math.round(this.cpu[23].t * 100) + '%'); this.ram.t = this.loaded ? 58 : 45; }
+    this.cpu.forEach((s, i) => { s.step(dt); const h = 5 + 34 * Math.max(0, s.v); p.rect(21 + i * 10.2, 82 - h, 8, h, 3, C.pri); });
+    this.ram.step(dt); this.say('ram', Math.round(this.ram.v) + '%');
+    [[this.ram.v, 136, C.pri], [81, 212, C.sun]].forEach(([v, y, col]) => { for (let i = 0; i < 24; i++) { const f = clamp(v / 100 * 24 - i, 0, 1); if (f < 1) p.glyph('/', 25 + i * 10.2, y, C.dim, 1, 1 - f); if (f > 0) p.rect(21 + i * 10.2, y - 10 * f, 8, 20 * f, 3, col); } });
+    return !calm;
+  }
+  draw_cal(p, dt) {
+    let live = false; ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].forEach((d, i) => p.text(d, 29 + i * 37, 70, C.note, 14));
+    this.days.forEach((s, i) => {
+      const n = i - this.first + 1; if (n < 1 || n > this.count) return; const x = 38 + i % 7 * 37, y = 102 + Math.floor(i / 7) * 36, over = p.hover.t && Math.abs(p.px - x) < 18 && Math.abs(p.py - y) < 18;
+      s.h.t = over ? 1 : 0; if (s.h.step(dt) | s.p.step(dt)) live = true; const k = clamp(s.p.v, 0, 1.3), past = n < this.today, now = n === this.today, h = clamp(s.h.v, 0, 1.2), late = i % 7 > 4;
+      if (now) p.rect(x - 17 * k, y - 16 * k, 34 * k, 32 * k, 12, C.hot); else if (h > .02) p.rect(x - 17 * h, y - 16 * h, 34 * h, 32 * h, 12, C.box, 1, false);
+      if (past) { p.glyph('/', x - 4, y, late ? C.dim : C.pri, k * (1 - h)); p.glyph('/', x + 4, y, late ? C.dim : C.pri, k * (1 - h)); if (h > .05) p.text(String(n), x - String(n).length * 4.8, y + 1, C.ink); }
+      else { const str = String(n); [...str].forEach((ch, j) => p.glyph(ch, x + (j - (str.length - 1) / 2) * 9.6, y + 1, now ? C.dark : late ? C.note : C.ink, k * (1 + h * .2))); }
+    });
+    return live;
+  }
+  draw_player(p, dt, t) {
+    const len = TRACKS[this.track][2], drag = this.act && this.act.slide === 'seek'; if (this.playing && !drag) { this.sec += dt; if (this.sec >= len) this.sec = 0; this.seekX.t = this.sec / len; }
+    let live = this.playing; [this.beat, this.seekX, this.seekGrab, this.swap, ...this.keys].forEach(s => { s.step(dt / 2); if (s.step(dt / 2)) live = true; });
+    this.say('pos', clockText(this.sec)); const X = 22 + this.seekX.v * 380, g = this.seekGrab.v;
+    for (let i = 0; i < 38; i++) {
+      const x = 27 + i * 10, amp = .2 + .8 * Math.abs(Math.sin(i * .45 + this.track) * Math.cos(i * .9 + 1 + this.track * 2)), bounce = 1 - .4 * this.beat.v + .4 * this.beat.v * Math.sin(t * 7 + i * 1.3) * Math.sin(t * 3.1 + i * .4), lens = Math.exp(-(((x - X) / 30) ** 2)), h = clamp((12 + 62 * amp * bounce + 26 * lens * g) * clamp(this.swap.v * 1.5 - i * .013, 0, 1.2), 6, 104);
+      if (x <= X) p.rect(x - 4, 140 - h / 2, 8, h, 4, lens > .5 ? C.ink : C.pri); else { const n = Math.max(1, Math.round(h / 15)); for (let r = 0; r < n; r++) p.glyph('/', x, 140 + (r - (n - 1) / 2) * 15, C.dim); }
+    }
+    p.rect(X - 3, 88 - g * 4, 6, 104 + g * 8, 3, C.hot);
+    const b = clamp(this.beat.v, 0, 1); [[120, 76], [212, 88], [304, 76]].forEach(([x, w], i) => { const s = this.keys[i].v; p.rect(x - w / 2 * s, 262 - 26 * s, w * s, 52 * s, i === 1 ? 26 - 12 * b : 18, i === 1 ? C.pri : C.box); });
+    p.text('<<', 110, 262, C.ink, 17); p.text('>>', 294, 262, C.ink, 17); p.glyph('|', 207, 262, C.dark, this.keys[1].v, 1, 22); p.glyph('|', 217, 262, C.dark, this.keys[1].v * b, b, 22); p.glyph('>', 217, 262, C.dark, this.keys[1].v * (1 - b), 1 - b, 22);
+    return live;
+  }
+  draw_model(p, dt) {
+    let live = false, full = 0; this.slots.forEach((s, i) => { if (s.wait > 0) { s.wait -= dt; live = true; if (s.wait <= 0) { s.t = s.next; p.wave(226 + i * 24, 46, .4); } } if (s.step(dt)) live = true; const v = Math.max(0, s.v); full += clamp(v, 0, 1); for (let r = 0; r < 3; r++) if (v < .95) { p.glyph('/', 222 + i * 24, 31 + r * 15, C.dim, 1 - v); p.glyph('/', 231 + i * 24, 31 + r * 15, C.dim, 1 - v); } p.rect(226 + i * 24 - 10 * v, 46 - 24 * v, 20 * v, 48 * v, 6, C.pri); });
+    p.text(`${Math.round(full)} из 16 ГБ`, 216, 92, C.note, 15); if (p.digits('s', this.loaded ? '44' : ' 0', 636, 24, 11, this.loaded ? C.hot : C.dim, dt)) live = true;
+    return live;
+  }
+  draw_sound(p, dt) {
+    const X = 20 + this.vol.v * 3.6, g = this.volGrab.v, fast = Math.min(8, Math.abs(this.vol.s) * .03); const live = p.digits('v', String(clamp(Math.round(this.vol.v), 0, 100)).padStart(3), 324, 16, 5, C.ink, dt);
+    for (let i = 0; i < 36; i++) { const x = 25 + i * 10, lens = Math.exp(-(((x - X) / (36 + g * 10)) ** 2)), h = 10 + (46 + 26 * g) * lens; if (x <= X) p.rect(x - 4, 144 - h, 8, h, 4, lens > .4 ? C.ink : C.pri); else for (let y = 0; y < h; y += 15) p.glyph('/', x, 137 - y, C.dim, 1, clamp((h - y) / 10, 0, 1)); }
+    p.rect(X - 3 - fast / 2, 144 - 64 - 26 * g, 6 + fast, 64 + 26 * g, 4, C.hot); return live;
+  }
+  draw_light(p, dt, t) {
+    const L = clamp(this.light.v, -4, 108), R = 52 + L * .92 + this.lightGrab.v * 6, live = p.digits('l', String(clamp(Math.round(L), 0, 100)).padStart(3), 324, 16, 5, C.ink, dt), c = p.ctx;
+    for (let y = 0; y < 10; y++) for (let x = 0; x < 36; x++) { const X = 25 + x * 10, Y = 199 - y * 14.500, d = Math.hypot(X - 200, 206 - Y); if (d < 48 || d > 152) continue; const k = (d - 48) / (R - 48 || 1); if (d < R + 8) p.glyph('#*+:'[clamp(Math.floor(k * 4), 0, 3)], X, Y, C.sun, 1.05 - k * .3, clamp((R + 8 - d) / 16, 0, 1)); else if (d > 143) p.glyph('.', X, Y, C.dim); }
+    c.setTransform(2, 0, 0, 2, 0, 0); c.globalAlpha = 1; c.fillStyle = mix(C.sun, [255, 255, 255], this.lightGrab.v * .35); c.beginPath(); c.arc(200, 208, 44 + this.lightGrab.v * 3, Math.PI, 0); c.fill();
+    for (let i = 0; i < 36; i++) p.glyph('=', 25 + i * 10, 214, i * 10 < L * 3.6 ? C.sun : C.dim); return live;
+  }
+  draw_modes(p, dt, t) {
+    p.soft = .25; const hov = p.hover.v; let live = p.digits('n', String(MODE_IDS.filter(k => this.mode[k].on).length).padStart(2), 344, 16, 5, C.ink, dt);
+    MODE_IDS.forEach((id, i) => {
+      const m = this.mode[id], cx = 65 + i % 4 * 90, cy = 76 + Math.floor(i / 4) * 86, tone = id === 'rec' ? C.hot : id === 'night' ? C.sun : C.pri; for (const s of [m.press, m.p]) { s.step(dt / 2); if (s.step(dt / 2)) live = true; }
+      const v = Math.max(0, m.p.v), away = Math.hypot(p.px - cx, p.py - cy), near = clamp(1 - (away - 24) / 50, 0, 1) * hov, beat = calm ? 0 : id === 'rec' && m.on ? Math.sin(t * 5) * 4 : Math.sin(t * 2.600 + cx * .05 + cy * .03) * 2 * hov * Math.min(1, v), R = 20 + v * 24 * m.press.v + near * 7 + beat;
+      for (let r = -2; r <= 2; r++) for (let q = -4; q <= 4; q++) {
+        const x = cx + q * 10, y = cy + r * 12.500, d = Math.hypot(q * 10, r * 18.125), k = (d - 20) / Math.max(6, R - 18); if (d < 21) continue;
+        if (k < 1.1) p.glyph('#*+:'[clamp(Math.floor(k * 4), 0, 3)], x, y, tone, 1.05 - k * .25, clamp((1.1 - k) * 3, 0, 1) * clamp(v * 1.3 + near * .5, 0, 1), 15); else if (d > 34 && d < 46) p.glyph('.', x, y - 3, C.dim, 1, 1, 15);
+      }
+      const size = 42 * m.press.v * (1 + Math.min(.16, Math.abs(m.p.s) * .02)), on = clamp(v, 0, 1), [bx, by] = p.bend(cx, cy), lean = away < 46 ? hov : 0, pop = m.press.v * (1 + Math.min(.3, Math.abs(m.p.s) * .04));
+      p.rect(cx - size / 2, cy - size / 2, size, size, size / 2, [0, 1, 2].map(j => C.box[j] + (tone[j] - C.box[j]) * on));
+      m.icon.style.transform = `translate(${(bx - cx + (p.px - cx) * .08 * lean).toFixed(2)}px, ${(by - cy + (p.py - cy) * .1 * lean).toFixed(2)}px) rotate(${(clamp(m.p.s * 2.400, -26, 26) + (id === 'rotate' ? m.p.v * 90 - 90 : 0)).toFixed(1)}deg) scale(${pop.toFixed(3)})`;
+      m.icon.style.color = mix(C.ink, C.dark, on > .45 ? 1 : 0); m.label.style.color = mix(C.note, C.ink, on);
+    });
+    return live || !calm && (hov > .02 || this.mode.rec.on);
+  }
+  toast(p, id) { p.rect(14, 13, 38, 40, 14, id === 'n1' ? C.hot : C.box); return false; }
+}
+
+
+const X=new Component();window.X=X;X.renderVals();X.componentDidMount();
+</script>

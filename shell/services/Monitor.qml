@@ -10,6 +10,8 @@ Singleton {
     readonly property int historyLength: 40
 
     property int watchers: 0
+    // Somebody sees just a small part of it, so it does not have to be exact.
+    property bool glance: false
     property var stats: null
     readonly property var cpu: stats?.cpu ?? null
     readonly property var gpu: stats?.gpu ?? null
@@ -36,14 +38,14 @@ Singleton {
     }
 
     onWatchersChanged: {
-        if (watchers === 0)
+        if (watchers === 0 && !glance)
             fresh = false;
     }
 
     Timer {
-        interval: root.fresh ? 1000 : 250
+        interval: !root.fresh ? 250 : root.watchers > 0 ? 1000 : 3000
         repeat: true
-        running: root.watchers > 0
+        running: root.watchers > 0 || root.glance
         triggeredOnStart: true
         onTriggered: Daemon.send({
             cmd: "stats"
@@ -56,9 +58,9 @@ Singleton {
         function onStatsReceived(stats: var): void {
             if (root.stats === null || root.fresh)
                 root.stats = stats;
-            if (root.fresh)
+            if (root.fresh && root.watchers > 0)
                 root.traffic = [...root.traffic.slice(1 - root.historyLength), stats.network.received + stats.network.sent];
-            root.fresh = root.watchers > 0;
+            root.fresh = root.watchers > 0 || root.glance;
         }
     }
 }

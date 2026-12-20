@@ -4,9 +4,10 @@ import Quickshell
 import Quickshell.Services.SystemTray
 import Quickshell.Widgets
 import qs.components
+import qs.effects
 import qs.services
 
-// The menu of a tray icon. It comes from behind the bar while the pointer is on the icon.
+// The menu of a tray icon. It jumps out of the bar while the pointer is on the icon.
 Item {
     id: root
 
@@ -21,7 +22,7 @@ Item {
     property real center: 0
     readonly property real room: lower - upper - 2 * Daemon.frameRounding
     readonly property bool ready: shown && (pages.currentItem?.filled ?? false)
-    property real progress: ready ? 1 : 0
+    readonly property real progress: out.value
 
     function show(next: SystemTrayItem, at: real): void {
         if (!next.hasMenu) {
@@ -33,28 +34,44 @@ Item {
         shown = true;
     }
 
-    x: edge - width * (1 - progress)
+    x: edge + 10 - 60 * (1 - progress)
     y: Math.max(upper + Daemon.frameRounding, Math.min(lower - Daemon.frameRounding - height, center - height / 2))
     width: pages.implicitWidth + 16
     height: pages.implicitHeight + 16
-    visible: progress > 0
+    scale: 0.5 + 0.5 * progress
+    transformOrigin: Item.Left
+    opacity: Math.max(0, Math.min(1, progress * 2))
+    visible: progress > 0.01
 
     onItemChanged: {
         if (item === null)
             shown = false;
     }
 
-    Behavior on progress {
-        Motion {
-            duration: root.ready ? Theme.durationLong : Theme.durationShort
-        }
+    onYChanged: {
+        if (progress < 0.2)
+            place.jump(y);
     }
-    Behavior on y {
-        enabled: root.progress === 1
 
-        Motion {
-            duration: Theme.durationShort
-        }
+    Spring {
+        id: out
+
+        target: root.ready ? 1 : 0
+        stiffness: root.ready ? 190 : 260
+        damping: root.ready ? 16 : 28
+    }
+
+    Spring {
+        id: place
+
+        target: root.y
+        stiffness: 260
+        damping: 22
+        precision: 0.05
+    }
+
+    transform: Translate {
+        y: place.value - root.y
     }
 
     Timer {
@@ -67,21 +84,8 @@ Item {
         id: hover
     }
 
-    Rectangle {
+    Surface {
         anchors.fill: parent
-        topRightRadius: 24
-        bottomRightRadius: 24
-        color: Theme.surface
-
-        Fillet {
-            y: -height
-            rotation: 90
-        }
-
-        Fillet {
-            y: parent.height
-            rotation: 180
-        }
     }
 
     StackView {
@@ -217,7 +221,7 @@ Item {
         signal clicked
 
         height: 38
-        radius: 16
+        radius: 18
         color: area.containsMouse ? Theme.surfaceContainerHigh : "transparent"
         opacity: enabled ? 1 : 0.45
 

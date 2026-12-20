@@ -1,35 +1,39 @@
 import QtQuick
-import QtQuick.Layouts
 import Quickshell.Services.SystemTray
 import Quickshell.Widgets
 
-IconImage {
+BarItem {
     id: root
 
     required property SystemTrayItem modelData
     required property TrayMenu menu
 
-    Layout.alignment: Qt.AlignHCenter
-    implicitSize: 20
-    source: modelData.icon
-
     function openMenu(): void {
-        menu.show(modelData, mapToItem(null, 0, height / 2).y);
+        menu.show(modelData, middle);
     }
 
-    MouseArea {
-        anchors.fill: parent
-        anchors.margins: -6
-        hoverEnabled: true
-        onEntered: root.openMenu()
-        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-        onClicked: event => {
-            if (event.button === Qt.MiddleButton)
-                root.modelData.secondaryActivate();
-            else if (root.modelData.hasMenu && (event.button === Qt.RightButton || root.modelData.onlyMenu))
+    tip: modelData.hasMenu ? "" : modelData.tooltipTitle || modelData.title
+    onClicked: button => {
+        if (button === Qt.MiddleButton)
+            modelData.secondaryActivate();
+        else if (modelData.hasMenu && (button === Qt.RightButton || modelData.onlyMenu))
+            openMenu();
+        else
+            modelData.activate();
+    }
+
+    HoverHandler {
+        onHoveredChanged: {
+            if (hovered)
                 root.openMenu();
-            else
-                root.modelData.activate();
         }
+    }
+
+    IconImage {
+        anchors.centerIn: parent
+        anchors.horizontalCenterOffset: root.near * 7
+        implicitSize: 20
+        source: root.modelData.icon
+        scale: root.grown
     }
 }

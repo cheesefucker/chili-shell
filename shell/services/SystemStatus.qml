@@ -35,6 +35,13 @@ Singleton {
         return network.signalStrength > 0.33 ? "wifi_2_bar" : "wifi_1_bar";
     }
 
+    readonly property string networkName: {
+        const online = Networking.devices.values.filter(device => device.connected);
+        if (online.some(device => device.type === DeviceType.Wired))
+            return Tr.t("Wired");
+        return online.find(device => device.type === DeviceType.Wifi)?.networks.values.find(network => network.connected)?.name ?? "";
+    }
+
     readonly property bool hasBluetooth: Bluetooth.defaultAdapter !== null
     readonly property string bluetoothIcon: {
         if (!Bluetooth.defaultAdapter?.enabled)
@@ -44,6 +51,8 @@ Singleton {
 
     readonly property PwNode sink: Pipewire.defaultAudioSink
     readonly property PwNode source: Pipewire.defaultAudioSource
+    readonly property real volume: sink?.audio?.volume ?? 0
+    readonly property bool muted: sink?.audio?.muted ?? false
     readonly property string volumeIcon: {
         const audio = sink?.audio;
         if (!audio || audio.muted)
@@ -51,6 +60,18 @@ Singleton {
         if (audio.volume < 0.01)
             return "volume_mute";
         return audio.volume < 0.5 ? "volume_down" : "volume_up";
+    }
+
+    function setVolume(next: real): void {
+        if (!sink?.audio)
+            return;
+        sink.audio.muted = false;
+        sink.audio.volume = Math.max(0, Math.min(1, next));
+    }
+
+    function mute(): void {
+        if (sink?.audio)
+            sink.audio.muted = !sink.audio.muted;
     }
 
     PwObjectTracker {
