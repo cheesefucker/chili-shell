@@ -4,7 +4,7 @@ import qs.components
 import qs.effects
 import qs.services
 
-// One popup, as a node. It moves together with the pointer when it is dragged, stays where it is dropped and closes when it is thrown over an edge.
+// One popup, as a node. A block of the dashboard moves together with the pointer when it is dragged, and stays where it is dropped.
 Item {
     id: root
 
@@ -16,6 +16,8 @@ Item {
     required property rect bounds
     required property size area
     required property bool open
+    // Only the blocks of the dashboard go with the hand.
+    property bool movable: false
     property int delay: 0
     // Pulled by a finger, or -1.
     property real pulled: -1
@@ -32,7 +34,7 @@ Item {
     property bool pushing: false
     readonly property bool sliding: aside !== 0 || pushing || side.running
 
-    readonly property point base: Panels.places[name] ?? home
+    readonly property point base: home
     property point last: home
     property point held
     onCarriedChanged: pushed = false
@@ -42,13 +44,12 @@ Item {
     property bool started: false
     property bool pushed: false
     readonly property alias dragging: drag.active
-    // It was taken out of its place, so no wire holds it.
-    readonly property bool loose: dragging || carried || Panels.places[name] !== undefined
     readonly property alias hovered: hover.hovered
     readonly property bool seen: started || pulled >= 0 || tube.warm > 0
     // The height that the content asks for.
     readonly property real wanted: part.item?.wanted ?? 0
     readonly property real lit: tube.warm
+    readonly property real lift: carried ? 1 : hover.hovered ? 0.4 : 0
     readonly property point off: exit === "right" ? Qt.point(area.width, last.y) : exit === "left" ? Qt.point(Theme.barWidth - size.width, last.y) : exit === "top" ? Qt.point(last.x, -size.height) : Qt.point(last.x, area.height)
     readonly property point goal: {
         if (carried)
@@ -57,6 +58,9 @@ Item {
             return Qt.point(off.x + (base.x - off.x) * pulled, off.y + (base.y - off.y) * pulled);
         return started ? base : off;
     }
+    // Dropped somewhere new, at a point of the grid.
+    signal placed(at: point)
+
     readonly property Region region: Region {
         // The cross is a little outside.
         readonly property real more: root.hovered || Daemon.tablet ? 10 : 0
@@ -251,21 +255,13 @@ Item {
 
         property point grab
 
-        // Where it is dropped, or the edge it is thrown over.
+        // To the nearest point of the grid where it is dropped.
         function drop(): void {
             const speed = centroid.velocity;
-            const x = root.held.x + root.width / 2 + speed.x * 0.16;
-            const y = root.held.y + root.height / 2 + speed.y * 0.16;
-            const over = x > root.area.width - 12 ? "right" : x < 40 ? "left" : y < 12 ? "top" : y > root.area.height - 12 ? "bottom" : "";
-            if (over !== "") {
-                root.exit = over;
-                Panels.shut(root.name);
-                return;
-            }
             if (Math.hypot(root.held.x - root.base.x, root.held.y - root.base.y) < 8)
                 return;
             const snap = (at, from, to) => Math.max(from, Math.min(to, Math.round(at / 16) * 16));
-            Panels.pin(root.name, Qt.point(snap(root.held.x, root.bounds.x, root.bounds.x + root.bounds.width - root.width), snap(root.held.y, root.bounds.y, root.bounds.y + root.bounds.height - root.height)));
+            root.placed(Qt.point(snap(root.held.x, root.bounds.x, root.bounds.x + root.bounds.width - root.width), snap(root.held.y, root.bounds.y, root.bounds.y + root.bounds.height - root.height)));
             // It lands where it was dropped, without swinging.
             across.velocity = 0;
             down.velocity = 0;
@@ -273,7 +269,7 @@ Item {
             Panels.bumped(root.name, Qt.point(root.x + root.width / 2, root.y + root.height / 2), Math.min(1, 0.45 + Math.hypot(speed.x, speed.y) / 2500));
         }
 
-        enabled: active || !(part.item?.busy ?? false)
+        enabled: root.movable && (active || !(part.item?.busy ?? false))
         target: null
         // A finger trembles more than a mouse.
         dragThreshold: Daemon.tablet ? 8 : 3
@@ -302,8 +298,6 @@ Item {
         place: Qt.point(root.x, root.y)
         held: across.held || root.sliding
         moving: across.running || down.running || root.dragging || root.sliding
-        // What was put somewhere may stay for the whole day: it lives under the pointer.
-        alive: hover.hovered || Panels.places[root.name] === undefined
 
         // Clicks do not go through.
         MouseArea {
@@ -348,15 +342,13 @@ Item {
 
         // Sits on the corner, so that nothing is under it.
         Rectangle {
-            readonly property bool pinned: Panels.places[root.name] !== undefined
-
             x: parent.width - 17
             y: -9
             width: 26
             height: 26
             radius: 13
             visible: hover.hovered && !root.dragging || Daemon.tablet
-            color: cross.containsMouse ? Theme.error : pinned ? Theme.accent : Theme.surface
+            color: cross.containsMouse ? Theme.error : Theme.surface
             border.width: 2
             border.color: Theme.text
 
@@ -364,7 +356,7 @@ Item {
                 anchors.centerIn: parent
                 text: "close"
                 font.pixelSize: 16
-                color: cross.containsMouse || parent.pinned ? Theme.surface : Theme.text
+                color: cross.containsMouse ? Theme.surface : Theme.text
             }
 
             MouseArea {

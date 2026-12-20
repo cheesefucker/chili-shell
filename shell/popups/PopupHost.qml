@@ -59,7 +59,7 @@ Scope {
                 if (!root.here || !Panels.hovering)
                     return Qt.rect(0, 0, 0, 0);
                 let left = width, right = 0, low = 0;
-                for (const name of Panels.loose) {
+                for (const name of Panels.parts) {
                     const at = homes[name], size = sizes[name];
                     if (Panels.beside[name] !== undefined || !at || !size)
                         continue;
@@ -70,9 +70,9 @@ Scope {
                 return right > left ? Qt.rect(left, 0, right - left, low) : Qt.rect(0, 0, 0, 0);
             }
             property int stack: 1
-            // From the modes to the list that they have opened. What was dragged away is free.
+            // From the modes to the list that they have opened.
             readonly property var wires: {
-                const open = name => Panels.parts.includes(name) && !Panels.places[name];
+                const open = name => Panels.parts.includes(name);
                 return open("modes") ? Panels.lists.filter(name => open(name) && Panels.beside[name] === undefined).map(name => ["modes", name]) : [];
             }
 
@@ -92,7 +92,7 @@ Scope {
             }
             readonly property var homes: {
                 const result = {};
-                const near = Panels.places.modes ? undefined : Panels.beside.modes;
+                const near = Panels.beside.modes;
                 const right = end - sizes.modes.width;
                 result.news = Qt.point(right, upper);
                 result.modes = Qt.point(right, Math.max(upper, lower - sizes.modes.height));
@@ -116,10 +116,31 @@ Scope {
                     const top = upper + sizes.topics.height + gap;
                     stack(theme.wide, x, Math.max(stack(theme.left, x, top), stack(theme.right, x + 554, top)));
                 }
+                // Where they were dragged to, if the screen still has room for it there.
+                for (const name of Panels.themed) {
+                    const at = Panels.spot(screen.name, name), size = sizes[name];
+                    if (at !== undefined && size)
+                        result[name] = Qt.point(Math.max(room.x, Math.min(room.right - size.width, at.x)), Math.max(room.y, Math.min(room.bottom - size.height, at.y)));
+                }
                 return result;
             }
+            // The blocks of the dashboard go anywhere inside of the frame, beside the bar. Its
+            // edges are on the grid that they snap to.
+            readonly property rect room: {
+                const grid = 16;
+                const left = Math.ceil(((Daemon.tablet ? Daemon.frameThickness : Theme.barWidth) + 12) / grid) * grid;
+                const top = Math.ceil((root.topInset + 12) / grid) * grid;
+                const right = Math.floor((width - Daemon.frameThickness - 12) / grid) * grid;
+                const bottom = Math.floor(lower / grid) * grid;
+                return Qt.rect(left, top, right - left, bottom - top);
+            }
+            // The blocks of the theme that is shown, which hang on wires from the topics.
+            readonly property var tied: {
+                const theme = Panels.themes.find(other => other.name === Panels.theme) ?? Panels.themes[0];
+                return [...theme.left, ...theme.right, ...theme.wide].filter(Panels.exists);
+            }
             // From one theme to the next: far enough to be out of the screen.
-            readonly property real page: Math.max(homes.topics.x + 929, width - homes.topics.x) + 60
+            readonly property real page: width + 60
             readonly property real besideX: Theme.barWidth + 40
 
             // In the middle of the button, if there is room.
@@ -160,7 +181,7 @@ Scope {
 
             // A click outside closes what was not dragged to a place.
             HyprlandFocusGrab {
-                active: root.here && !Panels.hovering && Panels.loose.length > 0
+                active: root.here && !Panels.hovering && Panels.parts.length > 0
                 windows: root.here ? [window, root.shell, root.levels.window] : []
                 onCleared: Panels.close()
             }
@@ -183,7 +204,7 @@ Scope {
                 // The popup under the pointer tells what two fingers do: they turn the themes, push
                 // the drawer back, or send home what a button of the bar has called.
                 readonly property string under: popups.under
-                readonly property bool free: under !== "" && !Panels.places[under]
+                readonly property bool free: under !== ""
 
                 readonly property bool called: free && Panels.beside[under] !== undefined
 
@@ -289,6 +310,34 @@ Scope {
                         height: upright ? parent.height : 1
                         color: Theme.accent
                         opacity: 0.5
+                    }
+                }
+
+                // Under the blocks of the dashboard: their places, deeper in the screen.
+                Repeater {
+                    model: ["topics", ...Panels.themed]
+
+                    Depth {
+                        required property string modelData
+                        readonly property Item block: popups.find(modelData)
+
+                        target: block !== null && block.near === undefined ? block : null
+                        eye: Qt.point(window.width / 2, window.height / 2)
+                    }
+                }
+
+                // From the topics to the blocks of the theme.
+                Repeater {
+                    model: window.tied
+
+                    Wire {
+                        required property string modelData
+
+                        z: 100000
+                        spread: true
+                        from: popups.find("topics")
+                        to: popups.find(modelData)
+                        bright: to !== null && (to.hovered || to.dragging)
                     }
                 }
 
@@ -408,21 +457,23 @@ Scope {
                         }
                         home: near !== undefined ? Qt.point(window.besideX, window.besideY(near, height)) : window.homes[modelData] ?? Qt.point(0, 0)
                         size: Qt.size(window.sizes[modelData].width, tall)
-                        bounds: Qt.rect(window.start - 16, root.topInset + 10, window.end - window.start + 30, window.lower - root.topInset)
+                        bounds: window.room
+                        movable: Panels.themed.includes(modelData) && near === undefined
                         area: Qt.size(window.width, window.height)
                         // What does not fit on a low screen is left out.
-                        readonly property bool fits: Panels.places[modelData] !== undefined || near !== undefined || home.y + size.height <= window.lower + 2
+                        readonly property bool fits: near !== undefined || home.y + size.height <= window.lower + 2
 
                         // The page it is on, if it is at its place there.
                         readonly property int sheet: Panels.themes.findIndex(theme => [...theme.left, ...theme.right, ...theme.wide].includes(modelData))
-                        readonly property bool bound: sheet >= 0 && near === undefined && Panels.places[modelData] === undefined && root.here && Panels.partOpen("topics")
+                        readonly property bool bound: sheet >= 0 && near === undefined && root.here && Panels.partOpen("topics")
 
                         aside: bound ? (sheet - leaf.value) * window.page : 0
                         away: bound ? Math.abs(sheet - leaf.value) : -1
-                        turned: () => sheet >= 0 && near === undefined && !Panels.places[modelData] && Panels.partOpen("topics") && Math.abs(sheet - leaf.value) > 0.02
+                        turned: () => sheet >= 0 && near === undefined && Panels.partOpen("topics") && Math.abs(sheet - leaf.value) > 0.02
                         open: window.ready && root.here && fits && (bound ? Math.abs(sheet - leaf.value) < 0.98 && Panels.exists(modelData) : Panels.parts.includes(modelData))
                         delay: near !== undefined ? 0 : Math.max(0, order) * 45
                         pulled: window.ready && root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData) ? Panels.pull : -1
+                        onPlaced: at => Panels.place(root.screen.name, modelData, at)
                         onDraggingChanged: {
                             popups.survey();
                             z = window.stack++;

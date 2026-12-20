@@ -637,8 +637,8 @@ Singleton {
                             },
                             {
                                 kind: "button",
-                                title: "Arrange the popups anew",
-                                detail: "Everything that was dragged away returns",
+                                title: "Arrange the dashboard anew",
+                                detail: "Its blocks go back to where they were at first",
                                 icon: "restart_alt",
                                 run: () => Panels.tidy()
                             }

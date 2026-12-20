@@ -13,7 +13,7 @@ Scope {
     required property real topInset
     readonly property bool open: focused && Notifications.popups.length > 0 && !Panels.partOpen("news") && !Session.locked
     // The column of popups is in their place.
-    readonly property bool crowded: Panels.partsScreen === screen.name && Panels.loose.some(part => Panels.groups.control.includes(part))
+    readonly property bool crowded: Panels.partsScreen === screen.name && Panels.parts.some(part => Panels.groups.control.includes(part))
     property bool loaded: false
 
     onOpenChanged: {

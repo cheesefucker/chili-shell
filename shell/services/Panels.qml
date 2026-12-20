@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import Quickshell.Networking
 
 // What is open. A panel takes the screen for itself: the launcher, the overview, the power
@@ -17,18 +18,18 @@ Singleton {
     // Page of the settings.
     property string page: "appearance"
 
-    // Names of the open popups, and where the ones that were dragged away hang.
+    // Names of the open popups.
     property list<string> parts: []
-    property var places: ({})
     // Popups that were called from the bar hang beside it, at the height of their buttons.
     property var beside: ({})
-    readonly property bool besideOpen: loose.some(part => beside[part] !== undefined)
+    readonly property bool besideOpen: parts.some(part => beside[part] !== undefined)
     property string partsScreen: ""
     // The group for the top edge is in the middle, the popups of the bar are beside it.
     property bool central: false
-    readonly property var loose: parts.filter(part => !places[part])
     // Something of the group for the right edge is at its place.
-    readonly property bool drawerOpen: loose.some(part => ["news", "modes"].includes(part) && beside[part] === undefined)
+    readonly property bool drawerOpen: parts.some(part => ["news", "modes"].includes(part) && beside[part] === undefined)
+    // Where the blocks of the dashboard were dragged to, on each screen. They stay there for good.
+    readonly property var spots: saved.spots
 
     // Something was opened by the pointer, and goes away after it.
     property bool hovering: false
@@ -143,6 +144,19 @@ Singleton {
         });
     }
 
+    FileView {
+        path: Quickshell.statePath("dashboard.json")
+        blockLoading: true
+        printErrors: false
+        onAdapterUpdated: writeAdapter()
+
+        JsonAdapter {
+            id: saved
+
+            property var spots: ({})
+        }
+    }
+
     Timer {
         id: closing
 
@@ -169,13 +183,13 @@ Singleton {
         return part === "topics" || themed.includes(part) ? "dashboard" : "control";
     }
 
-    // Changes the theme. What was dragged to a place stays.
+    // Changes the theme.
     function choose(name: string): void {
         if (name === theme)
             return;
         const old = groups.dashboard;
         theme = name;
-        parts = parts.filter(part => part === "topics" || places[part] || !old.includes(part));
+        parts = parts.filter(part => part === "topics" || !old.includes(part));
         add(groups.dashboard, partsScreen);
     }
 
@@ -194,7 +208,6 @@ Singleton {
         open = "";
         if (partsScreen !== name) {
             parts = [];
-            places = {};
             partsScreen = name;
         }
         const list = wanted.some(part => lists.includes(part));
@@ -219,7 +232,7 @@ Singleton {
             shut(name);
             return;
         }
-        if (!loose.some(other => groupOf(other) === "dashboard"))
+        if (!parts.some(other => groupOf(other) === "dashboard"))
             central = false;
         hovering = false;
         add([name], focusedScreen());
@@ -227,12 +240,12 @@ Singleton {
 
     // Opens or closes a popup beside the button of the bar. There is one at a time.
     function call(name: string, middle: real): void {
-        if (parts.includes(name) && !hovering && (places[name] || beside[name] !== undefined)) {
+        if (parts.includes(name) && !hovering && beside[name] !== undefined) {
             shut(name);
             return;
         }
         const beyond = beside.modes !== undefined ? lists : [];
-        parts = parts.filter(part => part === name || places[part] || beside[part] === undefined && !beyond.includes(part));
+        parts = parts.filter(part => part === name || beside[part] === undefined && !beyond.includes(part));
         beside = Object.assign({}, beside, {
             [name]: middle
         });
@@ -243,19 +256,21 @@ Singleton {
     function shut(name: string): void {
         // The list that was opened from the modes goes with them.
         const led = name === "modes" && beside.modes !== undefined ? lists : [];
-        parts = parts.filter(part => part !== name && (places[part] || !led.includes(part)));
+        parts = parts.filter(part => part !== name && !led.includes(part));
         const called = Object.assign({}, beside);
         delete called[name];
         beside = called;
-        const left = Object.assign({}, places);
-        delete left[name];
-        places = left;
     }
 
-    // A popup that was dragged to a place stays there until it is closed.
-    function pin(name: string, place: point): void {
-        places = Object.assign({}, places, {
-            [name]: place
+    // Where a block of the dashboard was dragged to on a screen, or undefined.
+    function spot(screen: string, name: string): var {
+        const at = spots[`${screen}/${name}`];
+        return at ? Qt.point(at[0], at[1]) : undefined;
+    }
+
+    function place(screen: string, name: string, at: point): void {
+        saved.spots = Object.assign({}, saved.spots, {
+            [`${screen}/${name}`]: [at.x, at.y]
         });
     }
 
@@ -267,14 +282,14 @@ Singleton {
             beside = {
                 [last]: beside[last]
             };
-        places = {};
+        saved.spots = {};
         hovering = false;
     }
 
     function showGroup(group: string, name: string): void {
         central = true;
         // Groups need the same room.
-        parts = parts.filter(part => places[part]);
+        parts = [];
         forget();
         add(groups[group], name);
     }
@@ -326,7 +341,7 @@ Singleton {
     function recents(name: string): void {
         hovering = false;
         screen = name;
-        parts = parts.filter(part => places[part]);
+        parts = [];
         open = "overview";
         pulled = "";
         pull = 0;
@@ -334,7 +349,7 @@ Singleton {
 
     // One step back: what is open, then the keyboard, then the program itself.
     function back(): void {
-        if (open !== "" || loose.length > 0)
+        if (open !== "" || parts.length > 0)
             close();
         else if (Daemon.keyboardVisible)
             Daemon.send({
@@ -365,7 +380,7 @@ Singleton {
         const inside = ["clipboard", "emoji"].includes(panel);
         tab = inside ? panel : "all";
         screen = focusedScreen();
-        parts = parts.filter(part => places[part]);
+        parts = [];
         open = inside ? "launcher" : panel;
     }
 
@@ -375,7 +390,7 @@ Singleton {
     }
 
     function hover(panel: string, name: string): void {
-        if (open !== "" || pulled !== "" || loose.length > 0)
+        if (open !== "" || pulled !== "" || parts.length > 0)
             return;
         hovering = true;
         if (groups[panel]) {
@@ -392,12 +407,11 @@ Singleton {
         hovering = false;
     }
 
-    // Popups that were dragged to a place stay.
     function close(): void {
-        if (loose.length > 0)
+        if (parts.length > 0)
             closing.restart();
         open = "";
-        parts = parts.filter(part => places[part]);
+        parts = [];
         forget();
         hovering = false;
     }
@@ -405,7 +419,7 @@ Singleton {
     function toggle(wanted: string): void {
         const panel = known(wanted);
         if (groups[panel]) {
-            if (loose.some(part => groups[panel].includes(part)))
+            if (parts.some(part => groups[panel].includes(part)))
                 close();
             else
                 show(panel);
@@ -429,7 +443,7 @@ Singleton {
         // The shade and the popups belong to their own modes.
         function onTabletChanged(): void {
             root.pulled = "";
-            if (root.open === "shade" || root.open === "launcher" || root.loose.length > 0)
+            if (root.open === "shade" || root.open === "launcher" || root.parts.length > 0)
                 root.close();
         }
 
