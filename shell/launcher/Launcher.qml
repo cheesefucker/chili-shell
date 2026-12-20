@@ -4,6 +4,7 @@ import qs.effects
 import qs.services
 
 // The laptop launcher: what was found in one popup, and the search box in another one below.
+// The box comes from under the screen, and the list opens out of it.
 Item {
     id: root
 
@@ -18,6 +19,23 @@ Item {
         })
     readonly property bool grid: results.tab === "emoji"
     readonly property Item view: grid ? emoji : rows
+
+    // How far the box and the list have come, from 0 to 1.
+    property real rise: 1
+    property real unfold: 1
+    // To the edge of the screen.
+    property real room: 0
+    property bool held: false
+    readonly property bool opening: unfold > 0
+
+    onOpeningChanged: {
+        if (opening && !held)
+            list.waves.tear(0.9);
+    }
+    Component.onCompleted: {
+        if (!held)
+            box.waves.tear(0.9);
+    }
 
     implicitWidth: Theme.launcherWidth
     implicitHeight: box.height + 16 + list.wanted
@@ -53,17 +71,24 @@ Item {
         }
     }
 
-    Surface {
+    Tube {
         id: list
 
         readonly property real wanted: results.list.length === 0 ? 52 : (root.grid ? emoji.height : rows.height) + 12
 
-        anchors {
-            bottom: box.top
-            bottomMargin: 16
-        }
+        // Out of the box and back into it: the last line of the picture is on its edge.
+        y: Math.round((box.y - 16 - height + (1 - root.unfold) * (height / 2 + 20)) / 2) * 2
         width: parent.width
         height: Math.round(tall.value / 2) * 2
+        warm: Math.max(0, Math.min(1, (root.unfold - 0.1) * 1.2))
+        fault: 1.1
+        place: Qt.point(0, y)
+        held: root.held
+        moving: root.unfold !== 1
+
+        Surface {
+            anchors.fill: parent
+        }
 
         Spring {
             id: tall
@@ -93,6 +118,7 @@ Item {
                 height: Math.min(count, results.limit) * 58
                 clip: count > results.limit
                 items: root.grid ? [] : results.list
+                come: root.unfold
                 onOpened: (item, alternative) => root.open(item, alternative)
             }
 
@@ -118,13 +144,22 @@ Item {
         }
     }
 
-    Surface {
+    Tube {
         id: box
 
-        anchors.bottom: parent.bottom
+        y: Math.round((parent.height - height + (1 - root.rise) * (height + root.room)) / 2) * 2
         width: parent.width
         height: 108
-        bright: true
+        warm: Math.max(0, Math.min(1, root.rise * 1.08))
+        fault: 1.1
+        place: Qt.point(0, y)
+        held: root.held
+        moving: root.rise !== 1
+
+        Surface {
+            anchors.fill: parent
+            bright: true
+        }
 
         MouseArea {
             anchors.fill: parent

@@ -77,16 +77,42 @@ Scope {
                 damping: root.open ? 40 : 45
                 precision: 0.002
                 Component.onCompleted: born = true
-                onRunningChanged: {
-                    if (!running && value === 0 && !root.open && !root.pulling)
-                        root.loaded = false;
-                }
+            }
+
+            // The launcher comes in two steps: the search, and then what was found out of it.
+            // It goes away the other way round.
+            readonly property bool lead: ready && root.panel === "launcher" && !Daemon.tablet
+            readonly property bool resting: !spring.running && !climb.running && !bloom.running && spring.value === 0 && climb.value === 0
+
+            onRestingChanged: {
+                if (resting && !root.open && !root.pulling)
+                    root.loaded = false;
+            }
+
+            Spring {
+                id: climb
+
+                target: !window.lead ? 0 : root.pulling ? Math.min(1, Panels.pull * 2.2) : root.open || bloom.value > 0.22 ? 1 : 0
+                held: window.lead && root.pulling
+                stiffness: root.open ? 420 : 620
+                damping: root.open ? 33 : 48
+                precision: 0.002
+            }
+
+            Spring {
+                id: bloom
+
+                target: !window.lead ? 0 : root.pulling ? Math.max(0, (Panels.pull - 0.3) / 0.7) : root.open && climb.value > 0.5 ? 1 : 0
+                held: window.lead && root.pulling
+                stiffness: root.open ? 360 : 700
+                damping: root.open ? 36 : 52
+                precision: 0.002
             }
 
             // It was closed before it has come.
             Timer {
                 interval: 600
-                running: root.loaded && !root.open && !root.pulling && !spring.running
+                running: root.loaded && !root.open && !root.pulling && !spring.running && !climb.running && !bloom.running
                 onTriggered: root.loaded = false
             }
 
@@ -145,12 +171,19 @@ Scope {
                     id: pointer
                 }
 
-                Rise {
+                Loader {
                     id: launcher
 
-                    name: "launcher"
-                    live: !Daemon.tablet
-                    sourceComponent: Launcher {}
+                    active: window.lead
+                    focus: active
+                    x: Math.round((parent.width - width) / 4) * 2
+                    y: Math.round((parent.height - height - window.gap) / 2) * 2
+                    sourceComponent: Launcher {
+                        rise: climb.value
+                        unfold: bloom.value
+                        room: window.gap
+                        held: root.pulling
+                    }
                 }
 
                 Whole {

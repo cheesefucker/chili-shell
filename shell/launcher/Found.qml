@@ -8,6 +8,8 @@ ListView {
     id: root
 
     property var items: []
+    // Rows come one after another, the lowest first.
+    property real come: 1
     signal opened(var item, bool alternative)
 
     // Rows stay while something else is typed, and only show something else.
@@ -40,6 +42,10 @@ ListView {
     }
 
     delegate: ResultRow {
+        readonly property real here: Math.max(0, Math.min(1, root.come * 1.9 - (root.count - 1 - index) * 0.12))
+
+        x: root.come >= 1 ? 0 : Math.round((1 - here) * -70)
+        opacity: root.come >= 1 ? 1 : here
         entry: root.items[index] ?? {}
         width: root.width
         selected: ListView.isCurrentItem
