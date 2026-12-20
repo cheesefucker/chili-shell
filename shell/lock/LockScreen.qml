@@ -23,6 +23,7 @@ FocusScope {
 
     focus: true
     onEnteredChanged: {
+        backdrop.stir();
         // Every key sends a wave from its bar through the clock.
         tube.waves.spawn(width / 2 + (entered.length - 12) * 14, panel.y + 40, 0.5, null);
     }
@@ -43,7 +44,8 @@ FocusScope {
         id: tube
 
         psy: 0
-        alive: Session.locked
+        // It stands still while nobody is there.
+        alive: Session.locked && backdrop.awake
         anchors.fill: parent
         margin: 0
 
@@ -52,6 +54,13 @@ FocusScope {
 
             anchors.fill: parent
             alive: Session.locked && !SystemStatus.onBattery
+        }
+
+        HoverHandler {
+            // The handler tells about every frame, even if the pointer lies still.
+            readonly property point place: point.position
+
+            onPlaceChanged: backdrop.stir()
         }
 
         Border {

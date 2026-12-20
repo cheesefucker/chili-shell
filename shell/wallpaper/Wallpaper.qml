@@ -68,7 +68,7 @@ PanelWindow {
 
         function onGlitched(): void {
             // Nobody sees it behind the windows.
-            if (root.empty && !Session.locked)
+            if (root.empty && backdrop.watched && !Session.locked)
                 backdrop.spill();
         }
     }

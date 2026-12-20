@@ -6,6 +6,10 @@ Item {
     id: root
 
     property bool alive: false
+    // Somebody is here: the frames stand still soon after the pointer does, and after a
+    // minute nothing happens by itself.
+    readonly property bool watched: watching.running
+    readonly property bool awake: waking.running
     property point hand: Qt.point(-9999, -9999)
 
     // Boxes of the things on this screen: left, top, right, bottom.
@@ -36,6 +40,21 @@ Item {
         return found;
     }
 
+    function stir(): void {
+        waking.restart();
+        watching.restart();
+    }
+
+    Component.onCompleted: {
+        if (alive)
+            stir();
+    }
+    onHandChanged: stir()
+    onAliveChanged: {
+        if (alive)
+            stir();
+    }
+
     // The colours run out of some of the things.
     function spill(): void {
         stains.spill(2);
@@ -47,7 +66,20 @@ Item {
 
     // Looks for other things.
     function change(): void {
+        stir();
         vision.item?.change();
+    }
+
+    Timer {
+        id: waking
+
+        interval: 5000
+    }
+
+    Timer {
+        id: watching
+
+        interval: 60000
     }
 
     Rectangle {
@@ -78,7 +110,7 @@ Item {
         sourceComponent: Vision {
             picture: photo
             things: root.things
-            alive: root.alive
+            alive: root.alive && root.awake
             hand: root.hand
         }
     }
