@@ -45,6 +45,8 @@ Rectangle {
     }
 
     Column {
+        id: face
+
         anchors.centerIn: parent
         spacing: root.large ? 8 : 4
 
@@ -60,6 +62,11 @@ Rectangle {
             text: root.title
             color: root.ink
         }
+    }
+
+    Press {
+        target: face
+        down: area.pressed
     }
 
     // Tells that there is more.

@@ -43,6 +43,8 @@ Item {
     function open(item: var, alternative: bool): void {
         if (!item)
             return;
+        if (!grid)
+            rows.currentItem?.hit();
         Panels.close();
         if (alternative && item.alternative)
             item.alternative();

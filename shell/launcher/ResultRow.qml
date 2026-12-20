@@ -13,70 +13,87 @@ Item {
     signal opened
     signal hovered
 
+    // The keyboard has no press of its own.
+    function hit(): void {
+        press.hit();
+    }
+
     implicitHeight: 58
 
-    Emblem {
-        x: 12
-        y: 13
-        visible: !root.entry.picture
-        image: root.entry.image ?? ""
-        icon: root.entry.icon ?? ""
-        ink: Theme.text
-    }
+    Item {
+        id: face
 
-    Image {
-        id: picture
+        anchors.fill: parent
 
-        x: 12
-        y: 13
-        width: 32
-        height: 32
-        source: root.entry.picture ?? ""
-        sourceSize: Qt.size(64, 64)
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
-    }
+        Emblem {
+            x: 12
+            y: 13
+            visible: !root.entry.picture
+            image: root.entry.image ?? ""
+            icon: root.entry.icon ?? ""
+            ink: Theme.text
+        }
 
+        Image {
+            id: picture
 
-    Column {
-        anchors {
-            left: parent.left
-            leftMargin: 58
-            right: mark.left
-            rightMargin: 12
-            verticalCenter: parent.verticalCenter
+            x: 12
+            y: 13
+            width: 32
+            height: 32
+            source: root.entry.picture ?? ""
+            sourceSize: Qt.size(64, 64)
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+        }
+
+        Column {
+            anchors {
+                left: parent.left
+                leftMargin: 58
+                right: mark.left
+                rightMargin: 12
+                verticalCenter: parent.verticalCenter
+            }
+
+            Label {
+                width: parent.width
+                text: root.entry.title ?? ""
+                textFormat: Text.PlainText
+                color: Theme.text
+                elide: Text.ElideRight
+                maximumLineCount: 1
+            }
+
+            Label {
+                width: parent.width
+                visible: text !== ""
+                text: root.entry.detail ?? ""
+                textFormat: Text.PlainText
+                color: root.selected ? Theme.text : Theme.dull
+                elide: Text.ElideRight
+                maximumLineCount: 1
+            }
         }
 
         Label {
-            width: parent.width
-            text: root.entry.title ?? ""
-            textFormat: Text.PlainText
-            color: Theme.text
-            elide: Text.ElideRight
-            maximumLineCount: 1
-        }
+            id: mark
 
-        Label {
-            width: parent.width
-            visible: text !== ""
-            text: root.entry.detail ?? ""
-            textFormat: Text.PlainText
+            anchors {
+                right: parent.right
+                rightMargin: 14
+                verticalCenter: parent.verticalCenter
+            }
+            text: root.entry.tag ?? ""
             color: root.selected ? Theme.text : Theme.dull
-            elide: Text.ElideRight
-            maximumLineCount: 1
         }
     }
 
-    Label {
-        id: mark
+    Press {
+        id: press
 
-        anchors {
-            right: parent.right
-            rightMargin: 14
-            verticalCenter: parent.verticalCenter
-        }
-        text: root.entry.tag ?? ""
-        color: root.selected ? Theme.text : Theme.dull
+        target: face
+        down: area.pressed
     }
 
     MouseArea {

@@ -1,4 +1,5 @@
 import QtQuick
+import qs.effects
 import qs.services
 
 // An icon that can be pressed, without a key around it.
@@ -27,10 +28,17 @@ Item {
     }
 
     Icon {
+        id: sign
+
         anchors.centerIn: parent
         text: root.icon
         zoom: root.zoom
         color: root.ink
+    }
+
+    Press {
+        target: sign
+        down: area.pressed
     }
 
     MouseArea {

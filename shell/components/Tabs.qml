@@ -78,6 +78,11 @@ Item {
                     color: tab.active || area.containsMouse ? Theme.text : Theme.dull
                 }
 
+                Press {
+                    target: label
+                    down: area.pressed
+                }
+
                 MouseArea {
                     id: area
 

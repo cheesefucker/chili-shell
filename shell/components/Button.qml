@@ -1,4 +1,5 @@
 import QtQuick
+import qs.effects
 import qs.services
 
 // A key with a thin edge.
@@ -25,6 +26,8 @@ Rectangle {
     border.color: pressed ? Theme.accent : hovered || active ? Theme.text : Theme.edge
 
     Icon {
+        id: sign
+
         anchors.centerIn: parent
         visible: root.icon !== ""
         text: root.icon
@@ -42,6 +45,11 @@ Rectangle {
         zoom: root.zoom
         color: root.ink
         elide: Text.ElideRight
+    }
+
+    Press {
+        target: root.icon !== "" ? sign : label
+        down: area.pressed
     }
 
     MouseArea {

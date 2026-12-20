@@ -118,10 +118,10 @@ The last tiles of the modes popup change the screen itself. One goes through the
 |---|---|
 | Light | light around what shines |
 | Motion | grain, waves and streams. Costs the most; never on battery. The bar and the popups that were dragged to a place move only under the pointer |
-| Trails | the hand pulls the colours apart like a magnet, panels push each other when they are dropped, bend and leave a trail when they move |
+| Trails | the hand pulls the colours apart like a magnet, panels push each other when they are dropped, bend and leave a trail when they move, buttons sink when they are pressed |
 | CRT | lines and colours of an old screen |
-| Glitch | a fault of the panels now and then, and the colour of things on the wallpaper leaks out of them in torn rows over an empty workspace, or after a click on one; never on battery by itself |
-| Vision | a couple of frames around the things on the wallpaper, like a computer looks at it. They follow the pointer. They move only over an empty workspace; on battery only when you come to it |
+| Glitch | a button is torn for a moment when it is pressed, a fault of the panels now and then, and the colour of things on the wallpaper leaks out of them in torn rows over an empty workspace, or after a click on one; never on battery by itself |
+| Vision | a couple of frames around the things on the wallpaper, like a computer looks at it. They follow the pointer, and stand still a few seconds after it. They move only over an empty workspace; on battery only when you come to it |
 
 The choice is remembered. Other programs do not change.
 

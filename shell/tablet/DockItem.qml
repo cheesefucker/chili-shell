@@ -49,11 +49,18 @@ Item {
     }
 
     Emblem {
+        id: sign
+
         anchors.centerIn: parent
         anchors.verticalCenterOffset: root.sunk - 2
         size: root.app ? 40 : 32
         image: root.app ? Apps.icon(root.app.entry, root.app.id) : ""
         icon: root.icon
+    }
+
+    Press {
+        target: sign
+        down: area.pressed
     }
 
     // One bar for every window.
