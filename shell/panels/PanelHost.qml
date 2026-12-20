@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import qs.components
+import qs.effects
 import qs.launcher
 import qs.overview
 import qs.pen
@@ -18,6 +18,7 @@ Scope {
     required property real dockHeight
     readonly property real bottomInset: keyboardHeight + (["launcher", "overview"].includes(panel) ? dockHeight : 0)
     required property real topInset
+    required property Item border
 
     readonly property bool open: Panels.open !== "" && Panels.screen === screen.name
     readonly property bool pulling: Panels.pulled !== "" && Panels.groups[Panels.pulled] === undefined && Panels.pulledScreen === screen.name
@@ -56,19 +57,28 @@ Scope {
         PanelWindow {
             id: window
 
-            property real progress: 0
+            readonly property real progress: Math.max(0, spring.value)
+            readonly property real clear: Math.min(1, progress)
+            // Between a popup and the edge of the screen.
+            readonly property real gap: 24 + (root.bottomInset > 0 ? 0 : Daemon.frameThickness)
 
-            Component.onCompleted: progress = Qt.binding(() => root.pulling ? Panels.pull : root.open ? 1 : 0)
-            onProgressChanged: {
-                if (progress === 0 && !root.open && !root.pulling)
-                    root.loaded = false;
-            }
+            Spring {
+                id: spring
 
-            Behavior on progress {
-                enabled: !root.pulling
+                property bool born: false
 
-                Motion {
-                    duration: root.open ? Theme.durationLong : Theme.durationShort
+                target: !born ? 0 : root.pulling ? Panels.pull : root.open ? 1 : 0
+                stiffness: root.pulling ? 600 : root.open ? 190 : 300
+                damping: root.pulling ? 40 : root.open ? 18 : 34
+                precision: 0.002
+                Component.onCompleted: born = true
+                onTargetChanged: {
+                    if (born && !root.pulling && root.panel !== "overview")
+                        root.border.hit("bottom", root.screen.width / 2, target > 0 ? 1100 : -700);
+                }
+                onRunningChanged: {
+                    if (!running && value === 0 && !root.open && !root.pulling)
+                        root.loaded = false;
                 }
             }
 
@@ -130,13 +140,16 @@ Scope {
 
                     active: root.panel === "launcher" && !Daemon.tablet
                     x: (parent.width - width) / 2
-                    y: parent.height - height * window.progress
+                    y: parent.height + 30 - (height + 30 + window.gap) * window.progress
+                    scale: 0.8 + 0.2 * window.progress
+                    transformOrigin: Item.Bottom
 
                     sourceComponent: Launcher {}
                 }
 
                 Loader {
                     active: root.panel === "launcher" && Daemon.tablet
+                    focus: active
                     anchors {
                         fill: parent
                         topMargin: root.topInset
@@ -144,7 +157,7 @@ Scope {
                         rightMargin: Daemon.frameThickness
                         bottomMargin: root.bottomInset > 0 ? 0 : Daemon.frameThickness
                     }
-                    opacity: window.progress
+                    opacity: window.clear
                     scale: 0.96 + 0.04 * window.progress
 
                     sourceComponent: TabletLauncher {}
@@ -160,7 +173,7 @@ Scope {
                         rightMargin: Daemon.frameThickness
                         bottomMargin: root.bottomInset > 0 ? 0 : Daemon.frameThickness
                     }
-                    opacity: window.progress
+                    opacity: window.clear
                     scale: 1.06 - 0.06 * window.progress
 
                     sourceComponent: Overview {
@@ -172,7 +185,9 @@ Scope {
                     active: root.panel === "pen"
                     focus: active
                     x: (parent.width - width) / 2
-                    y: parent.height - height * window.progress
+                    y: parent.height + 30 - (height + 30 + window.gap) * window.progress
+                    scale: 0.8 + 0.2 * window.progress
+                    transformOrigin: Item.Bottom
 
                     sourceComponent: PenMenu {}
                 }
@@ -181,7 +196,9 @@ Scope {
                     active: root.panel === "power"
                     focus: active
                     x: (parent.width - width) / 2
-                    y: parent.height - height * window.progress
+                    y: parent.height + 30 - (height + 30 + window.gap) * window.progress
+                    scale: 0.8 + 0.2 * window.progress
+                    transformOrigin: Item.Bottom
 
                     sourceComponent: PowerMenu {}
                 }

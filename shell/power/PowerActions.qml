@@ -7,9 +7,10 @@ Row {
     id: root
 
     property var actions: ["lock", "sleep", "logout", "reboot", "poweroff"]
-    property real size: 96
+    property real zoom: 1.4
     property int current: -1
     property string armed: ""
+    signal hovered(int index)
 
     readonly property var looks: ({
             lock: ["lock", Tr.t("Lock")],
@@ -29,8 +30,6 @@ Row {
         }
     }
 
-    spacing: 12
-
     Timer {
         id: timer
 
@@ -45,12 +44,13 @@ Row {
             required property string modelData
             required property int index
 
-            size: root.size
+            zoom: root.zoom
             icon: root.looks[modelData][0]
-            title: warning ? Tr.t("Once more") : root.looks[modelData][1]
+            title: root.looks[modelData][1]
             current: index === root.current
             warning: root.armed === modelData
             onClicked: root.press(modelData)
+            onHovered: root.hovered(index)
         }
     }
 }

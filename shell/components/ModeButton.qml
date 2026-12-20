@@ -9,6 +9,7 @@ Item {
 
     property string icon
     property string title
+    property real textSize: 13
     property bool active: false
     // Holding it, or the right button, opens its list.
     property bool paged: false
@@ -114,7 +115,7 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         text: root.title
         color: Theme.mix(Theme.textDim, Theme.text, Math.max(0, Math.min(1, power.value)))
-        font.pixelSize: 13
+        font.pixelSize: root.textSize
         elide: Text.ElideRight
 
         Icon {

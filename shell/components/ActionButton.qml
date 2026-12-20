@@ -1,60 +1,51 @@
 import QtQuick
+import qs.effects
 import qs.services
 
-// A big round button with a caption.
-Column {
+// A big round button with a halo around the chosen one.
+Item {
     id: root
 
     property string icon
     property string title
-    property real size: 96
+    property real zoom: 1.4
     property bool current: false
     property bool warning: false
     signal clicked
+    signal hovered
 
-    width: size
-    spacing: 8
+    implicitWidth: 92 * zoom
+    implicitHeight: 84 * zoom
 
-    Rectangle {
-        width: root.size
-        height: root.size
-        radius: root.warning || area.pressed ? width / 2 : 28
-        color: root.warning ? Theme.error : root.current ? Theme.secondaryContainer : Theme.surfaceContainerHigh
-
-        Behavior on radius {
-            NumberAnimation {
-                duration: Theme.durationShort
-            }
-        }
-        Behavior on color {
-            ColorAnimation {
-                duration: Theme.durationShort
-            }
-        }
-
-        Icon {
-            anchors.centerIn: parent
-            text: root.icon
-            filled: root.warning
-            color: root.warning ? Theme.surface : Theme.primary
-            font.pixelSize: root.size * 0.36
-        }
-
-        MouseArea {
-            id: area
-
-            anchors.fill: parent
-            onClicked: root.clicked()
-        }
+    onWarningChanged: {
+        if (warning)
+            waves.spawn(button.width / 2, 34, 1.6, Theme.error);
     }
 
-    Label {
-        width: parent.width
-        horizontalAlignment: Text.AlignHCenter
-        text: root.title
-        color: root.warning ? Theme.error : Theme.textDim
-        font.pixelSize: 12
-        font.weight: Font.Medium
-        elide: Text.ElideRight
+    Waves {
+        id: waves
+    }
+
+    ModeButton {
+        id: button
+
+        width: 92
+        transformOrigin: Item.TopLeft
+        scale: root.zoom
+        icon: root.icon
+        title: root.title
+        textSize: 11
+        active: root.current || root.warning
+        pulsing: root.warning
+        tone: root.warning ? Theme.error : Theme.primary
+        waves: waves
+        onClicked: root.clicked()
+    }
+
+    HoverHandler {
+        onHoveredChanged: {
+            if (hovered)
+                root.hovered();
+        }
     }
 }

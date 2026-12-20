@@ -26,13 +26,14 @@ FrameAnimation {
     }
 
     Component.onCompleted: {
-        value = target;
+        value = isNaN(target) ? 0 : target;
         velocity = 0;
         stop();
         ready = true;
     }
     onTargetChanged: {
-        if (ready)
+        // A share of something that has no size yet.
+        if (ready && !isNaN(target))
             start();
     }
     onTriggered: {

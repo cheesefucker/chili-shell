@@ -1,9 +1,10 @@
 import QtQuick
 import qs.components
+import qs.effects
 import qs.services
 
-// The laptop launcher: the best match is at the top, the search box is at the bottom.
-BottomPanel {
+// The laptop launcher: what was found in one popup, and the search box in another one below.
+Item {
     id: root
 
     readonly property var names: ({
@@ -19,13 +20,7 @@ BottomPanel {
     readonly property Item view: grid ? emoji : rows
 
     width: Theme.launcherWidth
-    height: column.implicitHeight + 20 + 14 + Daemon.frameThickness
-
-    Behavior on height {
-        Motion {
-            duration: Theme.durationShort
-        }
-    }
+    height: box.height + 14 + list.wanted
 
     function open(item: var, alternative: bool): void {
         if (!item)
@@ -58,86 +53,107 @@ BottomPanel {
         }
     }
 
-    // Clicks inside must not reach the area that closes the panel.
-    MouseArea {
-        anchors.fill: parent
-    }
+    Surface {
+        id: list
 
-    Column {
-        id: column
+        readonly property real wanted: results.list.length === 0 ? 56 : (root.grid ? emoji.height : rows.height) + 20
 
         anchors {
-            left: parent.left
-            right: parent.right
-            top: parent.top
-            margins: 20
+            bottom: box.top
+            bottomMargin: 14
         }
-        spacing: 12
+        width: parent.width
+        height: tall.value
+        radius: 28
+        clip: tall.running
 
-        ListView {
+        Spring {
+            id: tall
+
+            target: list.wanted
+            stiffness: 260
+            damping: 21
+            precision: 0.05
+        }
+
+        // Clicks inside must not reach the area that closes the panel.
+        MouseArea {
+            anchors.fill: parent
+        }
+
+        Found {
             id: rows
 
+            x: 10
+            y: 10
             visible: !root.grid && count > 0
-            width: parent.width
-            height: Math.min(count, results.limit) * 68 - 4
-            spacing: 4
+            width: parent.width - 20
+            height: Math.min(count, results.limit) * 64 - 4
             clip: count > results.limit
-            boundsBehavior: Flickable.StopAtBounds
             model: root.grid ? [] : results.list
-            highlightMoveDuration: 0
-
-            delegate: ResultRow {
-                width: rows.width
-                selected: ListView.isCurrentItem
-                onHovered: rows.currentIndex = index
-                onOpened: root.open(modelData, false)
-            }
+            onOpened: (item, alternative) => root.open(item, alternative)
         }
 
         EmojiGrid {
             id: emoji
 
+            x: 10
+            y: 10
             visible: root.grid && count > 0
-            width: parent.width
+            width: parent.width - 20
             height: Math.min(5, Math.ceil(count / columns)) * cell
             model: root.grid ? results.list : []
             onOpened: item => root.open(item, false)
         }
 
         Label {
+            x: 22
+            height: 56
             visible: results.list.length === 0
-            width: parent.width
-            height: 64
-            horizontalAlignment: Text.AlignHCenter
-            text: Tr.t("Nothing found")
+            text: `// ${Tr.t("Nothing found")}`
             color: Theme.textDim
         }
+    }
 
-        Row {
-            spacing: 8
+    Surface {
+        id: box
 
-            Repeater {
-                model: results.tabs
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: 122
+        radius: 28
 
-                Tag {
-                    required property string modelData
+        MouseArea {
+            anchors.fill: parent
+        }
 
-                    text: Tr.t(root.names[modelData])
-                    size: 13
-                    active: results.tab === modelData
-                    interactive: true
-                    onClicked: {
-                        Panels.tab = modelData;
-                        search.input.forceActiveFocus();
-                    }
-                }
+        Tabs {
+            x: 12
+            y: 12
+            model: results.tabs.map(name => [name, Tr.t(root.names[name])])
+            current: results.tab
+            onPicked: name => {
+                Panels.tab = name;
+                search.input.forceActiveFocus();
             }
+        }
+
+        Digits {
+            anchors {
+                right: parent.right
+                rightMargin: 20
+            }
+            y: 19
+            cell: 4
+            text: results.list.length
         }
 
         Field {
             id: search
 
-            width: parent.width
+            x: 10
+            y: 54
+            width: parent.width - 20
             icon: "search"
             placeholder: Tr.t("Search")
             onAccepted: root.open(results.list[root.view.currentIndex], false)

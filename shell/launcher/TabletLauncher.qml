@@ -1,23 +1,34 @@
 import QtQuick
-import QtQuick.Layouts
 import Quickshell.Widgets
 import qs.components
+import qs.effects
 import qs.services
 
-// The tablet launcher: a page of apps and projects over the whole screen.
+// The tablet launcher: popups with the search, the projects and the apps over the dimmed screen.
 Rectangle {
     id: root
 
     readonly property bool portrait: height > width
-    readonly property real margin: portrait ? 56 : 96
+    readonly property real margin: portrait ? 32 : 64
     readonly property bool searching: search.text.trim() !== "" || results.tab !== "all"
 
-    color: Qt.alpha(Theme.surface, 0.94)
+    color: Qt.alpha(Theme.surface, 0.6)
     radius: Daemon.frameRounding
 
     function open(item: var): void {
         Panels.close();
         item.open();
+    }
+
+    focus: true
+    Keys.onEscapePressed: Panels.close()
+    // A real keyboard searches at once.
+    Keys.onPressed: event => {
+        if (search.input.activeFocus || !/^[^\x00-\x20\x7f-\x9f]+$/.test(event.text))
+            return;
+        event.accepted = true;
+        search.input.forceActiveFocus();
+        search.input.insert(search.input.length, event.text);
     }
 
     MouseArea {
@@ -32,24 +43,31 @@ Rectangle {
         limit: 12
     }
 
-    Column {
+    Surface {
         id: head
 
         anchors {
             left: parent.left
             right: parent.right
             top: parent.top
-            topMargin: root.portrait ? 56 : 32
+            topMargin: root.portrait ? 40 : 24
             leftMargin: root.margin
             rightMargin: root.margin
         }
-        spacing: 20
+        height: 152
+        radius: 32
+
+        MouseArea {
+            anchors.fill: parent
+        }
 
         Field {
             id: search
 
-            width: parent.width
-            implicitHeight: 72
+            x: 12
+            y: 12
+            width: parent.width - 24
+            implicitHeight: 68
             size: 21
             icon: "search"
             placeholder: Tr.t("Apps, projects, commands")
@@ -62,220 +80,240 @@ Rectangle {
             Keys.onEscapePressed: Panels.close()
         }
 
-        Row {
-            spacing: 10
+        Tabs {
+            x: 12
+            y: 92
+            size: 17
+            tall: 48
+            model: [["all", "All"], ["projects", "Projects"], ...(Tools.nia ? [["music", "Music"]] : []), ["clipboard", "Clipboard"], ["emoji", "Emoji"]].map(([name, title]) => [name, Tr.t(title)])
+            current: results.tab
+            onPicked: name => Panels.tab = name
+        }
 
-            Repeater {
-                model: [["all", "All"], ["projects", "Projects"], ...(Tools.nia ? [["music", "Music"]] : []), ["clipboard", "Clipboard"], ["emoji", "Emoji"]]
+        Digits {
+            anchors {
+                right: parent.right
+                rightMargin: 24
+            }
+            y: 102
+            visible: root.searching && parent.width > 620
+            cell: 5
+            text: results.list.length
+        }
+    }
 
-                Tag {
-                    required property var modelData
+    Grid {
+        id: projects
 
-                    text: Tr.t(modelData[1])
-                    size: 17
-                    implicitHeight: 48
-                    active: results.tab === modelData[0]
-                    interactive: true
-                    onClicked: Panels.tab = modelData[0]
+        readonly property var items: results.projects().slice(0, root.portrait ? 4 : 3)
+
+        anchors {
+            left: head.left
+            right: head.right
+            top: head.bottom
+            topMargin: 16
+        }
+        visible: !root.searching && items.length > 0
+        height: visible ? implicitHeight : 0
+        columns: root.portrait ? 2 : 3
+        spacing: 16
+
+        Repeater {
+            model: projects.items
+
+            Surface {
+                id: card
+
+                required property var modelData
+
+                width: (projects.width - (projects.columns - 1) * projects.spacing) / projects.columns
+                height: 88
+                scale: give.value
+
+                Spring {
+                    id: give
+
+                    target: hold.pressed ? 0.9 : 1
+                    stiffness: 420
+                    damping: 14
+                }
+
+                Rectangle {
+                    id: round
+
+                    x: 18
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 52
+                    height: 52
+                    radius: 26
+                    color: Theme.primary
+
+                    Icon {
+                        anchors.centerIn: parent
+                        text: card.modelData.icon
+                        filled: true
+                        color: Theme.surface
+                        font.pixelSize: 28
+                    }
+                }
+
+                Column {
+                    anchors {
+                        left: round.right
+                        leftMargin: 16
+                        right: parent.right
+                        rightMargin: 18
+                        verticalCenter: parent.verticalCenter
+                    }
+                    spacing: 4
+
+                    Label {
+                        width: parent.width
+                        text: card.modelData.title
+                        font.pixelSize: 18
+                        elide: Text.ElideRight
+                    }
+
+                    Label {
+                        width: parent.width
+                        text: card.modelData.detail
+                        color: Theme.textDim
+                        font.pixelSize: 14
+                        elide: Text.ElideMiddle
+                    }
+                }
+
+                MouseArea {
+                    id: hold
+
+                    anchors.fill: parent
+                    onClicked: root.open(card.modelData)
                 }
             }
         }
     }
 
-    Flickable {
+    Surface {
         id: page
 
         anchors {
-            left: parent.left
-            right: parent.right
-            top: head.bottom
+            left: head.left
+            right: head.right
+            top: projects.visible ? projects.bottom : head.bottom
             bottom: parent.bottom
-            topMargin: 28
-            leftMargin: root.margin
-            rightMargin: root.margin
+            topMargin: 16
+            bottomMargin: 24
         }
-        visible: !root.searching
-        contentHeight: content.height + 40
-        clip: true
+        radius: 32
 
-        Column {
-            id: content
+        MouseArea {
+            anchors.fill: parent
+        }
 
-            width: parent.width
-            spacing: 32
+        GridView {
+            id: apps
 
-            Grid {
-                id: projects
+            readonly property int columns: Math.max(3, Math.floor(width / 170))
 
-                readonly property var items: results.projects().slice(0, root.portrait ? 4 : 3)
+            anchors {
+                fill: parent
+                margins: 12
+            }
+            visible: !root.searching
+            topMargin: 14
+            clip: true
+            cellWidth: width / columns
+            cellHeight: 156
+            model: visible ? results.apps() : []
 
-                visible: items.length > 0
-                width: parent.width
-                columns: root.portrait ? 2 : 3
-                spacing: 16
+            delegate: Item {
+                id: app
 
-                Repeater {
-                    model: projects.items
+                required property var modelData
 
-                    Rectangle {
-                        id: card
+                width: apps.cellWidth
+                height: apps.cellHeight
 
-                        required property var modelData
-                        required property int index
-                        readonly property color ink: index === 0 ? Theme.primaryContainerText : Theme.text
+                Spring {
+                    id: size
 
-                        width: (projects.width - (projects.columns - 1) * projects.spacing) / projects.columns
-                        height: 92
-                        radius: 32
-                        color: index === 0 ? Theme.primaryContainer : Theme.surfaceContainer
+                    target: press.pressed ? 0.8 : 1
+                    stiffness: 400
+                    damping: 13
+                }
 
-                        RowLayout {
-                            anchors {
-                                fill: parent
-                                leftMargin: 22
-                                rightMargin: 22
-                            }
-                            spacing: 18
+                Rectangle {
+                    id: plate
 
-                            Icon {
-                                text: card.modelData.icon
-                                filled: true
-                                color: card.ink
-                                font.pixelSize: 34
-                            }
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 92
+                    height: 92
+                    radius: 30
+                    color: Theme.surfaceContainerHigh
+                    scale: size.value
 
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: card.modelData.title
-                                    color: card.ink
-                                    font.pixelSize: 18
-                                    elide: Text.ElideRight
-                                }
-
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: card.modelData.detail
-                                    color: card.ink
-                                    opacity: 0.75
-                                    font.pixelSize: 14
-                                    font.weight: Font.Normal
-                                    elide: Text.ElideMiddle
-                                }
-                            }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: root.open(card.modelData)
-                        }
+                    IconImage {
+                        anchors.centerIn: parent
+                        implicitSize: 60
+                        source: app.modelData.image
+                        asynchronous: true
+                        rotation: size.velocity * 3
                     }
                 }
-            }
 
-            Grid {
-                id: apps
-
-                width: parent.width
-                columns: Math.max(3, Math.floor(width / 180))
-                rowSpacing: 28
-
-                Repeater {
-                    model: results.apps()
-
-                    Item {
-                        id: app
-
-                        required property var modelData
-
-                        width: apps.width / apps.columns
-                        height: 148
-                        scale: press.pressed ? 0.94 : 1
-
-                        Behavior on scale {
-                            NumberAnimation {
-                                duration: 100
-                            }
-                        }
-
-                        Rectangle {
-                            id: plate
-
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: 104
-                            height: 104
-                            radius: 34
-                            color: Theme.surfaceContainerHigh
-
-                            IconImage {
-                                anchors.centerIn: parent
-                                implicitSize: 64
-                                source: app.modelData.image
-                                asynchronous: true
-                            }
-                        }
-
-                        Label {
-                            anchors {
-                                top: plate.bottom
-                                topMargin: 12
-                            }
-                            width: parent.width
-                            horizontalAlignment: Text.AlignHCenter
-                            leftPadding: 6
-                            rightPadding: 6
-                            text: app.modelData.title
-                            font.pixelSize: 16
-                            font.weight: Font.Medium
-                            elide: Text.ElideRight
-                        }
-
-                        MouseArea {
-                            id: press
-
-                            anchors.fill: parent
-                            onClicked: root.open(app.modelData)
-                        }
+                Label {
+                    anchors {
+                        top: plate.bottom
+                        topMargin: 12
                     }
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    leftPadding: 6
+                    rightPadding: 6
+                    text: app.modelData.title
+                    elide: Text.ElideRight
+                }
+
+                MouseArea {
+                    id: press
+
+                    anchors.fill: parent
+                    onClicked: root.open(app.modelData)
                 }
             }
         }
-    }
 
-    ListView {
-        id: found
+        Found {
+            id: found
 
-        anchors.fill: page
-        visible: root.searching && results.tab !== "emoji"
-        model: visible ? results.list : []
-        spacing: 6
-        clip: true
-
-        delegate: ResultRow {
-            width: found.width
-            implicitHeight: 76
-            selected: index === 0
-            onOpened: root.open(modelData)
+            anchors {
+                fill: parent
+                margins: 12
+            }
+            visible: root.searching && results.tab !== "emoji"
+            model: visible ? results.list : []
+            clip: true
+            onOpened: item => root.open(item)
         }
-    }
 
-    EmojiGrid {
-        anchors.fill: page
-        visible: results.tab === "emoji"
-        cell: 84
-        model: visible ? results.list : []
-        onOpened: item => root.open(item)
-    }
+        EmojiGrid {
+            anchors {
+                fill: parent
+                margins: 12
+            }
+            visible: results.tab === "emoji"
+            cell: 84
+            model: visible ? results.list : []
+            onOpened: item => root.open(item)
+        }
 
-    Label {
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: page.y + 40
-        visible: root.searching && results.list.length === 0
-        text: Tr.t("Nothing found")
-        color: Theme.textDim
-        font.pixelSize: 18
+        Label {
+            x: 28
+            y: 24
+            visible: root.searching && results.list.length === 0
+            text: `// ${Tr.t("Nothing found")}`
+            color: Theme.textDim
+            font.pixelSize: 18
+        }
     }
 }

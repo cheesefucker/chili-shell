@@ -30,12 +30,11 @@ ActionPanel {
         actions[index].run();
     }
 
+    title: Tr.t("Pen")
     count: actions.length
     onActivated: press(current)
 
     Row {
-        spacing: 12
-
         Repeater {
             model: root.actions
 
@@ -43,11 +42,11 @@ ActionPanel {
                 required property var modelData
                 required property int index
 
-                size: 110
                 icon: modelData.icon
                 title: modelData.title
                 current: index === root.current
                 onClicked: root.press(index)
+                onHovered: root.current = index
             }
         }
     }

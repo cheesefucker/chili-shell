@@ -1,5 +1,5 @@
 import QtQuick
-import qs.components
+import qs.effects
 import qs.services
 
 GridView {
@@ -14,8 +14,36 @@ GridView {
     cellHeight: cell
     clip: true
     boundsBehavior: Flickable.StopAtBounds
+    highlightFollowsCurrentItem: false
 
-    delegate: Rectangle {
+    highlight: Rectangle {
+        x: across.value
+        y: down.value
+        width: root.cellWidth
+        height: root.cellHeight
+        radius: 18
+        color: Theme.primary
+
+        Spring {
+            id: across
+
+            target: root.currentItem?.x ?? 0
+            stiffness: 420
+            damping: 26
+            precision: 0.05
+        }
+
+        Spring {
+            id: down
+
+            target: root.currentItem?.y ?? 0
+            stiffness: 420
+            damping: 26
+            precision: 0.05
+        }
+    }
+
+    delegate: Item {
         id: tile
 
         required property var modelData
@@ -23,16 +51,26 @@ GridView {
 
         width: root.cellWidth
         height: root.cellHeight
-        radius: 18
-        color: index === root.currentIndex ? Theme.secondaryContainer : "transparent"
 
         Text {
             anchors.centerIn: parent
             text: tile.modelData.title
-            font.pixelSize: root.cell * 0.55
+            font.pixelSize: root.cell * 0.5
+            scale: size.value
+            rotation: size.velocity * 4
+
+            Spring {
+                id: size
+
+                target: area.pressed ? 0.8 : tile.index === root.currentIndex ? 1.2 : 1
+                stiffness: 380
+                damping: 13
+            }
         }
 
         MouseArea {
+            id: area
+
             anchors.fill: parent
             hoverEnabled: true
             onPositionChanged: root.currentIndex = tile.index

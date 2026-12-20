@@ -213,7 +213,6 @@ FocusScope {
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: root.powerOpen
                 actions: ["sleep", "reboot", "poweroff"]
-                size: 84
             }
 
             Label {

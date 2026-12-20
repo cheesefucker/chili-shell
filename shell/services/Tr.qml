@@ -87,6 +87,7 @@ Singleton {
             "Auto": "Авто",
             "Night light": "Ночной свет",
             "Power": "Питание",
+            "Pen": "Перо",
             "Power saver": "Экономия",
             "Balanced": "Баланс",
             "Performance": "Скорость",

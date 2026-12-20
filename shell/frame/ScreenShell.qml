@@ -60,6 +60,7 @@ Scope {
 
     PanelHost {
         screen: root.modelData
+        border: border
         keyboardHeight: root.keyboardOpen ? root.keyboardHeight : 0
         dockHeight: root.dockOpen ? Theme.dockHeight : 0
         topInset: Daemon.tablet ? Theme.statusHeight : root.thickness

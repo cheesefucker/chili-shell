@@ -5,6 +5,7 @@ import Quickshell.Hyprland
 import Quickshell.Services.Polkit
 import Quickshell.Wayland
 import qs.components
+import qs.effects
 import qs.services
 
 // Asks for the password when a program needs more rights.
@@ -54,20 +55,47 @@ Scope {
             Rectangle {
                 anchors.fill: parent
                 color: Theme.surface
-                opacity: 0.6
+                opacity: 0.6 * Math.min(1, Math.max(0, grow.value))
             }
 
             MouseArea {
                 anchors.fill: parent
             }
 
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: (parent.height - window.bottomInset - height) / 2
+            Connections {
+                target: window.flow
+
+                function onFailedChanged(): void {
+                    if (window.flow.failed)
+                        shake.kick(1000);
+                }
+            }
+
+            Spring {
+                id: shake
+
+                stiffness: 900
+                damping: 12
+                precision: 0.05
+            }
+
+            Spring {
+                id: grow
+
+                property bool born: false
+
+                target: born ? 1 : 0
+                damping: 15
+                Component.onCompleted: born = true
+            }
+
+            Surface {
+                x: (parent.width - width) / 2 + shake.value
+                y: (parent.height - window.bottomInset - height) / 2 + (1 - grow.value) * 160
                 width: Math.min(460, parent.width - 40)
                 height: content.implicitHeight + 48
-                radius: 32
-                color: Theme.surface
+                radius: 30
+                scale: 0.7 + 0.3 * grow.value
 
                 FocusScope {
                     anchors.fill: parent
@@ -85,12 +113,14 @@ Scope {
                         }
                         spacing: 16
 
-                        Icon {
+                        ModeButton {
                             Layout.alignment: Qt.AlignHCenter
-                            text: "shield_lock"
-                            filled: true
-                            color: Theme.primary
-                            font.pixelSize: 40
+                            Layout.bottomMargin: -18
+                            implicitWidth: 110
+                            icon: "shield_lock"
+                            active: grow.value > 0.6
+                            tone: window.flow?.failed ? Theme.error : Theme.primary
+                            waves: Waves {}
                         }
 
                         Label {
@@ -118,6 +148,7 @@ Scope {
 
                             Layout.fillWidth: true
                             icon: "key"
+                            failed: window.flow?.failed ?? false
                             secret: !(window.flow?.responseVisible ?? false)
                             enabled: window.flow?.isResponseRequired ?? false
                             placeholder: Tr.t("Password")
@@ -139,23 +170,19 @@ Scope {
                             Layout.fillWidth: true
                             spacing: 10
 
-                            Tag {
+                            Button {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
                                 implicitHeight: 52
-                                interactive: true
-                                size: 15
                                 text: Tr.t("Cancel")
                                 onClicked: window.flow?.cancelAuthenticationRequest()
                             }
 
-                            Tag {
+                            Button {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
                                 implicitHeight: 52
-                                interactive: true
                                 active: true
-                                size: 15
                                 text: Tr.t("Allow")
                                 onClicked: window.submit()
                             }
