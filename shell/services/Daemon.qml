@@ -49,6 +49,9 @@ Singleton {
             bar: {
                 workspaces: 5
             },
+            overview: {
+                special: []
+            },
             dock: {
                 apps: []
             },

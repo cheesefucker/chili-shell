@@ -21,6 +21,11 @@ rounding = 24
 autohide = true
 workspaces = 5
 
+[overview]
+# Special workspaces that are shown even when they are empty, for example ["chat", "music"].
+# Those with windows are always shown.
+special = []
+
 [dock]
 # Apps that come first in the menu of apps in tablet mode.
 # Desktop entry ids, for example ["firefox", "kitty"].

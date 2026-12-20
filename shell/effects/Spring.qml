@@ -15,6 +15,8 @@ FrameAnimation {
     property bool held: false
     property bool ready: false
     property real before: 0
+    // Where it was before the last step of the hand, if that was just now.
+    property real kept: NaN
 
     function kick(impulse: real): void {
         velocity += impulse;
@@ -29,9 +31,16 @@ FrameAnimation {
     }
 
     function follow(): void {
-        if (!isNaN(target))
+        if (!isNaN(target)) {
+            kept = value;
             value = target;
+            Qt.callLater(settled);
+        }
         start();
+    }
+
+    function settled(): void {
+        kept = NaN;
     }
 
     Component.onCompleted: {
@@ -58,6 +67,11 @@ FrameAnimation {
             follow();
             before = value;
         } else {
+            // The target of the hand and the hold go together, and the target may be the first.
+            // It is already the place to go to, not the last place of the hand.
+            if (!isNaN(kept))
+                value = kept;
+            kept = NaN;
             start();
         }
     }

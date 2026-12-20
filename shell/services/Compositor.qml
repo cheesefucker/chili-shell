@@ -16,6 +16,24 @@ Singleton {
         run(`focus({ workspace = "${id}" })`, `workspace ${id}`);
     }
 
+    // The special workspace that is open on a monitor, without the prefix, or nothing.
+    function special(monitor: var): string {
+        return (monitor?.lastIpcObject?.specialWorkspace?.name ?? "").replace("special:", "");
+    }
+
+    function toggleSpecial(name: string): void {
+        run(`workspace.toggle_special("${name}")`, `togglespecialworkspace ${name}`);
+    }
+
+    Connections {
+        target: Hyprland
+
+        function onRawEvent(event: HyprlandEvent): void {
+            if (event.name === "activespecial")
+                Hyprland.refreshMonitors();
+        }
+    }
+
     // When a panel gives the keyboard back, Hyprland returns to the last window and to its
     // workspace. What has to be in front after that is asked for a little later.
     function afterPanel(action: var): void {
@@ -36,7 +54,7 @@ Singleton {
         }
     }
 
-    function moveWindow(address: string, workspace: int): void {
+    function moveWindow(address: string, workspace: string): void {
         run(`window.move({ window = "address:0x${address}", workspace = "${workspace}", follow = false })`, `movetoworkspacesilent ${workspace},address:0x${address}`);
     }
 

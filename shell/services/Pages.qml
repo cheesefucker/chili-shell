@@ -192,6 +192,18 @@ Singleton {
                         ]
                     },
                     {
+                        title: "Overview",
+                        rows: [
+                            {
+                                kind: "list",
+                                key: "overview.special",
+                                title: "Special workspaces",
+                                detail: "That are shown even when they are empty",
+                                hint: "Add a name, like music"
+                            }
+                        ]
+                    },
+                    {
                         title: "Favourites",
                         rows: [
                             {

@@ -11,9 +11,10 @@ import qs.services
 Item {
     id: root
 
+    // A number, or the place of a special one.
     required property int workspace
     required property var overview
-    readonly property var hyprland: Hyprland.workspaces.values.find(w => w.id === workspace) ?? null
+    readonly property var hyprland: Hyprland.workspaces.values.find(w => w.name === overview.nameOf(workspace)) ?? null
     readonly property var windows: hyprland?.toplevels.values ?? []
     readonly property int filled: windows.length
     readonly property bool current: workspace === overview.current
@@ -126,7 +127,7 @@ Item {
         readonly property real up: 150 * Math.min(1, root.part)
         readonly property point socket: root.overview.seen(root.stand, 0, -root.high / 2 - 34, -up)
 
-        width: 190
+        width: Math.max(190, title.implicitWidth + 60)
         height: 92
         opacity: Math.max(0, root.part * 2 - 1)
         transform: Matrix4x4 {
@@ -142,9 +143,11 @@ Item {
         }
 
         Words {
+            id: title
+
             anchors.fill: parent
             horizontalAlignment: Text.AlignHCenter
-            text: String(root.workspace).padStart(2, "0")
+            text: root.overview.titleOf(root.workspace)
             font.pixelSize: 64
             color: root.workspace === root.overview.active ? Theme.accent : Theme.text
         }

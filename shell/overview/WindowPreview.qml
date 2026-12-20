@@ -262,8 +262,7 @@ Item {
                     return;
                 }
                 const window = root.modelData.wayland;
-                Panels.close();
-                Compositor.afterPanel(() => window?.activate());
+                root.overview.enter(root.station.workspace, () => window?.activate());
             }
         }
 
@@ -325,14 +324,14 @@ Item {
                 carried = false;
                 root.station.carrying = false;
                 root.overview.carrying = false;
-                root.overview.hovered = 0;
+                root.overview.hovered = root.overview.nowhere;
                 root.overview.binned = false;
                 if (binned || flicked) {
                     root.modelData.wayland?.close();
-                } else if (workspace > 0 && workspace !== root.station.workspace) {
+                } else if (workspace !== root.overview.nowhere && workspace !== root.station.workspace) {
                     if (workspace === root.overview.current)
                         root.overview.dropped = put;
-                    Compositor.moveWindow(root.modelData.address, workspace);
+                    Compositor.moveWindow(root.modelData.address, root.overview.nameOf(workspace));
                 }
             }
             onHandChanged: {

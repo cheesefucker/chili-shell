@@ -18,11 +18,18 @@ Item {
     property bool open: true
     property Waves waves: null
     // The pictures of the windows have come, so it can take the place of the desktop.
-    readonly property bool ready: waited || (stations.count > 0 && (stations.itemAt(active - 1)?.ready ?? false))
+    readonly property bool ready: waited || (stationAt(active)?.ready ?? false)
     property bool waited: false
 
     readonly property var monitor: Hyprland.monitorFor(screen)
-    readonly property int active: monitor?.activeWorkspace?.id ?? 1
+    // Special workspaces stand to the left of the first one, at 0, -1 and so on.
+    readonly property var specials: {
+        const found = Hyprland.workspaces.values.filter(w => w.name.startsWith("special:")).map(w => w.name.slice(8)).sort();
+        return [...new Set([...(Daemon.config.overview?.special ?? []), ...found])];
+    }
+    readonly property int first: 1 - specials.length
+    readonly property string special: Compositor.special(monitor)
+    readonly property int active: specials.includes(special) ? -specials.indexOf(special) : monitor?.activeWorkspace?.id ?? 1
     // The last one is always empty, as a place for something new.
     readonly property int count: {
         const used = Hyprland.workspaces.values.filter(w => w.id > 0 && (w.toplevels.values.length > 0 || w.active)).map(w => w.id);
@@ -31,7 +38,8 @@ Item {
     property int current: 1
 
     // The workspace under a dragged window.
-    property int hovered: 0
+    readonly property int nowhere: -1000
+    property int hovered: nowhere
     property bool carrying: false
     property point hand
     // A dragged window is over the bin.
@@ -88,28 +96,60 @@ Item {
         return Qt.point((b * f - c * e) / all, (c * d - a * f) / all);
     }
 
-    function enter(id: int): void {
+    // The name of a special workspace, or nothing.
+    function specialAt(id: int): string {
+        return id < 1 ? specials[-id] ?? "" : "";
+    }
+
+    function titleOf(id: int): string {
+        return id < 1 ? specialAt(id) : String(id).padStart(2, "0");
+    }
+
+    // As Hyprland knows it.
+    function nameOf(id: int): string {
+        return id < 1 ? `special:${specialAt(id)}` : String(id);
+    }
+
+    function stationAt(id: int): Station {
+        const all = id < 1 ? extras : stations;
+        const index = id < 1 ? -id : id - 1;
+        return index < all.count ? all.itemAt(index) : null;
+    }
+
+    // What is asked for after that is done at the end.
+    function enter(id: int, then: var): void {
         current = id;
+        const shown = special;
+        const wanted = specialAt(id);
         Panels.close();
-        Compositor.afterPanel(() => Compositor.focusWorkspace(id));
+        Compositor.afterPanel(() => {
+            // An open special workspace would stay over the other one.
+            if (shown !== wanted)
+                Compositor.toggleSpecial(wanted || shown);
+            if (!wanted)
+                Compositor.focusWorkspace(id);
+            then?.();
+        });
     }
 
     function step(way: int): void {
-        current = Math.max(1, Math.min(count, current + way));
+        current = Math.max(first, Math.min(count, current + way));
     }
 
-    // The workspace under a point, or zero.
+    // The workspace under a point, or nowhere.
     function workspaceAt(at: point): int {
         for (let i = 0; i < marks.count; i++) {
             const mark = marks.itemAt(i);
             if (mark.contains(mark.mapFromItem(root, at.x, at.y)))
-                return i + 1;
+                return mark.workspace;
         }
         const order = [];
         for (let i = 0; i < stations.count; i++)
             order.push(stations.itemAt(i));
+        for (let i = 0; i < extras.count; i++)
+            order.push(extras.itemAt(i));
         order.sort((a, b) => Math.abs(a.far) - Math.abs(b.far));
-        return order.find(station => station.covers(at))?.workspace ?? 0;
+        return order.find(station => station.covers(at))?.workspace ?? nowhere;
     }
 
     // What a dragged window would be dropped on.
@@ -118,7 +158,7 @@ Item {
         if (!inside)
             binArmed = true;
         binned = inside && binArmed;
-        hovered = binned ? 0 : workspaceAt(at);
+        hovered = binned ? nowhere : workspaceAt(at);
     }
 
     focus: true
@@ -135,6 +175,14 @@ Item {
             Hyprland.refreshToplevels();
         }
     }
+    // Hyprland answers a little later which special workspace is open.
+    onActiveChanged: {
+        if (open && part < 0.2) {
+            current = active;
+            slide.jump(active);
+        }
+    }
+    onFirstChanged: current = Math.max(first, current)
     onCurrentChanged: {
         if (open && part > 0.5 && Look.glitches)
             waves?.tear(0.35);
@@ -150,9 +198,9 @@ Item {
         else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down)
             step(1);
         else if (event.key === Qt.Key_Tab)
-            current = current % count + 1;
+            current = current < count ? current + 1 : first;
         else if (event.key === Qt.Key_Backtab)
-            current = (current + count - 2) % count + 1;
+            current = current > first ? current - 1 : count;
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
             enter(current);
         else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9)
@@ -187,11 +235,11 @@ Item {
         }
 
         function move(x: real): void {
-            at = Math.max(0.6, Math.min(root.count + 0.4, from - x / (root.wide * 0.45)));
+            at = Math.max(root.first - 0.4, Math.min(root.count + 0.4, from - x / (root.wide * 0.45)));
         }
 
         function end(): void {
-            root.current = Math.max(1, Math.min(root.count, Math.round(at + slide.velocity * 0.12)));
+            root.current = Math.max(root.first, Math.min(root.count, Math.round(at + slide.velocity * 0.12)));
             going = false;
         }
     }
@@ -320,6 +368,19 @@ Item {
         }
     }
 
+    Repeater {
+        id: extras
+
+        model: root.specials.length
+
+        Station {
+            required property int index
+
+            workspace: -index
+            overview: root
+        }
+    }
+
     Item {
         id: air
 
@@ -378,18 +439,18 @@ Item {
         Repeater {
             id: marks
 
-            model: root.count
+            model: root.count + root.specials.length
 
             Item {
                 id: mark
 
                 required property int index
-                readonly property int workspace: index + 1
-                readonly property int filled: stations.count > index ? stations.itemAt(index)?.filled ?? 0 : 0
+                readonly property int workspace: root.first + index
+                readonly property int filled: root.stationAt(workspace)?.filled ?? 0
                 // How near the camera is to it.
                 readonly property real lit: Math.max(0, 1 - Math.abs(root.place - workspace))
 
-                width: 58
+                width: Math.max(58, number.implicitWidth + 24)
                 height: 44
 
                 Rectangle {
@@ -411,7 +472,7 @@ Item {
 
                     y: 4
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: String(mark.workspace).padStart(2, "0")
+                    text: root.titleOf(mark.workspace)
                     color: mark.workspace === root.active ? Theme.accent : mark.lit > 0.5 || area.containsMouse ? Theme.text : Theme.dull
                 }
 

@@ -13,6 +13,7 @@ pub struct Config {
     pub theme: Theme,
     pub frame: Frame,
     pub bar: Bar,
+    pub overview: Overview,
     pub dock: Dock,
     pub keyboard: Keyboard,
     pub rotation: Rotation,
@@ -69,6 +70,13 @@ pub struct Bar {
     /// Hide the bar until the pointer touches the left edge or a swipe pins it.
     pub autohide: bool,
     pub workspaces: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Overview {
+    /// Names of special workspaces that are shown even when they are empty.
+    pub special: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
