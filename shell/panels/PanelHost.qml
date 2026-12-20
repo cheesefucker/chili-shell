@@ -77,7 +77,7 @@ Scope {
                 // The camera is heavier than a panel.
                 readonly property bool heavy: root.panel === "overview"
                 stiffness: heavy ? root.open ? 110 : 190 : root.open ? 420 : 500
-                damping: heavy ? root.open ? 17.5 : 28 : root.open ? 40 : 45
+                damping: heavy ? root.open ? 21 : 28 : root.open ? 40 : 45
                 precision: 0.002
                 Component.onCompleted: born = true
             }

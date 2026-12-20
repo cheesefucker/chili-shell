@@ -64,7 +64,7 @@ Item {
     readonly property matrix4x4 view: lens.times(shift(0, 0, depth)).times(about(turn.x, turn.y))
     readonly property matrix4x4 lens: Qt.matrix4x4(1, 0, middle.x / focal, middle.x, 0, 1, middle.y / focal, middle.y, 0, 0, 0, 0, 0, 0, 1 / focal, 1)
     // Nothing moves.
-    readonly property bool calm: open && Math.abs(away - 1) < 0.001 && !head.running && !slide.running
+    readonly property bool calm: open && Math.abs(away - 1) < 0.001 && !head.running && !head.gliding && !slide.running
     // The wallpaper, one for all workspaces, and the part of it that is on the screen.
     readonly property alias picture: picture
     readonly property vector4d crop: {
@@ -220,10 +220,6 @@ Item {
         }
     }
     onFirstChanged: current = Math.max(first, current)
-    onCurrentChanged: {
-        if (open && part > 0.5 && Look.glitches)
-            waves?.tear(0.35);
-    }
     // Back to where it was, if nothing was chosen.
     Keys.onEscapePressed: {
         current = active;
@@ -253,7 +249,7 @@ Item {
         target: swipe.going ? swipe.at : root.current
         held: swipe.going
         stiffness: 130
-        damping: 18
+        damping: 23
         precision: 0.0005
     }
 
@@ -288,15 +284,36 @@ Item {
         readonly property point at: hovered || root.carrying ? point.position : Qt.point(root.width * 0.3, root.height * 0.3)
     }
 
-    // The room follows the pointer at once. It runs while the pointer moves, and the pictures
-    // of the windows wait for it.
+    // The room follows the pointer at once. When the pointer comes in or leaves, the room glides
+    // over instead of jumping. It runs while the pointer moves, and the pictures of the windows
+    // wait for it.
     Timer {
         id: head
 
-        readonly property point turn: Qt.point((pointer.at.x / Math.max(1, root.width) - 0.5) * -30, (pointer.at.y / Math.max(1, root.height) - 0.5) * 20)
+        readonly property bool following: pointer.hovered || root.carrying
+        readonly property point aim: Qt.point((pointer.at.x / Math.max(1, root.width) - 0.5) * -30, (pointer.at.y / Math.max(1, root.height) - 0.5) * 20)
+        property point from: aim
+        property real blend: 1
+        readonly property bool gliding: glide.running
+        readonly property point turn: Qt.point(from.x + (aim.x - from.x) * blend, from.y + (aim.y - from.y) * blend)
 
         interval: 150
         onTurnChanged: restart()
+        onFollowingChanged: {
+            from = turn;
+            glide.restart();
+        }
+    }
+
+    NumberAnimation {
+        id: glide
+
+        target: head
+        property: "blend"
+        from: 0
+        to: 1
+        duration: 420
+        easing.type: Easing.OutCubic
     }
 
     WheelHandler {
@@ -373,15 +390,12 @@ Item {
         readonly property size size: Qt.size(width, height)
         readonly property point middle: root.middle
         readonly property point turn: Qt.point(root.turn.x * Math.PI / 180, root.turn.y * Math.PI / 180)
-        readonly property point went: Qt.point(root.place * 1.7, (1 - root.part) * 3)
         readonly property real focal: root.focal
-        readonly property real time: Look.motion && !SystemStatus.onBattery ? Look.time : 0
         // The real windows behind must not be seen next to their pictures.
         readonly property real power: Math.min(1, root.part * 10)
         readonly property color back: Theme.surface
         readonly property color low: Theme.low
         readonly property color dim: Theme.textDim
-        readonly property color hot: Theme.accent
 
         anchors.fill: parent
         fragmentShader: Qt.resolvedUrl("../shaders/space.frag.qsb")
