@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Shapes
 import qs.effects
 import qs.services
 
@@ -31,34 +30,6 @@ Item {
         return Qt.point(a * start.x + b * (start.x + way.x * bend) + c * (end.x - way.x * bend) + d * end.x, a * start.y + b * (start.y + way.y * bend) + c * (end.y - way.y * bend) + d * end.y);
     }
 
-    component Strand: Shape {
-        id: strand
-
-        property color tone: root.tone
-        property real thick: 2
-        // Goes its own way in the middle.
-        property real astray: 0
-
-        preferredRendererType: Shape.CurveRenderer
-
-        ShapePath {
-            strokeColor: strand.tone
-            strokeWidth: strand.thick
-            fillColor: "transparent"
-            startX: root.start.x
-            startY: root.start.y
-
-            PathCubic {
-                x: root.end.x
-                y: root.end.y
-                control1X: root.start.x + root.way.x * root.bend + strand.astray
-                control1Y: root.start.y + root.way.y * root.bend + strand.astray
-                control2X: root.end.x - root.way.x * root.bend - strand.astray
-                control2Y: root.end.y - root.way.y * root.bend + strand.astray
-            }
-        }
-    }
-
     component Socket: Rectangle {
         required property point at
 
@@ -83,29 +54,21 @@ Item {
     Loader {
         active: root.shown
         sourceComponent: Item {
-            Strand {
-                tone: Qt.alpha(root.tone, 0.1)
-                thick: 14
-            }
+            ShaderEffect {
+                readonly property real room: 20
+                readonly property real astray: root.bend * 0.06
+                readonly property vector4d ends: Qt.vector4d(root.start.x, root.start.y, root.end.x, root.end.y)
+                readonly property vector4d pulls: Qt.vector4d(root.start.x + root.way.x * root.bend, root.start.y + root.way.y * root.bend, root.end.x - root.way.x * root.bend, root.end.y - root.way.y * root.bend)
+                readonly property color tone: root.tone
 
-            Strand {
-                tone: Qt.alpha(root.tone, 0.2)
-                thick: 6
+                width: 1
+                height: 1
+                mesh: GridMesh {
+                    resolution: Qt.size(40, 1)
+                }
+                vertexShader: Qt.resolvedUrl("../shaders/wire.vert.qsb")
+                fragmentShader: Qt.resolvedUrl("../shaders/wire.frag.qsb")
             }
-
-            Strand {
-                tone: Qt.rgba(1, 0.1, 0.5, 0.7)
-                thick: 1.5
-                astray: root.bend * 0.06
-            }
-
-            Strand {
-                tone: Qt.rgba(0.1, 0.9, 1, 0.7)
-                thick: 1.5
-                astray: -root.bend * 0.06
-            }
-
-            Strand {}
 
             Socket {
                 at: root.start

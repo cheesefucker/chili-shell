@@ -266,12 +266,22 @@ Item {
 
         // Where it is, while it is carried.
         Words {
+            id: spot
+
             x: parent.width - width - 8
             y: parent.height + 6
             visible: root.dragging
-            text: `x${`${Math.round(root.x)}`.padStart(4, "0")} y${`${Math.round(root.y)}`.padStart(4, "0")}`
             font.pixelSize: 12
             color: Theme.accent
+
+            // Every other number would draw the whole popup anew.
+            Timer {
+                interval: 100
+                repeat: true
+                triggeredOnStart: true
+                running: root.dragging
+                onTriggered: spot.text = `x${`${Math.round(root.x)}`.padStart(4, "0")} y${`${Math.round(root.y)}`.padStart(4, "0")}`
+            }
         }
 
         Loader {
