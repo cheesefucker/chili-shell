@@ -316,7 +316,6 @@ Scope {
                         }
 
                         name: modelData
-                        quiet: Panels.groups.control.includes(modelData)
                         edge: {
                             if (near !== undefined)
                                 return "left";

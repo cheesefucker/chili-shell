@@ -19,8 +19,7 @@ Item {
     property int delay: 0
     // Pulled by a finger, or -1.
     property real pulled: -1
-    // Comes without a flash and a fault of the picture.
-    property bool quiet: false
+    property bool reached: false
 
     readonly property point base: Panels.places[name] ?? home
     property point last: home
@@ -67,8 +66,7 @@ Item {
             down.jump((off.y + base.y) / 2);
         }
         started = true;
-        if (!quiet)
-            tube.waves.tear(0.9);
+        tube.waves.tear(0.9);
     }
 
     Component.onCompleted: {
@@ -80,9 +78,13 @@ Item {
             exit = edge;
     }
     onPulledChanged: {
-        if (pulled >= 0 && !seen) {
+        const first = pulled >= 0 && !reached;
+        reached = pulled >= 0;
+        // The fault comes once, with the first light, and not again when it is let go.
+        if (first && !started && tube.warm < 0.1) {
             exit = edge;
             last = base;
+            tube.waves.tear(0.9);
         }
     }
     onOpenChanged: {
@@ -188,7 +190,6 @@ Item {
 
         anchors.fill: parent
         warm: lit
-        old: !root.quiet
         place: Qt.point(root.x, root.y)
         held: across.held
         moving: across.running || down.running || root.dragging
