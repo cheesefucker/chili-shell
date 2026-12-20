@@ -50,6 +50,10 @@ Item {
     property bool started: false
     property bool pushed: false
     readonly property alias dragging: drag.active
+    // Held still for a moment, and so taken: only then it goes with the hand.
+    property bool armed: false
+    property bool stirred: false
+    readonly property bool taken: armed || dragging
     readonly property alias hovered: hover.hovered
     readonly property bool seen: started || pulled >= 0 || tube.warm > 0
     // The height that the content asks for.
@@ -85,35 +89,15 @@ Item {
     height: size.height
     visible: seen
     scale: jumps ? swell.value : 1
-    transform: [
-        Rotation {
-            origin.x: root.width / 2
-            origin.y: root.height / 2
-            axis {
-                x: 1
-                y: 0
-                z: 0
-            }
-            angle: bow.value
-        },
-        Rotation {
-            origin.x: root.width / 2
-            origin.y: root.height / 2
-            axis {
-                x: 0
-                y: 1
-                z: 0
-            }
-            angle: lean.value
-        }
-    ]
+
+    // Room around the picture for its light, which turns together with it.
+    readonly property real halo: 60
 
     // The middle of a side, in the place of the popups, as it is seen turned.
     function socket(side: string, now: var): point {
         const at = side === "left" ? Qt.point(0, height / 2) : side === "right" ? Qt.point(width, height / 2) : side === "top" ? Qt.point(width / 2, 0) : Qt.point(width / 2, height);
-        return parent ? mapToItem(parent, at.x, at.y) : Qt.point(x + at.x, y + at.y);
+        return parent ? stage.mapToItem(parent, halo + at.x, halo + at.y) : Qt.point(x + at.x, y + at.y);
     }
-
     function appear(): void {
         if (tube.warm < 0.1 && pulled < 0) {
             exit = edge;
@@ -263,7 +247,7 @@ Item {
     Spring {
         id: swell
 
-        target: root.started || root.pulled >= 0 ? 1 : 0.25
+        target: root.started || root.pulled >= 0 ? root.taken ? 1.04 : 1 : 0.25
         value: 1
         stiffness: 520
         damping: 22
@@ -354,8 +338,8 @@ Item {
 
         enabled: root.movable && (active || !(part.item?.busy ?? false))
         target: null
-        // A finger trembles more than a mouse.
-        dragThreshold: Daemon.tablet ? 8 : 3
+        // Until it is taken, it does not move at all.
+        dragThreshold: root.armed || active ? 0 : 100000
         onActiveChanged: {
             if (active) {
                 Panels.hold();
@@ -366,6 +350,7 @@ Item {
             }
             drop();
             root.carried = false;
+            root.armed = false;
         }
         onActiveTranslationChanged: {
             if (active)
@@ -373,81 +358,149 @@ Item {
         }
     }
 
-    Tube {
-        id: tube
+    // The hand that holds it, still.
+    PointHandler {
+        id: press
 
-        anchors.fill: parent
-        warm: 0
-        place: Qt.point(root.x, root.y)
-        held: across.held || root.sliding
-        moving: across.running || down.running || root.dragging || root.sliding
+        readonly property bool far: active && Math.hypot(point.position.x - point.pressPosition.x, point.position.y - point.pressPosition.y) > (Daemon.tablet ? 10 : 5)
 
-        // Clicks do not go through.
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: root.dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
+        enabled: root.movable
+        acceptedButtons: Qt.LeftButton
+        onActiveChanged: {
+            root.stirred = false;
+            if (!active && !drag.active)
+                root.armed = false;
         }
-
-        Surface {
-            anchors.fill: parent
-            bright: hover.hovered || root.dragging
+        onFarChanged: {
+            if (far && !root.armed)
+                root.stirred = true;
         }
+    }
 
-        // Where it is, while it is carried.
-        Words {
-            id: spot
+    Timer {
+        interval: 380
+        running: press.active && !root.stirred && !root.armed && !(part.item?.busy ?? false)
+        onTriggered: {
+            root.held = Qt.point(across.value, down.value);
+            root.armed = true;
+            Panels.hold();
+            tube.fault = 0.5;
+            tube.waves.tear(0.7);
+        }
+    }
 
-            x: parent.width - width - 8
-            y: parent.height + 6
-            visible: root.dragging
-            font.pixelSize: 12
-            color: Theme.accent
+    Item {
+        id: stage
 
-            // Every other number would draw the whole popup anew.
-            Timer {
-                interval: 100
-                repeat: true
-                triggeredOnStart: true
-                running: root.dragging
-                onTriggered: spot.text = `x${`${Math.round(root.x)}`.padStart(4, "0")} y${`${Math.round(root.y)}`.padStart(4, "0")}`
+        x: -root.halo
+        y: -root.halo
+        width: root.width + 2 * root.halo
+        height: root.height + 2 * root.halo
+        // Drawn first and then turned, so that the picture stays smooth.
+        layer.enabled: root.jumps
+        layer.smooth: true
+        transform: [
+            Rotation {
+                origin.x: stage.width / 2
+                origin.y: stage.height / 2
+                axis {
+                    x: 1
+                    y: 0
+                    z: 0
+                }
+                angle: bow.value
+            },
+            Rotation {
+                origin.x: stage.width / 2
+                origin.y: stage.height / 2
+                axis {
+                    x: 0
+                    y: 1
+                    z: 0
+                }
+                angle: lean.value
             }
-        }
+        ]
 
-        Loader {
-            id: part
+        Tube {
+            id: tube
 
-            width: parent.width
-            height: parent.height
-            active: root.seen
-            source: Qt.resolvedUrl(`../parts/${root.name[0].toUpperCase()}${root.name.slice(1)}.qml`)
-            onLoaded: item.waves = tube.waves
-        }
+            x: root.halo
+            y: root.halo
+            width: root.width
+            height: root.height
+            warm: 0
+            place: Qt.point(root.x, root.y)
+            held: across.held || root.sliding
+            moving: across.running || down.running || root.dragging || root.sliding
 
-        // Sits on the corner, so that nothing is under it.
-        Rectangle {
-            x: parent.width - 17
-            y: -9
-            width: 26
-            height: 26
-            radius: 13
-            visible: root.closable && (hover.hovered && !root.dragging || Daemon.tablet)
-            color: cross.containsMouse ? Theme.error : Theme.surface
-            border.width: 2
-            border.color: Theme.text
-
-            Icon {
-                anchors.centerIn: parent
-                text: "close"
-                font.pixelSize: 16
-                color: cross.containsMouse ? Theme.surface : Theme.text
-            }
-
+            // Clicks do not go through.
             MouseArea {
-                id: cross
-
                 anchors.fill: parent
-                hoverEnabled: true
-                onClicked: Panels.shut(root.name)
+                cursorShape: root.taken ? Qt.ClosedHandCursor : Qt.ArrowCursor
+            }
+
+            Surface {
+                anchors.fill: parent
+                bright: hover.hovered || root.taken
+            }
+
+            // Where it is, while it is carried.
+            Words {
+                id: spot
+
+                x: parent.width - width - 8
+                y: parent.height + 6
+                visible: root.taken
+                font.pixelSize: 12
+                color: Theme.accent
+
+                // Every other number would draw the whole popup anew.
+                Timer {
+                    interval: 100
+                    repeat: true
+                    triggeredOnStart: true
+                    running: root.taken
+                    onTriggered: spot.text = `x${`${Math.round(root.x)}`.padStart(4, "0")} y${`${Math.round(root.y)}`.padStart(4, "0")}`
+                }
+            }
+
+            Loader {
+                id: part
+
+                width: parent.width
+                height: parent.height
+                active: root.seen
+                source: Qt.resolvedUrl(`../parts/${root.name[0].toUpperCase()}${root.name.slice(1)}.qml`)
+                onLoaded: item.waves = tube.waves
+            }
+
+            // Sits on the corner, so that nothing is under it.
+            Rectangle {
+                x: parent.width - 17
+                y: -9
+                width: 26
+                height: 26
+                radius: 13
+                visible: root.closable && (hover.hovered && !root.dragging || Daemon.tablet)
+                color: cross.containsMouse ? Theme.error : Theme.surface
+                border.width: 2
+                border.color: Theme.text
+
+                Icon {
+                    anchors.centerIn: parent
+                    text: "close"
+                    font.pixelSize: 16
+                    color: cross.containsMouse ? Theme.surface : Theme.text
+                }
+
+                MouseArea {
+                    id: cross
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: Panels.shut(root.name)
+                }
             }
         }
     }

@@ -259,7 +259,7 @@ Scope {
 
             // A click outside closes what was not dragged to a place.
             HyprlandFocusGrab {
-                active: root.here && !Panels.hovering && Panels.parts.length > 0
+                active: root.here && !Panels.hovering && Panels.parts.length > 0 && !window.board
                 windows: root.here ? [window, root.shell, root.levels.window] : []
                 onCleared: Panels.close()
             }
@@ -374,7 +374,7 @@ Scope {
 
                     anchors.fill: parent
                     visible: opacity > 0
-                    opacity: window.dragging ? 1 : window.board ? 0.6 : 0
+                    opacity: window.dragging ? 1 : window.board ? 0.9 : 0
                     fragmentShader: Qt.resolvedUrl("../shaders/grid.frag.qsb")
 
                     Behavior on opacity {
@@ -507,7 +507,7 @@ Scope {
                             if (item === null)
                                 continue;
                             all.push(item.region);
-                            drag = item.dragging ? item : drag;
+                            drag = item.taken ? item : drag;
                             hover = item.hovered && (hover === "" || item.z > find(hover).z) ? item.name : hover;
                         }
                         if (regions.length !== all.length)
@@ -571,7 +571,7 @@ Scope {
                         delay: near !== undefined ? 0 : Math.max(0, order) * (Panels.groupOf(modelData) === "dashboard" ? 18 : 45)
                         pulled: window.ready && root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData) ? Panels.pull : -1
                         onPlaced: at => Panels.place(root.screen.name, modelData, window.landing(modelData, at))
-                        onDraggingChanged: {
+                        onTakenChanged: {
                             popups.survey();
                             z = window.stack++;
                         }

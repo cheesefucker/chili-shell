@@ -392,7 +392,8 @@ Singleton {
     function hover(panel: string, name: string): void {
         if (open !== "" || pulled !== "" || parts.length > 0)
             return;
-        hovering = true;
+        // The dashboard stays until a click beside its blocks.
+        hovering = panel !== "dashboard";
         if (groups[panel]) {
             showGroup(panel, name);
             return;
