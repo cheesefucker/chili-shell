@@ -19,6 +19,8 @@ Item {
     property int delay: 0
     // Pulled by a finger, or -1.
     property real pulled: -1
+    // Comes without a flash and a fault of the picture.
+    property bool quiet: false
 
     readonly property point base: Panels.places[name] ?? home
     property point last: home
@@ -65,7 +67,8 @@ Item {
             down.jump((off.y + base.y) / 2);
         }
         started = true;
-        tube.waves.tear(0.9);
+        if (!quiet)
+            tube.waves.tear(0.9);
     }
 
     Component.onCompleted: {
@@ -84,7 +87,11 @@ Item {
     }
     onOpenChanged: {
         if (open) {
-            starting.start();
+            // It is already in the hand, and only goes on from there.
+            if (pulled >= 0)
+                started = true;
+            else
+                starting.start();
             return;
         }
         starting.stop();
@@ -176,10 +183,12 @@ Item {
     Tube {
         id: tube
 
-        property real lit: root.started ? 1 : 0
+        // Pulled out it lights up early, and does not go out when it is let go.
+        property real lit: root.started ? 1 : Math.max(0, Math.min(1, root.pulled * 4))
 
         anchors.fill: parent
-        warm: root.pulled >= 0 && !root.started ? root.pulled : lit
+        warm: lit
+        old: !root.quiet
         place: Qt.point(root.x, root.y)
         held: across.held
         moving: across.running || down.running || root.dragging

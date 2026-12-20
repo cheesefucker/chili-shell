@@ -184,7 +184,7 @@ Item {
         readonly property real crt: Look.crt ? 1 : 0
         readonly property real gauss: Look.degauss
         readonly property real flash: root.old && root.warm < 1 ? Math.max(0, 1 - Math.max(0, root.warm - 0.3) * 2.2) : 0
-        readonly property real jolt: waves.jolt + (root.psy > 0 && Look.glitches ? 0.7 * (1 - root.warm) : 0)
+        readonly property real jolt: waves.jolt + (root.old && root.psy > 0 && Look.glitches ? 0.7 * (1 - root.warm) : 0)
         readonly property real seed: waves.seed + (root.psy > 0 ? root.warm : 0)
         readonly property real grip: root.grip + root.margin
         readonly property real margin: root.margin
