@@ -181,8 +181,10 @@ Item {
 
             required property int index
             readonly property var source: photo
-            readonly property vector4d place: Qt.vector4d(x / root.width, y / root.height, width / root.width, height / root.height)
+            readonly property vector4d place: Qt.vector4d((x + room) / root.width, (y + room) / root.height, (width - 2 * room) / root.width, (height - 2 * room) / root.height)
             property real kind: 0
+            readonly property real room: 20
+            readonly property real corner: 16
             readonly property real lit: index === root.count || index % 5 === 0 ? 1 : 0
             property int number: 0
 
@@ -191,10 +193,10 @@ Item {
                 if (!visible)
                     return;
                 const [left, top, right, bottom] = edges.map(at => Math.round(at / Theme.dot) * Theme.dot);
-                x = left;
-                y = top;
-                width = Math.max(8, right - left);
-                height = Math.max(8, bottom - top);
+                x = left - room;
+                y = top - room;
+                width = Math.max(24, right - left) + 2 * room;
+                height = Math.max(24, bottom - top) + 2 * room;
                 box.kind = kind;
                 number = thing + 1;
             }
@@ -202,22 +204,28 @@ Item {
             visible: false
             shader: "vision"
 
+            // Sits in the edge.
             Rectangle {
-                visible: box.number > 0 && box.width > 40
-                y: -height
-                width: tag.implicitWidth + 6
-                height: 18
-                color: box.lit ? Theme.accent : Theme.text
+                readonly property color tone: box.lit ? Theme.accent : Theme.text
+
+                visible: box.number > 0 && box.width > 120
+                x: box.room + 18
+                y: box.room + 1 - height / 2
+                width: tag.implicitWidth + 14
+                height: 20
+                radius: 7
+                color: Theme.surface
+                border.width: 1
+                border.color: tone
 
                 Text {
                     id: tag
 
-                    x: 4
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.centerIn: parent
                     text: String(box.number).padStart(2, "0")
-                    color: Theme.surface
+                    color: parent.tone
                     font.family: Theme.font
-                    font.pixelSize: 16
+                    font.pixelSize: 14
                 }
             }
         }
