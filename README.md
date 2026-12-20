@@ -94,7 +94,7 @@ Swipes work in tablet mode, from the very edge of the screen:
 | bottom, in the middle | overview of workspaces |
 | bottom, near a corner | keyboard |
 
-A tap on the date opens the dashboard. In the overview drag a window to a workspace at the side, to the edge or to a number below; flick it up to close it. A button for pen tools appears in the dock while a pen is in use.
+A tap on the date opens the dashboard. In the overview drag a window to a workspace at the side, to the edge or to a number below; drop it on the bin at the top to close it. A button for pen tools appears in the dock while a pen is in use.
 
 ### Toasts
 

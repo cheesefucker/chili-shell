@@ -34,6 +34,10 @@ Item {
     property int hovered: 0
     property bool carrying: false
     property point hand
+    // A dragged window is over the bin.
+    property bool binned: false
+    // A window that was taken under the bin has to leave it first.
+    property bool binArmed: false
     // The window that was put down, until it appears in its new place.
     property var dropped: null
     readonly property alias swipe: swipe
@@ -106,6 +110,15 @@ Item {
             order.push(stations.itemAt(i));
         order.sort((a, b) => Math.abs(a.far) - Math.abs(b.far));
         return order.find(station => station.covers(at))?.workspace ?? 0;
+    }
+
+    // What a dragged window would be dropped on.
+    function aim(at: point): void {
+        const inside = Daemon.tablet && bin.contains(bin.mapFromItem(root, at.x, at.y));
+        if (!inside)
+            binArmed = true;
+        binned = inside && binArmed;
+        hovered = binned ? 0 : workspaceAt(at);
     }
 
     focus: true
@@ -311,6 +324,45 @@ Item {
         id: air
 
         z: 200
+    }
+
+    // Fingers close windows here. It comes down when a window is taken.
+    Item {
+        id: bin
+
+        // Over the window in the hand.
+        z: 250
+        x: Math.round((parent.width - width) / 2)
+        y: 26
+        width: 260
+        height: 110
+        visible: fall.value > 0.01
+
+        Spring {
+            id: fall
+
+            target: Daemon.tablet && root.carrying ? 1 : 0
+            stiffness: 260
+            damping: 22
+        }
+
+        Rectangle {
+            y: (fall.value - 1) * (bin.height + bin.y)
+            width: parent.width
+            height: parent.height
+            radius: Theme.radius
+            color: root.binned ? Theme.error : Theme.surface
+            border.width: 2
+            border.color: Theme.error
+            opacity: Math.max(0, Math.min(1, fall.value))
+
+            Icon {
+                anchors.centerIn: parent
+                text: "delete"
+                zoom: root.binned ? 3 : 2
+                color: root.binned ? Theme.surface : Theme.error
+            }
+        }
     }
 
     // All of them in a row. They take windows too.

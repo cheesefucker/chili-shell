@@ -6,7 +6,8 @@ import qs.effects
 import qs.popups
 import qs.services
 
-// A window over its place on the workspace. Tap to open, drag to move, flick up to close.
+// A window over its place on the workspace. Tap to open, drag to move. A flick up closes it,
+// but in tablet mode only the bin does.
 Item {
     id: root
 
@@ -108,7 +109,7 @@ Item {
     Spring {
         id: grab
 
-        target: drag.active ? 1 : 0
+        target: !drag.active ? 0 : root.overview.binned ? 1.9 : 1
         stiffness: 280
         damping: 18
     }
@@ -220,7 +221,7 @@ Item {
             radius: 16
             antialiasing: true
             border.width: root.lit ? 4 : 3
-            border.color: root.lit ? Theme.accent : root.station.near > 0.5 ? Theme.text : Theme.textDim
+            border.color: drag.carried && root.overview.binned ? Theme.error : root.lit ? Theme.accent : root.station.near > 0.5 ? Theme.text : Theme.textDim
             opacity: Math.min(1, root.station.part * 2)
         }
 
@@ -267,6 +268,8 @@ Item {
         }
 
         TapHandler {
+            // A finger has no buttons, and every tap of it would count.
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             acceptedButtons: Qt.MiddleButton
             onTapped: root.modelData.wayland?.close()
         }
@@ -303,12 +306,14 @@ Item {
                     grip = centroid.pressPosition;
                     carried = true;
                     root.station.carrying = true;
+                    root.overview.binArmed = false;
                     root.overview.carrying = true;
                     speed = Qt.vector2d(0, 0);
                     return;
                 }
                 const workspace = root.overview.hovered;
-                const flicked = Date.now() - movedAt < 80 && speed.y < -900 && Math.abs(speed.x) < -speed.y;
+                const binned = root.overview.binned;
+                const flicked = !Daemon.tablet && Date.now() - movedAt < 80 && speed.y < -900 && Math.abs(speed.x) < -speed.y;
                 const put = {
                     address: root.modelData.address,
                     x: across.value,
@@ -319,7 +324,8 @@ Item {
                 root.station.carrying = false;
                 root.overview.carrying = false;
                 root.overview.hovered = 0;
-                if (flicked) {
+                root.overview.binned = false;
+                if (binned || flicked) {
                     root.modelData.wayland?.close();
                 } else if (workspace > 0 && workspace !== root.station.workspace) {
                     if (workspace === root.overview.current)
@@ -333,7 +339,7 @@ Item {
                 speed = centroid.velocity;
                 movedAt = Date.now();
                 root.overview.hand = hand;
-                root.overview.hovered = root.overview.workspaceAt(hand);
+                root.overview.aim(hand);
             }
         }
 
@@ -343,10 +349,10 @@ Item {
                 top: parent.top
                 margins: 14
             }
-            visible: !drag.active && root.station.current && root.station.part > 0.6 && (Daemon.tablet || hover.hovered) && root.wide > 200
+            visible: !drag.active && root.station.current && root.station.part > 0.6 && !Daemon.tablet && hover.hovered && root.wide > 200
             text: "×"
-            implicitWidth: Daemon.tablet ? 72 : 52
-            implicitHeight: Daemon.tablet ? 72 : 48
+            implicitWidth: 52
+            implicitHeight: 48
             onClicked: root.modelData.wayland?.close()
         }
     }

@@ -49,6 +49,8 @@ Flyer {
         }
 
         TapHandler {
+            // A finger has no buttons, and every tap of it would count.
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             acceptedButtons: Qt.MiddleButton
             onTapped: root.notification.dismiss()
         }
