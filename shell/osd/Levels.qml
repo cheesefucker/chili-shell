@@ -145,6 +145,19 @@ Scope {
                 onTriggered: root.loaded = false
             }
 
+            // Pulled over the end of a level it stretches, and swings back.
+            property real strain: 0
+
+            Spring {
+                id: give
+
+                target: root.dragged ? window.strain : 0
+                held: root.dragged
+                stiffness: 520
+                damping: 13
+                precision: 0.05
+            }
+
             Spring {
                 id: shift
 
@@ -191,13 +204,13 @@ Scope {
                     id: island
 
                     x: Math.round(parent.width - window.margin - width - shift.value + (1 - out.value) * (width + window.margin + 20))
-                    y: Math.round((root.topInset + parent.height - root.bottomInset - height) / 2)
+                    y: Math.round((root.topInset + parent.height - root.bottomInset - height) / 2 + give.value)
                     width: handle.width + columns.width + 12
                     height: Math.min(400, parent.height - root.topInset - root.bottomInset - 40)
                     warm: Math.max(0, Math.min(1, out.value * 1.2))
                     place: Qt.point(x, y)
                     held: shift.held
-                    moving: out.running || shift.running
+                    moving: out.running || shift.running || give.running
 
                     Surface {
                         anchors.fill: parent
@@ -375,6 +388,8 @@ Scope {
                 id: grip
 
                 function part(y: real): real {
+                    const over = y < 0 ? y : Math.max(0, y - height);
+                    window.strain = Math.sign(over) * 22 * (1 - Math.exp(-Math.abs(over) / 90));
                     return 1 - y / height;
                 }
 

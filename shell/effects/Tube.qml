@@ -20,6 +20,8 @@ Item {
     property real strong: 0
     // How much it is torn before it is warm.
     property real fault: 0.7
+    // The glass gives way under the hand.
+    property bool soft: psy > 0
     // How strange the picture is.
     property real psy: 0.4
     // Opens from a line, like an old screen.
@@ -70,6 +72,15 @@ Item {
         function onTimeChanged(): void {
             root.time = Look.time;
         }
+    }
+
+    Spring {
+        id: press
+
+        target: hand.active ? 1 : 0
+        stiffness: hand.active ? 700 : 420
+        damping: hand.active ? 34 : 13
+        precision: 0.006
     }
 
     onWatchingChanged: Look.watchers += watching ? 1 : -1
@@ -134,6 +145,30 @@ Item {
         visible: false
     }
 
+    // Over everything, but it only looks: the press goes on to what is under it.
+    Item {
+        anchors.fill: parent
+
+        PointHandler {
+            id: hand
+
+            property point at
+
+            enabled: root.soft && Look.trails
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onActiveChanged: {
+                if (!active)
+                    return;
+                at = point.position;
+                waves.spawn(at.x, at.y, 0.5, null);
+            }
+            onPointChanged: {
+                if (active)
+                    at = point.position;
+            }
+        }
+    }
+
     // The light around what shines, and the streams. They are soft, so a small picture is enough.
     ShaderEffect {
         id: light
@@ -195,6 +230,7 @@ Item {
         readonly property real tall: Math.max(root.open, 2 / Math.max(1, root.height))
         readonly property real ratio: Screen.devicePixelRatio
         readonly property real psy: root.psy
+        readonly property vector4d touch: Qt.vector4d(hand.at.x, hand.at.y, press.value, 0)
         readonly property real time: root.time
         readonly property real rush: root.rush
         readonly property size size: Qt.size(width, height)

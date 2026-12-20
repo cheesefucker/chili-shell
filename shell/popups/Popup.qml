@@ -24,10 +24,12 @@ Item {
     readonly property point base: Panels.places[name] ?? home
     property point last: home
     property point held
+    onCarriedChanged: pushed = false
     // Follows the held point. Set after the point is known.
     property bool carried: false
     property string exit: edge
     property bool started: false
+    property bool pushed: false
     readonly property alias dragging: drag.active
     readonly property alias hovered: hover.hovered
     readonly property bool seen: started || pulled >= 0 || tube.warm > 0
@@ -71,6 +73,11 @@ Item {
         tube.waves.tear(0.9);
     }
 
+    function settle(): void {
+        if (!across.running && !down.running)
+            pushed = false;
+    }
+
     // Goes on from the light that it has.
     function light(duration: int): void {
         lighting.to = started ? 1 : 0;
@@ -93,10 +100,9 @@ Item {
             exit = edge;
             last = base;
         }
-        if (started)
-            return;
         if (pulled < 0) {
-            light(120);
+            if (!started || tube.warm < 1)
+                light(started ? 60 + 200 * (1 - tube.warm) : 120);
             return;
         }
         // The picture gathers itself under the hand, and falls apart on the way back. The ones
@@ -123,6 +129,7 @@ Item {
             return;
         last = Qt.point(across.target, down.target);
         started = false;
+        pushed = false;
         light(120);
     }
 
@@ -144,10 +151,12 @@ Item {
         id: across
 
         target: root.goal.x
-        held: root.carried || root.pulled >= 0 && !root.started
+        held: root.carried || root.pulled >= 0
         stiffness: 420
-        damping: 40
+        // It swings after a push, and otherwise goes straight to its place.
+        damping: root.pushed ? 17 : 40
         precision: 0.05
+        onRunningChanged: root.settle()
     }
 
     Spring {
@@ -158,6 +167,26 @@ Item {
         stiffness: across.stiffness
         damping: across.damping
         precision: 0.05
+        onRunningChanged: root.settle()
+    }
+
+    Connections {
+        target: Panels
+        enabled: root.started && !root.carried && Look.trails
+
+        // Away from what has landed, and back.
+        function onBumped(name: string, at: point, power: real): void {
+            if (name === root.name)
+                return;
+            const x = root.x + root.width / 2 - at.x, y = root.y + root.height / 2 - at.y;
+            const far = Math.max(1, Math.hypot(x, y));
+            const push = 1700 * power * Math.exp(-far / 520);
+            if (push < 60)
+                return;
+            root.pushed = true;
+            across.kick(x / far * push);
+            down.kick(y / far * push);
+        }
     }
 
     HoverHandler {
@@ -190,6 +219,7 @@ Item {
             across.velocity = 0;
             down.velocity = 0;
             tube.waves.tear(0.6);
+            Panels.bumped(root.name, Qt.point(root.x + root.width / 2, root.y + root.height / 2), Math.min(1, 0.45 + Math.hypot(speed.x, speed.y) / 2500));
         }
 
         target: null

@@ -56,6 +56,13 @@ void main() {
     ripple(wave0, tone0, p, shift, tint, apart);
     ripple(wave1, tone1, p, shift, tint, apart);
     ripple(wave2, tone2, p, shift, tint, apart);
+    float dent = 0.0;
+    if (abs(touch.z) > 0.002) {
+        vec2 away = p - margin - touch.xy;
+        dent = exp(-dot(away, away) / 5200.0) * touch.z;
+        shift += away * dent * 0.3;
+        apart += abs(dent) * 2.6;
+    }
     float row = floor(p.y / dot_ / 2.0);
     if (jolt > 0.01) {
         float torn = random(vec2(floor(row / 5.0), floor(seed * 24.0)));
@@ -108,6 +115,8 @@ void main() {
         color *= 1.0 - strong * crt * (0.1 + 0.4 * smoothstep(0.5, 1.9, dot(far, far)));
         color += (random(floor(p * ratio)) - 0.5) * 0.035 * crt * there;
     }
+    // Darker in the hole, and lighter where the glass swings out.
+    color *= 1.0 - dent * 0.3;
     color += tint * (0.25 + dot(color, vec3(0.5))) * there;
     if (gauss > 0.001)
         color += gauss * 0.35 * there * (0.5 + 0.5 * sin(vec3(0.0, 2.0, 4.0) + p.xyx * 0.012 + gauss * 14.0));

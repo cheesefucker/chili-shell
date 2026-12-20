@@ -39,6 +39,9 @@ Singleton {
     property string pulledScreen: ""
     property real pull: 0
 
+    // Something was dropped there, and the others feel it.
+    signal bumped(name: string, at: point, power: real)
+
     // The dashboard shows one theme at a time: two columns of popups, and wide ones under them.
     readonly property var themes: [
         {
@@ -244,7 +247,8 @@ Singleton {
 
     function drag(panel: string, name: string, amount: real): void {
         pulledScreen = name;
-        pull = Math.max(0, Math.min(1, amount));
+        // The right edge stretches a little further.
+        pull = amount > 1 && panel === "control" ? 1 + 0.14 * (1 - Math.exp((1 - amount) * 4)) : Math.max(0, Math.min(1, amount));
         pulled = panel;
     }
 

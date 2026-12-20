@@ -11,23 +11,24 @@ DragHandler {
     target: null
     yAxis.enabled: false
     dragThreshold: 4
+    // It was open when it was taken.
+    property bool back: false
+
     onActiveTranslationChanged: {
-        if (active && !Panels.drawerOpen)
-            Panels.drag("control", screen.name, -activeTranslation.x / (Theme.drawerWidth(screen) + 34));
+        if (active)
+            Panels.drag("control", screen.name, (back ? 1 : 0) - activeTranslation.x / (Theme.drawerWidth(screen) + 34));
     }
     onActiveChanged: {
-        if (active)
+        if (active) {
+            back = Panels.drawerOpen;
             return;
-        if (Panels.pulled === "control") {
-            const speed = -centroid.velocity.x;
-            Panels.drop(Panels.pull > 0.3 && speed > -300 || Panels.pull > 0.05 && speed > 500);
-        } else if (Panels.drawerOpen && persistentTranslation.x > 60) {
-            Panels.close();
         }
-    }
-    // The next one starts from nothing.
-    onGrabChanged: transition => {
-        if (transition === PointerDevice.GrabExclusive)
-            persistentTranslation = Qt.vector2d(0, 0);
+        if (Panels.pulled !== "control")
+            return;
+        const speed = -centroid.velocity.x;
+        const enough = back ? Panels.pull > 0.75 && speed > -500 || speed > 500 : Panels.pull > 0.3 && speed > -300 || Panels.pull > 0.05 && speed > 500;
+        if (back && !enough)
+            Panels.close();
+        Panels.drop(enough && !back);
     }
 }
