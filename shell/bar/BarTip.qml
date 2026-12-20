@@ -4,28 +4,27 @@ import qs.effects
 import qs.services
 
 // Tells what is under the pointer on the bar.
-Surface {
+Rectangle {
     id: root
 
     required property Bar bar
+    // Where the bar ends.
+    required property real edge
     property string shown
 
-    x: 34 + 64 * out.value + (bar.x + bar.parent.x)
-    y: Math.round(bar.at - height / 2)
-    width: label.implicitWidth + 32
-    height: 40
-    radius: 20
-    color: Theme.surfaceContainerHighest
-    opacity: Math.max(0, Math.min(1, out.value * 1.4 - 0.2))
-    visible: opacity > 0
-    scale: 0.6 + 0.4 * out.value
-    transformOrigin: Item.Left
+    x: Math.round((edge - 10 + 30 * out.value) / 2) * 2
+    y: Math.round((bar.at - height / 2) / 2) * 2
+    width: Math.round(label.width / 2 * Math.max(0, Math.min(1, out.value))) * 2 + 16
+    height: 26
+    color: Theme.text
+    visible: out.value > 0.05
+    clip: true
 
     Spring {
         id: out
 
         target: root.bar.pointed !== null && root.bar.pointed.tip !== "" ? 1 : 0
-        stiffness: 260
+        stiffness: 320
         damping: 20
     }
 
@@ -41,10 +40,12 @@ Surface {
     Label {
         id: label
 
-        anchors.centerIn: parent
+        x: 8
+        height: parent.height
         width: Math.min(implicitWidth, 420)
         text: root.shown
         textFormat: Text.PlainText
+        color: Theme.surface
         elide: Text.ElideRight
     }
 }

@@ -7,17 +7,18 @@ Row {
     id: root
 
     property var actions: ["lock", "sleep", "logout", "reboot", "poweroff"]
-    property real zoom: 1.4
     property int current: -1
     property string armed: ""
     signal hovered(int index)
 
+    spacing: 2
+
     readonly property var looks: ({
-            lock: ["lock", Tr.t("Lock")],
-            sleep: ["bedtime", Tr.t("Sleep")],
-            logout: ["logout", Tr.t("Log out")],
-            reboot: ["restart_alt", Tr.t("Restart")],
-            poweroff: ["power_settings_new", Tr.t("Shut down")]
+            lock: ["lock", "Lock"],
+            sleep: ["bedtime", "Sleep"],
+            logout: ["logout", "Log out"],
+            reboot: ["restart_alt", "Restart"],
+            poweroff: ["power_settings_new", "Off"]
         })
 
     function press(action: string): void {
@@ -40,17 +41,19 @@ Row {
     Repeater {
         model: root.actions
 
-        ActionButton {
+        Tile {
             required property string modelData
             required property int index
 
-            zoom: root.zoom
+            width: 112
+            height: 112
             icon: root.looks[modelData][0]
             title: root.looks[modelData][1]
-            current: index === root.current
-            warning: root.armed === modelData
+            active: index === root.current || root.armed === modelData
+            pulsing: root.armed === modelData
+            tone: root.armed === modelData ? Theme.error : Theme.text
             onClicked: root.press(modelData)
-            onHovered: root.hovered(index)
+            onEntered: root.hovered(index)
         }
     }
 }

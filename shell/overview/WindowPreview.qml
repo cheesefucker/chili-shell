@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell.Wayland
-import Quickshell.Widgets
 import qs.components
 import qs.effects
 import qs.services
@@ -62,10 +61,10 @@ Item {
         damping: 16
     }
 
-    ClippingRectangle {
+    Rectangle {
         anchors.fill: parent
-        radius: 12
-        color: Theme.surfaceContainerHigh
+        color: Theme.surface
+        clip: true
 
         ScreencopyView {
             id: view
@@ -88,11 +87,18 @@ Item {
             }
         }
 
-        IconImage {
+        Emblem {
             anchors.centerIn: parent
             visible: !view.hasContent
-            implicitSize: Math.min(64, parent.height * 0.4)
-            source: Apps.icon(null, root.info?.class ?? "")
+            size: 32
+            image: Apps.icon(null, root.info?.class ?? "")
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            color: "transparent"
+            border.width: 2
+            border.color: hover.hovered || drag.active ? Theme.accent : Theme.textDim
         }
     }
 
@@ -156,16 +162,16 @@ Item {
         when: drag.active || across.running
     }
 
-    IconButton {
+    Button {
         anchors {
             right: parent.right
             top: parent.top
-            margins: 6
+            margins: 8
         }
         visible: !drag.active && (Daemon.tablet || hover.hovered) && root.width > 120
-        icon: "close"
-        size: Daemon.tablet ? 48 : 36
-        iconSize: 20
+        text: "×"
+        implicitWidth: Daemon.tablet ? 44 : 30
+        implicitHeight: Daemon.tablet ? 44 : 28
         onClicked: root.modelData.wayland?.close()
     }
 }

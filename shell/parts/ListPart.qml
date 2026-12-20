@@ -15,12 +15,15 @@ Part {
     property alias card: holder.data
     signal toggled
 
+    room: 62
+
     Toggle {
-        x: parent.width - 20 - width
-        y: 14
+        x: parent.width - width - 38
+        y: -24
         checked: root.checked
         onClicked: {
-            root.waves?.spawn(x + width / 2, 28, 1, null);
+            root.waves?.spawn(x + width / 2, 14, 0.8, null);
+            root.waves?.tear(0.4);
             root.toggled();
         }
     }
@@ -28,9 +31,9 @@ Part {
     Column {
         id: holder
 
-        x: 20
-        y: 56
-        width: parent.width - 40
+        x: 14
+        y: 12
+        width: parent.width - 28
         spacing: 8
     }
 
@@ -39,12 +42,11 @@ Part {
 
         anchors {
             fill: parent
-            topMargin: holder.y + (holder.height > 0 ? holder.height + 12 : 0)
-            leftMargin: 12
-            rightMargin: 12
-            bottomMargin: 12
+            topMargin: holder.height > 0 ? holder.y + holder.height + 12 : 2
+            leftMargin: 2
+            rightMargin: 2
+            bottomMargin: 2
         }
-        spacing: 4
         clip: true
         boundsBehavior: Flickable.DragOverBounds
 
@@ -58,7 +60,7 @@ Part {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 60
             visible: list.count === 0
-            text: `// ${root.checked ? root.empty : Tr.t("Off")}`
+            text: `${root.checked ? root.empty : "Off"}`
             color: Theme.textDim
         }
     }

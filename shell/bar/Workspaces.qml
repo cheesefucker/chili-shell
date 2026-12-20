@@ -6,7 +6,7 @@ import qs.components
 import qs.effects
 import qs.services
 
-// Workspaces as pills. The active one opens and shows its windows, and the light flows to it
+// Workspaces as blocks. The active one opens and shows its windows, and the light flows to it
 // from the last one.
 Item {
     id: root
@@ -16,8 +16,8 @@ Item {
     readonly property int active: Hyprland.monitorFor(screen)?.activeWorkspace?.id ?? 1
     readonly property int first: Math.floor((Math.max(active, 1) - 1) / Daemon.workspaces) * Daemon.workspaces + 1
     readonly property int most: screen.height < 900 ? 2 : 4
-    readonly property real cell: 36
-    readonly property real gap: 6
+    readonly property real cell: 28
+    readonly property real gap: 4
     readonly property int windows: windowsOf(active).length
     // Room for the longest workspace, so that the rest of the bar never moves.
     readonly property real room: Daemon.workspaces * (cell + gap) + 4 + most * 26
@@ -63,32 +63,29 @@ Item {
     Repeater {
         model: Daemon.workspaces
 
-        Rectangle {
+        Tone {
             required property int index
             readonly property Item pill: pills.itemAt(index)
-            readonly property bool occupied: (pill?.windows.length ?? 0) > 0
 
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.horizontalCenterOffset: (pill?.near ?? 0) * 7
-            y: (pill?.y ?? 0) + ((pill?.height ?? 0) - height) / 2
-            width: 44 * (pill?.grown ?? 1)
-            height: (pill?.height ?? 0) * (pill?.grown ?? 1)
-            radius: 14
-            color: Theme.surfaceContainerHigh
-            visible: occupied
+            x: 12 + (pill?.lean ?? 0)
+            y: Math.round((pill?.y ?? 0) / 2) * 2
+            width: 36
+            height: Math.round((pill?.height ?? 0) / 2) * 2
+            fill: Theme.textDim
+            level: 0.4
+            visible: (pill?.windows.length ?? 0) > 0
         }
     }
 
     Rectangle {
-        readonly property real middle: root.bar.near(root.y + (head.value + tail.value) / 2)
-
         // Thin while it runs.
-        width: (44 - Math.min(14, Math.abs(head.velocity) * 0.012)) * (1 + middle * 0.1)
-        x: (parent.width - width) / 2 + middle * 7
-        y: Math.min(head.value, tail.value - 18)
-        height: Math.max(18, tail.value - head.value)
-        radius: 16
-        color: Theme.primary
+        readonly property real thin: Math.min(5, Math.round(Math.abs(head.velocity) * 0.006)) * 2
+
+        x: 10 + thin / 2
+        y: Math.round(Math.min(head.value, tail.value - 18) / 2) * 2
+        width: 40 - thin
+        height: Math.round(Math.max(18, tail.value - head.value) / 2) * 2
+        color: Theme.text
     }
 
     Column {
@@ -110,10 +107,9 @@ Item {
                 readonly property var windows: root.windowsOf(workspace)
 
                 bar: root.bar
-                grows: 0.1
                 height: length.value
                 clip: length.running
-                tip: `${Tr.t("Workspace")} ${workspace}, ${windows.length > 0 ? Tr.count(windows.length, ["window", "windows"], ["окно", "окна", "окон"]) : Tr.t("empty")}`
+                tip: windows[0]?.title ?? ""
                 onClicked: Compositor.focusWorkspace(workspace)
                 onTurned: step => {
                     const next = root.active - step;
@@ -130,55 +126,37 @@ Item {
                     precision: 0.05
                 }
 
-                Column {
-                    x: pill.near * 7
-                    width: parent.width
-                    scale: pill.grown
+                Label {
+                    x: 24 + pill.lean
+                    height: root.cell
+                    text: pill.workspace
+                    color: pill.current ? Theme.surface : pill.windows.length > 0 ? Theme.text : Theme.textDim
+                }
 
-                    Label {
-                        width: parent.width
-                        height: root.cell
-                        horizontalAlignment: Text.AlignHCenter
-                        text: pill.workspace
-                        font.weight: Font.Bold
-                        color: pill.current ? Theme.surface : pill.windows.length > 0 ? Theme.text : Theme.hatch
+                Repeater {
+                    model: pill.current ? pill.windows : []
 
-                        Behavior on color {
-                            ColorAnimation {
-                                duration: Theme.durationShort
-                            }
+                    Item {
+                        id: entry
+
+                        required property var modelData
+                        required property int index
+
+                        x: 19
+                        y: root.cell + index * 26
+                        width: 22
+                        height: 22
+
+                        IconImage {
+                            id: image
+
+                            anchors.fill: parent
+                            source: Apps.windowIcon(entry.modelData)
                         }
-                    }
 
-                    Repeater {
-                        model: pill.current ? pill.windows : []
-
-                        Item {
-                            id: icon
-
-                            required property var modelData
-                            required property int index
-
-                            width: parent.width
-                            height: 26
-                            scale: pop.value
-
-                            Spring {
-                                id: pop
-
-                                property bool born: false
-
-                                target: born ? 1 : 0
-                                stiffness: 260 - icon.index * 40
-                                damping: 14
-                                Component.onCompleted: born = true
-                            }
-
-                            IconImage {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                implicitSize: 20
-                                source: Apps.windowIcon(icon.modelData)
-                            }
+                        Cover {
+                            anchors.fill: parent
+                            picture: image
                         }
                     }
                 }

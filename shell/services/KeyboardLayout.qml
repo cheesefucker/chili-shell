@@ -9,7 +9,6 @@ Singleton {
     id: root
 
     property string layout
-    // The name in the language itself, if it is known.
     property string title
     property bool stale: false
     property string keyboard
@@ -23,11 +22,11 @@ Singleton {
         title = ({
                 us: "English",
                 gb: "English",
-                ru: "Русский",
-                ua: "Українська",
-                de: "Deutsch",
-                fr: "Français",
-                es: "Español"
+                ru: "Russian",
+                ua: "Ukrainian",
+                de: "German",
+                fr: "French",
+                es: "Spanish"
             })[code] ?? current?.active_keymap ?? "";
         layout = code.toUpperCase();
     }

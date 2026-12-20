@@ -1,6 +1,6 @@
 # chili-shell
 
-A Hyprland shell that rearranges itself when a convertible laptop becomes a tablet. Everything is a small popup on springs that can be dragged around, drawn with blocks and characters in the colours of the wallpaper. Not tried on a convertible yet: see [docs/PLAN.md](docs/PLAN.md).
+A Hyprland shell that rearranges itself when a convertible laptop becomes a tablet. Everything is a small popup on springs that can be dragged around, drawn in big pixels like on an old monitor. Not tried on a convertible yet: see [docs/PLAN.md](docs/PLAN.md).
 
 ## Install
 
@@ -33,7 +33,7 @@ Optional programs add more: `iio-sensor-proxy` rotates the screen, `wl-clipboard
 
 ### From source
 
-Needs Hyprland, Quickshell 0.3+, Qt 6.9+, Rust, and the Material Symbols Rounded, JetBrains Mono Nerd and Rubik fonts (Rubik is in `assets/fonts`).
+Needs Hyprland, Quickshell 0.3+, Qt 6.9+, and Rust. The fonts are in `shell/fonts`; [fonts/build.py](fonts/build.py) makes them from drawings in text files. `shell/shaders/build.sh` compiles the shaders after a change.
 
 ```sh
 cargo build --release
@@ -110,9 +110,22 @@ If the shell dies while the screen is locked, Hyprland keeps it locked. Set `mis
 
 Run only one shell at a time: notifications, polkit and the lock screen belong to whoever comes first.
 
+## Look
+
+The last row of the modes popup changes the screen itself:
+
+| Switch | Does |
+|---|---|
+| name of the palette | goes to the next one: Ice, Dogma, Seraph, Grove, Signal, and Wall, which is made from the wallpaper |
+| CRT | lines, glow and colours of an old monitor |
+| Glitch | a fault of the picture now and then; never on battery |
+| Chili | the winged pepper instead of the wallpaper. It moves only over an empty workspace and never on battery |
+
+The choice is remembered. Other programs do not change.
+
 ## Colours
 
-`chili wallpaper` makes a Material 3 palette from the picture and saves it to `~/.local/state/chili-shell/scheme.json`. `theme.mode` and `theme.style` change its look, and `theme.hook` runs a command after every change, for example to recolour a terminal:
+`chili wallpaper` makes a Material 3 palette from the picture and saves it to `~/.local/state/chili-shell/scheme.json`. The Wall palette of the shell comes from it. `theme.mode` and `theme.style` change its look, and `theme.hook` runs a command after every change, for example to recolour a terminal:
 
 ```toml
 [theme]
@@ -129,4 +142,4 @@ Copy [config.example.toml](config.example.toml) to `~/.config/chili-shell/config
 
 ## License
 
-GPL-3.0. The Rubik font in `assets/fonts` is under the SIL Open Font License 1.1.
+GPL-3.0

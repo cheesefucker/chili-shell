@@ -9,7 +9,7 @@ Part {
 
     property int year: Time.today.getFullYear()
     property int month: Time.today.getMonth()
-    readonly property int firstDay: Tr.locale.firstDayOfWeek % 7
+    readonly property int firstDay: Time.locale.firstDayOfWeek % 7
     // Days of the previous month in the first week.
     readonly property int before: (new Date(year, month, 1).getDay() - firstDay + 7) % 7
     readonly property int length: new Date(year, month + 1, 0).getDate()
@@ -21,17 +21,15 @@ Part {
     readonly property bool current: Time.today.getFullYear() === year && Time.today.getMonth() === month
     signal turned
 
-    title: {
-        const name = Tr.locale.standaloneMonthName(month);
-        return `${name[0].toUpperCase()}${name.slice(1)} ${year}`;
-    }
+    icon: "calendar_month"
 
     function turn(step: int): void {
         const next = new Date(year, month + step, 1);
         year = next.getFullYear();
         month = next.getMonth();
         turned();
-        waves?.spawn(step > 0 ? width : 0, 160, 0.8, null);
+        waves?.spawn(step > 0 ? width : 0, 160, 0.6, null);
+        waves?.tear(0.5);
     }
 
     WheelHandler {
@@ -48,49 +46,36 @@ Part {
     }
 
     // Back to today.
-    MouseArea {
-        width: 190
-        height: 46
-        onClicked: {
-            const step = (Time.today.getFullYear() - root.year) * 12 + Time.today.getMonth() - root.month;
-            if (step !== 0)
-                root.turn(step);
+    Label {
+        x: 14
+        y: 10
+        height: 26
+        text: `${root.year}-${`${root.month + 1}`.padStart(2, "0")} ${Time.locale.standaloneMonthName(root.month, Locale.ShortFormat)}`
+        color: root.current ? Theme.text : Theme.accent
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: {
+                const step = (Time.today.getFullYear() - root.year) * 12 + Time.today.getMonth() - root.month;
+                if (step !== 0)
+                    root.turn(step);
+            }
         }
     }
 
     Repeater {
         model: ["<", ">"]
 
-        Label {
-            id: arrow
-
+        Button {
             required property string modelData
             required property int index
 
-            x: root.width - 104 + index * 46
-            y: 4
-            width: 46
-            height: 44
-            horizontalAlignment: Text.AlignHCenter
+            x: root.width - 82 + index * 36
+            y: 10
+            width: 28
+            implicitHeight: 24
             text: modelData
-            font.pixelSize: 18
-            font.weight: Font.Bold
-            scale: knock.value
-
-            Spring {
-                id: knock
-
-                target: push.pressed ? 0.7 : 1
-                stiffness: 400
-                damping: 14
-            }
-
-            MouseArea {
-                id: push
-
-                anchors.fill: parent
-                onClicked: root.turn(arrow.index === 0 ? -1 : 1)
-            }
+            onClicked: root.turn(index === 0 ? -1 : 1)
         }
     }
 
@@ -99,14 +84,14 @@ Part {
 
         Label {
             required property int index
+            readonly property int day: (index + root.firstDay) % 7
 
-            x: 20 + index * 37
-            y: 52
-            width: 37
+            x: 12 + index * 40
+            y: 44
+            width: 36
             horizontalAlignment: Text.AlignHCenter
-            text: Tr.locale.standaloneDayName((index + root.firstDay) % 7, Locale.ShortFormat).toLowerCase()
-            color: Theme.textDim
-            font.pixelSize: 13
+            text: Time.locale.standaloneDayName(day, Locale.ShortFormat)[0]
+            color: day === 0 || day === 6 ? Theme.accent : Theme.textDim
         }
     }
 
@@ -124,11 +109,12 @@ Part {
                 const day = (index + root.firstDay) % 7;
                 return day === 0 || day === 6;
             }
+            readonly property bool near: hover.hovered
 
-            x: 20 + index % 7 * 37
-            y: 82 + Math.floor(index / 7) * 36
-            width: 37
-            height: 36
+            x: 12 + index % 7 * 40
+            y: 68 + Math.floor(index / 7) * 33
+            width: 36
+            height: 30
             visible: day > 0 && day <= root.length
 
             Spring {
@@ -137,23 +123,23 @@ Part {
                 property bool born: false
 
                 target: born ? 1 : 0
-                stiffness: 240
-                damping: 15
+                stiffness: 260
+                damping: 14
             }
 
             Spring {
                 id: over
 
-                target: hover.hovered ? 1 : 0
+                target: cell.near ? 1 : 0
                 stiffness: 320
-                damping: 20
+                damping: 14
             }
 
             // One after another.
             Timer {
                 id: later
 
-                interval: 1 + cell.index * 12
+                interval: 1 + cell.index * 10
                 running: true
                 onTriggered: pop.born = true
             }
@@ -174,29 +160,32 @@ Part {
 
             Rectangle {
                 anchors.centerIn: parent
-                width: 34 * (cell.today ? pop.value : over.value)
-                height: 32 * (cell.today ? pop.value : over.value)
-                radius: 12
-                color: cell.today ? Theme.error : Theme.surfaceContainerHighest
+                width: Math.round(18 * pop.value) * 2
+                height: Math.round(15 * pop.value) * 2
+                color: Theme.accent
+                visible: cell.today
+            }
+
+            Tone {
+                anchors.fill: parent
+                fill: Theme.textDim
+                level: Math.max(0, over.value) * 0.5
+                visible: !cell.today && level > 0.02
             }
 
             Label {
                 anchors.centerIn: parent
-                visible: cell.past
+                visible: cell.past && !cell.near && pop.value > 0.5
                 text: "//"
-                color: cell.late ? Theme.hatch : Theme.primary
-                font.weight: Font.Bold
-                opacity: 1 - over.value
-                scale: pop.value
+                color: Theme.low
             }
 
             Label {
-                anchors.centerIn: parent
+                x: Math.round((parent.width - width) / 4) * 2
+                y: 5 - Math.round(over.value * 2) * 2
+                visible: (!cell.past || cell.near) && pop.value > 0.5
                 text: cell.day
-                color: cell.today ? Theme.surface : cell.late && !cell.past ? Theme.textDim : Theme.text
-                font.weight: cell.today ? Font.Bold : Font.Medium
-                opacity: cell.past ? over.value : 1
-                scale: pop.value * (1 + over.value * 0.2)
+                color: cell.today ? Theme.surface : cell.late && !cell.near ? Theme.textDim : Theme.text
             }
         }
     }

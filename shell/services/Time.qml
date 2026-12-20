@@ -4,6 +4,8 @@ import QtQuick
 import Quickshell
 
 Singleton {
+    // English everywhere, with weeks from Monday.
+    readonly property var locale: Qt.locale("en_GB")
     readonly property date today: now.date
     readonly property string hours: format("HH")
     readonly property string minutes: format("mm")
@@ -11,18 +13,18 @@ Singleton {
     readonly property string longDate: format("ddd, d MMM")
 
     readonly property string weekday: format("dddd")
-    readonly property string dayMonth: format(Tr.russian ? "d MMMM" : "MMMM d")
+    readonly property string dayMonth: format("d MMMM")
     readonly property string fullDate: {
-        const text = format(Tr.russian ? "dddd, d MMMM" : "dddd, MMMM d");
+        const text = format("dddd, d MMMM");
         return text[0].toUpperCase() + text.slice(1);
     }
 
     function format(pattern: string): string {
-        return Tr.locale.toString(now.date, pattern);
+        return locale.toString(now.date, pattern);
     }
 
     function clock(date: date): string {
-        return Tr.locale.toString(date, "HH:mm");
+        return locale.toString(date, "HH:mm");
     }
 
     SystemClock {

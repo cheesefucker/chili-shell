@@ -17,9 +17,9 @@ ListPart {
         return count >= 1000 ? `${(count / 1000).toFixed(1)}k` : `${Math.round(count || 0)}`;
     }
 
-    title: Tr.t("Models")
+    icon: "neurology"
     checked: Llama.running
-    empty: Tr.t("No models")
+    empty: "No models"
     onToggled: Llama.toggleService()
 
     Component.onCompleted: Llama.watchers++
@@ -30,17 +30,15 @@ ListPart {
         spacing: 10
         visible: Llama.online
 
-        History {
+        Scope {
             width: parent.width
-            height: 48
-            length: 36
+            height: 60
+            length: 48
             visible: root.current !== null
             values: {
                 const peak = Math.max(10, ...Llama.speeds);
-                return Llama.speeds.slice(-36).map(speed => speed / peak);
+                return Llama.speeds.slice(-48).map(speed => speed / peak);
             }
-            waves: root.waves
-            origin: Qt.point(20, 56)
         }
 
         Column {
@@ -50,7 +48,7 @@ ListPart {
 
             Pair {
                 title: "VRAM"
-                text: `${Llama.gigabytes(root.gpu?.llamaVram ?? 0)} + ${Llama.gigabytes(root.gpu?.otherVram ?? 0)} / ${Llama.gigabytes(root.gpu?.vramTotal ?? 0)} ${Tr.t("GB")}`
+                text: `${Llama.gigabytes(root.gpu?.llamaVram ?? 0)}+${Llama.gigabytes(root.gpu?.otherVram ?? 0)}/${Llama.gigabytes(root.gpu?.vramTotal ?? 0)}G`
             }
 
             Meter {
@@ -66,46 +64,46 @@ ListPart {
 
             width: parent.width
             columns: 2
-            columnSpacing: 24
+            columnSpacing: 20
 
             Repeater {
                 model: [
                     {
-                        title: Tr.t("Context"),
+                        title: "Ctx",
                         text: `${root.tokens(root.current?.used)}/${root.tokens(root.current?.nCtx)}`,
                         own: true
                     },
                     {
-                        title: Tr.t("Prompt"),
-                        text: `${Math.round(root.current?.promptSpeed || root.current?.avgPrompt || 0)} ${Tr.t("t/s")}`,
+                        title: "Read",
+                        text: `${Math.round(root.current?.promptSpeed || root.current?.avgPrompt || 0)} t/s`,
                         own: true
                     },
                     {
-                        title: Tr.t("From cache"),
+                        title: "Cached",
                         text: `${root.tokens(root.current?.promptCached)}/${root.tokens(root.current?.promptTokens)}`,
                         own: true
                     },
                     {
-                        title: Tr.t("Accepted"),
+                        title: "Draft",
                         text: root.current?.specAccept >= 0 ? `${Math.round(root.current.specAccept * 100)}%` : "–",
                         own: true
                     },
                     {
-                        title: Tr.t("Power"),
-                        text: `${Math.round(root.gpu?.power ?? 0)} ${Tr.t("W")}`
+                        title: "Power",
+                        text: `${Math.round(root.gpu?.power ?? 0)}W`
                     },
                     {
-                        title: Tr.t("Heat"),
-                        text: (root.gpu?.temps ?? []).map(temp => `${Math.round(temp.value)}°`).join(" "),
+                        title: "Heat",
+                        text: (root.gpu?.temps ?? []).map(temp => `${Math.round(temp.value)}°`).slice(0, 2).join(" "),
                         bad: (root.gpu?.temps ?? []).some(temp => temp.value > 90)
                     },
                     {
-                        title: Tr.t("Fan"),
+                        title: "Fan",
                         text: `${root.gpu?.fan ?? 0}`
                     },
                     {
-                        title: Tr.t("Evicted"),
-                        text: `${Math.round((root.gpu?.evicted ?? 0) / 1048576)} MB`,
+                        title: "Evict",
+                        text: `${Math.round((root.gpu?.evicted ?? 0) / 1048576)}M`,
                         bad: root.gpu?.evicted > 0
                     }
                 ].filter(pair => !pair.own || root.current !== null)
@@ -113,7 +111,7 @@ ListPart {
                 Pair {
                     required property var modelData
 
-                    width: (grid.width - 24) / 2
+                    width: (grid.width - 20) / 2
                     title: modelData.title
                     text: modelData.text
                     bad: modelData.bad ?? false
@@ -122,18 +120,16 @@ ListPart {
         }
 
         Row {
-            spacing: 8
+            spacing: 12
 
             Button {
                 enabled: root.current !== null
-                text: Tr.t("Unload")
-                font.pixelSize: 13
+                text: "Unload"
                 onClicked: Llama.run(["unload"])
             }
 
             Button {
-                text: Tr.t("Start again")
-                font.pixelSize: 13
+                text: "Restart"
                 onClicked: Llama.run(["restart"])
             }
         }
@@ -150,7 +146,7 @@ ListPart {
 
         icon: entry.vision ? "visibility" : "deployed_code"
         title: entry.name
-        detail: [`${Math.round(entry.limit / 1024)}k`, entry.exists === false ? Tr.t("no file") : entry.size ? `${Llama.gigabytes(entry.size)} ${Tr.t("GB")}` : "", entry.spec].filter(Boolean).join(" · ")
+        detail: [`${Math.round(entry.limit / 1024)}k`, entry.exists === false ? "no file" : entry.size ? `${Llama.gigabytes(entry.size)} GB` : "", entry.spec].filter(Boolean).join(" · ")
         active: entry.status === "loaded"
         busy: Llama.waiting === entry.name || entry.status === "loading"
         onClicked: Llama.toggleModel(entry.name, entry.status)
@@ -170,7 +166,6 @@ ListPart {
             height: parent.height
             text: pair.title
             color: Theme.textDim
-            font.pixelSize: 13
         }
 
         Label {
@@ -178,7 +173,6 @@ ListPart {
             height: parent.height
             text: pair.text
             color: pair.bad ? Theme.error : Theme.text
-            font.pixelSize: 13
         }
     }
 }

@@ -2,62 +2,49 @@ import QtQuick
 import qs.effects
 import qs.services
 
-// Text field. The rest of the line is hatched and shivers while something is typed, and a
-// password is shown as bars.
-Rectangle {
+// Text field with a block for a cursor. A password is shown as bars.
+Item {
     id: root
 
     property alias text: input.text
     property alias placeholder: hint.text
-    property alias icon: symbol.text
     property alias input: input
-    property real size: 18
+    property int zoom: 1
     property bool secret: false
     property bool failed: false
-    readonly property real indent: symbol.visible ? symbol.x + symbol.width + 14 : root.height * 0.34
+    readonly property color tone: failed ? Theme.error : Theme.accent
+    // Where the cursor is.
+    readonly property real cursor: input.x + (secret ? Math.min(input.width, input.length * 8) : input.cursorRectangle.x)
+
     signal accepted
+    signal typed
 
-    implicitHeight: 58
-    radius: Math.min(20, height / 2)
-    color: Theme.surfaceContainerHigh
+    implicitHeight: 36
 
-    Waves {
-        id: waves
+    Label {
+        id: prompt
+
+        height: parent.height
+        text: ">"
+        zoom: root.zoom
+        color: root.tone
     }
 
-    Icon {
-        id: symbol
+    Marks {
+        // What is left of the line.
+        readonly property real skipped: root.secret ? 0 : Math.ceil((input.text === "" ? hint.implicitWidth : input.contentWidth) / 8 + 3) * 8
+        readonly property real level: root.secret && width > 0 ? Math.min(1, input.length * 8 / width) : 0
+        readonly property real second: 0
+        readonly property color other: fill
 
-        x: root.height * 0.32
+        x: input.x + skipped
         anchors.verticalCenter: parent.verticalCenter
-        visible: text !== ""
-        color: Theme.primary
-        font.pixelSize: root.size + 6
-        scale: 1 + Math.min(0.3, Math.abs(nudge.value))
-        rotation: nudge.value * 40
-
-        Spring {
-            id: nudge
-
-            stiffness: 420
-            damping: 12
-        }
-    }
-
-    Meter {
-        readonly property real taken: root.secret && input.text !== "" ? 0 : input.text === "" ? hint.implicitWidth + 22 : Math.min(input.contentWidth, input.width) + 20
-        readonly property real skipped: Math.ceil(taken / 10) * 10
-
-        x: root.indent + skipped
-        anchors.verticalCenter: parent.verticalCenter
-        width: Math.max(0, Math.floor((root.width - root.height * 0.32 - x) / 10) * 10)
-        height: Math.min(22, root.height * 0.46)
+        width: Math.max(0, Math.floor((input.width - skipped) / 8) * 8 - 2)
+        height: root.secret ? 16 : 4
+        shader: "meter"
+        fill: root.failed ? Theme.error : Theme.text
+        dim: Theme.low
         visible: width > 0
-        opacity: root.secret && input.text !== "" ? 1 : 0.6
-        part: root.secret && width > 0 ? Math.min(1, input.text.length * 10 / width) : 0
-        fill: root.failed ? Theme.error : Theme.primary
-        waves: waves
-        origin: Qt.point(x, 0)
     }
 
     TextInput {
@@ -65,58 +52,68 @@ Rectangle {
 
         anchors {
             fill: parent
-            leftMargin: root.indent
-            rightMargin: root.height * 0.32
+            leftMargin: prompt.width + 4 * root.zoom
         }
         focus: true
         clip: true
         color: root.secret ? "transparent" : Theme.text
-        selectionColor: root.secret ? "transparent" : Theme.primary
+        selectionColor: root.secret ? "transparent" : Theme.textDim
         selectedTextColor: root.secret ? "transparent" : Theme.surface
-        font.family: Daemon.monoFont
-        font.pixelSize: root.size
-        font.weight: Font.Medium
+        font.family: Theme.font
+        font.pixelSize: 8 * Theme.dot * root.zoom
+        font.hintingPreference: Font.PreferNoHinting
+        renderType: TextInput.NativeRendering
         verticalAlignment: TextInput.AlignVCenter
         echoMode: root.secret ? TextInput.Password : TextInput.Normal
         inputMethodHints: root.secret ? Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : Qt.ImhNoPredictiveText
         onAccepted: root.accepted()
         onTextChanged: {
-            waves.spawn(root.indent + (root.secret ? length * 10 : contentWidth), height / 2, 1, null);
-            nudge.kick(5);
+            caret.lit = true;
+            jump.kick(40);
+            root.typed();
         }
 
-        cursorDelegate: Rectangle {
-            id: caret
+        cursorDelegate: Item {}
+    }
 
-            property bool lit: true
+    Rectangle {
+        id: caret
 
-            width: 3
-            radius: 1.5
-            color: Theme.error
-            visible: input.activeFocus && !root.secret
-            opacity: lit ? 1 : 0
+        property bool lit: true
 
-            Timer {
-                interval: 560
-                repeat: true
-                running: caret.visible
-                onTriggered: caret.lit = !caret.lit
-            }
+        x: input.x + Math.round((Math.min(input.width - width, input.cursorRectangle.x) + jump.value) / 2) * 2
+        anchors.verticalCenter: parent.verticalCenter
+        width: 10 * root.zoom
+        height: 16 * root.zoom
+        color: root.tone
+        visible: input.activeFocus && !root.secret && lit
+
+        Spring {
+            id: jump
+
+            stiffness: 420
+            damping: 14
+            precision: 0.5
+        }
+
+        Timer {
+            interval: 560
+            repeat: true
+            running: input.activeFocus && !root.secret && root.visible
+            onTriggered: caret.lit = !caret.lit
         }
     }
 
     Label {
         id: hint
 
-        anchors {
-            left: input.left
-            leftMargin: 8
-            verticalCenter: parent.verticalCenter
-        }
-        width: Math.min(implicitWidth, input.width)
+        anchors.left: input.left
+        anchors.leftMargin: 16 * root.zoom
+        height: parent.height
+        width: Math.min(implicitWidth, input.width - 16 * root.zoom)
         visible: input.text === ""
+        zoom: root.zoom
         color: Theme.textDim
-        font.pixelSize: root.size
         elide: Text.ElideRight
     }
 }

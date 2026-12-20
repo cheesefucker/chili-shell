@@ -25,37 +25,51 @@ PanelWindow {
         item: panel
     }
 
-    Rectangle {
-        id: panel
+    Tube {
+        id: tube
 
-        width: parent.width
-        height: root.boardHeight
-        y: root.headroom + root.boardHeight * Math.max(0, slide.value)
-        color: Theme.surface
+        anchors.fill: parent
+        margin: 0
 
-        Spring {
-            id: slide
+        Rectangle {
+            id: panel
 
-            property bool born: false
+            width: parent.width
+            height: root.boardHeight
+            y: root.headroom + root.boardHeight * Math.max(0, slide.value)
+            color: Theme.surface
 
-            target: born ? 0 : 1
-            stiffness: 190
-            damping: 26
-            Component.onCompleted: born = true
-        }
-
-        Keyboard {
-            anchors {
-                fill: parent
-                topMargin: 14
-                bottomMargin: 16
-                leftMargin: 20
-                rightMargin: 20
+            Rectangle {
+                width: parent.width
+                height: 2
+                color: Theme.text
             }
-            onHideRequested: Daemon.send({
-                cmd: "keyboard",
-                keyboard: "hide"
-            })
+
+            Spring {
+                id: slide
+
+                property bool born: false
+
+                target: born ? 0 : 1
+                stiffness: 190
+                damping: 26
+                Component.onCompleted: born = true
+            }
+
+            Keyboard {
+                waves: tube.waves
+                anchors {
+                    fill: parent
+                    topMargin: 14
+                    bottomMargin: 16
+                    leftMargin: 20
+                    rightMargin: 20
+                }
+                onHideRequested: Daemon.send({
+                    cmd: "keyboard",
+                    keyboard: "hide"
+                })
+            }
         }
     }
 }

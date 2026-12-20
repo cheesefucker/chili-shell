@@ -13,6 +13,7 @@ Singleton {
 
     readonly property UPowerDevice battery: UPower.displayDevice
     readonly property bool hasBattery: battery?.isLaptopBattery ?? false
+    readonly property bool onBattery: hasBattery && UPower.onBattery
     readonly property int batteryPercent: Math.round((battery?.percentage ?? 0) * 100)
     readonly property bool charging: hasBattery && !UPower.onBattery
     readonly property bool batteryLow: hasBattery && !charging && batteryPercent <= 15
@@ -38,7 +39,7 @@ Singleton {
     readonly property string networkName: {
         const online = Networking.devices.values.filter(device => device.connected);
         if (online.some(device => device.type === DeviceType.Wired))
-            return Tr.t("Wired");
+            return "Wired";
         return online.find(device => device.type === DeviceType.Wifi)?.networks.values.find(network => network.connected)?.name ?? "";
     }
 

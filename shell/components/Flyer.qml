@@ -12,6 +12,7 @@ Item {
     property real pushed: 0
     property bool leaving: false
     property int delay: 0
+    property alias faulty: body.faulty
     readonly property alias out: out.value
     readonly property alias speed: out.velocity
     signal landed
@@ -54,14 +55,15 @@ Item {
         precision: 0.1
     }
 
-    Item {
+    Tube {
         id: body
 
-        x: root.width - root.bodyWidth + (1 - out.value) * (root.bodyWidth + 40) + side.value
+        x: Math.round(root.width - root.bodyWidth + (1 - out.value) * (root.bodyWidth + 40) + side.value)
         width: root.bodyWidth
         height: parent.height
-        scale: 0.6 + 0.4 * Math.min(1.1, out.value)
-        rotation: Math.max(-5, Math.min(5, -out.velocity * 0.8 + side.velocity * 0.004))
+        place: Qt.point(x, 0)
+        moving: out.running || side.running
+        warm: root.leaving ? 1 : Math.max(0, Math.min(1, out.value * 1.3 - 0.15))
         opacity: Math.max(0, 1 - Math.abs(side.value) / (root.bodyWidth * 1.2))
     }
 }

@@ -27,11 +27,8 @@ Singleton {
     readonly property bool capsLock: state.caps_lock ?? false
     readonly property bool numLock: state.num_lock ?? false
     readonly property bool penUsed: state.pen ?? false
-    readonly property string language: config.language
 
     readonly property string scheme: state.scheme || config.theme.scheme
-    readonly property string font: config.theme.font
-    readonly property string monoFont: config.theme.mono_font
     readonly property int frameThickness: config.frame.thickness
     readonly property int frameRounding: config.frame.rounding
     readonly property int workspaces: config.bar.workspaces
@@ -42,11 +39,8 @@ Singleton {
             bar_visible: false
         })
     property var config: ({
-            language: "",
             theme: {
-                scheme: "",
-                font: "Rubik",
-                mono_font: "JetBrainsMono Nerd Font"
+                scheme: ""
             },
             frame: {
                 thickness: 10,

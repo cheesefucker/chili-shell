@@ -65,9 +65,9 @@ QtObject {
             found.sort((a, b) => Apps.best(b.title, wanted) - Apps.best(a.title, wanted));
         return found.map(item => ({
                     title: item.title,
-                    detail: item.count === null ? item.detail : `${item.detail} · ${item.count ? Tr.count(item.count, ["change", "changes"], ["изменение", "изменения", "изменений"]) : Tr.t("clean")}`,
+                    detail: item.count === null ? item.detail : `${item.detail}${item.count ? ` · ${item.count} changed` : ""}`,
                     icon: item.icon,
-                    tag: item.run.length > 1 ? Tr.t("Open set") : item.tag,
+                    tag: item.run.length > 1 ? "" : item.tag,
                     open: () => Apps.run(item.run, item.id),
                     // The folder instead of the set.
                     alternative: () => Apps.start(["xdg-open", item.id], "")
@@ -94,7 +94,7 @@ QtObject {
                     detail: item.detail,
                     picture: item.picture,
                     icon: item.icon,
-                    tag: tab === "music" ? "" : "nia",
+                    tag: "",
                     open: () => Apps.start(["nia", "--play", item.id], ""),
                     alternative: () => Apps.start(["nia", "--open", item.id], "")
                 }));
@@ -115,7 +115,7 @@ QtObject {
                 const artists = (reply.artists ?? []).filter(artist => artist.id).map(artist => ({
                             id: `artist:${artist.id}`,
                             title: artist.name,
-                            detail: Tr.t("Artist"),
+                            detail: "Artist",
                             icon: "artist",
                             picture: ""
                         }));
@@ -181,7 +181,7 @@ QtObject {
     function commands(): var {
         return (answers.commands ?? []).map(item => ({
                     title: item.title,
-                    detail: Tr.t("Run command"),
+                    detail: "Run command",
                     icon: item.icon,
                     tag: "",
                     open: () => Apps.run(item.run, ""),
@@ -202,7 +202,7 @@ QtObject {
             return [
                 {
                     title: shown,
-                    detail: Tr.t("Copy the result"),
+                    detail: "Copy the result",
                     icon: "calculate",
                     tag: "",
                     open: () => Apps.start(["wl-copy", shown], "")

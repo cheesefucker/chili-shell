@@ -1,19 +1,17 @@
 import QtQuick
-import qs.components
 import qs.services
 
-// Waiting: hatch that runs.
+// Waiting: a stick that turns.
 Label {
     id: root
 
     property int step: 0
 
-    text: ["/  ", " / ", "  /", " / "][step]
-    color: Theme.primary
-    font.weight: Font.Bold
+    text: ["|", "/", "-", "\\"][step]
+    color: Theme.accent
 
     Timer {
-        interval: 140
+        interval: 110
         repeat: true
         running: root.visible
         onTriggered: root.step = (root.step + 1) % 4

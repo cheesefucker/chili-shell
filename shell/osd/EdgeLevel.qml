@@ -121,7 +121,7 @@ Scope {
                 bottom: true
             }
             exclusionMode: ExclusionMode.Ignore
-            implicitWidth: 270
+            implicitWidth: 240
             color: "transparent"
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "chili-osd"
@@ -165,40 +165,41 @@ Scope {
                 vertical: true
                 anchors.fill: parent
                 at: window.at
-                pull: 176 * Math.max(0, swell.value)
-                spread: 92
+                pull: 84 * Math.max(0, swell.value)
+                spread: 84
             }
 
             Marks {
-                y: window.upper - pitch / 2
-                width: parent.width
-                height: window.length + pitch
-
-                readonly property real pitch: window.length / 50
                 readonly property real level: mark.value
                 readonly property real open_: Math.max(0, swell.value)
 
-                shader: "volume"
-                fill: window.muted ? Theme.hatch : window.bright ? Theme.sun : Theme.primary
+                y: Math.round(window.upper / 2) * 2
+                width: 80
+                height: Math.round(window.length / 2) * 2
                 anchors.right: parent.right
+                shader: "volume"
+                fill: window.muted ? Theme.textDim : Theme.text
             }
 
-            Column {
-                x: parent.width - 60 * swell.value - width - 8
-                y: window.at - 20
-                opacity: Math.max(0, Math.min(1, swell.value * 1.6 - 0.6))
+            Label {
+                x: parent.width - 72 - width
+                y: Math.round(window.at / 2) * 2 - height - 2
+                opacity: swell.value > 0.7 ? 1 : 0
+                text: Math.round(Math.max(0, Math.min(1, mark.value)) * 100)
+                zoom: 2
+                color: window.muted ? Theme.textDim : Theme.text
+            }
 
-                Label {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    height: 40
-                    text: Math.round(Math.max(0, Math.min(1, mark.value)) * 100)
-                    color: window.muted ? Theme.textDim : Theme.text
-                    font.pixelSize: 34
-                    font.weight: Font.Bold
-                }
+            // The pointer may leave before this window notices it.
+            Timer {
+                interval: 400
+                running: root.hovered && !root.dragged && !Panels.edgeHovered && !area.containsMouse
+                onTriggered: root.hovered = false
             }
 
             MouseArea {
+                id: area
+
                 anchors.fill: parent
                 hoverEnabled: true
                 preventStealing: true

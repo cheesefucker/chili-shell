@@ -1,6 +1,6 @@
 import QtQuick
 import Quickshell.Services.Mpris
-import Quickshell.Widgets
+import Quickshell.Services.Pipewire
 import qs.components
 import qs.effects
 import qs.services
@@ -8,6 +8,8 @@ import qs.services
 // What plays now. The position is a wave that can be dragged.
 Part {
     id: root
+
+    icon: "music_note"
 
     readonly property MprisPlayer player: Players.active
     readonly property bool playing: active && (player?.isPlaying ?? false)
@@ -28,7 +30,8 @@ Part {
 
     onTrackChanged: {
         arrive.jump(0);
-        waves?.spawn(width, 140, 1.2, null);
+        waves?.spawn(0, 60, 1, null);
+        waves?.tear(0.8);
     }
 
     // The position is not announced by the players.
@@ -70,38 +73,66 @@ Part {
         id: arrive
 
         target: 1
-        stiffness: 120
+        stiffness: 60
         damping: 12
     }
 
-    ClippingRectangle {
+    // How loud it is now.
+    PwNodePeakMonitor {
+        id: ear
+
+        node: SystemStatus.sink
+        enabled: root.playing && root.visible
+    }
+
+    Spring {
+        id: loud
+
+        target: root.playing ? Math.min(1.2, Math.pow(ear.peak, 0.6) * 1.2) : 0
+        stiffness: 420
+        damping: 26
+        precision: 0.01
+    }
+
+    Item {
         id: cover
 
-        x: parent.width - 22 - width
-        y: 18
-        width: 60
-        height: 60
-        radius: root.playing ? 18 : 30
-        color: Theme.surfaceContainerHigh
-
-        Behavior on radius {
-            Motion {}
-        }
-
-        Icon {
-            anchors.centerIn: parent
-            text: "music_note"
-            color: Theme.primary
-            font.pixelSize: 28
-        }
+        x: 14
+        y: 14
+        width: 116
+        height: 116
 
         Image {
+            id: art
+
             anchors.fill: parent
             source: root.player?.trackArtUrl ?? ""
-            sourceSize: Qt.size(120, 120)
+            sourceSize: Qt.size(232, 232)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
+            visible: status === Image.Ready
         }
+
+        Cover {
+            anchors.fill: parent
+            picture: art
+            visible: art.visible
+        }
+
+        Tone {
+            anchors.fill: parent
+            level: 0.25
+            fill: Theme.textDim
+            visible: !art.visible
+
+            Icon {
+                anchors.centerIn: parent
+                text: "album"
+                zoom: 3
+            }
+        }
+
+        Corners {}
 
         MouseArea {
             anchors.fill: parent
@@ -114,34 +145,54 @@ Part {
     }
 
     Label {
-        x: 22
-        y: 16
-        width: cover.x - x - 14
-        height: 32
-        text: root.player === null ? Tr.t("Nothing is playing") : root.track || root.player.identity
+        x: 146
+        y: 12
+        width: parent.width - x - 14
+        text: root.player === null ? "Nothing is playing" : root.track || root.player.identity
         textFormat: Text.PlainText
-        font.pixelSize: 21
         elide: Text.ElideRight
     }
 
-    // With several players the second line chooses between them.
+    Label {
+        x: 146
+        y: 36
+        width: parent.width - x - 14
+        text: root.player?.trackArtist ?? ""
+        textFormat: Text.PlainText
+        color: Theme.textDim
+        elide: Text.ElideRight
+    }
+
+    // With several players it chooses between them.
     Label {
         readonly property var others: Players.all.length > 1 ? Players.all : []
 
-        x: 22
-        y: 50
-        width: cover.x - x - 14
-        text: [root.player?.trackArtist, others.length > 0 ? `${root.player?.identity} (${others.indexOf(root.player) + 1}/${others.length})` : ""].filter(Boolean).join(" · ")
+        x: 146
+        y: 60
+        visible: others.length > 0
+        width: parent.width - x - 14
+        text: `${root.player?.identity} ${others.indexOf(root.player) + 1}/${others.length}`
         textFormat: Text.PlainText
-        color: Theme.textDim
+        color: Theme.accent
         elide: Text.ElideRight
 
         MouseArea {
             anchors.fill: parent
             anchors.margins: -4
-            enabled: parent.others.length > 0
             onClicked: Players.picked = parent.others[(parent.others.indexOf(root.player) + 1) % parent.others.length]
         }
+    }
+
+    Marks {
+        readonly property real power: Math.max(0, loud.value)
+        readonly property real time: clock.time
+        readonly property real count: 22
+
+        x: 146
+        y: 86
+        width: 264
+        height: 44
+        shader: "bands"
     }
 
     Marks {
@@ -152,7 +203,7 @@ Part {
         readonly property real beat: Math.max(0, beat.value)
         readonly property real time: clock.time
         // Every track has a wave of its own.
-        readonly property real seed: {
+        readonly property real seed_: {
             let sum = 0;
             for (const letter of root.track)
                 sum = (sum * 31 + letter.charCodeAt(0)) % 997;
@@ -160,23 +211,25 @@ Part {
         }
         readonly property real arrive: arrive.value
 
-        x: 20
-        y: 88
-        width: parent.width - 40
-        height: 106
+        x: 14
+        y: 142
+        width: 396
+        height: 56
         shader: "track"
-        waves: root.waves
     }
 
     Grip {
         id: grip
 
         anchors.fill: field
-        anchors.leftMargin: -20
-        anchors.rightMargin: -20
-        margin: 20
+        anchors.leftMargin: -14
+        anchors.rightMargin: -14
+        margin: 14
         enabled: root.finite && (root.player?.canSeek ?? false)
-        onMoved: part => root.sought = Math.max(0, Math.min(1, part))
+        onMoved: part => {
+            root.sought = Math.max(0, Math.min(1, part));
+            root.waves?.tear(0.2);
+        }
         onDropped: {
             if (root.sought >= 0)
                 root.player.position = root.sought * root.player.length;
@@ -186,91 +239,61 @@ Part {
     }
 
     Label {
-        x: 22
+        x: 14
         y: 202
         visible: root.player !== null
         text: root.time(root.sought >= 0 ? root.sought * root.player.length : root.player?.position ?? 0)
-        font.pixelSize: 14
     }
 
     Label {
-        x: parent.width - 22 - width
+        x: parent.width - 14 - width
         y: 202
         visible: root.finite
         text: root.time(root.player?.length ?? 0)
         color: Theme.textDim
-        font.pixelSize: 14
     }
 
     Row {
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: 236
-        spacing: 10
+        x: 14
+        y: 230
+        spacing: 12
 
-        Switch {
+        Key {
+            width: 52
             icon: "shuffle"
             enabled: root.player?.shuffleSupported ?? false
             active: root.player?.shuffle ?? false
+            tone: Theme.accent
             onClicked: root.player.shuffle = !root.player.shuffle
         }
-
         Key {
             width: 76
-            text: "<<"
+            icon: "skip_previous"
             enabled: root.player?.canGoPrevious ?? false
             onClicked: root.player.previous()
         }
-
         Key {
-            id: play
-
             width: 88
-            radius: 26 - 12 * Math.max(0, Math.min(1, beat.value))
-            color: Theme.primary
+            icon: root.player?.isPlaying ? "pause" : "play"
+            active: true
             enabled: root.player?.canTogglePlaying ?? false
-            onClicked: root.player.togglePlaying()
-
-            // A bar and an arrow that becomes a second bar.
-            Label {
-                x: parent.width / 2 - 12
-                height: parent.height
-                text: "|"
-                color: Theme.surface
-                font.pixelSize: 24
-                font.weight: Font.Bold
-            }
-
-            Repeater {
-                model: ["|", ">"]
-
-                Label {
-                    required property string modelData
-                    required property int index
-                    readonly property real part: Math.max(0, Math.min(1, index === 0 ? beat.value : 1 - beat.value))
-
-                    x: play.width / 2 - 2
-                    height: play.height
-                    text: modelData
-                    color: Theme.surface
-                    opacity: part
-                    scale: part
-                    font.pixelSize: 24
-                    font.weight: Font.Bold
-                }
+            onClicked: {
+                root.waves?.spawn(200, 244, 1, null);
+                root.player.togglePlaying();
             }
         }
-
         Key {
             width: 76
-            text: ">>"
+            icon: "skip_next"
             enabled: root.player?.canGoNext ?? false
             onClicked: root.player.next()
         }
-
-        Switch {
+        Key {
+            width: 52
             icon: root.player?.loopState === MprisLoopState.Track ? "repeat_one" : "repeat"
             enabled: root.player?.loopSupported ?? false
             active: enabled && root.player.loopState !== MprisLoopState.None
+            tone: Theme.accent
             onClicked: {
                 const order = [MprisLoopState.None, MprisLoopState.Playlist, MprisLoopState.Track];
                 root.player.loopState = order[(order.indexOf(root.player.loopState) + 1) % order.length];
@@ -279,17 +302,6 @@ Part {
     }
 
     component Key: Button {
-        height: 52
-        radius: 18
-        font.pixelSize: 18
-    }
-
-    component Switch: IconButton {
-        property bool active: false
-
-        size: 52
-        color: "transparent"
-        ink: active ? Theme.primary : Theme.textDim
-        filled: active
+        height: 30
     }
 }

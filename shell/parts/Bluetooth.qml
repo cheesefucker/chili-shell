@@ -7,9 +7,9 @@ ListPart {
 
     readonly property var adapter: Bluetooth.defaultAdapter
 
-    title: Tr.t("Bluetooth")
+    icon: "bluetooth"
     checked: adapter?.enabled ?? false
-    empty: Tr.t("No devices nearby")
+    empty: "No devices nearby"
     onToggled: adapter.enabled = !adapter.enabled
 
     // Devices without a name are beacons nobody wants to pair with.
@@ -50,8 +50,8 @@ ListPart {
         title: modelData.name
         detail: {
             if (modelData.connected)
-                return modelData.batteryAvailable ? `${Tr.t("Connected")} · ${Math.round(modelData.battery * 100)}%` : Tr.t("Connected");
-            return modelData.paired ? Tr.t("Paired") : "";
+                return modelData.batteryAvailable ? `Connected · ${Math.round(modelData.battery * 100)}%` : "Connected";
+            return modelData.paired ? "Paired" : "";
         }
         active: modelData.connected
         busy: modelData.pairing || modelData.state === BluetoothDeviceState.Connecting || modelData.state === BluetoothDeviceState.Disconnecting

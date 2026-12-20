@@ -37,7 +37,7 @@ Scope {
             return;
         message = "";
         if (!password.start())
-            message = Tr.t("Cannot check the password");
+            message = "Cannot check the password";
     }
 
     function fail(text: string): void {
@@ -63,7 +63,7 @@ Scope {
                 root.reset();
                 root.succeeded();
             } else {
-                root.fail(result === PamResult.Error ? Tr.t("Cannot check the password") : Tr.t("Wrong password"));
+                root.fail(result === PamResult.Error ? "Cannot check the password" : "Wrong password");
             }
         }
     }

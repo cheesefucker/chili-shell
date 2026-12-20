@@ -2,42 +2,31 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 Singleton {
     id: root
 
-    property var palette: ({})
+    // One pixel of the picture. Everything is drawn on this grid.
+    readonly property int dot: 2
 
-    readonly property color surface: role("surface", "#130d0b")
-    readonly property color surfaceContainer: role("surfaceContainer", "#221714")
-    readonly property color surfaceContainerHigh: role("surfaceContainerHigh", "#291d1a")
-    readonly property color surfaceContainerHighest: role("surfaceContainerHighest", "#30231f")
-    // Not named after the Material roles: QML takes "onSurface" for a signal handler.
-    readonly property color text: role("onSurface", "#f9e0da")
-    readonly property color textDim: role("onSurfaceVariant", "#bca6a1")
-    readonly property color primary: role("primary", "#f9b7a5")
-    readonly property color primaryText: role("onPrimary", "#613427")
-    readonly property color error: role("error", "#fa746f")
-    readonly property color success: role("success", "#b5ccba")
+    property color surface: Look.tube.colors[0]
+    property color low: Look.tube.colors[1]
+    property color textDim: Look.tube.colors[2]
+    property color text: Look.tube.colors[3]
+    property color accent: Look.tube.colors[4]
+    property color error: Look.tube.colors[5]
 
-    // Daylight, and the lights of the waves. They do not depend on the wallpaper.
-    readonly property color sun: "#ffce74"
-    readonly property list<color> flashes: ["#ff705c", "#68beff", "#ffc85c", "#ba9aff", "#6ee6b4"]
-    // Hatch and other marks for what is left.
-    readonly property color hatch: mix(surface, textDim, 0.45)
-    // A hairline around everything that floats.
-    readonly property color ring: Qt.alpha(text, 0.12)
+    readonly property string font: letters.font.family
+    readonly property string icons: symbols.font.family
 
-    readonly property int barWidth: 64
+    readonly property int barWidth: 60
     readonly property int statusHeight: 44
-    readonly property int launcherWidth: 700
+    readonly property int launcherWidth: 660
     readonly property int dashboardWidth: 880
     // The dock and the space under it.
     readonly property int dockHeight: 84 + 12 + Daemon.frameThickness
     readonly property int touchTarget: 60
-
-    readonly property int durationShort: 200
+    readonly property int durationShort: 120
     readonly property int durationLong: 450
     readonly property list<real> emphasized: [0.05, 0.7, 0.1, 1, 1, 1]
 
@@ -51,20 +40,38 @@ Singleton {
         return Qt.rgba(a.r + (b.r - a.r) * part, a.g + (b.g - a.g) * part, a.b + (b.b - a.b) * part, a.a + (b.a - a.a) * part);
     }
 
-    function role(name: string, fallback: color): color {
-        return palette[name] ? `#${palette[name]}` : fallback;
+    FontLoader {
+        id: letters
+
+        source: Qt.resolvedUrl("../fonts/ChiliPixel.ttf")
     }
 
-    FileView {
-        path: Daemon.scheme
-        watchChanges: true
-        onFileChanged: reload()
-        onLoaded: {
-            try {
-                root.palette = JSON.parse(text()).colours ?? {};
-            } catch (error) {
-                console.warn(`${path}: ${error.message}`);
-            }
-        }
+    FontLoader {
+        id: symbols
+
+        source: Qt.resolvedUrl("../fonts/ChiliIcons.ttf")
+    }
+
+    component Fade: ColorAnimation {
+        duration: 350
+    }
+
+    Behavior on surface {
+        Fade {}
+    }
+    Behavior on low {
+        Fade {}
+    }
+    Behavior on textDim {
+        Fade {}
+    }
+    Behavior on text {
+        Fade {}
+    }
+    Behavior on accent {
+        Fade {}
+    }
+    Behavior on error {
+        Fade {}
     }
 }

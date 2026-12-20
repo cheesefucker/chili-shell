@@ -39,32 +39,31 @@ Scope {
         PanelWindow {
             id: window
 
-            readonly property real start: Daemon.tablet ? 24 : Theme.barWidth + 36
+            readonly property real start: Daemon.tablet ? 24 : Theme.barWidth + 28
             readonly property real upper: root.topInset + (Daemon.tablet ? 16 : height < 820 ? 14 : 34)
             readonly property real lower: height - root.bottomInset - 14
             readonly property real end: width - Daemon.frameThickness - 24
             readonly property real gap: 16
             // Low screens get three columns of the dashboard, and leave the model out if that is
             // still not enough.
-            readonly property bool low: lower - upper < 310 + sizes.hardware.height + 120 + 2 * gap && end - 28 > 1072
-            readonly property bool crowded: lower - upper < 250 + 310 + 120 + 2 * gap
+            readonly property bool low: lower - upper < 300 + sizes.hardware.height + 120 + 2 * gap && end - 28 > 1060
+            readonly property bool crowded: lower - upper < 236 + 300 + 120 + 2 * gap
             readonly property bool dragging: popups.count > 0 && popups.held
             readonly property bool hovered: popups.touched
             property int stack: 1
 
             readonly property var sizes: {
-                const right = Math.min(400, end - 24);
-                const rows = Math.max(1, Math.min(6, Monitor.rows));
+                const right = Math.min(380, end - 24);
                 return {
-                    sound: Qt.size(right, 160),
-                    light: Qt.size(right, 230),
-                    modes: Qt.size(right, 316),
-                    news: Qt.size(right, Math.max(160, lower - upper)),
-                    clock: Qt.size(440, 250),
-                    calendar: Qt.size(300, 310),
-                    player: Qt.size(440, 310),
-                    hardware: Qt.size(300, 22 + rows * 62),
-                    model: Qt.size(756, 120),
+                    sound: Qt.size(right, 168),
+                    light: Qt.size(right, 210),
+                    modes: Qt.size(right, 30 + Math.ceil(Panels.modes.length / 4) * 92),
+                    news: Qt.size(right, 64),
+                    clock: Qt.size(424, 236),
+                    calendar: Qt.size(300, 300),
+                    player: Qt.size(424, 300),
+                    hardware: Qt.size(300, 40 + Math.ceil(Math.max(2, Monitor.rows) / 2) * 112),
+                    model: Qt.size(740, 120),
                     wifi: Qt.size(right, Math.min(480, lower - upper)),
                     bluetooth: Qt.size(right, Math.min(480, lower - upper)),
                     models: Qt.size(right, Math.min(720, lower - upper))
@@ -72,30 +71,31 @@ Scope {
             }
             readonly property var homes: {
                 const result = {};
-                const right = end - sizes.sound.width;
+                let right = end - sizes.sound.width;
                 let y = upper;
-                for (const name of ["sound", "light", "modes"]) {
+                // What does not fit below goes beside.
+                for (const name of ["sound", "light", "modes", "news"]) {
                     if (!Panels.exists(name))
                         continue;
+                    const need = name === "news" ? 170 : sizes[name].height;
+                    if (y > upper && y + need > lower && right - sizes.sound.width - gap >= start) {
+                        right -= sizes.sound.width + gap;
+                        y = upper;
+                    }
                     result[name] = Qt.point(right, y);
                     y += sizes[name].height + gap;
                 }
-                result.news = Qt.point(right, y);
-                // Not enough room below, so it goes beside.
-                if (lower - y < 180)
-                    result.news = Qt.point(Math.max(24, right - sizes.sound.width - gap), upper);
                 for (const name of Panels.lists)
-                    result[name] = Qt.point(Math.max(24, right - sizes.sound.width - gap), Math.max(upper, Math.min(result.modes.y, lower - sizes[name].height)));
-
-                const x = Panels.central || start + (low ? 1072 : 756) > end ? Math.max(14, (width - (low ? 1072 : 756)) / 2) : start;
+                    result[name] = Qt.point(Math.max(24, result.modes.x - sizes.sound.width - gap), Math.max(upper, Math.min(result.modes.y, lower - sizes[name].height)));
+                const wide = low ? 1056 : 740;
+                const x = Panels.central || start + wide > end ? Math.max(14, (width - wide) / 2) : start;
                 result.clock = Qt.point(x, upper);
-                result.player = Qt.point(x, upper + 250 + gap);
-                result.calendar = Qt.point(x + 456, upper);
-                result.hardware = low ? Qt.point(x + 772, upper) : Qt.point(x + 456, upper + 310 + gap);
-                result.model = Qt.point(x, Math.min(lower - 120, Math.max(result.player.y + 310, low ? 0 : result.hardware.y + sizes.hardware.height) + gap));
+                result.player = Qt.point(x, upper + 236 + gap);
+                result.calendar = Qt.point(x + 440, upper);
+                result.hardware = low ? Qt.point(x + 756, upper) : Qt.point(x + 440, upper + 300 + gap);
+                result.model = Qt.point(x, Math.min(lower - 120, Math.max(result.player.y + 300, low ? 0 : result.hardware.y + sizes.hardware.height) + gap));
                 return result;
             }
-
             screen: root.screen
             anchors {
                 left: true
@@ -170,7 +170,7 @@ Scope {
                         name: modelData
                         edge: ["clock", "hardware", "calendar"].includes(modelData) ? "top" : modelData === "player" ? "left" : modelData === "model" ? "bottom" : "right"
                         home: window.homes[modelData] ?? Qt.point(0, 0)
-                        size: modelData === "news" ? Qt.size(window.sizes.news.width, window.lower - home.y) : window.sizes[modelData]
+                        size: wanted > 0 ? Qt.size(window.sizes[modelData].width, Math.round(Math.min(wanted + 30, window.lower - home.y) / 2) * 2) : window.sizes[modelData]
                         bounds: Qt.rect(window.start - 16, root.topInset + 10, window.end - window.start + 30, window.lower - root.topInset)
                         area: Qt.size(window.width, window.height)
                         border: root.border

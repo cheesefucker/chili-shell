@@ -1,37 +1,45 @@
 import QtQuick
+import Quickshell
 import qs.components
 import qs.effects
 import qs.services
 
-// The time, and how much of the day is left.
+// The time, and the light of the day.
 Part {
     id: root
 
-    readonly property real now: (Time.today.getHours() * 60 + Time.today.getMinutes()) / 1440
+    icon: "schedule"
+
+    SystemClock {
+        id: ticking
+
+        precision: SystemClock.Seconds
+    }
 
     Digits {
-        x: 22
-        y: 24
-        cell: 13
-        hatched: true
-        waves: root.waves
+        x: 16
+        y: 16
+        cell: 5
         text: `${Time.hours}:${Time.minutes}`
+        colon_: ticking.seconds % 2 === 0
     }
 
     Column {
-        x: parent.width - 22 - width
-        y: 26
+        x: parent.width - width - 16
+        y: 16
 
         Repeater {
-            model: [Time.weekday, Time.dayMonth]
+            model: [Time.format("dddd"), Time.format("d MMMM"), `${`${ticking.seconds}`.padStart(2, "0")}`]
 
             Label {
                 required property string modelData
                 required property int index
 
                 anchors.right: parent.right
-                text: modelData
-                color: index === 0 ? Theme.text : Theme.textDim
+                height: 28
+                verticalAlignment: Text.AlignTop
+                text: index === 0 && implicitWidth > 150 ? modelData.slice(0, 3) : modelData
+                color: [Theme.text, Theme.textDim, Theme.accent][index]
             }
         }
     }
@@ -42,24 +50,34 @@ Part {
         property bool born: false
 
         target: born ? 1 : 0
-        stiffness: 120
+        stiffness: 60
         damping: 12
         Component.onCompleted: born = true
     }
 
+    Spring {
+        id: touch
+
+        target: hover.hovered ? hover.point.position.x : -60
+        stiffness: 200
+        damping: 20
+        precision: 0.5
+    }
+
     Marks {
-        id: field
+        readonly property real now: (Time.today.getHours() * 60 + Time.today.getMinutes()) / 1440
+        readonly property real grown: Math.max(0, rise.value)
+        readonly property real touch: touch.value
 
-        readonly property real now: root.now
-        readonly property color sky: Theme.sun
-
-        x: 20
-        y: 112
-        width: 400
-        height: 104
-        shown: rise.value
+        x: 16
+        y: 108
+        width: 392
+        height: 72
         shader: "day"
-        waves: root.waves
+
+        HoverHandler {
+            id: hover
+        }
     }
 
     Repeater {
@@ -68,11 +86,10 @@ Part {
         Label {
             required property int index
 
-            x: Math.max(20, Math.min(420 - width, 20 + index * 100 - width / 2))
-            y: 220
-            text: index * 6
+            x: Math.round((16 + index * 98 - (index === 0 ? 0 : index === 4 ? width : width / 2)) / 2) * 2
+            y: 182
+            text: `${index * 6}`.padStart(2, "0")
             color: Theme.textDim
-            font.pixelSize: 13
         }
     }
 }

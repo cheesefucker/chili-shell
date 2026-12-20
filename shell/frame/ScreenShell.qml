@@ -67,7 +67,7 @@ Scope {
     }
 
     LazyLoader {
-        active: Daemon.wallpaper !== ""
+        active: Daemon.wallpaper !== "" || Look.scene
 
         Wallpaper {
             screen: root.modelData
@@ -259,16 +259,22 @@ Scope {
                 }
             }
 
-            Bar {
-                id: bar
-
-                border: border
-                shown: window.barOpen
+            Tube {
                 x: parent.width - width
+                width: Theme.barWidth
                 height: parent.height
+                margin: 0
                 visible: edge.width > root.thickness
-                screen: root.modelData
-                menu: trayMenu
+
+                Bar {
+                    id: bar
+
+                    border: border
+                    shown: window.barOpen
+                    height: parent.height
+                    screen: root.modelData
+                    menu: trayMenu
+                }
             }
         }
 
@@ -282,6 +288,7 @@ Scope {
 
         BarTip {
             bar: bar
+            edge: window.leftInset
         }
 
         HotEdge {

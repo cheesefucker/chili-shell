@@ -9,72 +9,82 @@ Item {
 
     clip: true
 
-    MouseArea {
+    Tube {
         anchors.fill: parent
-        onClicked: Panels.toggle("control")
-    }
+        margin: 0
 
-    RowLayout {
-        anchors {
-            left: parent.left
-            right: parent.right
-            top: parent.top
-            leftMargin: 24
-            rightMargin: 24
-        }
-        height: Theme.statusHeight
-        spacing: 16
-
-        Digits {
-            id: clock
-
-            cell: 4
-            text: `${Time.hours}:${Time.minutes}`
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.surface
         }
 
-        Label {
-            Layout.fillWidth: true
-            text: Time.longDate
-            color: Theme.textDim
+        MouseArea {
+            anchors.fill: parent
+            onClicked: Panels.toggle("control")
+        }
 
-            MouseArea {
-                x: -clock.width - 40
-                width: parent.contentWidth - x + 16
-                height: parent.height
-                onClicked: Panels.toggle("dashboard")
+        RowLayout {
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: parent.top
+                leftMargin: 24
+                rightMargin: 24
             }
-        }
+            height: Theme.statusHeight
+            spacing: 16
 
-        Icon {
-            visible: Notifications.silent || Notifications.count > 0
-            text: Notifications.silent ? "notifications_off" : "notifications"
-        }
+            Label {
+                id: clock
 
-        Icon {
-            text: SystemStatus.networkIcon
-        }
+                text: `${Time.hours}:${Time.minutes}`
+                color: Theme.accent
+            }
 
-        Icon {
-            visible: SystemStatus.hasBluetooth
-            text: SystemStatus.bluetoothIcon
-        }
+            Label {
+                Layout.fillWidth: true
+                text: Time.longDate
+                color: Theme.textDim
 
-        Icon {
-            visible: SystemStatus.sink !== null
-            text: SystemStatus.volumeIcon
-        }
+                MouseArea {
+                    x: -clock.width - 40
+                    width: parent.contentWidth - x + 16
+                    height: parent.height
+                    onClicked: Panels.toggle("dashboard")
+                }
+            }
 
-        Meter {
-            visible: SystemStatus.hasBattery
-            Layout.preferredWidth: 60
-            Layout.preferredHeight: 18
-            part: SystemStatus.batteryPercent / 100
-            fill: SystemStatus.batteryLow ? Theme.error : Theme.primary
-        }
+            Icon {
+                visible: Notifications.silent || Notifications.count > 0
+                text: Notifications.silent ? "notifications_off" : "notifications"
+            }
 
-        Label {
-            visible: SystemStatus.hasBattery
-            text: `${SystemStatus.batteryPercent}%`
+            Icon {
+                text: SystemStatus.networkIcon
+            }
+
+            Icon {
+                visible: SystemStatus.hasBluetooth
+                text: SystemStatus.bluetoothIcon
+            }
+
+            Icon {
+                visible: SystemStatus.sink !== null
+                text: SystemStatus.volumeIcon
+            }
+
+            Meter {
+                visible: SystemStatus.hasBattery
+                Layout.preferredWidth: 60
+                Layout.preferredHeight: 16
+                part: SystemStatus.batteryPercent / 100
+                fill: SystemStatus.batteryLow ? Theme.error : Theme.text
+            }
+
+            Label {
+                visible: SystemStatus.hasBattery
+                text: `${SystemStatus.batteryPercent}%`
+            }
         }
     }
 }

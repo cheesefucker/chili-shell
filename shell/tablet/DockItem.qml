@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell.Widgets
 import qs.components
 import qs.effects
 import qs.services
@@ -32,38 +31,29 @@ Item {
         windows[(current + 1) % windows.length].activate();
     }
 
+    readonly property real sunk: Math.round(press.value * 3) * 2
+
     Spring {
         id: press
 
-        target: area.pressed ? 0.76 : 1
-        stiffness: 400
+        target: area.pressed ? 1 : 0
+        stiffness: 500
         damping: 12
     }
 
-    Rectangle {
+    Tone {
         anchors.fill: parent
-        radius: 20
-        color: Theme.surfaceContainerHigh
-        visible: !root.active
-        scale: press.value
+        fill: Theme.low
+        level: 0.3 + Math.max(0, press.value) * 0.7
+        visible: !root.active && level > 0.35
     }
 
-    IconImage {
+    Emblem {
         anchors.centerIn: parent
-        visible: root.app !== null
-        implicitSize: 38
-        source: root.app ? Apps.icon(root.app.entry, root.app.id) : ""
-        scale: press.value
-        rotation: press.velocity * 2.5
-    }
-
-    Icon {
-        anchors.centerIn: parent
-        visible: root.app === null
-        text: root.icon
-        font.pixelSize: 28
-        scale: press.value
-        rotation: press.velocity * 2.5
+        anchors.verticalCenterOffset: root.sunk - 2
+        size: root.app ? 40 : 32
+        image: root.app ? Apps.icon(root.app.entry, root.app.id) : ""
+        icon: root.icon
     }
 
     // One bar for every window.
@@ -73,16 +63,15 @@ Item {
             bottom: parent.bottom
             bottomMargin: 4
         }
-        spacing: 3
+        spacing: 2
 
         Repeater {
             model: Math.min(4, root.windows.length)
 
             Rectangle {
-                width: 7
+                width: 8
                 height: 4
-                radius: 2
-                color: root.active ? Theme.surface : Theme.primary
+                color: Theme.accent
             }
         }
     }

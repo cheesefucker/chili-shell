@@ -12,15 +12,15 @@ Item {
             apps: "Apps",
             projects: "Projects",
             music: "Music",
-            clipboard: "Clipboard",
+            clipboard: "Clips",
             emoji: "Emoji",
-            commands: "Commands"
+            commands: "Run"
         })
     readonly property bool grid: results.tab === "emoji"
     readonly property Item view: grid ? emoji : rows
 
-    width: Theme.launcherWidth
-    height: box.height + 14 + list.wanted
+    implicitWidth: Theme.launcherWidth
+    implicitHeight: box.height + 14 + list.wanted
 
     function open(item: var, alternative: bool): void {
         if (!item)
@@ -56,23 +56,22 @@ Item {
     Surface {
         id: list
 
-        readonly property real wanted: results.list.length === 0 ? 56 : (root.grid ? emoji.height : rows.height) + 20
+        readonly property real wanted: results.list.length === 0 ? 44 : (root.grid ? emoji.height : rows.height) + 4
 
         anchors {
             bottom: box.top
             bottomMargin: 14
         }
         width: parent.width
-        height: tall.value
-        radius: 28
+        height: Math.round(tall.value / 2) * 2
         clip: tall.running
 
         Spring {
             id: tall
 
             target: list.wanted
-            stiffness: 260
-            damping: 21
+            stiffness: 320
+            damping: 26
             precision: 0.05
         }
 
@@ -84,11 +83,11 @@ Item {
         Found {
             id: rows
 
-            x: 10
-            y: 10
+            x: 2
+            y: 2
             visible: !root.grid && count > 0
-            width: parent.width - 20
-            height: Math.min(count, results.limit) * 64 - 4
+            width: parent.width - 4
+            height: Math.min(count, results.limit) * 50
             clip: count > results.limit
             model: root.grid ? [] : results.list
             onOpened: (item, alternative) => root.open(item, alternative)
@@ -97,20 +96,20 @@ Item {
         EmojiGrid {
             id: emoji
 
-            x: 10
-            y: 10
+            x: 2
+            y: 2
             visible: root.grid && count > 0
-            width: parent.width - 20
+            width: parent.width - 4
             height: Math.min(5, Math.ceil(count / columns)) * cell
             model: root.grid ? results.list : []
             onOpened: item => root.open(item, false)
         }
 
         Label {
-            x: 22
-            height: 56
+            x: 16
+            height: 44
             visible: results.list.length === 0
-            text: `// ${Tr.t("Nothing found")}`
+            text: "Nothing found"
             color: Theme.textDim
         }
     }
@@ -120,42 +119,53 @@ Item {
 
         anchors.bottom: parent.bottom
         width: parent.width
-        height: 122
-        radius: 28
+        height: 88
+        lit: true
 
         MouseArea {
             anchors.fill: parent
         }
 
         Tabs {
-            x: 12
-            y: 12
-            model: results.tabs.map(name => [name, Tr.t(root.names[name])])
+            x: 2
+            y: 2
+            model: results.tabs.map(name => [name, root.names[name]])
             current: results.tab
+            padding: 9
             onPicked: name => {
                 Panels.tab = name;
                 search.input.forceActiveFocus();
             }
         }
 
-        Digits {
+        Rectangle {
+            x: 2
+            y: 28
+            width: parent.width - 4
+            height: 2
+            color: Theme.textDim
+        }
+
+        Label {
             anchors {
                 right: parent.right
-                rightMargin: 20
+                rightMargin: 12
             }
-            y: 19
-            cell: 4
+            y: 2
+            height: 26
             text: results.list.length
+            color: Theme.accent
         }
 
         Field {
             id: search
 
-            x: 10
-            y: 54
-            width: parent.width - 20
-            icon: "search"
-            placeholder: Tr.t("Search")
+            x: 14
+            y: 32
+            width: parent.width - 28
+            implicitHeight: 54
+            zoom: 2
+            placeholder: "Search"
             onAccepted: root.open(results.list[root.view.currentIndex], false)
             Component.onCompleted: input.forceActiveFocus()
 

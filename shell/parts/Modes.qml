@@ -6,199 +6,221 @@ import qs.components
 import qs.effects
 import qs.services
 
-// Switches of the system.
+// Switches of the system, and of the screen that it is drawn on.
 Part {
     id: root
 
-    readonly property var modes: [wifi, bluetooth, silent, night, awake, rotation, tablet, keyboard, power, models, screenshot, recording]
+    readonly property int profile: PowerProfiles.profile
+    readonly property var list: ({
+            wifi: {
+                icon: Networking.wifiEnabled ? "wifi" : "wifi_off",
+                title: "Wi-Fi",
+                active: Networking.wifiEnabled,
+                run: () => Networking.wifiEnabled = !Networking.wifiEnabled,
+                page: "wifi"
+            },
+            bluetooth: {
+                icon: SystemStatus.bluetoothIcon,
+                title: "BT",
+                active: Bluetooth.defaultAdapter?.enabled ?? false,
+                run: () => Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled,
+                page: "bluetooth"
+            },
+            silent: {
+                icon: Notifications.silent ? "notifications_off" : "notifications",
+                title: "Silent",
+                active: Notifications.silent,
+                run: () => Notifications.silent = !Notifications.silent
+            },
+            night: {
+                icon: "bedtime",
+                title: "Night",
+                active: NightLight.active,
+                run: () => NightLight.active = !NightLight.active
+            },
+            awake: {
+                icon: "coffee",
+                title: "Awake",
+                active: Session.awake,
+                run: () => Session.awake = !Session.awake
+            },
+            rotation: {
+                icon: "screen_rotation",
+                title: "Rotate",
+                active: !Daemon.rotationLocked,
+                run: () => Daemon.send({
+                        cmd: "rotate",
+                        rotate: Daemon.rotationLocked ? "auto" : "lock"
+                    })
+            },
+            tablet: {
+                icon: "tablet",
+                title: Daemon.modeForced ? "Tablet!" : "Tablet",
+                active: Daemon.tablet,
+                run: () => Daemon.send({
+                        cmd: "mode",
+                        mode: Daemon.modeForced ? "auto" : "toggle"
+                    })
+            },
+            keyboard: {
+                icon: "keyboard",
+                title: "Keys",
+                active: Daemon.keyboardVisible,
+                run: () => Daemon.send({
+                        cmd: "keyboard",
+                        keyboard: "toggle"
+                    })
+            },
+            power: {
+                icon: profile === PowerProfile.PowerSaver ? "energy_savings_leaf" : profile === PowerProfile.Performance ? "bolt" : "speed",
+                title: profile === PowerProfile.PowerSaver ? "Saver" : profile === PowerProfile.Performance ? "Turbo" : "Normal",
+                active: profile !== PowerProfile.Balanced,
+                run: () => {
+                    const order = [PowerProfile.Balanced, PowerProfile.PowerSaver];
+                    if (PowerProfiles.hasPerformanceProfile)
+                        order.push(PowerProfile.Performance);
+                    PowerProfiles.profile = order[(order.indexOf(profile) + 1) % order.length];
+                }
+            },
+            models: {
+                icon: "neurology",
+                title: "Models",
+                active: Panels.partOpen("models"),
+                run: () => Panels.part("models"),
+                page: "models"
+            },
+            screenshot: {
+                icon: "screenshot_region",
+                title: "Shot",
+                active: false,
+                once: true,
+                run: () => Screenshot.take("region")
+            },
+            recording: {
+                icon: Recorder.active ? "stop_circle" : "screen_record",
+                title: "Record",
+                active: Recorder.active,
+                alarm: true,
+                run: () => {
+                    if (!Recorder.active)
+                        Panels.close();
+                    Recorder.toggle();
+                }
+            },
+            phosphor: {
+                icon: "palette",
+                title: Look.tube.name,
+                active: false,
+                once: true,
+                run: () => Look.next()
+            },
+            crt: {
+                icon: "crt",
+                title: "CRT",
+                active: Look.crt,
+                run: () => Look.toggle("crt")
+            },
+            glitches: {
+                icon: "glitch",
+                title: "Glitch",
+                active: Look.glitches,
+                run: () => Look.toggle("glitches")
+            },
+            scene: {
+                icon: "chili",
+                title: "Chili",
+                active: Look.scene,
+                run: () => Look.toggle("scene")
+            }
+        })
 
-    title: Tr.t("Modes")
+    icon: "tune"
+    room: 68
 
+    // In the head, next to the cross.
     Row {
-        x: parent.width - 24 - count.width - width - 6
-        y: 6
-        spacing: 2
+        x: parent.width - width - 32
+        y: -27
 
         IconButton {
+            size: 26
+            width: 34
             icon: "lock"
-            size: 40
-            color: "transparent"
             onClicked: Session.lock()
         }
 
         IconButton {
+            size: 26
+            width: 34
             icon: "power_settings_new"
-            size: 40
-            color: "transparent"
             onClicked: Panels.show("power")
         }
-    }
-
-    Digits {
-        id: count
-
-        x: parent.width - 20 - width
-        y: 16
-        waves: root.waves
-        text: root.modes.filter(mode => mode.active && mode.visible).length
     }
 
     Grid {
         id: grid
 
-        x: 20
-        y: 46
-        width: parent.width - 40
+        x: 2
+        y: 2
+        width: parent.width - 4
         columns: 4
 
-        Mode {
-            id: wifi
+        Repeater {
+            model: Panels.modes
 
-            visible: Networking.devices.values.some(device => device.type === DeviceType.Wifi)
-            icon: active ? "wifi" : "wifi_off"
-            title: Tr.t("Wi-Fi")
-            active: Networking.wifiEnabled
-            paged: true
-            onClicked: Networking.wifiEnabled = !Networking.wifiEnabled
-            onOpened: Panels.part("wifi")
-        }
+            Item {
+                id: cell
 
-        Mode {
-            id: bluetooth
+                required property string modelData
+                required property int index
+                readonly property var mode: root.list[modelData]
 
-            visible: SystemStatus.hasBluetooth
-            icon: SystemStatus.bluetoothIcon
-            title: "Bluetooth"
-            active: Bluetooth.defaultAdapter?.enabled ?? false
-            paged: true
-            onClicked: Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled
-            onOpened: Panels.part("bluetooth")
-        }
+                width: grid.width / 4
+                height: 92
 
-        Mode {
-            id: silent
+                Tile {
+                    anchors.fill: parent
+                    anchors.rightMargin: cell.index % 4 < 3 ? 2 : 0
+                    anchors.bottomMargin: 2
+                    icon: cell.mode.icon
+                    title: cell.mode.title
+                    active: cell.mode.active
+                    paged: cell.mode.page !== undefined
+                    momentary: cell.mode.once ?? false
+                    pulsing: cell.mode.alarm === true && active
+                    tone: cell.mode.alarm ? Theme.error : Theme.text
+                    onClicked: (x, y) => {
+                        root.waves?.spawn(cell.x + x, cell.y + y + 30, 0.8, active ? Theme.textDim : Theme.accent);
+                        cell.mode.run();
+                    }
+                    onOpened: Panels.part(cell.mode.page)
+                }
 
-            icon: active ? "notifications_off" : "notifications"
-            title: Tr.t("Silence")
-            active: Notifications.silent
-            onClicked: Notifications.silent = !Notifications.silent
-        }
+                Rectangle {
+                    x: parent.width - 2
+                    width: 2
+                    height: parent.height
+                    color: Theme.textDim
+                    visible: cell.index % 4 < 3
+                }
 
-        Mode {
-            id: night
+                Rectangle {
+                    y: parent.height - 2
+                    width: parent.width
+                    height: 2
+                    color: Theme.textDim
+                    visible: cell.index + 4 < Panels.modes.length || Panels.modes.length % 4 > 0
+                }
 
-            visible: Tools.nightLight
-            icon: "bedtime"
-            title: Tr.t("Night")
-            tone: Theme.sun
-            active: NightLight.active
-            onClicked: NightLight.active = !NightLight.active
-        }
-
-        Mode {
-            id: awake
-
-            icon: "coffee"
-            title: Tr.t("No sleep")
-            active: Session.awake
-            onClicked: Session.awake = !Session.awake
-        }
-
-        Mode {
-            id: rotation
-
-            icon: "screen_rotation"
-            title: Tr.t("Rotation")
-            spins: true
-            active: !Daemon.rotationLocked
-            onClicked: Daemon.send({
-                cmd: "rotate",
-                rotate: active ? "lock" : "auto"
-            })
-        }
-
-        Mode {
-            id: tablet
-
-            icon: "tablet"
-            title: Daemon.modeForced ? `${Tr.t("Tablet")}!` : Tr.t("Tablet")
-            active: Daemon.tablet
-            onClicked: Daemon.send({
-                cmd: "mode",
-                mode: Daemon.modeForced ? "auto" : "toggle"
-            })
-        }
-
-        Mode {
-            id: keyboard
-
-            icon: "keyboard"
-            title: Tr.t("Keys")
-            active: Daemon.keyboardVisible
-            onClicked: Daemon.send({
-                cmd: "keyboard",
-                keyboard: "toggle"
-            })
-        }
-
-        Mode {
-            id: power
-
-            readonly property int profile: PowerProfiles.profile
-
-            visible: Tools.powerProfiles
-            icon: profile === PowerProfile.PowerSaver ? "energy_savings_leaf" : profile === PowerProfile.Performance ? "bolt" : "speed"
-            title: profile === PowerProfile.PowerSaver ? Tr.t("Saving") : profile === PowerProfile.Performance ? Tr.t("Performance") : Tr.t("Balanced")
-            tone: profile === PowerProfile.PowerSaver ? Theme.success : Theme.primary
-            active: profile !== PowerProfile.Balanced
-            onClicked: {
-                const order = [PowerProfile.Balanced, PowerProfile.PowerSaver];
-                if (PowerProfiles.hasPerformanceProfile)
-                    order.push(PowerProfile.Performance);
-                PowerProfiles.profile = order[(order.indexOf(profile) + 1) % order.length];
+                Rectangle {
+                    x: parent.width - 4
+                    y: parent.height - 4
+                    width: 6
+                    height: 6
+                    color: Theme.text
+                    visible: cell.index % 4 < 3 && cell.index + 4 < Panels.modes.length
+                }
             }
         }
-
-        Mode {
-            id: models
-
-            visible: Tools.llama
-            icon: "neurology"
-            title: Tr.t("Models")
-            paged: true
-            active: Panels.partOpen("models")
-            onClicked: Panels.part("models")
-            onOpened: Panels.part("models")
-        }
-
-        Mode {
-            id: screenshot
-
-            icon: "screenshot_region"
-            title: Tr.t("Snapshot")
-            momentary: true
-            onClicked: Screenshot.take("region")
-        }
-
-        Mode {
-            id: recording
-
-            visible: Tools.recorder
-            icon: active ? "stop_circle" : "screen_record"
-            title: active ? Tr.t("Stop") : Tr.t("Record")
-            tone: Theme.error
-            pulsing: active
-            active: Recorder.active
-            onClicked: {
-                if (!active)
-                    Panels.close();
-                Recorder.toggle();
-            }
-        }
-    }
-
-    component Mode: ModeButton {
-        width: grid.width / 4
-        waves: root.waves
     }
 }

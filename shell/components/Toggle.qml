@@ -2,49 +2,41 @@ import QtQuick
 import qs.effects
 import qs.services
 
-// A switch: bars when it is on, hatch when it is off, and a knob that runs between.
+// A switch with a block that runs between its ends.
 Item {
     id: root
 
     property bool checked: false
+
     signal clicked
 
-    implicitWidth: 60
-    implicitHeight: 28
+    implicitWidth: 52
+    implicitHeight: 20
 
     Spring {
         id: knob
 
         target: root.checked ? 1 : 0
-        stiffness: 260
+        stiffness: 300
         damping: 16
     }
 
-    Meter {
-        id: track
-
-        anchors.verticalCenter: parent.verticalCenter
-        width: 60
-        height: 16
-        part: root.checked ? 1 : 0
+    Tone {
+        anchors.fill: parent
+        fill: root.checked ? Theme.accent : Theme.textDim
+        level: 0.5
     }
 
     Rectangle {
-        readonly property real stretch: Math.min(12, Math.abs(knob.velocity) * 2)
-
-        x: (root.width - 24) * knob.value - stretch / 2
-        anchors.verticalCenter: parent.verticalCenter
-        width: 24 + stretch
-        height: 28
-        radius: 10
-        color: Theme.mix(Theme.surfaceContainerHighest, Theme.text, Math.max(0, Math.min(1, knob.value)))
-        border.width: 3
-        border.color: Theme.surface
+        x: Math.round((root.width - width) * Math.max(0, Math.min(1, knob.value)) / 2) * 2
+        width: 20 + Math.min(12, Math.round(Math.abs(knob.velocity)) * 2)
+        height: parent.height
+        color: root.checked ? Theme.accent : Theme.textDim
     }
 
     MouseArea {
         anchors.fill: parent
-        anchors.margins: -10
+        anchors.margins: -8
         onClicked: root.clicked()
     }
 }

@@ -89,13 +89,28 @@ Scope {
                 Component.onCompleted: born = true
             }
 
-            Surface {
-                x: (parent.width - width) / 2 + shake.value
-                y: (parent.height - window.bottomInset - height) / 2 + (1 - grow.value) * 160
-                width: Math.min(460, parent.width - 40)
-                height: content.implicitHeight + 48
-                radius: 30
-                scale: 0.7 + 0.3 * grow.value
+            Tube {
+                x: Math.round(((parent.width - width) / 2 + shake.value) / 2) * 2
+                y: Math.round((parent.height - window.bottomInset - height) / 4) * 2
+                width: Math.round(Math.min(460, parent.width - 40) / 2) * 2
+                height: Math.ceil(content.implicitHeight / 2) * 2 + 58
+                warm: Math.max(0, Math.min(1, grow.value))
+                place: Qt.point(x, y)
+                moving: shake.running
+
+                Surface {
+                    anchors.fill: parent
+                    head: 28
+                    tab: 34
+                    lit: true
+                }
+
+                Icon {
+                    x: 8
+                    y: 2
+                    text: "shield_lock"
+                    color: Theme.surface
+                }
 
                 FocusScope {
                     anchors.fill: parent
@@ -109,37 +124,25 @@ Scope {
                             left: parent.left
                             right: parent.right
                             top: parent.top
-                            margins: 24
+                            margins: 16
+                            topMargin: 42
                         }
-                        spacing: 16
-
-                        ModeButton {
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.bottomMargin: -18
-                            implicitWidth: 110
-                            icon: "shield_lock"
-                            active: grow.value > 0.6
-                            tone: window.flow?.failed ? Theme.error : Theme.primary
-                            waves: Waves {}
-                        }
+                        spacing: 12
 
                         Label {
                             Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
                             text: window.flow?.message ?? ""
                             textFormat: Text.PlainText
-                            font.pixelSize: 17
+                            prose: true
                             wrapMode: Text.Wrap
                         }
 
                         Label {
                             Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
-                            text: `${window.flow?.selectedIdentity?.displayName ?? ""} • ${window.flow?.actionId ?? ""}`
+                            text: `${window.flow?.selectedIdentity?.displayName ?? ""}\n${window.flow?.actionId ?? ""}`
                             textFormat: Text.PlainText
+                            prose: true
                             color: Theme.textDim
-                            font.pixelSize: 12
-                            font.weight: Font.Normal
                             wrapMode: Text.WrapAnywhere
                         }
 
@@ -147,43 +150,40 @@ Scope {
                             id: field
 
                             Layout.fillWidth: true
-                            icon: "key"
                             failed: window.flow?.failed ?? false
                             secret: !(window.flow?.responseVisible ?? false)
                             enabled: window.flow?.isResponseRequired ?? false
-                            placeholder: Tr.t("Password")
                             onAccepted: window.submit()
                         }
 
                         Label {
                             Layout.fillWidth: true
                             visible: text !== ""
-                            horizontalAlignment: Text.AlignHCenter
-                            text: window.flow?.supplementaryMessage || (window.flow?.failed ? Tr.t("Wrong password") : "")
+                            text: window.flow?.supplementaryMessage || (window.flow?.failed ? "Wrong password" : "")
                             textFormat: Text.PlainText
                             color: window.flow?.supplementaryIsError || window.flow?.failed ? Theme.error : Theme.textDim
-                            font.pixelSize: 13
                             wrapMode: Text.Wrap
                         }
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 10
+                            Layout.bottomMargin: 4
+                            spacing: 16
 
                             Button {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
-                                implicitHeight: 52
-                                text: Tr.t("Cancel")
+                                implicitHeight: 36
+                                text: "Cancel"
                                 onClicked: window.flow?.cancelAuthenticationRequest()
                             }
 
                             Button {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
-                                implicitHeight: 52
+                                implicitHeight: 36
                                 active: true
-                                text: Tr.t("Allow")
+                                text: "Allow"
                                 onClicked: window.submit()
                             }
                         }

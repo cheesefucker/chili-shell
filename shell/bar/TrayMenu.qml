@@ -34,13 +34,10 @@ Item {
         shown = true;
     }
 
-    x: edge + 10 - 60 * (1 - progress)
+    x: Math.round((edge + 10 - 60 * (1 - progress)) / 2) * 2
     y: Math.max(upper + Daemon.frameRounding, Math.min(lower - Daemon.frameRounding - height, center - height / 2))
-    width: pages.implicitWidth + 16
-    height: pages.implicitHeight + 16
-    scale: 0.5 + 0.5 * progress
-    transformOrigin: Item.Left
-    opacity: Math.max(0, Math.min(1, progress * 2))
+    width: pages.implicitWidth + 4
+    height: Math.round(pages.implicitHeight / 2) * 2 + 4
     visible: progress > 0.01
 
     onItemChanged: {
@@ -71,7 +68,7 @@ Item {
     }
 
     transform: Translate {
-        y: place.value - root.y
+        y: Math.round(place.value - root.y)
     }
 
     Timer {
@@ -84,34 +81,41 @@ Item {
         id: hover
     }
 
-    Surface {
+    Tube {
         anchors.fill: parent
-    }
+        warm: Math.max(0, Math.min(1, root.progress * 1.1))
+        place: Qt.point(root.x, 0)
+        moving: out.running
 
-    StackView {
-        id: pages
-
-        readonly property var menu: root.item?.menu ?? null
-
-        x: 8
-        y: 8
-        implicitWidth: currentItem?.implicitWidth ?? 0
-        implicitHeight: currentItem?.implicitHeight ?? 0
-        pushEnter: null
-        pushExit: null
-        popEnter: null
-        popExit: null
-
-        function reset(): void {
-            clear();
-            if (menu !== null)
-                push(page, {
-                    handle: menu
-                });
+        Surface {
+            anchors.fill: parent
         }
 
-        onMenuChanged: reset()
-        Component.onCompleted: reset()
+        StackView {
+            id: pages
+
+            readonly property var menu: root.item?.menu ?? null
+
+            x: 2
+            y: 2
+            implicitWidth: currentItem?.implicitWidth ?? 0
+            implicitHeight: currentItem?.implicitHeight ?? 0
+            pushEnter: null
+            pushExit: null
+            popEnter: null
+            popExit: null
+
+            function reset(): void {
+                clear();
+                if (menu !== null)
+                    push(page, {
+                        handle: menu
+                    });
+            }
+
+            onMenuChanged: reset()
+            Component.onCompleted: reset()
+        }
     }
 
     // The next time it starts from the first page.
@@ -134,7 +138,7 @@ Item {
             readonly property bool filled: opener.children.values.length > 0
 
             implicitWidth: 248
-            implicitHeight: Math.min(column.implicitHeight, root.room - 16)
+            implicitHeight: Math.min(column.implicitHeight, root.room - 4)
             contentHeight: column.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
             clip: contentHeight > height
@@ -154,7 +158,7 @@ Item {
                     visible: list.StackView.index > 0
                     width: column.width
                     symbol: "chevron_left"
-                    text: Tr.t("Back")
+                    text: "Back"
                     onClicked: pages.pop()
                 }
 
@@ -167,14 +171,14 @@ Item {
                         required property QsMenuEntry modelData
 
                         width: column.width
-                        height: modelData.isSeparator ? 9 : entry.height
+                        height: modelData.isSeparator ? 8 : entry.height
 
                         Rectangle {
                             visible: slot.modelData.isSeparator
                             anchors.centerIn: parent
-                            width: parent.width - 24
-                            height: 1
-                            color: Theme.surfaceContainerHighest
+                            width: parent.width
+                            height: 2
+                            color: Theme.low
                         }
 
                         Entry {
@@ -191,7 +195,7 @@ Item {
                                 if (slot.modelData.buttonType === QsMenuButtonType.CheckBox)
                                     return checked ? "check_box" : "check_box_outline_blank";
                                 if (slot.modelData.buttonType === QsMenuButtonType.RadioButton)
-                                    return checked ? "radio_button_checked" : "radio_button_unchecked";
+                                    return checked ? "check_box" : "check_box_outline_blank";
                                 return "";
                             }
                             onClicked: {
@@ -220,9 +224,10 @@ Item {
         property bool nested: false
         signal clicked
 
-        height: 38
-        radius: 18
-        color: area.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+        readonly property color ink: area.containsMouse ? Theme.surface : Theme.text
+
+        height: 32
+        color: area.containsMouse ? Theme.text : "transparent"
         opacity: enabled ? 1 : 0.45
 
         Row {
@@ -237,7 +242,7 @@ Item {
                 visible: text !== ""
                 height: parent.height
                 text: entry.symbol
-                color: Theme.primary
+                color: area.containsMouse ? Theme.surface : Theme.accent
             }
 
             IconImage {
@@ -254,8 +259,7 @@ Item {
             height: parent.height
             text: entry.text
             textFormat: Text.PlainText
-            font.pixelSize: 14
-            font.weight: Font.Medium
+            color: entry.ink
             elide: Text.ElideRight
         }
 
@@ -264,7 +268,7 @@ Item {
             x: parent.width - width - 10
             height: parent.height
             text: "chevron_right"
-            color: Theme.textDim
+            color: entry.ink
         }
 
         MouseArea {

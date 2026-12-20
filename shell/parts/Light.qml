@@ -10,7 +10,7 @@ Part {
     property real asked: -1
     readonly property real brightness: Daemon.brightness / 100
 
-    title: Tr.t("Brightness")
+    icon: "light_mode"
     onBrightnessChanged: {
         if (!grip.pressed)
             asked = -1;
@@ -41,11 +41,11 @@ Part {
         precision: 0.0005
     }
 
-    Digits {
-        x: parent.width - 20 - width
-        y: 16
-        waves: root.waves
+    Label {
+        x: parent.width - 12 - width
+        y: 10
         text: Math.round(Math.max(0, Math.min(1, mark.value)) * 100)
+        zoom: 2
     }
 
     Marks {
@@ -53,23 +53,22 @@ Part {
 
         readonly property real level: Math.max(0, mark.value)
         readonly property real grab: grip.strength
-        readonly property color sky: Theme.sun
 
-        x: 20
-        y: 46
-        width: parent.width - 40
-        height: parent.height - 60
+        x: 14
+        y: 10
+        width: parent.width - 28
+        height: parent.height - 18
         shader: "sun"
-        waves: root.waves
+        z: -1
     }
 
     Grip {
         id: grip
 
         anchors.fill: field
-        anchors.leftMargin: -20
-        anchors.rightMargin: -20
-        margin: 20
+        anchors.leftMargin: -14
+        anchors.rightMargin: -14
+        margin: 14
         onMoved: part => root.set(part)
         onTurned: step => root.set(mark.target + step * 0.04)
     }

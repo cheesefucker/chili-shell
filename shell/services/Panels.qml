@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Networking
 
 // What is open. A panel takes the screen for itself: the launcher, the overview, the power
 // and pen menus. Popups are small, and there may be many of them at once.
@@ -40,6 +41,19 @@ Singleton {
     // These share a place.
     readonly property var lists: ["wifi", "bluetooth", "models"]
     readonly property var names: [...groups.control, ...groups.dashboard, ...lists]
+
+    // The modes that this computer has.
+    readonly property var modes: {
+        const has = {
+            wifi: Networking.devices.values.some(device => device.type === DeviceType.Wifi),
+            bluetooth: SystemStatus.hasBluetooth,
+            night: Tools.nightLight,
+            power: Tools.powerProfiles,
+            models: Tools.llama,
+            recording: Tools.recorder
+        };
+        return ["wifi", "bluetooth", "silent", "night", "awake", "rotation", "tablet", "keyboard", "power", "models", "screenshot", "recording", "phosphor", "crt", "glitches", "scene"].filter(name => has[name] ?? true);
+    }
 
     onOpenChanged: {
         if (open === "")

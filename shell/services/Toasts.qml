@@ -40,8 +40,8 @@ Singleton {
     function toggled(kind: string, key: string, icon: string, title: string, on: bool): void {
         show(kind, key, {
             icon: icon,
-            title: Tr.t(title),
-            detail: Tr.t(on ? "On" : "Off")
+            title: title,
+            detail: on ? "On" : "Off"
         });
     }
 
@@ -102,7 +102,7 @@ Singleton {
         function onFailed(message: string): void {
             root.show("errors", "error", {
                 icon: "warning",
-                title: Tr.t("Error"),
+                title: "Error",
                 detail: message,
                 urgent: true
             });
@@ -139,8 +139,8 @@ Singleton {
         function onActiveChanged(): void {
             root.show("modes", "recorder", {
                 icon: Recorder.active ? "screen_record" : "stop_circle",
-                title: Tr.t("Recording"),
-                detail: Tr.t(Recorder.active ? "Started" : "Finished")
+                title: "Recording",
+                detail: Recorder.active ? "Started" : "Finished"
             });
         }
     }
@@ -152,8 +152,8 @@ Singleton {
             const profile = PowerProfiles.profile;
             root.show("modes", "profile", {
                 icon: profile === PowerProfile.PowerSaver ? "energy_savings_leaf" : profile === PowerProfile.Performance ? "bolt" : "speed",
-                title: Tr.t("Power"),
-                detail: Tr.t(profile === PowerProfile.PowerSaver ? "Power saver" : profile === PowerProfile.Performance ? "Performance" : "Balanced")
+                title: "Power",
+                detail: profile === PowerProfile.PowerSaver ? "Power saver" : profile === PowerProfile.Performance ? "Performance" : "Balanced"
             });
         }
     }
@@ -187,7 +187,7 @@ Singleton {
             if (output !== "")
                 root.show("sound", "output", {
                     icon: "media_output",
-                    title: Tr.t("Sound output"),
+                    title: "Sound output",
                     detail: output
                 });
         }
@@ -210,7 +210,7 @@ Singleton {
                 return;
             root.show("power", "power", {
                 icon: charging ? "power" : "power_off",
-                title: Tr.t(charging ? "Charger connected" : "On battery"),
+                title: charging ? "Charger connected" : "On battery",
                 detail: `${SystemStatus.batteryPercent}%`
             });
         }
@@ -222,7 +222,7 @@ Singleton {
             if (level > 0 && level < warned)
                 root.show("power", "battery", {
                     icon: "battery_alert",
-                    title: Tr.t("Battery is low"),
+                    title: "Battery is low",
                     detail: `${SystemStatus.batteryPercent}%`,
                     urgent: true
                 });
@@ -257,7 +257,7 @@ Singleton {
             root.show("connections", "wifi", {
                 icon: "wifi",
                 title: network,
-                detail: Tr.t("Connected")
+                detail: "Connected"
             });
         }
 
@@ -270,7 +270,7 @@ Singleton {
                     root.show("connections", "wifi", {
                         icon: "wifi_off",
                         title: wifi.last,
-                        detail: Tr.t("Disconnected")
+                        detail: "Disconnected"
                     });
                 wifi.last = "";
             }
@@ -287,7 +287,7 @@ Singleton {
             onConnectedChanged: root.show("connections", modelData.address, {
                 icon: connected ? "bluetooth_connected" : "bluetooth_disabled",
                 title: modelData.name,
-                detail: Tr.t(connected ? "Connected" : "Disconnected")
+                detail: connected ? "Connected" : "Disconnected"
             })
         }
     }

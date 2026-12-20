@@ -3,17 +3,15 @@ import qs.components
 import qs.effects
 import qs.services
 
-// Load of the computer.
+// Load of the computer on a wall of small screens.
 Part {
     id: root
 
     property var processor: []
     property var graphics: []
+    readonly property real peak: Math.max(10240, ...Monitor.traffic)
 
-    function heat(source: var): string {
-        return source?.temperature > 0 ? `${source.temperature}° ` : "";
-    }
-
+    icon: "memory"
     Component.onCompleted: Monitor.watchers++
     Component.onDestruction: Monitor.watchers--
 
@@ -21,129 +19,105 @@ Part {
         target: Monitor
 
         function onStatsChanged(): void {
-            root.processor = [...root.processor.slice(-23), (Monitor.cpu?.percent ?? 0) / 100];
-            root.graphics = [...root.graphics.slice(-23), (Monitor.gpu?.percent ?? 0) / 100];
+            root.processor = [...root.processor.slice(-39), (Monitor.cpu?.percent ?? 0) / 100];
+            root.graphics = [...root.graphics.slice(-39), (Monitor.gpu?.percent ?? 0) / 100];
         }
     }
 
-    Column {
-        x: 20
-        y: 14
-        width: parent.width - 40
+    Grid {
+        x: 12
+        y: 12
+        columns: 2
+        columnSpacing: 12
 
-        Line {
-            title: Tr.t("Processor")
-            detail: `${root.heat(Monitor.cpu)}${Monitor.cpu?.percent ?? 0}%`
-
-            History {
-                anchors.fill: parent
-                values: root.processor
-                waves: root.waves
-                origin: parent.place
-            }
+        Screen {
+            title: "CPU"
+            detail: `${Monitor.cpu?.percent ?? 0}%`
+            values: root.processor
         }
 
-        Line {
+        Screen {
             visible: Monitor.gpu !== null
-            title: Tr.t("Graphics")
-            detail: `${root.heat(Monitor.gpu)}${Monitor.gpu?.percent ?? 0}%`
-
-            History {
-                anchors.fill: parent
-                values: root.graphics
-                waves: root.waves
-                origin: parent.place
-            }
+            title: "GPU"
+            detail: Monitor.gpu?.temperature > 0 ? `${Monitor.gpu.temperature}°` : `${Monitor.gpu?.percent ?? 0}%`
+            look: "heat"
+            part: (Monitor.gpu?.percent ?? 0) / 100
         }
 
-        Line {
-            title: Tr.t("Memory")
-            detail: Monitor.size(Monitor.memory?.used ?? 0)
+        Screen {
+            title: "RAM"
+            detail: `${((Monitor.memory?.used ?? 0) / 1073741824).toFixed(1)}G`
+            look: "cells"
+            part: Monitor.part(Monitor.memory)
+        }
 
-            Meter {
-                anchors.fill: parent
-                part: Monitor.part(Monitor.memory)
-                fill: part > 0.9 ? Theme.error : Theme.primary
-                waves: root.waves
-                origin: parent.place
-            }
+        Screen {
+            visible: Monitor.network !== null
+            title: "Net"
+            detail: Monitor.size((Monitor.network?.received ?? 0) + (Monitor.network?.sent ?? 0)).replace(/ (.)?B?$/, "$1")
+            look: "columns"
+            values: Monitor.traffic.map(amount => amount / root.peak)
         }
 
         Repeater {
             // By number, so that a new answer does not make the rows anew.
             model: Math.min(2, Monitor.disks.length)
 
-            Line {
-                id: disk
-
+            Screen {
                 required property int index
                 readonly property var entry: Monitor.disks[index] ?? null
 
-                title: Monitor.disks.length > 1 ? entry?.path ?? "" : Tr.t("Disk")
-                detail: `${Math.round(Monitor.part(entry) * 100)}%`
-
-                Meter {
-                    anchors.fill: parent
-                    part: Monitor.part(disk.entry)
-                    fill: part > 0.9 ? Theme.error : Theme.sun
-                    waves: root.waves
-                    origin: parent.place
-                }
-            }
-        }
-
-        Line {
-            readonly property real peak: Math.max(10240, ...Monitor.traffic)
-
-            visible: Monitor.network !== null
-            title: Tr.t("Network")
-            detail: Monitor.size((Monitor.network?.received ?? 0) + (Monitor.network?.sent ?? 0)) + Tr.t("/s")
-
-            History {
-                anchors.fill: parent
-                values: Monitor.traffic.slice(-24).map(value => value / parent.parent.peak)
-                waves: root.waves
-                origin: parent.place
-                fill: Theme.success
+                title: Monitor.disks.length > 1 ? (entry?.path ?? "").split("/").pop() || "/" : "Disk"
+                detail: `${Math.round(part * 100)}%`
+                look: "cells"
+                part: Monitor.part(entry)
             }
         }
     }
 
-    component Line: Item {
-        id: row
+    component Screen: Item {
+        id: screen
 
-        default property alias content: holder.data
         property string title
         property string detail
+        property alias look: scope.look
+        property alias values: scope.values
+        property alias part: scope.part
 
-        width: parent.width
-        height: 62
+        width: 132
+        height: 112
+
+        Scope {
+            id: scope
+
+            width: parent.width
+            height: 80
+            length: 40
+            busy: look === "heat"
+            fill: look === "cells" && part > 0.9 ? Theme.error : Theme.text
+        }
+
+        HoverHandler {
+            onHoveredChanged: {
+                if (hovered)
+                    root.waves?.spawn(screen.x + 78, screen.y + 80, 0.35, Theme.textDim);
+            }
+        }
 
         Label {
-            height: 22
-            width: parent.width - detail.width - 10
-            text: row.title
-            elide: Text.ElideMiddle
+            y: 84
+            width: parent.width - detail.width - 6
+            text: screen.title
+            color: Theme.textDim
+            elide: Text.ElideRight
         }
 
         Label {
             id: detail
 
             anchors.right: parent.right
-            height: 22
-            text: row.detail
-            color: Theme.textDim
-        }
-
-        Item {
-            id: holder
-
-            // Where it is among the waves of the popup.
-            readonly property point place: Qt.point(20, 14 + row.y + y)
-
-            y: 27
-            width: parent.width
-            height: 22
+            y: 84
+            text: screen.detail
         }
     }
 }

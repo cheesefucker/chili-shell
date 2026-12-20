@@ -1,71 +1,55 @@
 #version 440
 #extension GL_GOOGLE_include_directive : require
 
-// Block digits: every pixel has a spring of its own.
 #include "block.glsl"
 
 layout(std140, binding = 0) uniform buf {
     COMMON
     float cell;
-    float shadow;
-    float colonAfter;
-    float dots;
-    mat4 digit0;
-    mat4 digit1;
-    mat4 digit2;
-    mat4 digit3;
+    float colon;
+    vec4 upper;
+    vec4 lower;
+    vec4 roll;
+    float seed_;
 };
 
-#include "marks.glsl"
+#include "dots.glsl"
 
-float bit(int n, int i) {
-    mat4 m = n == 0 ? digit0 : n == 1 ? digit1 : n == 2 ? digit2 : digit3;
-    return m[i % 4][i / 4];
+// Big digits with a shadow. A digit that changes falls apart into rows.
+bool has(int n, vec2 c) {
+    if (c.x < 0.0 || c.x > 4.0 || c.y < 0.0 || c.y > 6.0)
+        return false;
+    int bits = int((c.y < 4.0 ? upper : lower)[n] + 0.5);
+    int row = int(c.y < 4.0 ? 3.0 - c.y : 6.0 - c.y);
+    return (bits >> (row * 5 + int(4.0 - c.x)) & 1) == 1;
 }
 
-// How much of the pixel is there, and where it is.
-float lookup(vec2 p, out vec2 local, out bool dot_) {
-    vec2 at = p / cell;
-    dot_ = false;
-    local = vec2(0.0);
-    if (colonAfter > 0.0 && at.x >= colonAfter * 4.0) {
-        at.x -= colonAfter * 4.0;
-        if (at.x < 1.0) {
-            float row = floor(at.y);
-            local = (fract(at) - 0.5) * cell;
-            dot_ = true;
-            return row == 1.0 || row == 3.0 ? dots : 0.0;
-        }
-        at.x += colonAfter * 4.0 - 2.0;
-        if (at.x < colonAfter * 4.0)
-            return 0.0;
+bool lit(vec2 p, float way) {
+    vec2 pitch = vec2(cell, floor(cell * 1.2));
+    float gap = floor(cell * 0.8), wide = cell * 5.0 + gap, hole = colon > 0.0 ? cell * 2.0 : 0.0;
+    for (int n = 0; n < 4; n++) {
+        float x = float(n) * wide + (n > 1 ? hole : 0.0);
+        float row = floor(p.y / pitch.y);
+        float torn = random(vec2(row + float(n) * 9.0, floor(seed_ * 30.0))) < roll[n] ? floor((random(vec2(row, floor(seed_ * 30.0) + 7.0)) - 0.5) * cell * 4.0) * way : 0.0;
+        vec2 q = p - vec2(x + torn, 0.0);
+        if (has(n, vec2(floor(q.x / pitch.x), row)) && mod(p.y, pitch.y) < cell)
+            return true;
     }
-    int n = int(floor(at.x / 4.0));
-    int column = int(floor(at.x)) - n * 4;
-    int row = int(floor(at.y));
-    if (at.x < 0.0 || n > 3 || column > 2 || row < 0 || row > 4)
-        return 0.0;
-    local = (fract(at) - 0.5) * cell;
-    return max(0.0, bit(n, row * 3 + column));
+    if (colon > 0.5) {
+        vec2 q = p - vec2(2.0 * wide - gap + cell * 0.8, 0.0);
+        float row = floor(p.y / pitch.y);
+        return q.x >= 0.0 && q.x < cell * 0.8 && (row == 2.0 || row == 4.0) && mod(p.y, pitch.y) < cell;
+    }
+    return false;
 }
 
 void main() {
-    vec4 glow;
-    vec2 p = warp(qt_TexCoord0 * size, glow);
+    vec2 p = here();
+    float away = max(1.0, floor(cell * 0.4));
     vec4 result = vec4(0.0);
-    vec2 local;
-    bool dot_;
-    if (shadow > 0.0) {
-        float v = lookup(p - vec2(cell * 0.55, cell * 0.6), local, dot_);
-        float k = min(v, 1.0) * max(1.0, cell / 13.0);
-        if (v > 0.05 && !dot_)
-            result = over(result, lit(dim.rgb, glow), soft(slash(local / k) * k) * min(v, 1.0));
-    }
-    float v = lookup(p, local, dot_);
-    if (v > 0.03) {
-        float s = min(cell, (cell - 1.0) * v);
-        float r = cell * (0.22 + (1.0 - min(v, 1.0)) * 0.3);
-        result = over(result, lit(fill.rgb, glow), soft(box(local, vec2(s / 2.0), r)));
-    }
+    if (lit(p, 1.0))
+        result = vec4(fill.rgb, 1.0);
+    else if (lit(p - away, -1.0))
+        result = vec4(hot.rgb, 1.0);
     fragColor = result * qt_Opacity;
 }

@@ -9,33 +9,27 @@ ListView {
     signal opened(var item, bool alternative)
 
     boundsBehavior: Flickable.StopAtBounds
-    spacing: 4
     highlightFollowsCurrentItem: false
     highlightMoveDuration: 0
 
     highlight: Rectangle {
-        width: root.width
-        height: (root.currentItem?.height ?? 0) + Math.min(10, Math.abs(place.velocity) * 0.01)
-        y: place.value
-        radius: 20
-        color: Theme.surfaceContainerHigh
+        // Thin while it runs.
+        readonly property real thin: Math.min(10, Math.round(Math.abs(place.velocity) * 0.004)) * 2
+
+        x: thin
+        y: Math.round(place.value / 2) * 2
+        width: root.width - 2 * thin
+        height: root.currentItem?.height ?? 0
+        color: Theme.text
         visible: root.count > 0
 
         Spring {
             id: place
 
             target: root.currentItem?.y ?? 0
-            stiffness: 420
-            damping: 26
+            stiffness: 520
+            damping: 32
             precision: 0.05
-        }
-
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: 4
-            height: 22 + Math.min(24, Math.abs(place.velocity) * 0.03)
-            radius: 2
-            color: Theme.primary
         }
     }
 

@@ -8,7 +8,6 @@ Item {
 
     required property Bar bar
     property string tip
-    property real grows: 0.2
     readonly property real middle: {
         let y = height / 2;
         for (let item = root; item !== null && item !== bar; item = item.parent)
@@ -16,7 +15,9 @@ Item {
         return y;
     }
     readonly property real near: bar.near(middle)
-    readonly property alias grown: size.value
+    // How far it leans out of the bar. Whole dots only.
+    readonly property real lean: Math.round(Math.max(0, near) * 5 - size.value * 3) * 2
+    readonly property alias hovered: area.containsMouse
     readonly property alias pressed: area.pressed
     signal clicked(int button)
     signal turned(int step)
@@ -26,9 +27,9 @@ Item {
     Spring {
         id: size
 
-        target: (area.pressed ? 0.8 : 1) + root.near * root.grows
-        stiffness: 300
-        damping: 17
+        target: area.pressed ? 1 : 0
+        stiffness: 500
+        damping: 12
     }
 
     MouseArea {

@@ -4,7 +4,7 @@ pkgrel=1
 pkgdesc='Hyprland shell that rearranges itself when a convertible laptop becomes a tablet'
 arch=(x86_64 aarch64)
 url='https://github.com/cheesefucker/chili-shell'
-license=(GPL-3.0-only OFL-1.1)
+license=(GPL-3.0-only)
 depends=(
     gcc-libs
     glibc
@@ -14,8 +14,6 @@ depends=(
     qt6-declarative
     qt6-svg
     quickshell
-    ttf-jetbrains-mono-nerd
-    ttf-material-symbols-variable
     util-linux
 )
 makedepends=(cargo git)
@@ -65,7 +63,6 @@ package() {
     install -Dm755 target/release/chili target/release/chili-d bin/chili-shell -t "$pkgdir/usr/bin"
     install -d "$pkgdir/usr/share"
     cp -r --no-preserve=ownership shell "$pkgdir/usr/share/chili-shell"
-    install -Dm644 assets/fonts/Rubik.ttf -t "$pkgdir/usr/share/fonts/chili-shell"
     install -Dm644 config.example.toml contrib/hyprland.lua README.md -t "$pkgdir/usr/share/doc/chili-shell"
-    install -Dm644 LICENSE assets/fonts/OFL.txt -t "$pkgdir/usr/share/licenses/$pkgname"
+    install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }

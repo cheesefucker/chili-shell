@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell.Widgets
 import qs.components
 import qs.effects
 import qs.services
@@ -12,8 +11,7 @@ Rectangle {
     readonly property real margin: portrait ? 32 : 64
     readonly property bool searching: search.text.trim() !== "" || results.tab !== "all"
 
-    color: Qt.alpha(Theme.surface, 0.6)
-    radius: Daemon.frameRounding
+    color: Qt.alpha(Theme.surface, 0.7)
 
     function open(item: var): void {
         Panels.close();
@@ -54,8 +52,7 @@ Rectangle {
             leftMargin: root.margin
             rightMargin: root.margin
         }
-        height: 152
-        radius: 32
+        height: 120
 
         MouseArea {
             anchors.fill: parent
@@ -64,13 +61,12 @@ Rectangle {
         Field {
             id: search
 
-            x: 12
-            y: 12
-            width: parent.width - 24
-            implicitHeight: 68
-            size: 21
-            icon: "search"
-            placeholder: Tr.t("Apps, projects, commands")
+            x: 16
+            y: 2
+            width: parent.width - 32
+            implicitHeight: 66
+            zoom: 2
+            placeholder: "Search"
             // The keyboard must not cover the apps until it is asked for.
             input.focus: false
             onAccepted: {
@@ -80,25 +76,22 @@ Rectangle {
             Keys.onEscapePressed: Panels.close()
         }
 
-        Tabs {
-            x: 12
-            y: 92
-            size: 17
-            tall: 48
-            model: [["all", "All"], ["projects", "Projects"], ...(Tools.nia ? [["music", "Music"]] : []), ["clipboard", "Clipboard"], ["emoji", "Emoji"]].map(([name, title]) => [name, Tr.t(title)])
-            current: results.tab
-            onPicked: name => Panels.tab = name
+        Rectangle {
+            x: 2
+            y: 68
+            width: parent.width - 4
+            height: 2
+            color: Theme.textDim
         }
 
-        Digits {
-            anchors {
-                right: parent.right
-                rightMargin: 24
-            }
-            y: 102
-            visible: root.searching && parent.width > 620
-            cell: 5
-            text: results.list.length
+        Tabs {
+            x: 2
+            y: 70
+            tall: 48
+            padding: 18
+            model: [["all", "All"], ["projects", "Projects"], ...(Tools.nia ? [["music", "Music"]] : []), ["clipboard", "Clips"], ["emoji", "Emoji"]]
+            current: results.tab
+            onPicked: name => Panels.tab = name
         }
     }
 
@@ -125,61 +118,51 @@ Rectangle {
                 id: card
 
                 required property var modelData
+                readonly property real sunk: Math.round(give.value * 2) * 2
 
-                width: (projects.width - (projects.columns - 1) * projects.spacing) / projects.columns
-                height: 88
-                scale: give.value
+                width: Math.floor((projects.width - (projects.columns - 1) * projects.spacing) / projects.columns / 2) * 2
+                height: 72
+                lit: hold.pressed
 
                 Spring {
                     id: give
 
-                    target: hold.pressed ? 0.9 : 1
-                    stiffness: 420
+                    target: hold.pressed ? 1 : 0
+                    stiffness: 500
                     damping: 14
                 }
 
                 Rectangle {
-                    id: round
-
-                    x: 18
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 52
-                    height: 52
-                    radius: 26
-                    color: Theme.primary
+                    x: 14 + card.sunk
+                    y: 14 + card.sunk
+                    width: 44
+                    height: 44
+                    color: Theme.text
 
                     Icon {
                         anchors.centerIn: parent
                         text: card.modelData.icon
-                        filled: true
                         color: Theme.surface
-                        font.pixelSize: 28
                     }
                 }
 
                 Column {
-                    anchors {
-                        left: round.right
-                        leftMargin: 16
-                        right: parent.right
-                        rightMargin: 18
-                        verticalCenter: parent.verticalCenter
-                    }
-                    spacing: 4
+                    x: 72 + card.sunk
+                    width: parent.width - x - 14
+                    anchors.verticalCenter: parent.verticalCenter
 
                     Label {
                         width: parent.width
                         text: card.modelData.title
-                        font.pixelSize: 18
                         elide: Text.ElideRight
                     }
 
                     Label {
                         width: parent.width
                         text: card.modelData.detail
+                        prose: true
                         color: Theme.textDim
-                        font.pixelSize: 14
-                        elide: Text.ElideMiddle
+                        elide: Text.ElideRight
                     }
                 }
 
@@ -204,7 +187,6 @@ Rectangle {
             topMargin: 16
             bottomMargin: 24
         }
-        radius: 32
 
         MouseArea {
             anchors.fill: parent
@@ -213,17 +195,17 @@ Rectangle {
         GridView {
             id: apps
 
-            readonly property int columns: Math.max(3, Math.floor(width / 170))
+            readonly property int columns: Math.max(3, Math.floor(width / 160))
 
             anchors {
                 fill: parent
-                margins: 12
+                margins: 2
             }
             visible: !root.searching
             topMargin: 14
             clip: true
             cellWidth: width / columns
-            cellHeight: 156
+            cellHeight: 132
             model: visible ? results.apps() : []
 
             delegate: Item {
@@ -235,37 +217,30 @@ Rectangle {
                 height: apps.cellHeight
 
                 Spring {
-                    id: size
+                    id: give
 
-                    target: press.pressed ? 0.8 : 1
-                    stiffness: 400
-                    damping: 13
+                    target: press.pressed ? 1 : 0
+                    stiffness: 500
+                    damping: 12
                 }
 
-                Rectangle {
-                    id: plate
+                Tone {
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    fill: Theme.low
+                    level: Math.max(0, give.value)
+                    visible: level > 0.02
+                }
 
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: 92
-                    height: 92
-                    radius: 30
-                    color: Theme.surfaceContainerHigh
-                    scale: size.value
-
-                    IconImage {
-                        anchors.centerIn: parent
-                        implicitSize: 60
-                        source: app.modelData.image
-                        asynchronous: true
-                        rotation: size.velocity * 3
-                    }
+                Emblem {
+                    x: Math.round((parent.width - 64) / 2)
+                    y: 14 + Math.round(give.value * 3) * 2
+                    size: 64
+                    image: app.modelData.image
                 }
 
                 Label {
-                    anchors {
-                        top: plate.bottom
-                        topMargin: 12
-                    }
+                    y: 92
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     leftPadding: 6
@@ -288,7 +263,7 @@ Rectangle {
 
             anchors {
                 fill: parent
-                margins: 12
+                margins: 2
             }
             visible: root.searching && results.tab !== "emoji"
             model: visible ? results.list : []
@@ -299,7 +274,7 @@ Rectangle {
         EmojiGrid {
             anchors {
                 fill: parent
-                margins: 12
+                margins: 2
             }
             visible: results.tab === "emoji"
             cell: 84
@@ -308,12 +283,11 @@ Rectangle {
         }
 
         Label {
-            x: 28
-            y: 24
+            x: 18
+            y: 16
             visible: root.searching && results.list.length === 0
-            text: `// ${Tr.t("Nothing found")}`
+            text: "Nothing found"
             color: Theme.textDim
-            font.pixelSize: 18
         }
     }
 }

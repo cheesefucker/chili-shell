@@ -8,6 +8,8 @@ Item {
 
     required property string path
     property Image front: null
+    // How many of the pixels are needed.
+    property real detail: 1
 
     onPathChanged: next()
     Component.onCompleted: next()
@@ -66,7 +68,7 @@ Item {
         asynchronous: true
         cache: false
         fillMode: Image.PreserveAspectCrop
-        sourceSize: Qt.size(root.width * Screen.devicePixelRatio, root.height * Screen.devicePixelRatio)
+        sourceSize: Qt.size(root.width * Screen.devicePixelRatio * root.detail, root.height * Screen.devicePixelRatio * root.detail)
         onStatusChanged: {
             if (status === Image.Ready && opacity === 0)
                 root.show(this);
@@ -86,7 +88,7 @@ Item {
 
         property real progress: 0
         readonly property size size: Qt.size(width, height)
-        readonly property color edge: Theme.primary
+        readonly property color edge: Theme.accent
         property ShaderEffectSource source: ShaderEffectSource {
             sourceItem: growing.running ? root.front : null
             hideSource: growing.running

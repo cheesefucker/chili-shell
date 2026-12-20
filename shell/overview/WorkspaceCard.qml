@@ -16,16 +16,10 @@ Rectangle {
     readonly property bool target: overview.hovered === workspace
     readonly property bool empty: (hyprland?.toplevels.values.length ?? 0) === 0
 
-    radius: 24
     color: Theme.surface
     scale: size.value
     transform: Translate {
         y: (1 - born.value) * 120
-    }
-
-    onTargetChanged: {
-        if (target)
-            waves.spawn(width / 2, height / 2, 1, null);
     }
 
     Spring {
@@ -43,7 +37,6 @@ Rectangle {
         running: true
         onTriggered: {
             born.started = true;
-            waves.spawn(root.width / 2, root.height / 2, 0.8, null);
         }
     }
 
@@ -62,24 +55,11 @@ Rectangle {
         precision: 0.01
     }
 
-    Waves {
-        id: waves
-
-        hovered: hover.hovered && root.empty
-        point: hover.point.position
-    }
-
-    HoverHandler {
-        id: hover
-    }
-
     Marks {
         readonly property real power: Math.max(0, held.value)
 
         anchors.fill: parent
         shader: "hatch"
-        waves: waves
-        origin: Qt.point(0, 0)
         visible: root.empty || root.target
     }
 
@@ -100,21 +80,15 @@ Rectangle {
     }
 
     Rectangle {
-        x: 12
-        y: 12
         z: 1
-        width: 40
-        height: 34
-        radius: 13
-        color: root.active ? Theme.primary : Theme.surface
-        border.width: root.active ? 0 : 1
-        border.color: Theme.ring
+        width: 34
+        height: 30
+        color: root.active ? Theme.accent : Theme.text
 
         Label {
             anchors.centerIn: parent
             text: root.workspace
-            color: root.active ? Theme.surface : Theme.text
-            font.weight: Font.Bold
+            color: Theme.surface
         }
     }
 }

@@ -30,6 +30,7 @@ Item {
     readonly property real keysWidth: page === "number" ? Math.min(width, rowHeight * 6.5) : width
 
     // Reports the keys instead of pressing them in the focused window.
+    property Waves waves: null
     property bool local: false
 
     signal hideRequested
@@ -305,9 +306,9 @@ Item {
             presses[point.pointId] = press;
             changed();
             // A wave would give a password away.
-            if (!root.local) {
-                const middle = key.mapToItem(root, key.width / 2, key.height / 2);
-                waves.spawn(middle.x, middle.y, 1, null);
+            if (root.waves !== null) {
+                const middle = key.mapToItem(root.waves.parent, key.width / 2, key.height / 2);
+                root.waves.spawn(middle.x, middle.y, 0.4, null);
             }
             if (spec.repeat) {
                 press.held = true;
@@ -407,17 +408,6 @@ Item {
         }
     }
 
-    Waves {
-        id: waves
-    }
-
-    Marks {
-        anchors.fill: parent
-        visible: waves.wave0.w + waves.wave1.w + waves.wave2.w > 0
-        shader: "ripple"
-        waves: waves
-    }
-
     // Preview of the letter under the finger.
     Rectangle {
         readonly property var press: Object.values(touch.presses).find(p => !p.done && (p.spec.kind ?? "letter") === "letter") ?? null
@@ -429,14 +419,14 @@ Item {
         y: origin.y - height - 6
         width: Math.max(64, press?.key.width ?? 0)
         height: 64
-        radius: 20
-        color: Theme.primary
+        color: Theme.text
 
         Label {
             anchors.centerIn: parent
             text: parent.press?.key.label ?? ""
             color: Theme.surface
-            font.pixelSize: 32
+            prose: true
+            zoom: 2
         }
     }
 
@@ -465,10 +455,9 @@ Item {
         visible: press !== null
         width: options.length * cell + 12
         height: 68
-        radius: 24
         color: Theme.surface
-        border.width: 1
-        border.color: Theme.ring
+        border.width: 2
+        border.color: Theme.text
 
         Row {
             x: 6
@@ -485,14 +474,14 @@ Item {
 
                     width: popup.cell
                     height: 56
-                    radius: 18
-                    color: index === popup.index ? Theme.primary : "transparent"
+                    color: index === popup.index ? Theme.accent : "transparent"
 
                     Label {
                         anchors.centerIn: parent
                         text: root.shift > 0 ? option.modelData.toUpperCase() : option.modelData
                         color: option.index === popup.index ? Theme.surface : Theme.text
-                        font.pixelSize: 26
+                        prose: true
+                        zoom: 2
                     }
                 }
             }

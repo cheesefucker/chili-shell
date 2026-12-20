@@ -85,15 +85,15 @@ Item {
     }
 
     Column {
-        y: 14
-        spacing: 12
+        y: 12
+        spacing: 8
 
         BarItem {
             id: logo
 
             bar: root
-            tip: Tr.t("Launcher")
-            height: 44
+            tip: "Launcher"
+            height: 36
             onClicked: button => {
                 if (button === Qt.LeftButton)
                     Panels.toggle("launcher");
@@ -101,13 +101,11 @@ Item {
                     Panels.tidy();
             }
 
-            Logo {
+            Icon {
                 anchors.centerIn: parent
-                anchors.horizontalCenterOffset: logo.near * 7
-                width: 30
-                height: 30
-                scale: logo.grown
-                rotation: (logo.grown - 1) * 60
+                anchors.horizontalCenterOffset: logo.lean
+                text: "chili"
+                color: logo.hovered ? Theme.text : Theme.error
             }
         }
 
@@ -124,7 +122,7 @@ Item {
 
         readonly property int gauges: 5 + (player.visible ? 1 : 0) + (models.visible ? 1 : 0) + (light.visible ? 1 : 0) - (sound.visible ? 0 : 1)
         readonly property int small: SystemTray.items.values.length + (layout.visible ? 1 : 0) + 1 + (bluetooth.visible ? 1 : 0)
-        readonly property real wanted: gauges * 52 + small * 32 + (battery.visible ? 44 : 0)
+        readonly property real wanted: gauges * 44 + small * 32 + (battery.visible ? 44 : 0)
 
         anchors {
             bottom: clock.top
@@ -135,7 +133,7 @@ Item {
             id: calendar
 
             icon: "calendar_month"
-            tip: Tr.t("Calendar")
+            tip: "Calendar"
             onClicked: Panels.part("calendar")
         }
 
@@ -144,7 +142,7 @@ Item {
 
             visible: Players.active !== null
             icon: "music_note"
-            tip: Players.active?.trackTitle || Tr.t("Player")
+            tip: Players.active?.trackTitle || "Player"
             level: Players.progress
             onClicked: button => button === Qt.MiddleButton ? Players.active.togglePlaying() : Panels.part("player")
             onTurned: step => {
@@ -155,9 +153,8 @@ Item {
 
         Big {
             icon: "memory"
-            tip: `${Tr.t("Processor")} ${Monitor.cpu?.percent ?? 0}%`
+            tip: `Processor ${Monitor.cpu?.percent ?? 0}%`
             level: (Monitor.cpu?.percent ?? 0) / 100
-            tone: level > 0.75 ? Theme.error : Theme.primary
             onClicked: Panels.part("hardware")
         }
 
@@ -168,7 +165,7 @@ Item {
 
             visible: Tools.llama
             icon: "neurology"
-            tip: Llama.loaded?.name ?? Tr.t("No model loaded")
+            tip: Llama.loaded?.name ?? "No model loaded"
             level: Llama.loaded !== null && Llama.gpu?.vramTotal ? Llama.gpu.vramUsed / Llama.gpu.vramTotal : 0
             onWatchingChanged: Llama.watchers += watching ? 1 : -1
             onClicked: Panels.part("model")
@@ -179,7 +176,7 @@ Item {
 
             visible: SystemStatus.sink !== null
             icon: SystemStatus.volumeIcon
-            tip: `${Tr.t("Volume")} ${Math.round(SystemStatus.volume * 100)}%`
+            tip: `Volume ${Math.round(SystemStatus.volume * 100)}%`
             level: SystemStatus.muted ? 0 : SystemStatus.volume
             onClicked: button => button === Qt.MiddleButton ? SystemStatus.mute() : Panels.part("sound")
             onTurned: step => SystemStatus.setVolume(SystemStatus.volume + step * 0.03)
@@ -190,16 +187,15 @@ Item {
 
             visible: Daemon.brightness >= 0
             icon: "light_mode"
-            tip: `${Tr.t("Brightness")} ${Daemon.brightness}%`
+            tip: `Brightness ${Daemon.brightness}%`
             level: Daemon.brightness / 100
-            tone: Theme.sun
             onClicked: Panels.part("light")
             onTurned: step => root.turn(step * 4)
         }
 
         Big {
             icon: "tune"
-            tip: Tr.t("Modes")
+            tip: "Modes"
             onClicked: Panels.part("modes")
         }
 
@@ -207,17 +203,15 @@ Item {
             id: bell
 
             icon: Notifications.silent ? "notifications_off" : "notifications"
-            tip: Notifications.count > 0 ? `${Tr.t("Notifications")}: ${Notifications.count}` : Tr.t("No notifications")
-            swing: ring.value * 22
+            tip: Notifications.count > 0 ? `Notifications: ${Notifications.count}` : "No notifications"
+            shake: Math.round(ring.value * 3) * 2
             onClicked: button => button === Qt.MiddleButton ? Notifications.silent = !Notifications.silent : Panels.part("news")
 
             Rectangle {
-                anchors.centerIn: parent
-                anchors.horizontalCenterOffset: bell.near * 9 + bell.size * bell.grown / 2 - 5
-                anchors.verticalCenterOffset: 5 - bell.size * bell.grown / 2
-                width: 12 * bell.grown
-                height: width
-                radius: width / 2
+                x: parent.width / 2 + 10 + bell.lean
+                y: parent.height / 2 - 14
+                width: 6
+                height: 6
                 color: Theme.error
                 visible: Notifications.count > 0
             }
@@ -268,18 +262,15 @@ Item {
 
             Label {
                 anchors.centerIn: parent
-                anchors.horizontalCenterOffset: layout.near * 7
+                anchors.horizontalCenterOffset: layout.lean
                 text: KeyboardLayout.layout
                 color: Theme.textDim
-                font.pixelSize: 13
-                font.weight: Font.Bold
-                scale: layout.grown
             }
         }
 
         Small {
             icon: SystemStatus.networkIcon
-            tip: SystemStatus.networkName || Tr.t("Not connected")
+            tip: SystemStatus.networkName || "Not connected"
             onClicked: Panels.part("wifi")
         }
 
@@ -288,7 +279,7 @@ Item {
 
             visible: SystemStatus.hasBluetooth && SystemStatus.bluetoothIcon === "bluetooth_connected"
             icon: "bluetooth_connected"
-            tip: Tr.t("Bluetooth")
+            tip: "Bluetooth"
             onClicked: Panels.part("bluetooth")
         }
 
@@ -298,12 +289,10 @@ Item {
             bar: root
             visible: SystemStatus.hasBattery
             size: 36 * root.unit
-            icon: "bolt"
-            badge: SystemStatus.charging ? "" : SystemStatus.batteryPercent
-            filled: true
+            icon: SystemStatus.batteryIcon
+            tone: SystemStatus.batteryLow ? Theme.error : Theme.textDim
             level: SystemStatus.batteryPercent / 100
-            tone: SystemStatus.batteryLow ? Theme.error : SystemStatus.charging ? Theme.success : Theme.primary
-            tip: `${Tr.t("Battery")} ${SystemStatus.batteryPercent}%`
+            tip: `Battery ${SystemStatus.batteryPercent}%`
             onClicked: Panels.part("hardware")
         }
     }
@@ -318,51 +307,37 @@ Item {
             bottom: parent.bottom
             bottomMargin: 14
         }
-        height: 60
+        height: 52
         tip: Time.fullDate
         onClicked: Panels.part("clock")
 
         Rectangle {
             anchors.centerIn: parent
+            anchors.horizontalCenterOffset: clock.lean
             width: 44
             height: parent.height
-            radius: 14
-            color: Theme.mix(Theme.surface, Theme.primary, 0.16)
-            opacity: clock.open ? 1 : 0
-
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: Theme.durationShort
-                }
-            }
+            color: Theme.low
+            visible: clock.open
         }
 
-        Column {
-            anchors.centerIn: parent
-            anchors.horizontalCenterOffset: clock.near * 7
-            scale: clock.grown
+        Label {
+            x: 18 + clock.lean
+            y: 6
+            text: Time.hours
+        }
 
-            Label {
-                height: 25
-                text: Time.hours
-                font.pixelSize: 20
-                font.weight: Font.Bold
-            }
-
-            Label {
-                height: 25
-                text: Time.minutes
-                color: Theme.primary
-                font.pixelSize: 20
-                font.weight: Font.Bold
-            }
+        Label {
+            x: 18 + clock.lean
+            y: 26
+            text: Time.minutes
+            color: Theme.accent
         }
     }
 
     component Big: Gauge {
         bar: root
-        size: 44 * root.unit
-        height: 52 * root.unit
+        size: 40 * root.unit
+        height: 44 * root.unit
         active: Panels.partOpen(icon === "calendar_month" ? "calendar" : icon === "music_note" ? "player" : icon === "memory" ? "hardware" : icon === "neurology" ? "model" : icon === "light_mode" ? "light" : icon === "tune" ? "modes" : icon.startsWith("notifications") ? "news" : "sound")
     }
 
@@ -376,11 +351,9 @@ Item {
 
         Icon {
             anchors.centerIn: parent
-            anchors.horizontalCenterOffset: small.near * 7
+            anchors.horizontalCenterOffset: small.lean
             text: small.icon
-            color: Theme.textDim
-            font.pixelSize: 22
-            scale: small.grown
+            color: small.hovered ? Theme.text : Theme.textDim
         }
     }
 }

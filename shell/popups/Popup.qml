@@ -4,9 +4,8 @@ import qs.components
 import qs.effects
 import qs.services
 
-// One popup. It jumps out of the nearest edge on springs, follows the pointer when it is
-// dragged, leans to its movement, stays where it is dropped and closes when it is thrown
-// over an edge.
+// One popup. It lights up like an old screen, hangs from the pointer like jelly when it is
+// dragged, stays where it is dropped and closes when it is thrown over an edge.
 Item {
     id: root
 
@@ -33,7 +32,9 @@ Item {
     property bool started: false
     readonly property alias dragging: drag.active
     readonly property alias hovered: hover.hovered
-    readonly property bool seen: started || pulled >= 0 || grow.value > 0.505
+    readonly property bool seen: started || pulled >= 0 || tube.warm > 0
+    // The height that the content asks for.
+    readonly property real wanted: part.item?.wanted ?? 0
     readonly property point off: exit === "right" ? Qt.point(area.width, last.y) : exit === "left" ? Qt.point(Theme.barWidth - size.width, last.y) : exit === "top" ? Qt.point(last.x, -size.height) : Qt.point(last.x, area.height)
     readonly property point goal: {
         if (dragging)
@@ -54,30 +55,22 @@ Item {
     width: size.width
     height: size.height
     visible: seen
-    opacity: Math.max(0, Math.min(1, (grow.value - 0.5) * 4))
-    rotation: Math.max(-7, Math.min(7, across.velocity * 0.004))
-    transform: Scale {
-        origin.x: root.width / 2
-        origin.y: root.height / 2
-        xScale: grow.value * (1 + Math.min(0.06, Math.abs(across.velocity) * 0.00004))
-        yScale: grow.value * (1 + Math.min(0.06, Math.abs(down.velocity) * 0.00004))
-    }
-
     function pluck(power: real): void {
         const place = exit === "left" || exit === "right" ? last.y + height / 2 : last.x + width / 2;
         border.hit(exit, place, power);
     }
 
     function appear(): void {
-        if (grow.value < 0.52 && pulled < 0) {
+        if (tube.warm < 0.1 && pulled < 0) {
             exit = edge;
             last = base;
-            across.jump(off.x);
-            down.jump(off.y);
+            across.jump((off.x + base.x) / 2);
+            down.jump((off.y + base.y) / 2);
         }
         started = true;
         pluck(900);
-        waves.spawn(width / 2, height / 2, 0.85, null);
+        tube.waves.spawn(width / 2, height / 2, 0.5, Theme.textDim);
+        tube.waves.tear(0.6);
     }
 
     Component.onCompleted: {
@@ -114,8 +107,8 @@ Item {
         id: across
 
         target: root.goal.x
-        stiffness: root.dragging ? 520 : 150
-        damping: root.dragging ? 34 : 17
+        stiffness: root.dragging ? 620 : 150
+        damping: root.dragging ? 40 : 14
         precision: 0.05
     }
 
@@ -129,27 +122,12 @@ Item {
     }
 
     Spring {
-        id: grow
-
-        target: root.dragging ? 1.04 : root.started ? 1 : root.pulled >= 0 ? 0.5 + root.pulled / 2 : 0.5
-        stiffness: 190
-        damping: 15
-    }
-
-    Spring {
         id: shift
 
         target: root.started ? root.push : 0
         stiffness: 260
         damping: 22
         precision: 0.05
-    }
-
-    Waves {
-        id: waves
-
-        hovered: hover.hovered
-        point: hover.point.position
     }
 
     HoverHandler {
@@ -161,7 +139,7 @@ Item {
 
         onActiveChanged: {
             if (active)
-                waves.spawn(point.position.x, point.position.y, 1, null);
+                tube.waves.spawn(point.position.x, point.position.y, 0.7, null);
         }
     }
 
@@ -175,6 +153,7 @@ Item {
         onActiveChanged: {
             if (active) {
                 Panels.hold();
+                tube.grip = centroid.pressPosition.y;
                 grab = Qt.point(across.target, down.target);
                 root.held = grab;
                 return;
@@ -182,7 +161,7 @@ Item {
             const speed = centroid.velocity;
             const x = root.held.x + root.width / 2 + speed.x * 0.16;
             const y = root.held.y + root.height / 2 + speed.y * 0.16;
-            const over = x > root.area.width - 12 ? "right" : x < 64 ? "left" : y < 12 ? "top" : y > root.area.height - 12 ? "bottom" : "";
+            const over = x > root.area.width - 12 ? "right" : x < 40 ? "left" : y < 12 ? "top" : y > root.area.height - 12 ? "bottom" : "";
             if (over !== "") {
                 root.exit = over;
                 Panels.shut(root.name);
@@ -190,9 +169,10 @@ Item {
             }
             if (Math.hypot(root.held.x - root.base.x, root.held.y - root.base.y) < 8)
                 return;
-            const snap = (at, from, to) => Math.max(from, Math.min(to, Math.round(at / 20) * 20));
+            const snap = (at, from, to) => Math.max(from, Math.min(to, Math.round(at / 16) * 16));
             Panels.pin(root.name, Qt.point(snap(root.held.x, root.bounds.x, root.bounds.x + root.bounds.width - root.width), snap(root.held.y, root.bounds.y, root.bounds.y + root.bounds.height - root.height)));
-            waves.spawn(root.width / 2, root.height / 2, 0.6, null);
+            tube.waves.spawn(root.width / 2, root.height / 2, 0.8, Theme.text);
+            tube.waves.tear(0.4);
         }
         onActiveTranslationChanged: {
             if (active)
@@ -200,22 +180,55 @@ Item {
         }
     }
 
-    // News are cards of their own.
-    Surface {
-        anchors.fill: parent
-        visible: root.name !== "news"
-    }
+    Tube {
+        id: tube
 
-    // Clicks do not go through.
-    MouseArea {
-        anchors.fill: parent
-        cursorShape: root.dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
-    }
+        property real lit: root.started ? 1 : 0
 
-    Loader {
         anchors.fill: parent
-        active: root.seen
-        source: Qt.resolvedUrl(`../parts/${root.name[0].toUpperCase()}${root.name.slice(1)}.qml`)
-        onLoaded: item.waves = waves
+        warm: root.pulled >= 0 && !root.started ? root.pulled : lit
+        place: Qt.point(root.x, root.y)
+        moving: across.running || down.running || root.dragging || shift.running
+
+        Behavior on lit {
+            NumberAnimation {
+                duration: root.started ? 420 : 240
+            }
+        }
+
+        Surface {
+            anchors.fill: parent
+            head: 28
+            tab: head_.tab
+            gap: head_.gap + (part.item?.room ?? 0)
+            lit: hover.hovered || root.dragging
+        }
+
+        // Clicks do not go through.
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: root.dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
+        }
+
+        Loader {
+            id: part
+
+            y: 28
+            width: parent.width
+            height: parent.height - y
+            active: root.seen
+            source: Qt.resolvedUrl(`../parts/${root.name[0].toUpperCase()}${root.name.slice(1)}.qml`)
+            onLoaded: item.waves = tube.waves
+        }
+
+        Head {
+            id: head_
+
+            width: parent.width
+            icon: part.item?.icon ?? ""
+            title: part.item?.title ?? ""
+            pinned: Panels.places[root.name] !== undefined
+            onClosed: Panels.shut(root.name)
+        }
     }
 }

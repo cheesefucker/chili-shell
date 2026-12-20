@@ -1,5 +1,6 @@
 import QtQuick
 import qs.components
+import qs.effects
 import qs.services
 
 Row {
@@ -8,37 +9,33 @@ Row {
     required property var toast
     // The widest it may be.
     required property real room
+
     readonly property bool urgent: toast?.urgent ?? false
 
     spacing: 12
 
     Rectangle {
         anchors.verticalCenter: parent.verticalCenter
-        width: 42
-        height: 42
-        radius: 14
-        color: root.urgent ? Theme.error : Theme.surfaceContainerHigh
+        width: 38
+        height: 38
+        color: root.urgent ? Theme.error : Theme.text
 
         Icon {
             anchors.centerIn: parent
             visible: !root.toast?.badge
             text: root.toast?.icon ?? ""
-            filled: true
-            color: root.urgent ? Theme.surface : Theme.primary
-            font.pixelSize: 22
+            color: Theme.surface
         }
 
         Label {
             anchors.centerIn: parent
             text: root.toast?.badge ?? ""
-            color: Theme.primary
-            font.weight: Font.Bold
+            color: Theme.surface
         }
     }
 
     Column {
         anchors.verticalCenter: parent.verticalCenter
-        rightPadding: 8
 
         Label {
             width: Math.min(implicitWidth, root.room - 62)
@@ -52,9 +49,7 @@ Row {
             visible: text !== ""
             text: root.toast?.detail ?? ""
             textFormat: Text.PlainText
-            color: Theme.textDim
-            font.pixelSize: 13
-            font.weight: Font.Medium
+            color: root.urgent ? Theme.error : Theme.textDim
             wrapMode: Text.Wrap
             maximumLineCount: 4
             elide: Text.ElideRight

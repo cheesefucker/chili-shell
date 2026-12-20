@@ -15,12 +15,14 @@ Rectangle {
     readonly property string label: upper && spec.key?.length === 1 ? spec.label.toUpperCase() : spec.label ?? ""
 
     readonly property bool bright: engaged || kind === "primary"
-    readonly property color plate: bright ? Theme.primary : kind === "letter" ? Theme.surfaceContainerHigh : Theme.surfaceContainer
+    readonly property color plate: bright ? Theme.text : Theme.surface
     readonly property color ink: bright ? Theme.surface : kind === "letter" ? Theme.text : Theme.textDim
 
-    radius: Math.min(height / 2, 14 + 16 * Math.max(0, press.value))
-    color: Theme.mix(plate, bright ? Theme.text : Theme.primary, Math.max(0, Math.min(1, press.value)) * 0.55)
-    scale: 1 - 0.12 * press.value
+    readonly property real sunk: Math.round(Math.max(0, press.value) * 2) * 2
+
+    color: press.value > 0.4 ? Theme.accent : plate
+    border.width: 2
+    border.color: bright ? Theme.text : kind === "letter" ? Theme.textDim : Theme.low
 
     Spring {
         id: press
@@ -33,23 +35,21 @@ Rectangle {
 
     Label {
         anchors.centerIn: parent
+        anchors.verticalCenterOffset: root.sunk
         visible: !root.spec.icon
         text: root.label
-        color: root.ink
-        font.weight: Font.Medium
-        font.pixelSize: {
-            const size = root.kind === "letter" ? 0.34 : 0.23;
-            return Math.max(11, Math.min(root.height * size, root.width * (root.kind === "letter" ? 0.6 : 0.3)));
-        }
+        color: press.value > 0.4 ? Theme.surface : root.ink
+        prose: true
+        zoom: root.kind === "letter" ? Math.max(1, Math.min(3, Math.floor(Math.min(root.height * 0.5, root.width * 0.7) / 16))) : 1
     }
 
     Icon {
         anchors.centerIn: parent
+        anchors.verticalCenterOffset: root.sunk
         visible: !!root.spec.icon
         text: root.locked ? "shift_lock" : root.spec.icon ?? ""
-        filled: root.engaged
-        color: root.ink
-        font.pixelSize: Math.min(root.height * 0.36, root.width * 0.6)
+        color: press.value > 0.4 ? Theme.surface : root.ink
+        zoom: Math.min(root.height, root.width) > 90 ? 2 : 1
     }
 
     Label {
@@ -62,7 +62,5 @@ Rectangle {
         visible: root.spec.hint !== undefined
         text: root.spec.hint ?? ""
         color: Theme.textDim
-        font.pixelSize: Math.max(9, root.height * 0.16)
-        font.weight: Font.Normal
     }
 }

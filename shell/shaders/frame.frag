@@ -8,11 +8,13 @@ layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
+    float dot_;
     float radius;
     // Between two points of the string.
     float pitch;
     float upright;
     vec4 fill;
+    vec4 line;
     // The inside of the border: left, top, right, bottom.
     vec4 inner;
     vec2 size;
@@ -39,10 +41,14 @@ float string(float along) {
 }
 
 void main() {
-    vec2 p = qt_TexCoord0 * size + offset;
+    vec2 p = (floor((qt_TexCoord0 * size + offset) / dot_) + 0.5) * dot_;
     vec2 extent = (inner.zw - inner.xy) / 2.0;
     vec2 q = abs(p - (inner.xy + inner.zw) / 2.0) - extent + radius;
     float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
-    d += string(upright > 0.5 ? p.y : p.x);
-    fragColor = fill * clamp(0.5 + d / max(fwidth(d), 0.0001), 0.0, 1.0) * qt_Opacity;
+    float along = upright > 0.5 ? p.y : p.x;
+    d += string(along);
+    float slope = (string(along + dot_) - string(along - dot_)) / (2.0 * dot_);
+    float far = d / sqrt(1.0 + slope * slope);
+    vec4 color = far >= dot_ ? fill : far >= -0.01 ? line : vec4(0.0);
+    fragColor = color * qt_Opacity;
 }

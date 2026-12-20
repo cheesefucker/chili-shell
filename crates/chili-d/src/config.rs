@@ -10,8 +10,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
-    /// `en`, `ru`, or empty to follow the locale.
-    pub language: String,
     pub theme: Theme,
     pub frame: Frame,
     pub bar: Bar,
@@ -38,8 +36,6 @@ pub struct Theme {
     pub style: Style,
     /// Command to run after the palette changes. Gets the file in `$CHILI_SCHEME`.
     pub hook: String,
-    pub font: String,
-    pub mono_font: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,8 +283,6 @@ impl Default for Theme {
             mode: Mode::Dark,
             style: Style::Calm,
             hook: String::new(),
-            font: "Rubik".into(),
-            mono_font: "JetBrainsMono Nerd Font".into(),
         }
     }
 }

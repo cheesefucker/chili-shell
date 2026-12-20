@@ -1,9 +1,6 @@
 # ~/.config/chili-shell/config.toml
 # Changes apply on save. Everything below is the default.
 
-# "en", "ru", or empty to follow the locale.
-language = ""
-
 [theme]
 # A palette in the format of caelestia's scheme.json. Empty to make one from the wallpaper.
 scheme = ""
@@ -13,8 +10,6 @@ mode = "dark"
 style = "calm"
 # Runs after the palette changes, with the file in $CHILI_SCHEME.
 hook = ""
-font = "Rubik"
-mono_font = "JetBrainsMono Nerd Font"
 
 [frame]
 thickness = 10

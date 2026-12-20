@@ -1,0 +1,28 @@
+layout(std140, binding = 0) uniform buf {
+    mat4 qt_Matrix;
+    float qt_Opacity;
+    float dot_;
+    float crt;
+    float gauss;
+    float flash;
+    float jolt;
+    float seed;
+    float ghost;
+    float grip;
+    float wide;
+    float tall;
+    float ratio;
+    // The room around the picture for its shadow.
+    float margin;
+    vec2 size;
+    vec4 ink;
+    vec4 dim;
+    vec4 wave0;
+    vec4 wave1;
+    vec4 wave2;
+    vec4 tone0;
+    vec4 tone1;
+    vec4 tone2;
+    // Offsets of the last moments: the first two rows are x, the others are y.
+    mat4 trail;
+};

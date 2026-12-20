@@ -1,7 +1,7 @@
 import QtQuick
 import qs.services
 
-// A share of the whole as bars, and hatch for the rest.
+// A share of the whole as bars, and grey for the rest.
 Marks {
     id: root
 
@@ -9,10 +9,10 @@ Marks {
     property real extra: 0
     readonly property real level: Math.max(0, Math.min(1, first.value))
     readonly property real second: Math.max(0, Math.min(1, other_.value))
-    property color other: Theme.textDim
+    property color other: Theme.accent
 
     shader: "meter"
-    implicitHeight: 20
+    implicitHeight: 16
 
     Spring {
         id: first

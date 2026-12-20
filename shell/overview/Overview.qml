@@ -109,7 +109,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: Theme.surface
-        opacity: 0.86
+        opacity: 0.8
     }
 
     MouseArea {
@@ -126,12 +126,11 @@ Item {
             return cards.itemAt(root.current - 1);
         }
 
-        x: grid.x + across.value - 7
-        y: grid.y + down.value - 7
-        width: root.cellWidth + 14 + Math.min(60, Math.abs(across.velocity) * 0.03)
-        height: root.cellHeight + 14 - Math.min(40, Math.abs(across.velocity) * 0.02)
-        radius: 31
-        color: Theme.primary
+        x: Math.round(grid.x + across.value) - 6
+        y: Math.round(grid.y + down.value) - 6
+        width: root.cellWidth + 12 + Math.min(60, Math.abs(across.velocity) * 0.03)
+        height: root.cellHeight + 12 - Math.min(40, Math.abs(across.velocity) * 0.02)
+        color: Theme.text
 
         Spring {
             id: across

@@ -24,7 +24,7 @@ FocusScope {
     focus: true
     onEnteredChanged: {
         // Every key sends a wave from its bar through the clock.
-        waves.spawn(digits.width * Math.min(1, entered.length / 24), digits.height + 60, 1, null);
+        tube.waves.spawn(width / 2 + (entered.length - 12) * 14, panel.y + 40, 0.5, null);
         border.hit("bottom", width / 2 + (entered.length - 12) * 14, 260);
     }
     Keys.onPressed: event => {
@@ -40,137 +40,127 @@ FocusScope {
             auth.type(event.text);
     }
 
-    Picture {
-        anchors.fill: parent
-        path: Daemon.wallpaper
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        color: Theme.surface
-        opacity: 0.45
-    }
-
-    Waves {
-        id: waves
-    }
-
-    Border {
-        id: border
+    Tube {
+        id: tube
 
         anchors.fill: parent
-        leftInset: Daemon.frameThickness
-        topInset: Theme.statusHeight
-        bottomInset: Math.max(root.boardHeight, Daemon.frameThickness)
-    }
+        margin: 0
 
-    MouseArea {
-        anchors.fill: parent
-        onClicked: root.powerOpen = false
-    }
+        Backdrop {
+            id: backdrop
 
-    RowLayout {
-        anchors {
-            left: parent.left
-            right: parent.right
-            leftMargin: 24
-            rightMargin: 24
-        }
-        height: Theme.statusHeight
-        spacing: 16
-
-        Icon {
-            text: "lock"
-            filled: true
-            color: Theme.primary
+            anchors.fill: parent
+            alive: Session.locked && !SystemStatus.onBattery
         }
 
-        Label {
-            Layout.fillWidth: true
-            text: Quickshell.env("USER") ?? ""
-            color: Theme.textDim
+        Border {
+            id: border
+
+            anchors.fill: parent
+            leftInset: Daemon.frameThickness
+            topInset: Theme.statusHeight
+            bottomInset: Math.max(root.boardHeight, Daemon.frameThickness)
         }
 
-        Icon {
-            visible: Notifications.count > 0
-            text: "notifications"
+        MouseArea {
+            anchors.fill: parent
+            onClicked: root.powerOpen = false
         }
 
-        Label {
-            visible: Notifications.count > 0
-            text: Notifications.count
+        RowLayout {
+            anchors {
+                left: parent.left
+                right: parent.right
+                leftMargin: 24
+                rightMargin: 24
+            }
+            height: Theme.statusHeight
+            spacing: 16
+
+            Icon {
+                text: "lock"
+                color: Theme.accent
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: Quickshell.env("USER") ?? ""
+                color: Theme.textDim
+            }
+
+            Icon {
+                visible: Notifications.count > 0
+                text: "notifications"
+            }
+
+            Label {
+                visible: Notifications.count > 0
+                text: Notifications.count
+            }
+
+            Icon {
+                visible: Daemon.capsLock
+                text: "keyboard_capslock"
+                color: Theme.error
+            }
+
+            Label {
+                text: KeyboardLayout.layout
+            }
+
+            Icon {
+                text: SystemStatus.networkIcon
+            }
+
+            Meter {
+                visible: SystemStatus.hasBattery
+                Layout.preferredWidth: 60
+                Layout.preferredHeight: 16
+                part: SystemStatus.batteryPercent / 100
+                fill: SystemStatus.batteryLow ? Theme.error : Theme.text
+            }
+
+            Label {
+                visible: SystemStatus.hasBattery
+                text: `${SystemStatus.batteryPercent}%`
+            }
         }
 
-        Icon {
-            visible: Daemon.capsLock
-            text: "keyboard_capslock"
-            color: Theme.error
-        }
+        Surface {
+            id: clock
 
-        Label {
-            text: KeyboardLayout.layout
-        }
+            readonly property real room: panel.y - Theme.statusHeight
+            readonly property bool wide: root.width > 1100
 
-        Icon {
-            text: SystemStatus.networkIcon
-        }
+            x: Math.round((wide ? root.width * 0.07 : (root.width - width) / 2) / 2) * 2
+            y: Theme.statusHeight + Math.round((wide ? (room - height) / 2 : room * 0.07) / 2) * 2
+            width: digits.width + 48
+            height: digits.height + 84
 
-        Meter {
-            visible: SystemStatus.hasBattery
-            Layout.preferredWidth: 60
-            Layout.preferredHeight: 18
-            part: SystemStatus.batteryPercent / 100
-            fill: SystemStatus.batteryLow ? Theme.error : Theme.primary
-        }
+            Digits {
+                id: digits
 
-        Label {
-            visible: SystemStatus.hasBattery
-            text: `${SystemStatus.batteryPercent}%`
-        }
-    }
+                x: 24
+                y: 24
+                cell: Math.max(4, Math.min(8, Math.floor((clock.wide ? root.width * 0.28 : root.width * 0.7) / 48)))
+                text: `${Time.hours}:${Time.minutes}`
+            }
 
-    Column {
-        id: clock
-
-        readonly property real room: panel.y - Theme.statusHeight
-        readonly property real size: Math.min(200, room * 0.42, root.width * 0.2)
-
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: Theme.statusHeight + (room - height) / 2
-        spacing: 18
-
-        Digits {
-            id: digits
-
-            anchors.horizontalCenter: parent.horizontalCenter
-            cell: Math.max(8, Math.round(clock.size / 5.6))
-            hatched: true
-            dim: Qt.alpha(Theme.text, 1)
-            text: `${Time.hours}:${Time.minutes}`
-            waves: waves
-            origin: Qt.point(0, 0)
-        }
-
-        Label {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: Time.fullDate
-            color: Theme.primary
-            font.pixelSize: Math.max(18, clock.size * 0.14)
-        }
-
-        Item {
-            width: 1
-            height: 12
-            visible: media.visible
+            Label {
+                x: 24
+                y: parent.height - 44
+                text: Time.fullDate
+            }
         }
 
         Surface {
             id: media
 
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: 440
-            height: 310
-            visible: Players.active !== null && clock.room > 720 && root.width > 480
+            x: clock.wide ? root.width - width - clock.x : Math.round((root.width - width) / 4) * 2
+            y: clock.wide ? Theme.statusHeight + Math.round((clock.room - height) / 4) * 2 : clock.y + clock.height + 24
+            width: 424
+            height: 272
+            visible: Players.active !== null && y + height < panel.y && root.width > 480
 
             Player {
                 anchors.fill: parent
@@ -178,125 +168,133 @@ FocusScope {
                 waves: Waves {}
             }
         }
-    }
 
-    Surface {
-        id: panel
+        Surface {
+            id: panel
 
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height - Math.max(root.boardHeight, Daemon.frameThickness) - 24 - tall.value
-        width: Math.min(root.width - 48, 520)
-        height: tall.value
-        radius: 30
+            x: Math.round((parent.width - width) / 4) * 2 + Math.round(shake.value / 2) * 2
+            y: Math.round((parent.height - Math.max(root.boardHeight, Daemon.frameThickness) - 24 - tall.value) / 2) * 2
+            width: Math.min(root.width - 48, 520)
+            height: Math.round(tall.value / 2) * 2
+            lit: true
 
-        Spring {
-            id: tall
+            Spring {
+                id: tall
 
-            target: content.implicitHeight + 32
-            stiffness: 210
-            damping: 18
-            precision: 0.05
-        }
-
-        MouseArea {
-            anchors.fill: parent
-        }
-
-        Column {
-            id: content
-
-            x: 16
-            y: 16
-            width: parent.width - 32
-            spacing: 14
-
-            PowerActions {
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: root.powerOpen
-                actions: ["sleep", "reboot", "poweroff"]
+                target: content.implicitHeight + 20
+                stiffness: 210
+                damping: 18
+                precision: 0.05
             }
 
-            Label {
-                width: parent.width
-                visible: text !== ""
-                horizontalAlignment: Text.AlignHCenter
-                text: root.auth.message || (Daemon.capsLock ? Tr.t("Caps Lock is on") : "")
-                textFormat: Text.PlainText
-                color: Theme.error
-                font.pixelSize: 14
-                wrapMode: Text.Wrap
+            MouseArea {
+                anchors.fill: parent
             }
 
-            RowLayout {
-                id: row
+            Column {
+                id: content
 
-                width: parent.width
-                spacing: 12
-                transform: Translate {
-                    x: shake.value
+                x: 12
+                y: 10
+                width: parent.width - 24
+                spacing: 10
+
+                PowerActions {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: root.powerOpen
+                    actions: ["sleep", "reboot", "poweroff"]
                 }
 
-                Spring {
-                    id: shake
-
-                    stiffness: 900
-                    damping: 12
-                    precision: 0.05
+                Label {
+                    width: parent.width
+                    visible: text !== ""
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.auth.message || (Daemon.capsLock ? "Caps Lock is on" : "")
+                    textFormat: Text.PlainText
+                    color: Theme.error
+                    wrapMode: Text.Wrap
                 }
 
-                IconButton {
-                    icon: "power_settings_new"
-                    size: 52
-                    onClicked: root.powerOpen = !root.powerOpen
-                }
+                RowLayout {
+                    id: row
 
-                Item {
-                    Layout.fillWidth: true
-                    implicitHeight: 52
+                    width: parent.width
+                    spacing: 12
 
-                    Meter {
-                        id: meter
+                    Spring {
+                        id: shake
 
-                        anchors.centerIn: parent
-                        width: Math.floor(parent.width / 10) * 10
-                        height: 30
-                        part: Math.min(1, root.auth.buffer.length * 10 / width)
-                        opacity: root.auth.busy ? 0.5 : 1
-                        fill: root.auth.message !== "" ? Theme.error : Theme.primary
+                        stiffness: 900
+                        damping: 12
+                        precision: 0.05
                     }
 
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: hint.width + 24
-                        height: 30
-                        color: Theme.surface
-                        visible: root.auth.buffer === ""
+                    IconButton {
+                        icon: "power_settings_new"
+                        size: 40
+                        onClicked: root.powerOpen = !root.powerOpen
+                    }
 
-                        Label {
-                            id: hint
+                    Item {
+                        Layout.fillWidth: true
+                        implicitHeight: 40
 
+                        Meter {
                             anchors.centerIn: parent
-                            text: Tr.t("Password")
-                            color: Theme.textDim
-                            font.pixelSize: 17
+                            width: Math.floor(parent.width / 8) * 8
+                            height: 20
+                            part: Math.min(1, root.auth.buffer.length * 8 / width)
+                            opacity: root.auth.busy ? 0.5 : 1
+                            dim: Theme.low
+                            fill: root.auth.message !== "" ? Theme.error : Theme.text
                         }
                     }
-                }
 
-                IconButton {
-                    icon: "keyboard"
-                    size: 52
-                    filled: root.keyboard
-                    onClicked: root.keyboard = !root.keyboard
-                }
+                    IconButton {
+                        icon: "keyboard"
+                        size: 40
+                        active: root.keyboard
+                        onClicked: root.keyboard = !root.keyboard
+                    }
 
-                IconButton {
-                    icon: root.auth.busy ? "hourglass_top" : "arrow_forward"
-                    size: 52
-                    color: Theme.primary
-                    ink: Theme.surface
-                    enabled: root.auth.buffer !== "" && !root.auth.busy
-                    onClicked: root.auth.submit()
+                    IconButton {
+                        icon: root.auth.busy ? "hourglass_top" : "arrow_forward"
+                        size: 40
+                        enabled: root.auth.buffer !== "" && !root.auth.busy
+                        onClicked: root.auth.submit()
+                    }
+                }
+            }
+        }
+
+        // Typing here does not go through chili-d, so a password stays inside the shell.
+        Loader {
+            active: root.keyboard
+            anchors {
+                left: parent.left
+                right: parent.right
+                bottom: parent.bottom
+                leftMargin: 20
+                rightMargin: 20
+                bottomMargin: 16
+            }
+            height: root.boardHeight - 30
+
+            sourceComponent: Keyboard {
+                local: true
+                onHideRequested: root.keyboard = false
+                onTyped: (key, action) => {
+                    if (key === "BackSpace") {
+                        repeat.running = action === "press";
+                        if (action !== "release")
+                            root.auth.erase(false);
+                    } else if (key === "Return") {
+                        root.auth.submit();
+                    } else if (key === "space") {
+                        root.auth.type(" ");
+                    } else if (Array.from(key).length === 1) {
+                        root.auth.type(key);
+                    }
                 }
             }
         }
@@ -307,40 +305,9 @@ FocusScope {
 
         function onFailed(): void {
             shake.kick(900);
+            tube.waves.tear(1);
             for (const edge of ["left", "right"])
                 border.hit(edge, root.height / 2, -1400);
-        }
-    }
-
-    // Typing here does not go through chili-d, so a password stays inside the shell.
-    Loader {
-        active: root.keyboard
-        anchors {
-            left: parent.left
-            right: parent.right
-            bottom: parent.bottom
-            leftMargin: 20
-            rightMargin: 20
-            bottomMargin: 16
-        }
-        height: root.boardHeight - 30
-
-        sourceComponent: Keyboard {
-            local: true
-            onHideRequested: root.keyboard = false
-            onTyped: (key, action) => {
-                if (key === "BackSpace") {
-                    repeat.running = action === "press";
-                    if (action !== "release")
-                        root.auth.erase(false);
-                } else if (key === "Return") {
-                    root.auth.submit();
-                } else if (key === "space") {
-                    root.auth.type(" ");
-                } else if (Array.from(key).length === 1) {
-                    root.auth.type(key);
-                }
-            }
         }
     }
 

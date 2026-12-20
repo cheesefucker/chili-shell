@@ -43,7 +43,7 @@ Item {
     }
     property int last: -1
 
-    width: row.width + 24
+    width: Math.round(row.width / 2) * 2 + 24
     height: Theme.dockHeight
 
     onChosenChanged: {
@@ -57,90 +57,90 @@ Item {
         tail.damping = right ? 30 : 20;
     }
 
-    Surface {
+    Tube {
         width: parent.width
         height: Theme.touchTarget + 24
-        radius: 32
+        place: Qt.point(0, root.y)
 
-        MouseArea {
+        Surface {
             anchors.fill: parent
-        }
 
-        Spring {
-            id: head
-
-            target: root.lit?.x ?? head.value
-            precision: 0.05
-        }
-
-        Spring {
-            id: tail
-
-            target: (root.lit?.x ?? head.value) + (root.lit ? Theme.touchTarget : 0)
-            precision: 0.05
-        }
-
-        Rectangle {
-            readonly property real long: Math.max(0, tail.value - head.value)
-
-            x: row.x + Math.min(head.value, tail.value)
-            anchors.verticalCenter: parent.verticalCenter
-            width: long
-            // Thin while it runs.
-            height: Math.min(long, Theme.touchTarget) - Math.min(22, Math.abs(head.velocity) * 0.015)
-            radius: 20
-            color: Theme.primary
-        }
-
-        Row {
-            id: row
-
-            x: 12
-            y: 12
-            spacing: 10
-
-            DockItem {
-                icon: "apps"
-                onClicked: Panels.toggle("launcher")
+            MouseArea {
+                anchors.fill: parent
             }
 
-            Repeater {
-                id: items
+            Spring {
+                id: head
 
-                model: root.apps
+                target: root.lit?.x ?? head.value
+                precision: 0.05
+            }
+
+            Spring {
+                id: tail
+
+                target: (root.lit?.x ?? head.value) + (root.lit ? Theme.touchTarget : 0)
+                precision: 0.05
+            }
+
+            Rectangle {
+                x: row.x + Math.round(Math.min(head.value, tail.value) / 2) * 2
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.round(Math.max(0, tail.value - head.value) / 2) * 2
+                // Thin while it runs.
+                height: Theme.touchTarget - Math.min(11, Math.round(Math.abs(head.velocity) * 0.008)) * 2
+                color: Theme.text
+            }
+
+            Row {
+                id: row
+
+                x: 12
+                y: 12
+                spacing: 10
 
                 DockItem {
-                    required property var modelData
-
-                    app: modelData
+                    icon: "apps"
+                    onClicked: Panels.toggle("launcher")
                 }
-            }
 
-            Label {
-                height: Theme.touchTarget
-                visible: root.apps.length > 0
-                text: "//"
-                color: Theme.hatch
-                font.weight: Font.Bold
-            }
+                Repeater {
+                    id: items
 
-            DockItem {
-                icon: "stylus"
-                visible: Daemon.penUsed
-                onClicked: Panels.toggle("pen")
-            }
+                    model: root.apps
 
-            DockItem {
-                icon: "select_window"
-                onClicked: Panels.toggle("overview")
-            }
+                    DockItem {
+                        required property var modelData
 
-            DockItem {
-                icon: "keyboard"
-                onClicked: Daemon.send({
-                    cmd: "keyboard",
-                    keyboard: "show"
-                })
+                        app: modelData
+                    }
+                }
+
+                Rectangle {
+                    width: 2
+                    height: Theme.touchTarget
+                    visible: root.apps.length > 0
+                    color: Theme.textDim
+                }
+
+                DockItem {
+                    icon: "stylus"
+                    visible: Daemon.penUsed
+                    onClicked: Panels.toggle("pen")
+                }
+
+                DockItem {
+                    icon: "select_window"
+                    onClicked: Panels.toggle("overview")
+                }
+
+                DockItem {
+                    icon: "keyboard"
+                    onClicked: Daemon.send({
+                        cmd: "keyboard",
+                        keyboard: "show"
+                    })
+                }
             }
         }
     }

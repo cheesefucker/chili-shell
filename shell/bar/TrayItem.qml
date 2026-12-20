@@ -1,4 +1,5 @@
 import QtQuick
+import qs.effects
 import Quickshell.Services.SystemTray
 import Quickshell.Widgets
 
@@ -30,10 +31,17 @@ BarItem {
     }
 
     IconImage {
+        id: picture
+
         anchors.centerIn: parent
-        anchors.horizontalCenterOffset: root.near * 7
-        implicitSize: 20
+        anchors.horizontalCenterOffset: root.lean
+        implicitSize: 22
         source: root.modelData.icon
-        scale: root.grown
+    }
+
+    Cover {
+        anchors.fill: picture
+        picture: picture
+        tone: 0.3
     }
 }

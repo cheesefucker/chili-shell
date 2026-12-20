@@ -135,74 +135,83 @@ Scope {
                     id: pointer
                 }
 
-                Loader {
+                Rise {
                     id: launcher
 
-                    active: root.panel === "launcher" && !Daemon.tablet
-                    x: (parent.width - width) / 2
-                    y: parent.height + 30 - (height + 30 + window.gap) * window.progress
-                    scale: 0.8 + 0.2 * window.progress
-                    transformOrigin: Item.Bottom
-
+                    name: "launcher"
+                    live: !Daemon.tablet
                     sourceComponent: Launcher {}
                 }
 
-                Loader {
-                    active: root.panel === "launcher" && Daemon.tablet
-                    focus: active
-                    anchors {
-                        fill: parent
-                        topMargin: root.topInset
-                        leftMargin: Daemon.frameThickness
-                        rightMargin: Daemon.frameThickness
-                        bottomMargin: root.bottomInset > 0 ? 0 : Daemon.frameThickness
-                    }
-                    opacity: window.clear
-                    scale: 0.96 + 0.04 * window.progress
-
+                Whole {
+                    name: "launcher"
+                    live: Daemon.tablet
                     sourceComponent: TabletLauncher {}
                 }
 
-                Loader {
-                    active: root.panel === "overview"
-                    focus: active
-                    anchors {
-                        fill: parent
-                        topMargin: root.topInset
-                        leftMargin: Daemon.frameThickness
-                        rightMargin: Daemon.frameThickness
-                        bottomMargin: root.bottomInset > 0 ? 0 : Daemon.frameThickness
-                    }
-                    opacity: window.clear
-                    scale: 1.06 - 0.06 * window.progress
-
+                Whole {
+                    name: "overview"
                     sourceComponent: Overview {
                         screen: root.screen
                     }
                 }
 
-                Loader {
-                    active: root.panel === "pen"
-                    focus: active
-                    x: (parent.width - width) / 2
-                    y: parent.height + 30 - (height + 30 + window.gap) * window.progress
-                    scale: 0.8 + 0.2 * window.progress
-                    transformOrigin: Item.Bottom
-
+                Rise {
+                    name: "pen"
                     sourceComponent: PenMenu {}
                 }
 
-                Loader {
-                    active: root.panel === "power"
-                    focus: active
-                    x: (parent.width - width) / 2
-                    y: parent.height + 30 - (height + 30 + window.gap) * window.progress
-                    scale: 0.8 + 0.2 * window.progress
-                    transformOrigin: Item.Bottom
-
+                Rise {
+                    name: "power"
                     sourceComponent: PowerMenu {}
                 }
             }
+        }
+    }
+
+    component Panel: Tube {
+        id: tube
+
+        required property string name
+        property bool live: true
+        property bool whole: false
+        property alias sourceComponent: holder.sourceComponent
+        readonly property real wide: holder.width
+        readonly property real high: holder.height
+
+        visible: holder.active
+        warm: root.pulling ? window.clear : Math.max(0, Math.min(1, window.progress * 1.15 - 0.1))
+        moving: spring.running
+
+        Loader {
+            id: holder
+
+            active: root.panel === tube.name && tube.live
+            focus: active
+            width: tube.whole ? tube.width : implicitWidth
+            height: tube.whole ? tube.height : implicitHeight
+        }
+    }
+
+    // Comes from the bottom.
+    component Rise: Panel {
+        width: wide
+        height: high
+        x: Math.round((parent.width - width) / 4) * 2
+        y: Math.round((parent.height + 30 - (height + 30 + window.gap) * window.progress) / 2) * 2
+        place: Qt.point(0, y)
+    }
+
+    // Takes everything inside of the border.
+    component Whole: Panel {
+        whole: true
+        margin: 0
+        anchors {
+            fill: parent
+            topMargin: root.topInset
+            leftMargin: Daemon.frameThickness
+            rightMargin: Daemon.frameThickness
+            bottomMargin: root.bottomInset > 0 ? 0 : Daemon.frameThickness
         }
     }
 }

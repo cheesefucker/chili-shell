@@ -10,17 +10,17 @@ ActionPanel {
     readonly property var actions: [
         {
             icon: "stylus_note",
-            title: Tr.t("Note"),
+            title: "Note",
             run: () => Apps.start(["sh", "-c", Daemon.pen.notes], "")
         },
         {
             icon: "draw",
-            title: Tr.t("Draw on screen"),
+            title: "Draw",
             run: () => Screenshot.take("screen")
         },
         {
             icon: "ink_selection",
-            title: Tr.t("Part of screen"),
+            title: "Region",
             run: () => Screenshot.take("region")
         }
     ]
@@ -30,23 +30,26 @@ ActionPanel {
         actions[index].run();
     }
 
-    title: Tr.t("Pen")
     count: actions.length
     onActivated: press(current)
 
     Row {
+        spacing: 2
+
         Repeater {
             model: root.actions
 
-            ActionButton {
+            Tile {
                 required property var modelData
                 required property int index
 
+                width: 112
+                height: 112
                 icon: modelData.icon
                 title: modelData.title
-                current: index === root.current
+                active: index === root.current
                 onClicked: root.press(index)
-                onHovered: root.current = index
+                onEntered: root.current = index
             }
         }
     }

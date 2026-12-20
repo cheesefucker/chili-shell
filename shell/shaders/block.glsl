@@ -1,21 +1,15 @@
-// The uniforms that every field of marks has, see effects/Marks.qml.
+// The uniforms that every field of dots has, see effects/Marks.qml.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
 #define COMMON \
     mat4 qt_Matrix; \
     float qt_Opacity; \
-    float shown; \
+    float dot_; \
     vec2 size; \
-    vec2 origin; \
-    vec4 wave0; \
-    vec4 wave1; \
-    vec4 wave2; \
-    vec4 tone0; \
-    vec4 tone1; \
-    vec4 tone2; \
-    vec4 ink; \
+    vec4 back; \
+    vec4 low; \
     vec4 dim; \
+    vec4 ink; \
     vec4 fill; \
-    vec4 hot; \
-    vec3 pointer;
+    vec4 hot;

@@ -11,9 +11,9 @@ ListPart {
     property string asking: ""
     property string failed: ""
 
-    title: Tr.t("Wi-Fi")
+    icon: "wifi"
     checked: Networking.wifiEnabled
-    empty: Tr.t("No networks nearby")
+    empty: "No networks nearby"
     onToggled: Networking.wifiEnabled = !Networking.wifiEnabled
 
     model: (device?.networks.values ?? []).filter(network => network.name !== "").sort((a, b) => b.connected - a.connected || b.known - a.known || b.signalStrength - a.signalStrength)
@@ -37,10 +37,10 @@ ListPart {
         title: modelData.name
         detail: {
             if (root.failed === modelData.name)
-                return Tr.t("Wrong password?");
+                return "Wrong password?";
             if (modelData.stateChanging)
-                return Tr.t("Connecting");
-            return modelData.connected ? Tr.t("Connected") : "";
+                return "Connecting";
+            return modelData.connected ? "Connected" : "";
         }
         active: modelData.connected
         busy: modelData.stateChanging
@@ -66,7 +66,7 @@ ListPart {
         extra: Item {
             visible: root.asking === row.modelData.name
             width: parent.width
-            height: visible ? 64 : 0
+            height: visible ? 56 : 0
 
             RowLayout {
                 anchors {
@@ -81,10 +81,8 @@ ListPart {
                     id: password
 
                     Layout.fillWidth: true
-                    implicitHeight: 50
-                    size: 15
                     secret: true
-                    placeholder: Tr.t("Password")
+                    placeholder: "Password"
                     onAccepted: {
                         row.modelData.connectWithPsk(text);
                         root.asking = "";
@@ -95,11 +93,9 @@ ListPart {
                     }
                 }
 
-                IconButton {
-                    size: 50
+                Button {
                     icon: "arrow_forward"
-                    color: Theme.primary
-                    ink: Theme.primaryText
+                    active: true
                     onClicked: password.accepted()
                 }
             }

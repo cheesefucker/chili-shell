@@ -5,7 +5,7 @@ import qs.services
 GridView {
     id: root
 
-    property real cell: 56
+    property real cell: 52
     signal opened(var item)
 
     readonly property int columns: Math.max(1, Math.floor(width / cell))
@@ -17,12 +17,13 @@ GridView {
     highlightFollowsCurrentItem: false
 
     highlight: Rectangle {
-        x: across.value
-        y: down.value
+        x: Math.round(across.value / 2) * 2
+        y: Math.round(down.value / 2) * 2
         width: root.cellWidth
         height: root.cellHeight
-        radius: 18
-        color: Theme.primary
+        color: Theme.low
+        border.width: 2
+        border.color: Theme.accent
 
         Spring {
             id: across
@@ -57,7 +58,6 @@ GridView {
             text: tile.modelData.title
             font.pixelSize: root.cell * 0.5
             scale: size.value
-            rotation: size.velocity * 4
 
             Spring {
                 id: size

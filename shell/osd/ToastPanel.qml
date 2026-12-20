@@ -39,7 +39,7 @@ Scope {
                 bottom: true
             }
             exclusionMode: ExclusionMode.Ignore
-            implicitWidth: Math.min(430, screen.width - 2 * Daemon.frameThickness)
+            implicitWidth: Math.min(500, screen.width - 2 * Daemon.frameThickness)
             implicitHeight: Math.min(root.bottomInset + 440, screen.height)
             color: "transparent"
             // Never in the way of a click.
@@ -71,8 +71,8 @@ Scope {
                     property var toast: modelData
 
                     width: ListView.view.width
-                    height: row.implicitHeight + 20
-                    bodyWidth: row.implicitWidth + 22
+                    height: row.implicitHeight + 16
+                    bodyWidth: Math.ceil(row.implicitWidth / 2) * 2 + 20
                     onLanded: root.hit(root.screen.height - root.bottomInset - 60)
 
                     // The same toast may get a new text.
@@ -92,7 +92,7 @@ Scope {
                         id: row
 
                         x: 10
-                        y: 10
+                        y: 8
                         toast: block.toast
                         room: window.width - 90
                     }
