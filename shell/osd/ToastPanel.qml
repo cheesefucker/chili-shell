@@ -4,13 +4,14 @@ import Quickshell.Wayland
 import qs.components
 import qs.services
 
-// Toasts. Each one is a block of its own that hangs in the bottom right corner.
+// Toasts. Each one jumps into the bottom right corner by itself.
 Scope {
     id: root
 
     required property ShellScreen screen
     required property bool focused
     required property real bottomInset
+    signal hit(real at)
     readonly property bool open: Toasts.list.length > 0 && focused && !Session.locked
     property bool loaded: false
 
@@ -21,7 +22,7 @@ Scope {
 
     // Leaves time for the last block to slide away.
     Timer {
-        interval: 600
+        interval: 900
         running: root.loaded && !root.open
         onTriggered: root.loaded = false
     }
@@ -47,8 +48,8 @@ Scope {
             WlrLayershell.namespace: "chili-toasts"
 
             ListView {
-                width: parent.width
-                height: parent.height - root.bottomInset - Theme.blockGap
+                width: parent.width - Daemon.frameThickness - 24
+                height: parent.height - root.bottomInset - 24
                 spacing: 10
                 interactive: false
                 // New ones go on top, and the others stay where they are.
@@ -63,15 +64,16 @@ Scope {
                     }
                 }
 
-                delegate: EdgeBlock {
+                delegate: Flyer {
                     id: block
 
                     required property var modelData
                     property var toast: modelData
 
                     width: ListView.view.width
-                    height: row.implicitHeight + 24
-                    blockWidth: row.implicitWidth + 24
+                    height: row.implicitHeight + 20
+                    bodyWidth: row.implicitWidth + 22
+                    onLanded: root.hit(root.screen.height - root.bottomInset - 60)
 
                     // The same toast may get a new text.
                     Connections {
@@ -82,13 +84,17 @@ Scope {
                         }
                     }
 
+                    Surface {
+                        anchors.fill: parent
+                    }
+
                     ToastRow {
                         id: row
 
-                        x: 12
-                        y: 12
+                        x: 10
+                        y: 10
                         toast: block.toast
-                        room: window.width - 24 - 2 * Theme.blockGap - Daemon.frameThickness
+                        room: window.width - 90
                     }
                 }
             }

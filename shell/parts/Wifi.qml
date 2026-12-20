@@ -4,7 +4,7 @@ import Quickshell.Networking
 import qs.components
 import qs.services
 
-Page {
+ListPart {
     id: root
 
     readonly property var device: Networking.devices.values.find(device => device.type === DeviceType.Wifi) ?? null

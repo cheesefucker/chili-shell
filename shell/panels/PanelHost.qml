@@ -2,8 +2,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.components
-import qs.control
-import qs.dashboard
 import qs.launcher
 import qs.overview
 import qs.pen
@@ -22,7 +20,7 @@ Scope {
     required property real topInset
 
     readonly property bool open: Panels.open !== "" && Panels.screen === screen.name
-    readonly property bool pulling: Panels.pulled !== "" && Panels.pulledScreen === screen.name
+    readonly property bool pulling: Panels.pulled !== "" && Panels.groups[Panels.pulled] === undefined && Panels.pulledScreen === screen.name
     // Outlives the request, so that the panel can leave the screen.
     property string panel: ""
     property bool loaded: false
@@ -85,11 +83,11 @@ Scope {
             color: "transparent"
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "chili-panel"
-            WlrLayershell.keyboardFocus: !root.open ? WlrKeyboardFocus.None : Panels.hovering && root.panel !== "launcher" ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
+            WlrLayershell.keyboardFocus: !root.open ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
 
             // Something was typed, so the panel is in use even without the pointer.
             readonly property bool typed: (area.Window.activeFocusItem?.text ?? "") !== ""
-            readonly property Item hovered: !Panels.hovering || !root.open ? null : root.panel === "launcher" ? launcher : root.panel === "control" ? control : dashboard
+            readonly property Item hovered: !Panels.hovering || !root.open ? null : launcher
 
             onTypedChanged: {
                 if (typed)
@@ -186,32 +184,6 @@ Scope {
                     y: parent.height - height * window.progress
 
                     sourceComponent: PowerMenu {}
-                }
-
-                Loader {
-                    id: dashboard
-
-                    active: root.panel === "dashboard"
-                    focus: active
-                    x: (parent.width - width) / 2
-                    y: -height * (1 - window.progress)
-
-                    sourceComponent: Dashboard {
-                        width: Math.min(Theme.dashboardWidth, area.width - 2 * (Daemon.frameThickness + Daemon.frameRounding))
-                        topInset: root.topInset
-                        room: area.height - Daemon.frameThickness - Theme.blockGap
-                    }
-                }
-
-                Loader {
-                    id: control
-
-                    active: root.panel === "control"
-                    x: parent.width - width * window.progress
-                    width: Math.min(470, parent.width)
-                    height: parent.height
-
-                    sourceComponent: ControlCenter {}
                 }
             }
         }

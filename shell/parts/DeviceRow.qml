@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.components
+import qs.effects
 import qs.services
 
 Rectangle {
@@ -16,8 +17,27 @@ Rectangle {
 
     width: ListView.view?.width ?? 0
     implicitHeight: column.implicitHeight
-    radius: 20
-    color: active ? Theme.secondaryContainer : Theme.surfaceContainer
+    radius: 18
+    color: active ? Theme.surfaceContainerHighest : area.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+    scale: press.value
+
+    Spring {
+        id: press
+
+        target: area.pressed ? 0.95 : 1
+        stiffness: 400
+        damping: 15
+    }
+
+    // The mark of what is in use, like in the bar.
+    Rectangle {
+        y: 22
+        width: 4
+        height: 20
+        radius: 2
+        color: Theme.primary
+        visible: root.active
+    }
 
     Column {
         id: column
@@ -26,7 +46,7 @@ Rectangle {
 
         Item {
             width: parent.width
-            height: 64
+            height: 58
 
             RowLayout {
                 anchors {
@@ -38,7 +58,8 @@ Rectangle {
 
                 Icon {
                     text: root.icon
-                    color: Theme.primary
+                    filled: root.active
+                    color: root.active ? Theme.primary : Theme.textDim
                     font.pixelSize: 24
                 }
 
@@ -63,27 +84,16 @@ Rectangle {
                     }
                 }
 
-                Icon {
-                    visible: root.active || root.busy
-                    text: root.busy ? "progress_activity" : "check"
-                    color: Theme.primary
-
-                    RotationAnimation on rotation {
-                        running: root.busy
-                        from: 0
-                        to: 360
-                        duration: 900
-                        loops: Animation.Infinite
-                        onRunningChanged: {
-                            if (!running)
-                                target.rotation = 0;
-                        }
-                    }
+                Dots {
+                    visible: root.busy
                 }
             }
 
             MouseArea {
+                id: area
+
                 anchors.fill: parent
+                hoverEnabled: true
                 onClicked: root.clicked()
             }
         }

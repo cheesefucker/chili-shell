@@ -1,8 +1,16 @@
 // Marks the shell draws with: bars, hatch and characters, and the waves that run over them.
 // Include it after the uniforms. Sizes are in logical pixels.
 
+// One pixel of the screen. Distances jump between cells, so their own derivatives do not fit.
+// It has to be measured before any branch.
+float pixel = 1.0;
+
+void measure() {
+    pixel = max(length(vec2(dFdx(qt_TexCoord0.x), dFdy(qt_TexCoord0.x))) * size.x, 0.0001);
+}
+
 float soft(float d) {
-    return clamp(0.5 - d / max(fwidth(d), 0.0001), 0.0, 1.0);
+    return clamp(0.5 - d / pixel, 0.0, 1.0);
 }
 
 float box(vec2 p, vec2 extent, float r) {
@@ -69,6 +77,7 @@ vec2 ripple(vec2 p, vec4 wave, vec4 tone, inout vec4 glow) {
 }
 
 vec2 warp(vec2 p, out vec4 glow) {
+    measure();
     glow = vec4(0.0);
     vec2 at = p + origin;
     vec2 shift = ripple(at, wave0, tone0, glow) + ripple(at, wave1, tone1, glow) + ripple(at, wave2, tone2, glow);

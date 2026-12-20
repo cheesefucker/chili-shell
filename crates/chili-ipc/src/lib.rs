@@ -87,6 +87,18 @@ pub enum Panel {
     Overview,
     Pen,
     Dashboard,
+    Sound,
+    Light,
+    Modes,
+    News,
+    Clock,
+    Calendar,
+    Player,
+    Hardware,
+    Model,
+    Models,
+    Wifi,
+    Bluetooth,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -2,9 +2,10 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import qs.components
-import qs.control
+import qs.effects
 import qs.frame
 import qs.keyboard
+import qs.parts
 import qs.power
 import qs.services
 import qs.wallpaper
@@ -18,7 +19,14 @@ FocusScope {
     property bool powerOpen: false
     readonly property real boardHeight: keyboard && screen ? Theme.keyboardHeight(screen) : 0
 
+    readonly property string entered: auth.buffer
+
     focus: true
+    onEnteredChanged: {
+        // Every key sends a wave from its bar through the clock.
+        waves.spawn(digits.width * Math.min(1, entered.length / 24), digits.height + 60, 1, null);
+        border.hit("bottom", width / 2 + (entered.length - 12) * 14, 260);
+    }
     Keys.onPressed: event => {
         event.accepted = true;
         powerOpen = false;
@@ -43,7 +51,13 @@ FocusScope {
         opacity: 0.45
     }
 
+    Waves {
+        id: waves
+    }
+
     Border {
+        id: border
+
         anchors.fill: parent
         leftInset: Daemon.frameThickness
         topInset: Theme.statusHeight
@@ -122,21 +136,25 @@ FocusScope {
 
         anchors.horizontalCenter: parent.horizontalCenter
         y: Theme.statusHeight + (room - height) / 2
-        spacing: 12
+        spacing: 18
 
-        Label {
+        Digits {
+            id: digits
+
             anchors.horizontalCenter: parent.horizontalCenter
+            cell: Math.max(8, Math.round(clock.size / 5.6))
+            hatched: true
+            dim: Qt.alpha(Theme.text, 1)
             text: `${Time.hours}:${Time.minutes}`
-            font.pixelSize: clock.size
-            font.weight: Font.Bold
-            lineHeight: 0.85
+            waves: waves
+            origin: Qt.point(0, 0)
         }
 
         Label {
             anchors.horizontalCenter: parent.horizontalCenter
             text: Time.fullDate
             color: Theme.primary
-            font.pixelSize: Math.max(18, clock.size * 0.15)
+            font.pixelSize: Math.max(18, clock.size * 0.14)
         }
 
         Item {
@@ -145,25 +163,38 @@ FocusScope {
             visible: media.visible
         }
 
-        MediaCard {
+        Surface {
             id: media
 
             anchors.horizontalCenter: parent.horizontalCenter
-            width: Math.min(420, root.width - 60)
-            visible: Players.active !== null && clock.room > 520
+            width: 440
+            height: 310
+            visible: Players.active !== null && clock.room > 720 && root.width > 480
+
+            Player {
+                anchors.fill: parent
+                active: media.visible
+                waves: Waves {}
+            }
         }
     }
 
-    BottomPanel {
+    Surface {
         id: panel
 
         anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height - Math.max(root.boardHeight - Daemon.frameThickness, 0) - height
-        width: Math.min(root.width - 80, Math.max(560, content.implicitWidth + 48))
-        height: content.implicitHeight + 24 + 20 + Daemon.frameThickness
+        y: parent.height - Math.max(root.boardHeight, Daemon.frameThickness) - 24 - tall.value
+        width: Math.min(root.width - 48, 520)
+        height: tall.value
+        radius: 30
 
-        Behavior on height {
-            Motion {}
+        Spring {
+            id: tall
+
+            target: content.implicitHeight + 32
+            stiffness: 210
+            damping: 18
+            precision: 0.05
         }
 
         MouseArea {
@@ -173,9 +204,9 @@ FocusScope {
         Column {
             id: content
 
-            x: 24
-            y: 24
-            width: parent.width - 48
+            x: 16
+            y: 16
+            width: parent.width - 32
             spacing: 14
 
             PowerActions {
@@ -199,97 +230,71 @@ FocusScope {
             RowLayout {
                 id: row
 
-                property real shift: 0
-
                 width: parent.width
-                spacing: 10
+                spacing: 12
                 transform: Translate {
-                    x: row.shift
+                    x: shake.value
                 }
 
-                SequentialAnimation {
+                Spring {
                     id: shake
 
-                    loops: 3
-
-                    NumberAnimation {
-                        target: row
-                        property: "shift"
-                        to: 10
-                        duration: 45
-                    }
-                    NumberAnimation {
-                        target: row
-                        property: "shift"
-                        to: -10
-                        duration: 90
-                    }
-                    NumberAnimation {
-                        target: row
-                        property: "shift"
-                        to: 0
-                        duration: 45
-                    }
+                    stiffness: 900
+                    damping: 12
+                    precision: 0.05
                 }
 
                 IconButton {
                     icon: "power_settings_new"
-                    size: 58
+                    size: 52
                     onClicked: root.powerOpen = !root.powerOpen
                 }
 
-                Rectangle {
+                Item {
                     Layout.fillWidth: true
-                    implicitHeight: 58
-                    radius: 29
-                    color: Theme.surfaceContainerHigh
-                    clip: true
+                    implicitHeight: 52
 
-                    Label {
+                    Meter {
+                        id: meter
+
                         anchors.centerIn: parent
-                        visible: root.auth.buffer === ""
-                        text: Tr.t("Password")
-                        color: Theme.textDim
-                        font.pixelSize: 18
-                        font.weight: Font.Normal
+                        width: Math.floor(parent.width / 10) * 10
+                        height: 30
+                        part: Math.min(1, root.auth.buffer.length * 10 / width)
+                        opacity: root.auth.busy ? 0.5 : 1
+                        fill: root.auth.message !== "" ? Theme.error : Theme.primary
                     }
 
-                    Row {
+                    Rectangle {
                         anchors.centerIn: parent
-                        spacing: 8
-                        opacity: root.auth.busy ? 0.5 : 1
+                        width: hint.width + 24
+                        height: 30
+                        color: Theme.surface
+                        visible: root.auth.buffer === ""
 
-                        Repeater {
-                            model: Math.min(root.auth.buffer.length, 24)
+                        Label {
+                            id: hint
 
-                            Rectangle {
-                                width: 11
-                                height: 11
-                                radius: 6
-                                color: Theme.primary
-
-                                NumberAnimation on scale {
-                                    from: 0
-                                    to: 1
-                                    duration: 150
-                                }
-                            }
+                            anchors.centerIn: parent
+                            text: Tr.t("Password")
+                            color: Theme.textDim
+                            font.pixelSize: 17
                         }
                     }
                 }
 
                 IconButton {
                     icon: "keyboard"
-                    size: 58
+                    size: 52
                     filled: root.keyboard
                     onClicked: root.keyboard = !root.keyboard
                 }
 
                 IconButton {
                     icon: root.auth.busy ? "hourglass_top" : "arrow_forward"
-                    size: 58
+                    size: 52
                     color: Theme.primary
-                    ink: Theme.primaryText
+                    ink: Theme.surface
                     enabled: root.auth.buffer !== "" && !root.auth.busy
                     onClicked: root.auth.submit()
                 }
@@ -301,7 +306,9 @@ FocusScope {
         target: root.auth
 
         function onFailed(): void {
-            shake.restart();
+            shake.kick(900);
+            for (const edge of ["left", "right"])
+                border.hit(edge, root.height / 2, -1400);
         }
     }
 

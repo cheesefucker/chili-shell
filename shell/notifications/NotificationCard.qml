@@ -3,33 +3,28 @@ import QtQuick.Layouts
 import Quickshell.Services.Notifications
 import Quickshell.Widgets
 import qs.components
+import qs.effects
 import qs.services
 
-// Swipe it away, or tap for its default action.
-Item {
+// A card of its own. Throw it aside, or tap for its default action.
+Flyer {
     id: root
 
     required property var notification
     property bool expanded: false
-    // Part of a block that has a background and moves by itself.
-    property bool attached: false
-    property real swipe: 0
     readonly property alias hovered: hover.hovered
     readonly property bool urgent: notification?.urgency === NotificationUrgency.Critical
     readonly property date time: Notifications.arrived[notification?.id] ?? new Date()
     readonly property var buttons: (notification?.actions ?? []).filter(action => action.identifier !== "default" && action.text)
 
     implicitHeight: card.implicitHeight
+    height: implicitHeight
 
-    Rectangle {
+    Surface {
         id: card
 
-        x: root.attached ? 0 : root.swipe
         width: parent.width
-        implicitHeight: content.implicitHeight + 28
-        radius: 22
-        color: root.attached ? "transparent" : root.urgent ? Theme.primaryContainer : Theme.surfaceContainer
-        opacity: 1 - Math.min(1, Math.abs(x) / width)
+        implicitHeight: content.implicitHeight + 26
 
         HoverHandler {
             id: hover
@@ -50,25 +45,19 @@ Item {
             yAxis.enabled: false
             onActiveTranslationChanged: {
                 if (active)
-                    root.swipe = root.attached ? Math.max(0, activeTranslation.x) : activeTranslation.x;
+                    root.pushed = activeTranslation.x;
             }
             onActiveChanged: {
                 if (active)
                     return;
-                if (Math.abs(root.swipe) > card.width * 0.3)
+                const far = root.pushed + centroid.velocity.x * 0.16;
+                if (Math.abs(far) > card.width * 0.35) {
+                    root.pushed = Math.sign(far) * card.width * 1.2;
                     root.notification.dismiss();
-                else
-                    back.restart();
+                } else {
+                    root.pushed = 0;
+                }
             }
-        }
-
-        NumberAnimation {
-            id: back
-
-            target: root
-            property: "swipe"
-            to: 0
-            duration: Theme.durationShort
         }
 
         RowLayout {
@@ -78,16 +67,16 @@ Item {
                 left: parent.left
                 right: parent.right
                 top: parent.top
-                margins: 14
+                margins: 13
             }
-            spacing: 14
+            spacing: 12
 
             Rectangle {
                 Layout.alignment: Qt.AlignTop
-                implicitWidth: 44
-                implicitHeight: 44
+                implicitWidth: 40
+                implicitHeight: 40
                 radius: 14
-                color: root.urgent ? Theme.error : Theme.surfaceContainerHighest
+                color: root.urgent ? Theme.error : Theme.surfaceContainerHigh
 
                 Icon {
                     anchors.centerIn: parent
@@ -101,7 +90,7 @@ Item {
                     readonly property bool photo: !!root.notification?.image
 
                     anchors.centerIn: parent
-                    width: photo ? 44 : 30
+                    width: photo ? 40 : 26
                     height: width
                     radius: photo ? 14 : 0
                     color: "transparent"
@@ -137,7 +126,23 @@ Item {
                         text: Time.clock(root.time)
                         color: Theme.textDim
                         font.pixelSize: 12
-                        font.weight: Font.Normal
+                    }
+
+                    Label {
+                        Layout.preferredWidth: 26
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "×"
+                        color: cross.containsMouse ? Theme.error : Theme.textDim
+                        font.pixelSize: 20
+
+                        MouseArea {
+                            id: cross
+
+                            anchors.fill: parent
+                            anchors.margins: -8
+                            hoverEnabled: true
+                            onClicked: root.notification.dismiss()
+                        }
                     }
                 }
 
@@ -147,6 +152,7 @@ Item {
                     // Pictures inside the text could be loaded from the network.
                     text: (root.notification?.body ?? "").replace(/<img[^>]*>/gi, "")
                     textFormat: Text.StyledText
+                    prose: true
                     color: Theme.textDim
                     linkColor: Theme.primary
                     font.pixelSize: 13
@@ -166,13 +172,11 @@ Item {
                     Repeater {
                         model: root.buttons
 
-                        Tag {
+                        Button {
                             required property var modelData
 
-                            interactive: true
-                            implicitHeight: 40
                             text: modelData.text
-                            size: 13
+                            font.pixelSize: 13
                             onClicked: modelData.invoke()
                         }
                     }

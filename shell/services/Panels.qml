@@ -4,7 +4,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 
-// The part of the shell that is open. There is never more than one.
+// What is open. A panel takes the screen for itself: the launcher, the overview, the power
+// and pen menus. Popups are small, and there may be many of them at once.
 Singleton {
     id: root
 
@@ -12,13 +13,33 @@ Singleton {
     property string screen: ""
     // Tab of the launcher.
     property string tab: "all"
-    // Tab of the dashboard.
-    property string page: "overview"
-    // The panel was opened by the pointer, and goes away after it.
+
+    // Names of the open popups, and where the ones that were dragged away hang.
+    property list<string> parts: []
+    property var places: ({})
+    property string partsScreen: ""
+    // The group for the top edge is in the middle, the popups of the bar are beside it.
+    property bool central: false
+    readonly property var loose: parts.filter(part => !places[part])
+
+    // Something was opened by the pointer, and goes away after it.
     property bool hovering: false
-    // The pointer is on an edge that opens a panel.
+    // The pointer is on an edge that opens something.
     property bool edgeHovered: false
     readonly property alias justClosed: closing.running
+
+    // What is being pulled out by a finger, from 0 to 1.
+    property string pulled: ""
+    property string pulledScreen: ""
+    property real pull: 0
+
+    readonly property var groups: ({
+            control: ["sound", "light", "modes", "news"],
+            dashboard: ["clock", "calendar", "player", "hardware", "model"]
+        })
+    // These share a place.
+    readonly property var lists: ["wifi", "bluetooth", "models"]
+    readonly property var names: [...groups.control, ...groups.dashboard, ...lists]
 
     onOpenChanged: {
         if (open === "")
@@ -35,10 +56,77 @@ Singleton {
         interval: 500
     }
 
-    // A panel that is being pulled out by a finger, from 0 to 1.
-    property string pulled: ""
-    property string pulledScreen: ""
-    property real pull: 0
+    function focusedScreen(): string {
+        return Hyprland.focusedMonitor?.name ?? Quickshell.screens[0].name;
+    }
+
+    function exists(part: string): bool {
+        if (part === "light")
+            return Daemon.brightness >= 0;
+        if (part === "sound")
+            return SystemStatus.sink !== null;
+        return Tools.llama || part !== "model" && part !== "models";
+    }
+
+    function groupOf(part: string): string {
+        return groups.dashboard.includes(part) ? "dashboard" : "control";
+    }
+
+    function partOpen(part: string): bool {
+        return parts.includes(part);
+    }
+
+    // Opens popups beside the ones that are there.
+    function add(wanted: var, name: string): void {
+        open = "";
+        if (partsScreen !== name) {
+            parts = [];
+            places = {};
+            partsScreen = name;
+        }
+        const list = wanted.some(part => lists.includes(part));
+        const rest = parts.filter(part => !list || !lists.includes(part));
+        parts = [...rest, ...wanted.filter(part => exists(part) && !rest.includes(part))];
+    }
+
+    // Opens or closes one popup.
+    function part(name: string): void {
+        if (parts.includes(name) && !hovering) {
+            shut(name);
+            return;
+        }
+        if (!loose.some(other => groups.dashboard.includes(other)))
+            central = false;
+        hovering = false;
+        add([name], focusedScreen());
+    }
+
+    function shut(name: string): void {
+        parts = parts.filter(part => part !== name);
+        const left = Object.assign({}, places);
+        delete left[name];
+        places = left;
+    }
+
+    // A popup that was dragged to a place stays there until it is closed.
+    function pin(name: string, place: point): void {
+        places = Object.assign({}, places, {
+            [name]: place
+        });
+    }
+
+    // Everything returns to its place.
+    function tidy(): void {
+        places = {};
+        hovering = false;
+    }
+
+    function showGroup(group: string, name: string): void {
+        central = true;
+        // Groups need the same room.
+        parts = parts.filter(part => places[part]);
+        add(groups[group], name);
+    }
 
     function drag(panel: string, name: string, amount: real): void {
         pulledScreen = name;
@@ -52,63 +140,75 @@ Singleton {
         if (panel === "")
             return;
         if (enough) {
-            tab = "all";
             hovering = false;
-            screen = pulledScreen;
-            open = panel;
+            if (groups[panel]) {
+                showGroup(panel, pulledScreen);
+            } else {
+                tab = "all";
+                screen = pulledScreen;
+                open = panel;
+            }
         }
         pulled = "";
     }
 
     function show(panel: string): void {
+        hovering = false;
+        if (groups[panel]) {
+            showGroup(panel, focusedScreen());
+            return;
+        }
+        if (names.includes(panel)) {
+            add([panel], focusedScreen());
+            return;
+        }
         // The clipboard and emoji are tabs of the launcher.
         const inside = ["clipboard", "emoji"].includes(panel);
         tab = inside ? panel : "all";
-        hovering = false;
-        screen = Hyprland.focusedMonitor?.name ?? Quickshell.screens[0].name;
+        screen = focusedScreen();
+        parts = parts.filter(part => places[part]);
         open = inside ? "launcher" : panel;
     }
 
     function hover(panel: string, name: string): void {
-        if (open !== "" || pulled !== "")
+        if (open !== "" || pulled !== "" || loose.length > 0)
             return;
+        hovering = true;
+        if (groups[panel]) {
+            showGroup(panel, name);
+            return;
+        }
         tab = "all";
         screen = name;
-        hovering = true;
         open = panel;
     }
 
-    // Keeps a panel that was opened by the pointer until it is closed.
+    // Keeps what was opened by the pointer until it is closed.
     function hold(): void {
         hovering = false;
     }
 
+    // Popups that were dragged to a place stay.
     function close(): void {
+        if (loose.length > 0)
+            closing.restart();
         open = "";
+        parts = parts.filter(part => places[part]);
         hovering = false;
     }
 
-    function partOpen(name: string): bool {
-        return false;
-    }
-
-    function part(name: string): void {
-        const pages = {
-            clock: "overview",
-            calendar: "overview",
-            player: "player",
-            hardware: "resources",
-            models: "models"
-        };
-        if (pages[name]) {
-            page = pages[name];
-            toggle("dashboard");
-        } else {
-            toggle("control");
-        }
-    }
-
     function toggle(panel: string): void {
+        if (groups[panel]) {
+            if (loose.some(part => groups[panel].includes(part)))
+                close();
+            else
+                show(panel);
+            return;
+        }
+        if (names.includes(panel)) {
+            part(panel);
+            return;
+        }
         const inside = ["clipboard", "emoji"].includes(panel);
         const same = open === (inside ? "launcher" : panel) && (open !== "launcher" || tab === (inside ? panel : "all"));
         if (same)

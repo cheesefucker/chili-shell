@@ -13,7 +13,7 @@ layout(std140, binding = 0) uniform buf {
 
 // Marks along the edge of the screen for the volume, from the bottom to the top.
 void main() {
-    vec4 glow = vec4(0.0);
+    measure();
     vec2 p = qt_TexCoord0 * size;
     vec4 result = vec4(0.0);
     float pitch = size.y / 51.0, at = size.y - pitch * (0.5 + 50.0 * level);

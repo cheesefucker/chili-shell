@@ -19,7 +19,7 @@ Singleton {
         if (!ready || Session.locked || kind !== "errors" && !Daemon.toasts.show.includes(kind))
             return;
         // The quick settings show these themselves.
-        if (Panels.open === "control" && ["modes", "connections"].includes(kind))
+        if (Panels.partOpen("modes") && ["modes", "connections"].includes(kind))
             return;
         const next = Object.assign({
             key: key,

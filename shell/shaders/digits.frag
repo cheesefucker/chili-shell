@@ -57,8 +57,9 @@ void main() {
     bool dot_;
     if (shadow > 0.0) {
         float v = lookup(p - vec2(cell * 0.55, cell * 0.6), local, dot_);
+        float k = min(v, 1.0) * max(1.0, cell / 13.0);
         if (v > 0.05 && !dot_)
-            result = over(result, lit(dim.rgb, glow), soft(slash(local / min(v, 1.0)) * min(v, 1.0)) * min(v, 1.0));
+            result = over(result, lit(dim.rgb, glow), soft(slash(local / k) * k) * min(v, 1.0));
     }
     float v = lookup(p, local, dot_);
     if (v > 0.03) {

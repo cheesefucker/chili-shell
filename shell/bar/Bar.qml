@@ -97,6 +97,8 @@ Item {
             onClicked: button => {
                 if (button === Qt.LeftButton)
                     Panels.toggle("launcher");
+                else
+                    Panels.tidy();
             }
 
             Logo {
@@ -169,7 +171,7 @@ Item {
             tip: Llama.loaded?.name ?? Tr.t("No model loaded")
             level: Llama.loaded !== null && Llama.gpu?.vramTotal ? Llama.gpu.vramUsed / Llama.gpu.vramTotal : 0
             onWatchingChanged: Llama.watchers += watching ? 1 : -1
-            onClicked: Panels.part("models")
+            onClicked: Panels.part("model")
         }
 
         Big {
@@ -361,7 +363,7 @@ Item {
         bar: root
         size: 44 * root.unit
         height: 52 * root.unit
-        active: Panels.partOpen(icon === "calendar_month" ? "calendar" : icon === "music_note" ? "player" : icon === "memory" ? "hardware" : icon === "neurology" ? "models" : icon === "light_mode" ? "light" : icon === "tune" ? "modes" : icon.startsWith("notifications") ? "news" : "sound")
+        active: Panels.partOpen(icon === "calendar_month" ? "calendar" : icon === "music_note" ? "player" : icon === "memory" ? "hardware" : icon === "neurology" ? "model" : icon === "light_mode" ? "light" : icon === "tune" ? "modes" : icon.startsWith("notifications") ? "news" : "sound")
     }
 
     component Small: BarItem {

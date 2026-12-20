@@ -20,7 +20,7 @@ void main() {
     vec4 result = vec4(0.0);
     vec2 step_ = vec2(10.0, 12.5);
     vec2 cell = floor(p / step_ + 0.5);
-    if (abs(cell.x) <= 5.0 && abs(cell.y) <= 3.0) {
+    if (abs(cell.x) <= 5.0 && abs(cell.y) <= 2.0) {
         float d = length(cell * vec2(10.0, 18.0));
         float reach = 20.0 + power * 24.0 * press + near_ * 7.0 + beat;
         float k = (d - 20.0) / max(6.0, reach - 18.0);

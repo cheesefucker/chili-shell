@@ -17,6 +17,8 @@ Singleton {
     readonly property var gpu: stats?.gpu ?? null
     readonly property var memory: stats?.memory ?? null
     readonly property var disks: stats?.disks ?? []
+    // How many of them there are to show.
+    readonly property int rows: 2 + (gpu !== null ? 1 : 0) + Math.min(2, disks.length) + (network !== null ? 1 : 0)
     readonly property var network: stats?.network ?? null
     // Bytes per second in both directions, oldest first.
     property var traffic: []

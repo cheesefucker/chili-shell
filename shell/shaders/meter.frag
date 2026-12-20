@@ -23,9 +23,10 @@ void main() {
         float f = clamp(level * count - i, 0.0, 1.0);
         float g = clamp((level + second) * count - i, 0.0, 1.0);
         vec2 local = p - vec2(x, size.y / 2.0);
+        float k = max(1.0, 15.0 / size.y);
         float all = max(f, g);
         if (all < 1.0)
-            result = over(result, lit(dim.rgb, glow), soft(slash(local * max(1.0, 15.0 / size.y))) * (1.0 - all));
+            result = over(result, lit(dim.rgb, glow), soft(slash(local * k) / k) * (1.0 - all));
         if (g > f)
             result = over(result, lit(other.rgb, glow), soft(box(local, vec2(4.0, size.y / 2.0 * g), 3.0)));
         if (f > 0.0)

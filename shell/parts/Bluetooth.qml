@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell.Bluetooth
 import qs.services
 
-Page {
+ListPart {
     id: root
 
     readonly property var adapter: Bluetooth.defaultAdapter

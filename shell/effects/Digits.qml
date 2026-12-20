@@ -3,7 +3,7 @@ import qs.services
 
 // Up to four block digits, with a colon after the first pair if the text has one. Their
 // pixels grow and shrink on springs when the text changes.
-Field {
+Marks {
     id: root
 
     property string text

@@ -4,14 +4,17 @@ import Quickshell.Wayland
 import qs.components
 import qs.services
 
-// New notifications. Each one is a block of its own that hangs beside the right border.
+// New notifications. Each one jumps out of the right edge by itself.
 Scope {
     id: root
 
     required property ShellScreen screen
     required property bool focused
     required property real topInset
-    readonly property bool open: focused && Notifications.popups.length > 0 && Panels.open !== "control" && !Session.locked
+    signal hit(real at)
+    readonly property bool open: focused && Notifications.popups.length > 0 && !Panels.partOpen("news") && !Session.locked
+    // The column of popups is in their place.
+    readonly property bool crowded: Panels.partsScreen === screen.name && Panels.loose.some(part => Panels.groups.control.includes(part))
     property bool loaded: false
 
     onOpenChanged: {
@@ -22,7 +25,7 @@ Scope {
 
     // Leaves time for the last block to slide away.
     Timer {
-        interval: 600
+        interval: 900
         running: root.loaded && !root.open
         onTriggered: root.loaded = false
     }
@@ -33,7 +36,7 @@ Scope {
         PanelWindow {
             id: window
 
-            readonly property real blockWidth: Math.min(410, screen.width - 2 * (Daemon.frameThickness + Theme.blockGap))
+            readonly property real blockWidth: Math.min(400, screen.width - 48)
 
             screen: root.screen
             anchors {
@@ -41,7 +44,8 @@ Scope {
                 right: true
             }
             exclusionMode: ExclusionMode.Ignore
-            implicitWidth: blockWidth + 2 * Theme.blockGap + Daemon.frameThickness
+            implicitWidth: blockWidth + 60
+            margins.right: root.crowded ? Math.min(416, screen.width - implicitWidth) : 0
             implicitHeight: screen.height
             color: "transparent"
             mask: Region {
@@ -55,7 +59,7 @@ Scope {
             Item {
                 id: touchable
 
-                x: Theme.blockGap
+                x: window.width - 24 - Daemon.frameThickness - width
                 y: list.y
                 width: window.blockWidth
                 height: root.open ? Math.min(list.contentHeight, list.height) : 0
@@ -64,8 +68,8 @@ Scope {
             ListView {
                 id: list
 
-                y: root.topInset + Theme.blockGap
-                width: parent.width
+                y: root.topInset + 34
+                width: parent.width - 24 - Daemon.frameThickness
                 height: parent.height - y
                 spacing: 10
                 interactive: false
@@ -78,35 +82,27 @@ Scope {
                     }
                 }
 
-                delegate: EdgeBlock {
-                    id: block
+                delegate: NotificationCard {
+                    id: card
 
                     required property var modelData
                     readonly property real lifetime: Notifications.lifetime(modelData)
 
+                    notification: modelData
                     width: ListView.view.width
-                    height: card.implicitHeight
-                    blockWidth: window.blockWidth
-                    pushed: card.swipe
+                    bodyWidth: window.blockWidth
+                    onLanded: root.hit(list.y + y + height / 2)
 
-                    // A closed notification keeps its text while it slides away.
+                    // A closed notification keeps its text while it flies away.
                     RetainableLock {
-                        object: block.modelData
+                        object: card.modelData
                         locked: true
                     }
 
-                    NotificationCard {
-                        id: card
-
-                        width: parent.width
-                        attached: true
-                        notification: block.modelData
-                    }
-
                     Timer {
-                        interval: block.lifetime * 1000
-                        running: block.lifetime > 0 && !card.hovered && !block.leaving
-                        onTriggered: Notifications.hide(block.modelData)
+                        interval: card.lifetime * 1000
+                        running: card.lifetime > 0 && !card.hovered && !card.leaving
+                        onTriggered: Notifications.hide(card.modelData)
                     }
                 }
             }

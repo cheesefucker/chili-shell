@@ -16,22 +16,22 @@ Row {
         anchors.verticalCenter: parent.verticalCenter
         width: 42
         height: 42
-        radius: 21
-        color: root.urgent ? Theme.error : Theme.secondaryContainer
+        radius: 14
+        color: root.urgent ? Theme.error : Theme.surfaceContainerHigh
 
         Icon {
             anchors.centerIn: parent
             visible: !root.toast?.badge
             text: root.toast?.icon ?? ""
             filled: true
-            color: root.urgent ? Theme.surface : Theme.secondaryContainerText
+            color: root.urgent ? Theme.surface : Theme.primary
             font.pixelSize: 22
         }
 
         Label {
             anchors.centerIn: parent
             text: root.toast?.badge ?? ""
-            color: Theme.secondaryContainerText
+            color: Theme.primary
             font.weight: Font.Bold
         }
     }

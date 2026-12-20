@@ -10,6 +10,7 @@ import qs.keyboard
 import qs.notifications
 import qs.osd
 import qs.panels
+import qs.popups
 import qs.services
 import qs.tablet
 import qs.wallpaper
@@ -85,16 +86,36 @@ Scope {
         screen: root.modelData
         focused: root.focused
         topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
+        onHit: at => border.hit("right", at, 900)
     }
 
     ToastPanel {
         screen: root.modelData
         focused: root.focused
         bottomInset: root.keyboardOpen ? root.keyboardHeight : root.dockOpen ? Theme.dockHeight : root.thickness
+        onHit: at => border.hit("right", at, 600)
     }
 
-    Osd {
+    EdgeLevel {
+        id: level
+
         screen: root.modelData
+        focused: root.focused
+        topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
+        bottomInset: root.keyboardOpen ? root.keyboardHeight : root.thickness
+        onHoveredChanged: {
+            if (!hovered)
+                rightEdge.entered = false;
+        }
+    }
+
+    PopupHost {
+        screen: root.modelData
+        topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
+        bottomInset: root.keyboardOpen ? root.keyboardHeight : root.dockOpen ? Theme.dockHeight : root.thickness
+        border: border
+        shell: window
+        volume: level
     }
 
     PanelWindow {
@@ -277,6 +298,7 @@ Scope {
 
             panel: "control"
             screen: root.modelData.name
+            onOpened: level.hovered = true
             x: parent.width - width
             width: Daemon.tablet ? 0 : window.hotThickness
             height: parent.height

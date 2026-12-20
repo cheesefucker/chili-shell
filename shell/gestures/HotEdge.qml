@@ -9,6 +9,7 @@ Item {
     required property string screen
     // The pointer came here by itself, and was not left behind by a closed panel.
     property bool entered: false
+    signal opened
 
     HoverHandler {
         id: hover
@@ -22,6 +23,9 @@ Item {
     Timer {
         interval: 120
         running: root.entered
-        onTriggered: Panels.hover(root.panel, root.screen)
+        onTriggered: {
+            root.opened();
+            Panels.hover(root.panel, root.screen);
+        }
     }
 }

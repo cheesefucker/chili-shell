@@ -93,7 +93,7 @@ enum PanelArg {
     Clipboard,
     /// Emoji in the launcher
     Emoji,
-    /// Quick settings
+    /// Volume, brightness, modes and notifications
     Control,
     /// Sleep, log out, restart and shut down
     Power,
@@ -101,8 +101,32 @@ enum PanelArg {
     Overview,
     /// Tools for the pen
     Pen,
-    /// Calendar, player, performance and language models
+    /// Clock, calendar, player, load and language models
     Dashboard,
+    /// Volume
+    Sound,
+    /// Brightness
+    Light,
+    /// Switches of the system
+    Modes,
+    /// Notifications
+    News,
+    /// The time
+    Clock,
+    /// A month
+    Calendar,
+    /// What plays now
+    Player,
+    /// Load of the computer
+    Hardware,
+    /// The language model that works now
+    Model,
+    /// All language models
+    Models,
+    /// Wi-Fi networks
+    Wifi,
+    /// Bluetooth devices
+    Bluetooth,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -206,6 +230,18 @@ fn open(panel: PanelArg, action: Visibility) -> Request {
             PanelArg::Overview => Panel::Overview,
             PanelArg::Pen => Panel::Pen,
             PanelArg::Dashboard => Panel::Dashboard,
+            PanelArg::Sound => Panel::Sound,
+            PanelArg::Light => Panel::Light,
+            PanelArg::Modes => Panel::Modes,
+            PanelArg::News => Panel::News,
+            PanelArg::Clock => Panel::Clock,
+            PanelArg::Calendar => Panel::Calendar,
+            PanelArg::Player => Panel::Player,
+            PanelArg::Hardware => Panel::Hardware,
+            PanelArg::Model => Panel::Model,
+            PanelArg::Models => Panel::Models,
+            PanelArg::Wifi => Panel::Wifi,
+            PanelArg::Bluetooth => Panel::Bluetooth,
         },
         action,
     }

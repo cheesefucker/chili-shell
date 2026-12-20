@@ -1,4 +1,4 @@
-// The uniforms that every field of marks has, see effects/Field.qml.
+// The uniforms that every field of marks has, see effects/Marks.qml.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
