@@ -47,6 +47,7 @@ Item {
                 width: 52
                 height: parent.height
                 corner: 14
+                quiet: true
             }
 
             Small {
@@ -79,6 +80,7 @@ Item {
         height: Math.max(0, Math.round((lower.y - 12 - from) / 2) * 2)
         visible: height > 36
         corner: 14
+        quiet: true
         raised: false
     }
 
@@ -89,6 +91,7 @@ Item {
         height: lower.height
         visible: height > 0
         corner: 14
+        quiet: true
     }
 
     Column {
@@ -164,6 +167,7 @@ Item {
         width: 52
         height: power.height
         corner: 14
+        quiet: true
     }
 
     // Saver, normal and turbo.
@@ -203,6 +207,7 @@ Item {
         width: 52
         height: system.height
         corner: 14
+        quiet: true
     }
 
     Column {
@@ -266,6 +271,7 @@ Item {
             width: 52
             height: parent.height
             corner: 14
+            quiet: true
             bright: clock.hovered || Panels.partOpen("clock")
         }
 

@@ -9,21 +9,25 @@ layout(std140, binding = 0) uniform buf {
     float lit;
     float corner;
     float edge_;
+    float quiet;
 };
 
 #include "dots.glsl"
 
-// The plate of an instrument: black with a lattice, and an edge around it.
+// The plate of an instrument: black with a lattice, and an edge around it. A quiet one is
+// only black, for small things that have to be read at a glance.
 void main() {
     vec2 p = here(), a = area();
     vec3 color = mix(back.rgb, low.rgb, 0.16 - 0.12 * p.y / a.y);
-    // Two sources of waves that disturb each other under the lattice.
-    vec2 c = floor(p / 2.0) * 2.0;
-    float rings = sin(length(c - a * vec2(0.15, 1.2)) * 0.11 - time * 0.9) * sin(length(c - a * vec2(0.9, -0.3)) * 0.13 + time * 0.7);
-    if (dither(p / 2.0, 0.34 * smoothstep(0.25, 1.0, rings)))
-        color = mix(back.rgb, low.rgb, 0.75);
-    if (mod(p.x, 8.0) < 1.0 && mod(p.y, 8.0) < 1.0)
-        color = low.rgb;
+    if (quiet < 0.5) {
+        // Two sources of waves that disturb each other under the lattice.
+        vec2 c = floor(p / 2.0) * 2.0;
+        float rings = sin(length(c - a * vec2(0.15, 1.2)) * 0.11 - time * 0.9) * sin(length(c - a * vec2(0.9, -0.3)) * 0.13 + time * 0.7);
+        if (dither(p / 2.0, 0.34 * smoothstep(0.25, 1.0, rings)))
+            color = mix(back.rgb, low.rgb, 0.75);
+        if (mod(p.x, 8.0) < 1.0 && mod(p.y, 8.0) < 1.0)
+            color = low.rgb;
+    }
     // The edge goes around the corners.
     vec2 c_ = abs(p + 0.5 - a * 0.5) - a * 0.5 + corner;
     float away = length(max(c_, 0.0)) + min(max(c_.x, c_.y), 0.0) - corner;

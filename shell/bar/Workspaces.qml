@@ -105,6 +105,7 @@ Item {
         width: 52
         height: parent.height
         corner: 14
+        quiet: true
     }
 
     Charge {
