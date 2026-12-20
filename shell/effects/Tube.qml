@@ -20,7 +20,7 @@ Item {
     property real strong: 0
     // How much it is torn before it is warm.
     property real fault: 0.7
-    // The glass gives way under the hand.
+    // The hand is a magnet for the picture.
     property bool soft: psy > 0
     // How strange the picture is.
     property real psy: 0.4
@@ -78,8 +78,8 @@ Item {
         id: press
 
         target: hand.active ? 1 : 0
-        stiffness: hand.active ? 700 : 420
-        damping: hand.active ? 34 : 13
+        stiffness: hand.active ? 520 : 300
+        damping: hand.active ? 38 : 11
         precision: 0.006
     }
 
@@ -160,7 +160,6 @@ Item {
                 if (!active)
                     return;
                 at = point.position;
-                waves.spawn(at.x, at.y, 0.5, null);
             }
             onPointChanged: {
                 if (active)

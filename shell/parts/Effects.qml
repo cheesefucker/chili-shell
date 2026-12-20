@@ -52,7 +52,7 @@ Part {
                 {
                     name: "trails",
                     title: "Trails",
-                    detail: "Panels bend under the hand and leave a trail"
+                    detail: "The hand bends the colours, panels leave a trail"
                 },
                 {
                     name: "crt",

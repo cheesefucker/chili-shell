@@ -23,7 +23,7 @@ layout(std140, binding = 0) uniform buf {
     float rush;
     // Whether there is light around what shines.
     float lit;
-    // Where the glass is pressed, and how deep.
+    // Where the magnet is, and how strong.
     vec4 touch;
     vec2 size;
     vec4 ink;

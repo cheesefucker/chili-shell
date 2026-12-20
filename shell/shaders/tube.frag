@@ -56,12 +56,18 @@ void main() {
     ripple(wave0, tone0, p, shift, tint, apart);
     ripple(wave1, tone1, p, shift, tint, apart);
     ripple(wave2, tone2, p, shift, tint, apart);
-    float dent = 0.0;
+    // A magnet at the glass: the rays of the three colours miss their dots, each in its own way.
+    float field = 0.0;
+    vec2 astray = vec2(0.0);
+    vec3 stain = vec3(0.0);
     if (abs(touch.z) > 0.002) {
         vec2 away = p - margin - touch.xy;
-        dent = exp(-dot(away, away) / 5200.0) * touch.z;
-        shift += away * dent * 0.3;
-        apart += abs(dent) * 2.6;
+        float far = length(away);
+        field = exp(-far * far / 11000.0) * touch.z;
+        shift += away * field * 0.08;
+        astray = (away * 0.1 + vec2(-away.y, away.x) * 0.09) * field;
+        // Rings that are drawn together when it is taken away.
+        stain = cos(vec3(0.0, 2.1, 4.2) + far * 0.045 * (2.0 - touch.z) + atan(away.y, away.x + 0.001));
     }
     float row = floor(p.y / dot_ / 2.0);
     if (jolt > 0.01) {
@@ -85,7 +91,7 @@ void main() {
     }
     apart += min(6.0, rush * 0.004) * psy;
     vec2 at = (p + shift) / size;
-    vec2 off = vec2(apart + (0.35 + 0.9 * strong) * crt + 0.45 * psy, 0.0) / size;
+    vec2 off = vec2(apart + (0.35 + 0.9 * strong) * crt + 0.45 * psy, 0.0) / size + astray / size;
     vec4 middle = texture(source, at);
     vec3 color = vec3(texture(source, at - off).r, middle.g, texture(source, at + off).b);
     float there = max(middle.a, max(texture(source, at - off).a, texture(source, at + off).a) * step(0.5, apart));
@@ -115,8 +121,10 @@ void main() {
         color *= 1.0 - strong * crt * (0.1 + 0.4 * smoothstep(0.5, 1.9, dot(far, far)));
         color += (random(floor(p * ratio)) - 0.5) * 0.035 * crt * there;
     }
-    // Darker in the hole, and lighter where the glass swings out.
-    color *= 1.0 - dent * 0.3;
+    if (field != 0.0) {
+        float strength = min(1.0, abs(field));
+        color = max(color * (1.0 + stain * 0.75 * strength) + (0.5 + 0.5 * stain) * 0.13 * strength * there, 0.0);
+    }
     color += tint * (0.25 + dot(color, vec3(0.5))) * there;
     if (gauss > 0.001)
         color += gauss * 0.35 * there * (0.5 + 0.5 * sin(vec3(0.0, 2.0, 4.0) + p.xyx * 0.012 + gauss * 14.0));
