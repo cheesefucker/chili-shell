@@ -1,5 +1,6 @@
 import QtQuick
 import qs.components
+import qs.effects
 import qs.services
 
 Rectangle {
@@ -13,26 +14,21 @@ Rectangle {
     readonly property string kind: spec.kind ?? "letter"
     readonly property string label: upper && spec.key?.length === 1 ? spec.label.toUpperCase() : spec.label ?? ""
 
-    radius: down ? Math.min(height / 2, 30) : 14
-    color: {
-        if (down)
-            return Theme.primaryContainer;
-        if (engaged || kind === "primary")
-            return Theme.primary;
-        return kind === "special" ? Theme.secondaryContainer : Theme.surfaceContainerHigh;
-    }
-    readonly property color ink: {
-        if (down)
-            return Theme.primaryContainerText;
-        if (engaged || kind === "primary")
-            return Theme.primaryText;
-        return kind === "special" ? Theme.secondaryContainerText : Theme.text;
-    }
+    readonly property bool bright: engaged || kind === "primary"
+    readonly property color plate: bright ? Theme.primary : kind === "letter" ? Theme.surfaceContainerHigh : Theme.surfaceContainer
+    readonly property color ink: bright ? Theme.surface : kind === "letter" ? Theme.text : Theme.textDim
 
-    Behavior on radius {
-        NumberAnimation {
-            duration: 90
-        }
+    radius: Math.min(height / 2, 14 + 16 * Math.max(0, press.value))
+    color: Theme.mix(plate, bright ? Theme.text : Theme.primary, Math.max(0, Math.min(1, press.value)) * 0.55)
+    scale: 1 - 0.12 * press.value
+
+    Spring {
+        id: press
+
+        target: root.down ? 1 : 0
+        stiffness: root.down ? 1400 : 320
+        damping: root.down ? 50 : 15
+        precision: 0.01
     }
 
     Label {

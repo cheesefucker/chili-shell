@@ -115,11 +115,12 @@ FocusScope {
             text: SystemStatus.networkIcon
         }
 
-        Icon {
+        Meter {
             visible: SystemStatus.hasBattery
-            text: SystemStatus.batteryIcon
-            filled: true
-            color: SystemStatus.batteryLow ? Theme.error : Theme.text
+            Layout.preferredWidth: 60
+            Layout.preferredHeight: 18
+            part: SystemStatus.batteryPercent / 100
+            fill: SystemStatus.batteryLow ? Theme.error : Theme.primary
         }
 
         Label {

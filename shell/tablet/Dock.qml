@@ -1,12 +1,13 @@
 import QtQuick
-import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
 import qs.components
+import qs.effects
 import qs.services
 
-// Grows out of the bottom border. Shows pinned apps first, then the other running ones.
-BottomPanel {
+// Floats above the bottom border. Shows pinned apps first, then the other running ones. The
+// light flows to the active one.
+Item {
     id: root
 
     readonly property var apps: {
@@ -35,51 +36,112 @@ BottomPanel {
         return result.filter(a => a.entry || a.windows.length > 0);
     }
 
-    width: row.implicitWidth + 2 * 16
+    readonly property int chosen: apps.findIndex(app => app.windows.some(w => w.activated))
+    readonly property Item lit: {
+        items.count;
+        return items.itemAt(chosen);
+    }
+    property int last: -1
+
+    width: row.width + 24
     height: Theme.dockHeight
 
-    RowLayout {
-        id: row
+    onChosenChanged: {
+        if (chosen < 0)
+            return;
+        const right = chosen > last;
+        last = chosen;
+        head.stiffness = right ? 190 : 420;
+        head.damping = right ? 20 : 30;
+        tail.stiffness = right ? 420 : 190;
+        tail.damping = right ? 30 : 20;
+    }
 
-        anchors.centerIn: parent
-        spacing: 12
+    Surface {
+        width: parent.width
+        height: Theme.touchTarget + 24
+        radius: 32
 
-        DockButton {
-            icon: "apps"
-            onClicked: Panels.toggle("launcher")
+        MouseArea {
+            anchors.fill: parent
         }
 
-        Repeater {
-            model: root.apps
+        Spring {
+            id: head
 
-            DockItem {}
+            target: root.lit?.x ?? head.value
+            precision: 0.05
+        }
+
+        Spring {
+            id: tail
+
+            target: (root.lit?.x ?? head.value) + (root.lit ? Theme.touchTarget : 0)
+            precision: 0.05
         }
 
         Rectangle {
-            visible: root.apps.length > 0
-            implicitWidth: 2
-            implicitHeight: 36
-            radius: 1
-            color: Theme.surfaceContainerHighest
+            readonly property real long: Math.max(0, tail.value - head.value)
+
+            x: row.x + Math.min(head.value, tail.value)
+            anchors.verticalCenter: parent.verticalCenter
+            width: long
+            // Thin while it runs.
+            height: Math.min(long, Theme.touchTarget) - Math.min(22, Math.abs(head.velocity) * 0.015)
+            radius: 20
+            color: Theme.primary
         }
 
-        DockButton {
-            icon: "stylus"
-            visible: Daemon.penUsed
-            onClicked: Panels.toggle("pen")
-        }
+        Row {
+            id: row
 
-        DockButton {
-            icon: "select_window"
-            onClicked: Panels.toggle("overview")
-        }
+            x: 12
+            y: 12
+            spacing: 10
 
-        DockButton {
-            icon: "keyboard"
-            onClicked: Daemon.send({
-                cmd: "keyboard",
-                keyboard: "show"
-            })
+            DockItem {
+                icon: "apps"
+                onClicked: Panels.toggle("launcher")
+            }
+
+            Repeater {
+                id: items
+
+                model: root.apps
+
+                DockItem {
+                    required property var modelData
+
+                    app: modelData
+                }
+            }
+
+            Label {
+                height: Theme.touchTarget
+                visible: root.apps.length > 0
+                text: "//"
+                color: Theme.hatch
+                font.weight: Font.Bold
+            }
+
+            DockItem {
+                icon: "stylus"
+                visible: Daemon.penUsed
+                onClicked: Panels.toggle("pen")
+            }
+
+            DockItem {
+                icon: "select_window"
+                onClicked: Panels.toggle("overview")
+            }
+
+            DockItem {
+                icon: "keyboard"
+                onClicked: Daemon.send({
+                    cmd: "keyboard",
+                    keyboard: "show"
+                })
+            }
         }
     }
 }

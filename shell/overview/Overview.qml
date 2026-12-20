@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import qs.components
+import qs.effects
 import qs.services
 
 // All workspaces with their windows. Windows can be dragged between them.
@@ -20,7 +20,7 @@ Item {
     // The workspace under a dragged window.
     property int hovered: 0
 
-    readonly property real gap: 20
+    readonly property real gap: 26
     readonly property real ratio: screen.width / screen.height
     // Picks the number of columns that gives the biggest cards.
     readonly property int columns: {
@@ -109,7 +109,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: Theme.surface
-        opacity: 0.92
+        opacity: 0.86
     }
 
     MouseArea {
@@ -117,7 +117,44 @@ Item {
         onClicked: Panels.close()
     }
 
+    // The light flows behind the cards to the chosen one.
+    Rectangle {
+        id: light
+
+        readonly property Item card: {
+            cards.count;
+            return cards.itemAt(root.current - 1);
+        }
+
+        x: grid.x + across.value - 7
+        y: grid.y + down.value - 7
+        width: root.cellWidth + 14 + Math.min(60, Math.abs(across.velocity) * 0.03)
+        height: root.cellHeight + 14 - Math.min(40, Math.abs(across.velocity) * 0.02)
+        radius: 31
+        color: Theme.primary
+
+        Spring {
+            id: across
+
+            target: light.card?.x ?? 0
+            stiffness: 260
+            damping: 22
+            precision: 0.05
+        }
+
+        Spring {
+            id: down
+
+            target: light.card?.y ?? 0
+            stiffness: 260
+            damping: 22
+            precision: 0.05
+        }
+    }
+
     Grid {
+        id: grid
+
         anchors.centerIn: parent
         columns: root.columns
         spacing: root.gap

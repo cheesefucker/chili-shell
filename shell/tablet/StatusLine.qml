@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.components
+import qs.effects
 import qs.services
 
 Item {
@@ -24,11 +25,11 @@ Item {
         height: Theme.statusHeight
         spacing: 16
 
-        Label {
+        Digits {
             id: clock
 
+            cell: 4
             text: `${Time.hours}:${Time.minutes}`
-            font.family: Daemon.monoFont
         }
 
         Label {
@@ -63,11 +64,12 @@ Item {
             text: SystemStatus.volumeIcon
         }
 
-        Icon {
+        Meter {
             visible: SystemStatus.hasBattery
-            text: SystemStatus.batteryIcon
-            filled: true
-            color: SystemStatus.batteryLow ? Theme.error : Theme.text
+            Layout.preferredWidth: 60
+            Layout.preferredHeight: 18
+            part: SystemStatus.batteryPercent / 100
+            fill: SystemStatus.batteryLow ? Theme.error : Theme.primary
         }
 
         Label {

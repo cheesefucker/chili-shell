@@ -329,11 +329,17 @@ Scope {
             id: dock
 
             anchors.horizontalCenter: parent.horizontalCenter
-            y: parent.height - (root.dockOpen ? height : 0)
-            visible: y < parent.height
+            y: parent.height - height * rise.value
+            visible: rise.value > 0.01
 
-            Behavior on y {
-                Motion {}
+            Spring {
+                id: rise
+
+                target: root.dockOpen ? 1 : 0
+                stiffness: root.dockOpen ? 170 : 260
+                damping: root.dockOpen ? 16 : 32
+                precision: 0.002
+                onTargetChanged: border.hit("bottom", border.width / 2, target > 0 ? 900 : -600)
             }
         }
     }

@@ -1,5 +1,6 @@
 import QtQuick
 import qs.components
+import qs.effects
 import qs.services
 import "layouts.js" as Layouts
 
@@ -303,6 +304,11 @@ Item {
             };
             presses[point.pointId] = press;
             changed();
+            // A wave would give a password away.
+            if (!root.local) {
+                const middle = key.mapToItem(root, key.width / 2, key.height / 2);
+                waves.spawn(middle.x, middle.y, 1, null);
+            }
             if (spec.repeat) {
                 press.held = true;
                 root.send(spec, "press", "");
@@ -401,6 +407,17 @@ Item {
         }
     }
 
+    Waves {
+        id: waves
+    }
+
+    Marks {
+        anchors.fill: parent
+        visible: waves.wave0.w + waves.wave1.w + waves.wave2.w > 0
+        shader: "ripple"
+        waves: waves
+    }
+
     // Preview of the letter under the finger.
     Rectangle {
         readonly property var press: Object.values(touch.presses).find(p => !p.done && (p.spec.kind ?? "letter") === "letter") ?? null
@@ -413,12 +430,12 @@ Item {
         width: Math.max(64, press?.key.width ?? 0)
         height: 64
         radius: 20
-        color: Theme.primaryContainer
+        color: Theme.primary
 
         Label {
             anchors.centerIn: parent
             text: parent.press?.key.label ?? ""
-            color: Theme.primaryContainerText
+            color: Theme.surface
             font.pixelSize: 32
         }
     }
@@ -449,7 +466,9 @@ Item {
         width: options.length * cell + 12
         height: 68
         radius: 24
-        color: Theme.surfaceContainerHighest
+        color: Theme.surface
+        border.width: 1
+        border.color: Theme.ring
 
         Row {
             x: 6
@@ -472,7 +491,7 @@ Item {
                     Label {
                         anchors.centerIn: parent
                         text: root.shift > 0 ? option.modelData.toUpperCase() : option.modelData
-                        color: option.index === popup.index ? Theme.primaryText : Theme.text
+                        color: option.index === popup.index ? Theme.surface : Theme.text
                         font.pixelSize: 26
                     }
                 }

@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import qs.components
+import qs.effects
 import qs.services
 
 // Pushes windows up while it is open. The space above the keys is for key previews.
@@ -28,16 +28,20 @@ PanelWindow {
     Rectangle {
         id: panel
 
-        property real slide: 0
-
         width: parent.width
         height: root.boardHeight
-        y: root.headroom + root.boardHeight * slide
+        y: root.headroom + root.boardHeight * Math.max(0, slide.value)
         color: Theme.surface
 
-        Motion on slide {
-            from: 1
-            to: 0
+        Spring {
+            id: slide
+
+            property bool born: false
+
+            target: born ? 0 : 1
+            stiffness: 190
+            damping: 26
+            Component.onCompleted: born = true
         }
 
         Keyboard {

@@ -37,7 +37,8 @@ Singleton {
     readonly property int statusHeight: 44
     readonly property int launcherWidth: 700
     readonly property int dashboardWidth: 880
-    readonly property int dockHeight: 84
+    // The dock and the space under it.
+    readonly property int dockHeight: 84 + 12 + Daemon.frameThickness
     // Around the blocks that hang beside the border.
     readonly property int blockGap: 14
     readonly property int touchTarget: 60
