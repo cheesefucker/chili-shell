@@ -124,18 +124,20 @@ Page {
     }
     delegate: DeviceRow {
         required property var modelData
+        // Some versions of Quickshell keep old data in a row that stays.
+        readonly property var entry: root.info?.models?.find(model => model.name === modelData.name) ?? modelData
 
-        icon: modelData.vision ? "visibility" : "deployed_code"
-        title: modelData.name
-        detail: `${Math.round(modelData.limit / 1024)}k${modelData.size ? ` · ${root.gigabytes(modelData.size)} GB` : ""}`
-        active: modelData.status === "loaded"
-        busy: root.waiting === modelData.name || modelData.status === "loading"
+        icon: entry.vision ? "visibility" : "deployed_code"
+        title: entry.name
+        detail: `${Math.round(entry.limit / 1024)}k${entry.size ? ` · ${root.gigabytes(entry.size)} GB` : ""}`
+        active: entry.status === "loaded"
+        busy: root.waiting === entry.name || entry.status === "loading"
         onClicked: {
             if (active) {
-                root.run(["unload", modelData.name]);
+                root.run(["unload", entry.name]);
             } else if (root.running && !busy) {
-                root.waiting = modelData.name;
-                root.run(["load", modelData.name]);
+                root.waiting = entry.name;
+                root.run(["load", entry.name]);
             }
         }
     }
