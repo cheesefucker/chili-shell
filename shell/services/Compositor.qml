@@ -20,6 +20,34 @@ Singleton {
         run(`focus({ workspace = "${id}" })`, `workspace ${id}`);
     }
 
+    // Also goes to its workspace. The address is without 0x.
+    function focusWindow(address: string): void {
+        run(`focus({ window = "address:0x${address}" })`, `focuswindow address:0x${address}`);
+    }
+
+    // Asks for the windows as they are now, which the known ones may be behind of.
+    function askWindows(then: var): void {
+        asking.then = then;
+        asking.running = true;
+    }
+
+    Process {
+        id: asking
+
+        property var then: null
+
+        command: ["hyprctl", "clients", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    asking.then?.(JSON.parse(text));
+                } catch (error) {
+                    console.warn(`clients: ${error.message}`);
+                }
+            }
+        }
+    }
+
     // The special workspace that is open on a monitor, without the prefix, or nothing.
     function special(monitor: var): string {
         return (monitor?.lastIpcObject?.specialWorkspace?.name ?? "").replace("special:", "");

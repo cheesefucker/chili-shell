@@ -7,7 +7,7 @@ import qs.effects
 import qs.gestures
 import qs.services
 
-// Throw it aside, or tap for its default action.
+// Throw it aside, or tap for its default action and its program.
 Flyer {
     id: root
 

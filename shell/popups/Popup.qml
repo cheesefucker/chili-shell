@@ -23,6 +23,8 @@ Item {
 
     // It stands on a page that is turned: how far away it is now.
     property real aside: 0
+    // The same in pages, or -1 if it is on none.
+    property real away: -1
     // It comes or goes with its page, and not by itself.
     property var turned: () => false
     // Two fingers push it to the side.
@@ -89,6 +91,16 @@ Item {
             pushed = false;
     }
 
+    // On the way between two pages the picture falls apart into a line, or gathers itself out of
+    // it, as under the hand that pulls the drawer.
+    function tune(): void {
+        lighting.stop();
+        tube.fault = away > 0 ? 1.5 : 0.7;
+        // The ones below are out a little earlier.
+        const part = 1 - (away - 0.06) / (0.7 - delay * 0.0006);
+        tube.warm = away === 0 ? 1 : Math.max(0.01, Math.min(1, 0.3 + 0.7 * part));
+    }
+
     // Goes on from the light that it has.
     function light(duration: int): void {
         lighting.to = started ? 1 : 0;
@@ -124,6 +136,10 @@ Item {
         // Up to 0.3 it is only a line.
         tube.warm = part <= 0 ? 0.01 : Math.min(1, 0.3 + 0.7 * part);
     }
+    onAwayChanged: {
+        if (started && away >= 0)
+            tune();
+    }
     onOpenChanged: {
         if (turned()) {
             starting.stop();
@@ -133,7 +149,10 @@ Item {
             started = open;
             across.jump(across.target);
             down.jump(down.target);
-            tube.warm = open ? 1 : 0;
+            if (open)
+                tune();
+            else
+                tube.warm = 0;
             return;
         }
         if (open) {

@@ -86,11 +86,13 @@ Two fingers on a touchpad go further than the wheel, and what they move goes wit
 | overview | turns the room with the fingers |
 | right edge, or the island there | to the left pulls the notifications and modes out, to the right pushes them back |
 | bar | to the right pins it, to the left hides it; up and down on the workspaces moves the light over them |
-| dashboard | to the sides turns the themes like pages, and over the calendar the months |
+| dashboard | to the sides turns the themes like pages, which go out and light up on the way, and over the calendar the months |
 | popup beside the bar | to the left closes it |
 | notification | to the side throws it away |
 | launcher | to the sides turns the tabs like pages |
 | sliders | change with the fingers |
+
+A click on a notification goes to the window of its program, on whatever workspace it is.
 
 `bar.autohide = false` keeps the bar pinned from the start. The bar has a button for the overview, the workspaces, the tray, the state of the system and the clock. The arrow unfolds the tray, and the pointer on a tray icon opens its menu. A click on the layout switches it.
 

@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Services.Notifications
 
 Singleton {
@@ -25,13 +26,41 @@ Singleton {
             notification.expire();
     }
 
-    // Default action of the notification, or just closes it.
+    // What a window of the program may be called.
+    function namesOf(notification: var): var {
+        const called = notification.desktopEntry || notification.appName;
+        const entry = called ? DesktopEntries.heuristicLookup(called) : null;
+        return [notification.desktopEntry, notification.appName, entry?.id, entry?.startupClass, entry?.name].filter(Boolean).map(name => name.toLowerCase().replace(/\.desktop$/, ""));
+    }
+
+    // To the window of the program, on whatever workspace it is.
+    function follow(names: var, pid: int): void {
+        Compositor.askWindows(windows => {
+            const own = windows.filter(window => window.mapped && (window.pid === pid || [window.class, window.initialClass].some(name => names.includes(name.toLowerCase().replace(/\.desktop$/, "")))));
+            if (own.length === 0)
+                return;
+            own.sort((a, b) => a.focusHistoryID - b.focusHistoryID);
+            const addresses = own.map(window => window.address.replace("0x", ""));
+            Panels.close();
+            Compositor.afterPanel(() => {
+                // The program itself may have pointed at one of its windows by now.
+                const asking = Hyprland.toplevels.values.find(window => window.urgent && addresses.includes(window.address));
+                const active = Hyprland.activeToplevel?.address;
+                Compositor.focusWindow(asking?.address ?? (addresses.includes(active) ? active : addresses[0]));
+            });
+        });
+    }
+
+    // Default action of the notification and the window it came from.
     function activate(notification: var): void {
+        // After it is closed nothing can be asked.
+        const names = namesOf(notification), pid = notification.hints["sender-pid"] ?? -1;
         const action = notification.actions.find(action => action.identifier === "default");
         if (action)
             action.invoke();
         if (!action || !notification.resident)
             notification.dismiss();
+        follow(names, pid);
     }
 
     // Seconds on the screen, zero for until closed.

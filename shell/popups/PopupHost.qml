@@ -382,6 +382,7 @@ Scope {
                         readonly property bool bound: sheet >= 0 && near === undefined && Panels.places[modelData] === undefined && root.here && Panels.partOpen("topics")
 
                         aside: bound ? (sheet - leaf.value) * window.page : 0
+                        away: bound ? Math.abs(sheet - leaf.value) : -1
                         turned: () => sheet >= 0 && near === undefined && !Panels.places[modelData] && Panels.partOpen("topics") && Math.abs(sheet - leaf.value) > 0.02
                         open: window.ready && root.here && fits && (bound ? Math.abs(sheet - leaf.value) < 0.98 && Panels.exists(modelData) : Panels.parts.includes(modelData))
                         delay: near !== undefined ? 0 : Math.max(0, order) * 45
