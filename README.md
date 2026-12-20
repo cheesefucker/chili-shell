@@ -74,7 +74,7 @@ In laptop mode popups open when the pointer stays at an edge of the screen, and 
 |---|---|
 | left | bar; drag it to the right to pin it, to the left to hide it again |
 | top, in the middle | dashboard with themes: the day, media, the computer, language models; the wheel over their names, Tab and the arrows go through them |
-| right | volume in the border itself, brightness, modes, notifications |
+| right | sound and brightness; pull them to the left, or click the arrow, for notifications and modes |
 | bottom, in the middle | launcher; it stays once something is typed |
 
 `bar.autohide = false` keeps the bar pinned from the start. The bar has the workspaces, the tray, the state of the system and the clock. The arrow unfolds the tray, and the pointer on a tray icon opens its menu. A click on the layout switches it.

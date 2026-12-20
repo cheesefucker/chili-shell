@@ -5,7 +5,8 @@ import qs.services
 Item {
     id: root
 
-    required property string panel
+    // Empty, if it opens something else by itself.
+    property string panel: ""
     required property string screen
     // The pointer came here by itself, and was not left behind by a closed panel.
     property bool entered: false
@@ -25,7 +26,8 @@ Item {
         running: root.entered
         onTriggered: {
             root.opened();
-            Panels.hover(root.panel, root.screen);
+            if (root.panel !== "")
+                Panels.hover(root.panel, root.screen);
         }
     }
 }

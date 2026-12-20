@@ -13,7 +13,7 @@ Scope {
     required property real bottomInset
     required property real topInset
     required property var shell
-    required property var volume
+    required property var levels
 
     readonly property bool here: Panels.partsScreen === screen.name && Panels.parts.length > 0
     readonly property bool pulling: Panels.pulledScreen === screen.name && Panels.groups[Panels.pulled] !== undefined
@@ -52,19 +52,20 @@ Scope {
                 // A group is one piece until it is taken apart.
                 const atHome = name => !Panels.lists.includes(name) && !Panels.places[name];
                 const column = Panels.groups.control.filter(open);
-                const links = [["clock", "calendar"], ["clock", "passed"], ["calendar", "host"], ["passed", "battery"], ["player", "mixer"], ["player", "devices"], ["player", "sound"], ["processor", "memory"], ["processor", "network"], ["memory", "storage"], ["network", "processes"], ["model", "engine"], ["model", "shelf"], ["engine", "events"], ["model", "models"], ...Panels.lists.filter(name => name !== "models").map(name => ["modes", name])];
+                const links = [["clock", "calendar"], ["clock", "passed"], ["calendar", "host"], ["passed", "battery"], ["player", "sound"], ["sound", "mixer"], ["player", "devices"], ["processor", "memory"], ["processor", "network"], ["memory", "storage"], ["network", "processes"], ["model", "engine"], ["model", "shelf"], ["engine", "events"], ["model", "models"], ...Panels.lists.filter(name => name !== "models").map(name => ["modes", name])];
                 return [...column.slice(1).map((name, i) => [column[i], name]), ...links.filter(link => link.every(open) && !link.some(name => Panels.lists.includes(name) && Panels.beside[name] !== undefined))].filter(link => !link.every(atHome));
             }
 
             readonly property var sizes: {
-                const right = Math.min(475, end - 24);
+                const right = Theme.drawerWidth(screen);
+                const modes = 138 + Math.ceil(Panels.modes.filter(name => !["wifi", "bluetooth"].includes(name)).length / 5) * 68;
                 const computing = 236 + Math.max(1, Monitor.coreRows) * 26;
                 const shelf = 54 + Math.max(2, Math.min(5, Llama.models.length)) * 58;
                 return {
-                    sound: Qt.size(right, 148),
-                    light: Qt.size(right, 58),
-                    modes: Qt.size(right, 64 + Math.ceil(Panels.modes.length / 4) * 74),
-                    news: Qt.size(right, 46),
+                    modes: Qt.size(right, modes),
+                    // Takes the rest of the height.
+                    news: Qt.size(right, Math.max(200, lower - upper - modes - gap)),
+                    sound: Qt.size(375, 148),
                     clock: Qt.size(530, 222),
                     calendar: Qt.size(375, 322),
                     player: Qt.size(530, 342),
@@ -72,7 +73,7 @@ Scope {
                     passed: Qt.size(530, 196),
                     host: Qt.size(375, 96),
                     battery: Qt.size(929, 130),
-                    mixer: Qt.size(375, 342),
+                    mixer: Qt.size(375, 170),
                     devices: Qt.size(929, 92 + Math.max(1, SystemStatus.sinks.length, SystemStatus.sources.length) * 38),
                     processor: Qt.size(530, computing),
                     memory: Qt.size(375, computing),
@@ -93,24 +94,15 @@ Scope {
             readonly property var homes: {
                 const result = {};
                 const near = Panels.places.modes ? undefined : Panels.beside.modes;
-                let right = end - sizes.sound.width;
-                let y = upper;
-                // What does not fit below goes beside.
-                for (const name of ["sound", "light", "modes", "news"]) {
-                    if (!Panels.exists(name))
-                        continue;
-                    const need = name === "news" ? 170 : sizes[name].height;
-                    if (y > upper && y + need > lower && right - sizes.sound.width - gap >= start) {
-                        right -= sizes.sound.width + gap;
-                        y = upper;
-                    }
-                    result[name] = Qt.point(right, y);
-                    y += sizes[name].height + gap;
-                }
+                const right = end - sizes.modes.width;
+                result.news = Qt.point(right, upper);
+                result.modes = Qt.point(right, Math.max(upper, lower - sizes.modes.height));
                 if (near !== undefined)
                     result.modes = Qt.point(besideX, besideY(near, sizes.modes.height));
+                // The island with the sound and the brightness stands between.
+                const aside = 160;
                 for (const name of Panels.lists)
-                    result[name] = Qt.point(near !== undefined ? besideX + sizes.modes.width + gap : Math.max(24, result.modes.x - sizes.sound.width - gap), Math.max(upper, Math.min(result.modes.y, lower - sizes[name].height)));
+                    result[name] = Qt.point(near !== undefined ? besideX + sizes.modes.width + gap : Math.max(24, right - aside - sizes[name].width - gap), Math.max(upper, Math.min(result.modes.y, lower - sizes[name].height)));
                 const x = Panels.central || start + 929 > end ? Math.max(14, (width - 929) / 2) : start;
                 result.topics = Qt.point(x, upper);
                 for (const theme of Panels.themes) {
@@ -157,7 +149,7 @@ Scope {
             // A click outside closes what was not dragged to a place.
             HyprlandFocusGrab {
                 active: root.here && !Panels.hovering && Panels.loose.length > 0
-                windows: [window, root.shell, ...(root.volume.window ? [root.volume.window] : [])]
+                windows: [window, root.shell, ...(root.levels.window ? [root.levels.window] : [])]
                 onCleared: Panels.close()
             }
 
@@ -339,7 +331,6 @@ Scope {
                         open: root.here && Panels.parts.includes(modelData) && fits
                         delay: near !== undefined ? 0 : Math.max(0, order) * 45
                         pulled: root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData) ? Panels.pull : -1
-                        push: root.volume.reach > 0 ? Math.min(0, window.width - Daemon.frameThickness - root.volume.reach - 14 - base.x - width - (Panels.lists.includes(modelData) && !Panels.places[modelData] ? width + window.gap : 0)) : 0
                         onDraggingChanged: {
                             popups.survey();
                             z = window.stack++;

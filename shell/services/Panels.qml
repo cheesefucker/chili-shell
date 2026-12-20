@@ -25,6 +25,8 @@ Singleton {
     // The group for the top edge is in the middle, the popups of the bar are beside it.
     property bool central: false
     readonly property var loose: parts.filter(part => !places[part])
+    // Something of the group for the right edge is at its place.
+    readonly property bool drawerOpen: loose.some(part => ["news", "modes"].includes(part) && beside[part] === undefined)
 
     // Something was opened by the pointer, and goes away after it.
     property bool hovering: false
@@ -50,7 +52,7 @@ Singleton {
             name: "media",
             icon: "music_note",
             left: ["player"],
-            right: ["mixer"],
+            right: ["sound", "mixer"],
             wide: ["devices"]
         },
         {
@@ -74,13 +76,13 @@ Singleton {
     readonly property var groups: {
         const shown = themes.find(other => other.name === theme) ?? themes[0];
         return {
-            control: ["sound", "light", "modes", "news"],
+            control: ["news", "modes"],
             dashboard: ["topics", ...shown.left, ...shown.right, ...shown.wide]
         };
     }
     // These share a place.
     readonly property var lists: ["wifi", "bluetooth", "models", "wallpapers"]
-    readonly property var names: ["sound", "light", "modes", "news", "topics", ...themed, ...lists]
+    readonly property var names: ["news", "modes", "topics", ...themed, ...lists]
 
     // The modes that this computer has.
     readonly property var modes: {
@@ -115,8 +117,6 @@ Singleton {
     }
 
     function exists(part: string): bool {
-        if (part === "light")
-            return Daemon.brightness >= 0;
         if (part === "sound")
             return SystemStatus.sink !== null;
         if (part === "wallpapers")

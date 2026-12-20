@@ -15,13 +15,15 @@ Part {
             wifi: {
                 icon: Networking.wifiEnabled ? "wifi" : "wifi_off",
                 title: "Wi-Fi",
+                detail: Networking.wifiEnabled ? SystemStatus.networkName || "Not connected" : "Off",
                 active: Networking.wifiEnabled,
                 run: () => Networking.wifiEnabled = !Networking.wifiEnabled,
                 page: "wifi"
             },
             bluetooth: {
                 icon: SystemStatus.bluetoothIcon,
-                title: "BT",
+                title: "Bluetooth",
+                detail: !(Bluetooth.defaultAdapter?.enabled ?? false) ? "Off" : Bluetooth.devices.values.filter(device => device.connected).map(device => device.name).join(", ") || "Not connected",
                 active: Bluetooth.defaultAdapter?.enabled ?? false,
                 run: () => Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled,
                 page: "bluetooth"
@@ -133,34 +135,120 @@ Part {
             }
         })
 
+    readonly property var wide: ["wifi", "bluetooth"].filter(name => Panels.modes.includes(name))
+    readonly property var small: Panels.modes.filter(name => !wide.includes(name))
+
+    function press(mode: var): void {
+        waves?.tear(0.5);
+        mode.run();
+    }
+
+    // What has a list tells what it is connected to.
+    Row {
+        id: links
+
+        x: 12
+        y: 12
+        spacing: 6
+
+        Repeater {
+            model: root.wide
+
+            Rectangle {
+                id: link
+
+                required property string modelData
+                readonly property var mode: root.list[modelData]
+
+                width: (root.width - 24 - (root.wide.length - 1) * 6) / root.wide.length
+                height: 60
+                radius: Theme.radius
+                color: area.containsMouse ? Theme.hover : "transparent"
+                border.width: 1
+                border.color: area.containsMouse ? Theme.text : Theme.edge
+
+                Charge {
+                    anchors.fill: parent
+                    visible: link.mode.active
+                    fill: area.containsMouse ? Qt.lighter(Theme.pick, 1.2) : Theme.pick
+                }
+
+                MouseArea {
+                    id: area
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: event => {
+                        if (event.button === Qt.LeftButton)
+                            root.press(link.mode);
+                        else
+                            Panels.part(link.mode.page);
+                    }
+                }
+
+                Icon {
+                    x: 14
+                    height: parent.height
+                    text: link.mode.icon
+                    color: link.mode.active ? Theme.text : Theme.dull
+                }
+
+                Words {
+                    x: 46
+                    y: 9
+                    text: link.mode.title
+                    color: link.mode.active ? Theme.text : Theme.dull
+                }
+
+                Label {
+                    x: 46
+                    y: 31
+                    width: parent.width - x - 40
+                    text: link.mode.detail
+                    textFormat: Text.PlainText
+                    font.pixelSize: 14
+                    color: link.mode.active ? Theme.text : Theme.dull
+                    elide: Text.ElideRight
+                }
+
+                // Its list.
+                IconButton {
+                    x: parent.width - width - 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    icon: "chevron_left"
+                    active: Panels.partOpen(link.mode.page)
+                    onClicked: Panels.part(link.mode.page)
+                }
+            }
+        }
+    }
+
     Grid {
         id: grid
 
         x: 12
-        y: 12
+        y: 78
         width: parent.width - 24
-        columns: 4
+        columns: 5
         spacing: 6
 
         Repeater {
-            model: Panels.modes
+            model: root.small
 
             Tile {
                 required property string modelData
                 readonly property var mode: root.list[modelData]
 
-                width: Math.floor((grid.width - 18) / 4)
-                height: 68
+                width: Math.floor((grid.width - 24) / 5)
+                height: 62
                 icon: mode.icon
                 title: mode.title
                 active: mode.active
                 paged: mode.page !== undefined
                 pulsing: mode.alarm === true && active
                 tone: mode.alarm ? Theme.error : Theme.pick
-                onClicked: {
-                    root.waves?.tear(0.5);
-                    mode.run();
-                }
+                onClicked: root.press(mode)
                 onOpened: Panels.part(mode.page)
             }
         }
@@ -173,7 +261,7 @@ Part {
         readonly property real part: (width - (pictures ? 12 : 6)) / (pictures ? 3 : 2)
 
         x: 12
-        y: grid.y + grid.height + 10
+        y: parent.height - height - 12
         width: parent.width - 24
         spacing: 6
 

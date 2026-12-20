@@ -94,7 +94,7 @@ Scope {
         bottomInset: root.keyboardOpen ? root.keyboardHeight : root.dockOpen ? Theme.dockHeight : root.thickness
     }
 
-    EdgeLevel {
+    Levels {
         id: level
 
         screen: root.modelData
@@ -112,7 +112,7 @@ Scope {
         topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
         bottomInset: root.keyboardOpen ? root.keyboardHeight : root.dockOpen ? Theme.dockHeight : root.thickness
         shell: window
-        volume: level
+        levels: level
     }
 
     PanelWindow {
@@ -309,12 +309,15 @@ Scope {
         HotEdge {
             id: rightEdge
 
-            panel: "control"
             screen: root.modelData.name
             onOpened: level.hovered = true
             x: parent.width - width
             width: Daemon.tablet ? 0 : window.hotThickness
             height: parent.height
+
+            Pull {
+                screen: root.modelData
+            }
         }
 
         HotEdge {

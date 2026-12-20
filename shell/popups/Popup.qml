@@ -19,8 +19,6 @@ Item {
     property int delay: 0
     // Pulled by a finger, or -1.
     property real pulled: -1
-    // Pushed to the left by the volume at the edge.
-    property real push: 0
 
     readonly property point base: Panels.places[name] ?? home
     property point last: home
@@ -53,7 +51,7 @@ Item {
         height: root.height + more
     }
 
-    x: across.value + shift.value
+    x: across.value
     y: down.value
     width: size.width
     height: size.height
@@ -123,15 +121,6 @@ Item {
         precision: 0.05
     }
 
-    Spring {
-        id: shift
-
-        target: root.started ? root.push : 0
-        stiffness: 260
-        damping: 22
-        precision: 0.05
-    }
-
     HoverHandler {
         id: hover
 
@@ -193,7 +182,7 @@ Item {
         warm: root.pulled >= 0 && !root.started ? root.pulled : lit
         place: Qt.point(root.x, root.y)
         held: across.held
-        moving: across.running || down.running || root.dragging || shift.running
+        moving: across.running || down.running || root.dragging
 
         Behavior on lit {
             NumberAnimation {
