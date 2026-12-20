@@ -13,11 +13,11 @@ Item {
     signal opened
     signal hovered
 
-    implicitHeight: 50
+    implicitHeight: 58
 
     Emblem {
         x: 12
-        y: 9
+        y: 13
         visible: !root.modelData.picture
         image: root.modelData.image ?? ""
         icon: root.modelData.icon
@@ -28,7 +28,7 @@ Item {
         id: picture
 
         x: 12
-        y: 9
+        y: 13
         width: 32
         height: 32
         source: root.modelData.picture ?? ""

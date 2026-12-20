@@ -21,7 +21,8 @@ Rectangle {
     readonly property real sunk: Math.round(Math.max(0, press.value) * 2) * 2
 
     color: press.value > 0.4 ? Theme.accent : plate
-    border.width: 2
+    radius: Theme.radius
+    border.width: 1
     border.color: bright ? Theme.text : kind === "letter" ? Theme.textDim : Theme.low
 
     Spring {

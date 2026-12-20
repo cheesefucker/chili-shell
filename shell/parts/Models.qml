@@ -32,12 +32,12 @@ ListPart {
 
         Scope {
             width: parent.width
-            height: 60
-            length: 48
+            height: 64
+            length: 40
             visible: root.current !== null
             values: {
                 const peak = Math.max(10, ...Llama.speeds);
-                return Llama.speeds.slice(-48).map(speed => speed / peak);
+                return Llama.speeds.slice(-40).map(speed => speed / peak);
             }
         }
 

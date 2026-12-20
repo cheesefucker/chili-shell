@@ -10,7 +10,7 @@ Item {
     required property var model
     property string current
     property real padding: 10
-    property real tall: 26
+    property real tall: 32
 
     readonly property Item chosen: {
         names.count;
@@ -47,12 +47,10 @@ Item {
         precision: 0.05
     }
 
-    Rectangle {
+    Charge {
         x: Math.round(Math.min(head.value, tail.value - 10) / 2) * 2
         width: Math.round(Math.max(10, tail.value - head.value) / 2) * 2
         height: root.tall
-        radius: Theme.radius
-        color: Theme.pick
     }
 
     Row {
@@ -72,11 +70,11 @@ Item {
                 width: label.implicitWidth + 2 * root.padding
                 height: root.tall
 
-                Label {
+                Words {
                     id: label
 
                     anchors.centerIn: parent
-                            text: tab.modelData[1]
+                    text: tab.modelData[1]
                     color: tab.active || area.containsMouse ? Theme.text : Theme.dull
                 }
 

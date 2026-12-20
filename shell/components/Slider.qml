@@ -1,17 +1,30 @@
 import QtQuick
 import qs.effects
+import qs.services
 
 // A value that is dragged.
-Value {
+Item {
     id: root
 
+    property real level: 0
+    property color fill: Theme.text
     readonly property alias pressed: grip.pressed
 
     signal moved(real part)
     signal dropped
     signal turned(int step)
 
-    bright: grip.containsMouse || grip.pressed
+    implicitHeight: 36
+
+    Marks {
+        readonly property real level: Math.max(0, Math.min(1, root.level))
+        readonly property real grab: grip.strength
+        readonly property real time: Look.time
+
+        anchors.fill: parent
+        shader: "level"
+        fill: root.fill
+    }
 
     Grip {
         id: grip
@@ -19,7 +32,7 @@ Value {
         anchors.fill: parent
         anchors.leftMargin: -margin
         anchors.rightMargin: -margin
-        margin: 8
+        margin: 14
         hoverEnabled: true
         onMoved: part => root.moved(part)
         onDropped: root.dropped()

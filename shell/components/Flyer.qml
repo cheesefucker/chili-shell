@@ -7,7 +7,7 @@ import qs.services
 Item {
     id: root
 
-    default property alias content: body.data
+    default property alias content: body.content
     property real bodyWidth: width
     property real pushed: 0
     // The finger is still on it.

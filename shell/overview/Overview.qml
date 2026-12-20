@@ -130,7 +130,10 @@ Item {
         y: Math.round(grid.y + down.value) - 6
         width: root.cellWidth + 12 + Math.min(60, Math.abs(across.velocity) * 0.03)
         height: root.cellHeight + 12 - Math.min(40, Math.abs(across.velocity) * 0.02)
-        color: Theme.text
+        radius: 17
+        color: Qt.alpha(Theme.textDim, 0.45)
+        border.width: 2
+        border.color: Theme.text
 
         Spring {
             id: across

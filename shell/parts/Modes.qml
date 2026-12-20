@@ -134,18 +134,22 @@ Part {
         })
 
     title: "Modes"
+    actions: buttons.width + 8
 
     // In the head, next to the cross.
     Row {
-        x: parent.width - width - 32
+        id: buttons
+
+        x: parent.width - width - 40
         y: -25
+        spacing: 4
 
         IconButton {
             id: wallpapers
 
-            size: 24
-            width: 28
-            ink: hovered ? Theme.text : Theme.surface
+            size: 20
+            width: 30
+            backed: true
             visible: Panels.exists("wallpapers")
             icon: "image"
             active: Panels.partOpen("wallpapers")
@@ -153,17 +157,17 @@ Part {
         }
 
         IconButton {
-            size: 24
-            width: 28
-            ink: hovered ? Theme.text : Theme.surface
+            size: 20
+            width: 30
+            backed: true
             icon: "lock"
             onClicked: Session.lock()
         }
 
         IconButton {
-            size: 24
-            width: 28
-            ink: hovered ? Theme.text : Theme.surface
+            size: 20
+            width: 30
+            backed: true
             icon: "power_settings_new"
             onClicked: Panels.show("power")
         }
@@ -172,11 +176,11 @@ Part {
     Grid {
         id: grid
 
-        x: 8
-        y: 8
-        width: parent.width - 16
+        x: 12
+        y: 12
+        width: parent.width - 24
         columns: 4
-        spacing: 4
+        spacing: 6
 
         Repeater {
             model: Panels.modes
@@ -185,8 +189,8 @@ Part {
                 required property string modelData
                 readonly property var mode: root.list[modelData]
 
-                width: Math.floor((grid.width - 12) / 4)
-                height: 56
+                width: Math.floor((grid.width - 18) / 4)
+                height: 68
                 icon: mode.icon
                 title: mode.title
                 active: mode.active

@@ -58,6 +58,10 @@ Singleton {
         return [surface, mix(0.3), mix(0.62), role("onSurface", "#f9e0da"), role("tertiary", "#ffce74"), role("error", "#fa746f")];
     }
 
+    // Seconds for what moves by itself. They run while somebody watches.
+    property real time: Math.random() * 60
+    property int watchers: 0
+
     signal glitched
 
     function next(): void {
@@ -95,6 +99,14 @@ Singleton {
         to: 0
         duration: 700
         easing.type: Easing.OutQuad
+    }
+
+    // Not every frame: it should flicker, and leave the battery alone.
+    Timer {
+        interval: 60
+        repeat: true
+        running: root.watchers > 0 && !SystemStatus.onBattery
+        onTriggered: root.time = (root.time + 0.06) % 3600
     }
 
     // A fault now and then, but not on the battery.

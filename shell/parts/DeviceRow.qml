@@ -19,12 +19,17 @@ Item {
     implicitHeight: column.implicitHeight
 
     Rectangle {
-        x: 2
-        width: parent.width - 4
-        height: 52
+        width: parent.width
+        height: 58
         radius: Theme.radius
-        color: root.active ? Theme.pick : Theme.hover
-        visible: root.active || area.containsMouse
+        color: Theme.hover
+        visible: area.containsMouse && !root.active
+    }
+
+    Charge {
+        width: parent.width
+        height: 58
+        visible: root.active
     }
 
     Column {
@@ -34,7 +39,7 @@ Item {
 
         Item {
             width: parent.width
-            height: 52
+            height: 58
 
             Icon {
                 x: 14

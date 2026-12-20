@@ -19,13 +19,16 @@ Item {
     property bool faulty: true
     property real strong: 0
     // How strange the picture is.
-    property real psy: 1
+    property real psy: 0.4
     // Opens from a line, like an old screen.
-    property bool old: psy === 0
-    property real time: Math.random() * 60
+    property bool old: true
+    property real time: Look.time
+    // Something inside of it moves by itself.
+    property bool alive: psy > 0
+    readonly property bool watching: alive && visible && warm > 0
     property real rush: 0
     // The room around the picture for its light.
-    property real margin: psy > 0 ? 36 : 8
+    property real margin: psy > 0 ? 46 : 8
 
     // Leaves the trail of the last moments behind.
     property var past: []
@@ -53,14 +56,11 @@ Item {
         }
     }
 
-    // Not every frame: it should flicker, and leave the battery alone.
-    Timer {
-        interval: 60
-        repeat: true
-        running: root.psy > 0 && root.visible && root.warm > 0 && !SystemStatus.onBattery
-        onTriggered: root.time = (root.time + 0.06) % 3600
+    onWatchingChanged: Look.watchers += watching ? 1 : -1
+    Component.onDestruction: {
+        if (watching)
+            Look.watchers--;
     }
-
     onHeldChanged: {
         if (held)
             rigid = true;

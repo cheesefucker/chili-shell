@@ -1,7 +1,7 @@
 import QtQuick
 import qs.services
 
-// A flat key. It lights up under the pointer.
+// A key with a thin edge.
 Rectangle {
     id: root
 
@@ -9,27 +9,30 @@ Rectangle {
     property string icon
     property int zoom: 1
     property bool active: false
-    property color tone: Theme.pick
+    property color tone: Theme.text
     readonly property alias pressed: area.pressed
     readonly property alias hovered: area.containsMouse
+    readonly property color ink: active || pressed ? Theme.surface : Theme.text
 
     signal clicked
 
-    implicitWidth: (icon !== "" ? 22 * zoom : label.implicitWidth) + 20
-    implicitHeight: 30
+    implicitWidth: (icon !== "" ? 22 * zoom : label.implicitWidth) + 24
+    implicitHeight: 32
     opacity: enabled ? 1 : 0.35
     radius: Theme.radius
-    color: pressed ? Theme.edge : active ? (hovered ? Qt.lighter(tone, 1.15) : tone) : hovered ? Theme.hover : Theme.field
+    color: pressed ? Theme.accent : active ? tone : hovered ? Theme.hover : "transparent"
+    border.width: 1
+    border.color: pressed ? Theme.accent : hovered || active ? Theme.text : Theme.edge
 
     Icon {
         anchors.centerIn: parent
         visible: root.icon !== ""
         text: root.icon
         zoom: root.zoom
-        color: Theme.text
+        color: root.ink
     }
 
-    Label {
+    Words {
         id: label
 
         anchors.centerIn: parent
@@ -37,7 +40,7 @@ Rectangle {
         width: Math.min(implicitWidth, root.width - 12)
         text: root.text
         zoom: root.zoom
-        color: Theme.text
+        color: root.ink
         elide: Text.ElideRight
     }
 

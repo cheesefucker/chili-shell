@@ -15,9 +15,11 @@ Part {
     property alias card: holder.data
     signal toggled
 
+    actions: 46
+
     Toggle {
-        x: parent.width - width - 36
-        y: -21
+        x: parent.width - width - 40
+        y: -24
         checked: root.checked
         onClicked: {
             root.waves?.tear(0.6);
@@ -39,10 +41,10 @@ Part {
 
         anchors {
             fill: parent
-            topMargin: holder.height > 0 ? holder.y + holder.height + 12 : 2
-            leftMargin: 4
-            rightMargin: 2
-            bottomMargin: 2
+            topMargin: holder.height > 0 ? holder.y + holder.height + 12 : 6
+            leftMargin: 6
+            rightMargin: 6
+            bottomMargin: 6
         }
         clip: true
         boundsBehavior: Flickable.DragOverBounds

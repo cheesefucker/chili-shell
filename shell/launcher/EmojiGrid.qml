@@ -1,6 +1,5 @@
 import QtQuick
 import qs.effects
-import qs.services
 
 GridView {
     id: root
@@ -16,7 +15,7 @@ GridView {
     boundsBehavior: Flickable.StopAtBounds
     highlightFollowsCurrentItem: false
 
-    highlight: Rectangle {
+    highlight: Charge {
         function land(): void {
             across.jump(across.target);
             down.jump(down.target);
@@ -26,8 +25,6 @@ GridView {
         y: Math.round(down.value / 2) * 2
         width: root.cellWidth
         height: root.cellHeight
-        radius: Theme.radius
-        color: Theme.pick
 
         Spring {
             id: across

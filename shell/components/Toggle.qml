@@ -10,8 +10,8 @@ Item {
 
     signal clicked
 
-    implicitWidth: 34
-    implicitHeight: 16
+    implicitWidth: 38
+    implicitHeight: 19
 
     Spring {
         id: knob
@@ -24,16 +24,18 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: height / 2
-        color: root.checked ? Theme.surface : Qt.alpha(Theme.surface, 0.35)
+        color: root.checked ? Theme.text : Theme.surface
+        border.width: 1
+        border.color: root.checked ? Theme.text : Theme.textDim
     }
 
     Rectangle {
-        x: 2 + (root.width - width - 4) * Math.max(0, Math.min(1, knob.value))
-        y: 2
-        width: 12
-        height: 12
-        radius: 6
-        color: root.checked ? Theme.text : Theme.surface
+        x: 4 + (root.width - width - 8) * Math.max(0, Math.min(1, knob.value))
+        y: 4
+        width: 11
+        height: 11
+        radius: 5.5
+        color: root.checked ? Theme.surface : Theme.textDim
     }
 
     MouseArea {

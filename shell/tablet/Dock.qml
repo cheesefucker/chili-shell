@@ -89,7 +89,8 @@ Item {
                 width: Math.round(Math.max(0, tail.value - head.value) / 2) * 2
                 // Thin while it runs.
                 height: Theme.touchTarget - Math.min(11, Math.round(Math.abs(head.velocity) * 0.008)) * 2
-                color: Theme.text
+                radius: Theme.radius
+                color: Theme.pick
             }
 
             Row {
@@ -117,10 +118,10 @@ Item {
                 }
 
                 Rectangle {
-                    width: 2
+                    width: 1
                     height: Theme.touchTarget
                     visible: root.apps.length > 0
-                    color: Theme.textDim
+                    color: Theme.edge
                 }
 
                 DockItem {

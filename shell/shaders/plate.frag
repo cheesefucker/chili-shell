@@ -46,10 +46,10 @@ void main() {
     vec2 c_ = abs(p + 0.5 - a * 0.5) - a * 0.5 + corner;
     float away = length(max(c_, 0.0)) + min(max(c_.x, c_.y), 0.0) - corner;
     vec3 edge = lit > 0.5 ? ink.rgb : mix(dim.rgb, ink.rgb, 0.25);
-    if (p.y == head)
+    if (head > 0.0 && p.y == head)
         color = edge * 0.8;
     vec2 q = vec2(min(p.x, a.x - 1.0 - p.x), p.y);
-    if (knot(q, vec2(2.0, head)))
+    if (head > 0.0 && knot(q, vec2(2.0, head)))
         color = ink.rgb;
     color = mix(color, edge, clamp(away + 2.5, 0.0, 1.0));
     fragColor = vec4(color, 1.0) * clamp(0.5 - away, 0.0, 1.0) * qt_Opacity;

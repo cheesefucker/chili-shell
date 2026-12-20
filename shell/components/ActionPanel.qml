@@ -11,8 +11,8 @@ Surface {
 
     signal activated
 
-    implicitWidth: holder.childrenRect.width + 4
-    implicitHeight: holder.childrenRect.height + 4
+    implicitWidth: holder.childrenRect.width + 24
+    implicitHeight: holder.childrenRect.height + 24
     focus: true
     Keys.onLeftPressed: current = (current + count - 1) % count
     Keys.onRightPressed: current = (current + 1) % count
@@ -28,8 +28,8 @@ Surface {
     Item {
         id: holder
 
-        x: 2
-        y: 2
+        x: 12
+        y: 12
         width: childrenRect.width
         height: childrenRect.height
     }

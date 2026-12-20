@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell.Services.Notifications
+import Quickshell.Widgets
 import qs.components
 import qs.effects
 import qs.services
@@ -29,7 +30,7 @@ Flyer {
         id: card
 
         width: parent.width
-        height: Math.max(64, content.implicitHeight + 22)
+        height: Math.max(72, content.implicitHeight + 26)
         visible: !root.plain
         bright: hover.hovered
     }
@@ -82,28 +83,27 @@ Flyer {
         }
 
         Item {
-            x: 12
-            y: 12
-            width: 40
-            height: 40
+            x: 14
+            y: 14
+            width: 44
+            height: 44
 
-            Rectangle {
+            ClippingRectangle {
                 anchors.fill: parent
                 radius: Theme.radius
                 color: root.urgent ? Theme.error : Theme.field
+
+                Image {
+                    id: picture
+
+                    anchors.fill: parent
+                    source: root.notification ? Notifications.icon(root.notification) : ""
+                    sourceSize: Qt.size(88, 88)
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    visible: status === Image.Ready
+                }
             }
-
-            Image {
-                id: picture
-
-                anchors.fill: parent
-                source: root.notification ? Notifications.icon(root.notification) : ""
-                sourceSize: Qt.size(80, 80)
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                visible: status === Image.Ready
-            }
-
 
             Icon {
                 anchors.centerIn: parent
@@ -120,9 +120,9 @@ Flyer {
                 left: parent.left
                 right: parent.right
                 top: parent.top
-                leftMargin: 64
-                rightMargin: 12
-                topMargin: 10
+                leftMargin: 72
+                rightMargin: 14
+                topMargin: 12
             }
             spacing: 2
 

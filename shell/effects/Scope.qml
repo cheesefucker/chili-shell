@@ -1,10 +1,14 @@
 import QtQuick
 import qs.services
 
-// The latest values as a line.
+// A small instrument: the latest values as a beam or columns, heat, or cells of memory.
 Marks {
     id: root
 
+    property real time: Look.time
+    property real part: 0
+    // See shaders/gauge.frag.
+    property real look: 0
     property var values: []
     property int length: 40
     readonly property real count: length
@@ -12,7 +16,7 @@ Marks {
     property matrix4x4 values1: values0
     property matrix4x4 values2: values0
 
-    shader: "scope"
+    shader: "gauge"
     onValuesChanged: {
         const all = new Array(Math.max(0, 48 - length)).fill(0);
         const shown = values.slice(-length).map(entry => Math.max(0, Math.min(1, entry || 0)));

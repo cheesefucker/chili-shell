@@ -53,29 +53,29 @@ Scope {
             // What belongs together.
             readonly property var wires: {
                 const open = name => Panels.parts.includes(name);
-                // The dashboard is one piece until it is taken apart.
-                const atHome = name => Panels.groups.dashboard.includes(name) && !Panels.places[name];
+                // A group is one piece until it is taken apart.
+                const atHome = name => !Panels.lists.includes(name) && !Panels.places[name];
                 const column = Panels.groups.control.filter(open);
                 const links = [["clock", "calendar"], ["clock", "player"], ["calendar", "hardware"], ["hardware", "model"], ["player", "sound"], ["model", "models"], ...Panels.lists.filter(name => name !== "models").map(name => ["modes", name])];
-                return [...column.slice(1).map((name, i) => [column[i], name]), ...links.filter(link => link.every(open) && !link.every(atHome))];
+                return [...column.slice(1).map((name, i) => [column[i], name]), ...links.filter(link => link.every(open))].filter(link => !link.every(atHome));
             }
 
             readonly property var sizes: {
-                const right = Math.min(380, end - 24);
+                const right = Math.min(475, end - 24);
                 return {
-                    sound: Qt.size(right, 64),
-                    light: Qt.size(right, 64),
-                    modes: Qt.size(right, 36 + Math.ceil(Panels.modes.length / 4) * 60),
-                    news: Qt.size(right, 28),
+                    sound: Qt.size(right, 178),
+                    light: Qt.size(right, 88),
+                    modes: Qt.size(right, 48 + Math.ceil(Panels.modes.length / 4) * 74),
+                    news: Qt.size(right, 76),
                     clock: Qt.size(530, 252),
                     calendar: Qt.size(375, 350),
                     player: Qt.size(530, 372),
                     hardware: Qt.size(375, 48 + Math.ceil(Monitor.rows / 2) * 113),
                     model: Qt.size(929, 122),
-                    wifi: Qt.size(right, Math.min(480, lower - upper)),
-                    bluetooth: Qt.size(right, Math.min(480, lower - upper)),
-                    models: Qt.size(right, Math.min(720, lower - upper)),
-                    wallpapers: Qt.size(right, Math.min(620, lower - upper))
+                    wifi: Qt.size(right, Math.min(620, lower - upper)),
+                    bluetooth: Qt.size(right, Math.min(620, lower - upper)),
+                    models: Qt.size(right, Math.min(880, lower - upper)),
+                    wallpapers: Qt.size(right, Math.min(760, lower - upper))
                 };
             }
             readonly property var homes: {
@@ -174,7 +174,7 @@ Scope {
                         y: upright ? 0 : (target?.y ?? 0) + (index === 3 ? target?.height ?? 0 : 0)
                         width: upright ? 1 : parent.width
                         height: upright ? parent.height : 1
-                        color: target ? Theme.wire(target.name) : "transparent"
+                        color: Theme.accent
                         opacity: 0.5
                     }
                 }

@@ -17,6 +17,9 @@ Rectangle {
     readonly property bool empty: (hyprland?.toplevels.values.length ?? 0) === 0
 
     color: Theme.surface
+    radius: 12
+    border.width: 1
+    border.color: current ? Theme.text : Theme.edge
     scale: size.value
     transform: Translate {
         y: (1 - born.value) * 120
@@ -59,6 +62,7 @@ Rectangle {
         readonly property real power: Math.max(0, held.value)
 
         anchors.fill: parent
+        anchors.margins: 4
         shader: "hatch"
         visible: root.empty || root.target
     }
@@ -80,6 +84,8 @@ Rectangle {
     }
 
     Rectangle {
+        x: 5
+        y: 5
         z: 1
         width: 34
         height: 30

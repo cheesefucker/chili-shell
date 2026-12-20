@@ -43,6 +43,7 @@ FocusScope {
         id: tube
 
         psy: 0
+        alive: Session.locked
         anchors.fill: parent
         margin: 0
 
@@ -156,8 +157,8 @@ FocusScope {
 
             x: clock.wide ? root.width - width - clock.x : Math.round((root.width - width) / 4) * 2
             y: clock.wide ? Theme.statusHeight + Math.round((clock.room - height) / 4) * 2 : clock.y + clock.height + 24
-            width: 424
-            height: 176
+            width: 530
+            height: 342
             visible: Players.active !== null && y + height < panel.y && root.width > 480
 
             Player {

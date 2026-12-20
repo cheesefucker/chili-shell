@@ -100,16 +100,8 @@ Scope {
 
                 Surface {
                     anchors.fill: parent
-                    head: 30
-                    tone: Theme.head("sound")
+                    title: "Authentication"
                     bright: true
-                }
-
-                Label {
-                    x: 16
-                    height: 30
-                    text: "AUTHENTICATION"
-                    color: Theme.surface
                 }
 
                 FocusScope {

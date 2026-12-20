@@ -3,86 +3,128 @@ import qs.components
 import qs.effects
 import qs.services
 
-// Load of the computer.
+// Load of the computer on a wall of small screens.
 Part {
     id: root
 
     title: "Hardware"
 
+    property var processor: []
     readonly property real peak: Math.max(10240, ...Monitor.traffic)
 
-    wanted: rows.height + 14
     Component.onCompleted: Monitor.watchers++
     Component.onDestruction: Monitor.watchers--
 
-    Column {
-        id: rows
+    Connections {
+        target: Monitor
 
-        x: 8
-        y: 8
-        width: parent.width - 16
-        spacing: 6
+        function onStatsChanged(): void {
+            root.processor = [...root.processor.slice(-39), (Monitor.cpu?.percent ?? 0) / 100];
+        }
+    }
 
-        Load {
+    Grid {
+        x: 15
+        y: 15
+        columns: 2
+        columnSpacing: 15
+        rowSpacing: 10
+
+        Screen {
             title: "CPU"
-            text: `${Monitor.cpu?.percent ?? 0}%`
-            part: (Monitor.cpu?.percent ?? 0) / 100
+            detail: `${Monitor.cpu?.percent ?? 0}%`
+            values: root.processor
         }
 
-        Load {
+        Screen {
             visible: Monitor.gpu !== null
             title: "GPU"
-            text: Monitor.gpu?.temperature > 0 ? `${Monitor.gpu.temperature}°` : `${Monitor.gpu?.percent ?? 0}%`
+            detail: Monitor.gpu?.temperature > 0 ? `${Monitor.gpu.temperature}°` : `${Monitor.gpu?.percent ?? 0}%`
+            look: 1
             part: (Monitor.gpu?.percent ?? 0) / 100
         }
 
-        Load {
+        Screen {
             title: "RAM"
-            text: `${((Monitor.memory?.used ?? 0) / 1073741824).toFixed(1)}G`
+            detail: `${((Monitor.memory?.used ?? 0) / 1073741824).toFixed(1)}G`
+            look: 2
             part: Monitor.part(Monitor.memory)
         }
 
-        Load {
+        Screen {
             visible: Monitor.network !== null
             title: "Net"
-            finite: false
-            text: Monitor.size((Monitor.network?.received ?? 0) + (Monitor.network?.sent ?? 0)).replace(/ (.)?B?$/, "$1")
-            part: ((Monitor.network?.received ?? 0) + (Monitor.network?.sent ?? 0)) / root.peak
+            detail: Monitor.size((Monitor.network?.received ?? 0) + (Monitor.network?.sent ?? 0)).replace(/ (.)?B?$/, "$1")
+            look: 3
+            values: Monitor.traffic.map(amount => amount / root.peak)
         }
 
         Repeater {
             // By number, so that a new answer does not make the rows anew.
             model: Math.min(2, Monitor.disks.length)
 
-            Load {
+            Screen {
                 required property int index
                 readonly property var entry: Monitor.disks[index] ?? null
 
                 title: Monitor.disks.length > 1 ? (entry?.path ?? "").split("/").pop() || "/" : "Disk"
-                text: `${Math.round(part * 100)}%`
+                detail: `${Math.round(part * 100)}%`
+                look: 2
                 part: Monitor.part(entry)
             }
         }
     }
 
-    component Load: Value {
-        id: load
+    component Screen: Item {
+        id: screen
 
-        // Full is bad.
-        property bool finite: true
-        property real part: 0
+        property string title
+        property string detail
+        property alias look: gauge.look
+        property alias values: gauge.values
+        property alias part: gauge.part
 
-        width: rows.width
-        level: filling.value
-        fill: finite && part > 0.9 ? Theme.error : Theme.pick
+        width: 165
+        height: 103
 
-        Spring {
-            id: filling
+        Rectangle {
+            width: parent.width
+            height: 78
+            color: Qt.darker(Theme.surface, 1.8)
+            radius: 9
+            border.width: 1
+            border.color: over.hovered ? Theme.text : Qt.darker(Theme.textDim, 1.3)
 
-            target: load.part
-            stiffness: 120
-            damping: 22
-            precision: 0.001
+            Scope {
+                id: gauge
+
+                anchors.fill: parent
+                anchors.margins: 5
+                time: root.time
+                fill: look === 2 && part > 0.9 ? Theme.error : Theme.text
+            }
+        }
+
+        HoverHandler {
+            id: over
+        }
+
+        Words {
+            y: 79
+            height: 24
+            width: parent.width - detail.width - 6
+            text: screen.title
+            color: Theme.textDim
+            elide: Text.ElideRight
+        }
+
+        Words {
+            id: detail
+
+            anchors.right: parent.right
+            y: 79
+            height: 24
+            text: screen.detail
         }
     }
 }

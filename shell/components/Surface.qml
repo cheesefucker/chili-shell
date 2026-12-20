@@ -1,41 +1,79 @@
 import QtQuick
+import qs.effects
 import qs.services
 
-// The plate of everything that floats over the windows. With a head it is a node.
-Rectangle {
+// The plate of everything that floats over the windows: a lattice and a shadow. With a title
+// it has a head, and may be closed.
+Item {
     id: root
 
+    property string title
     property bool bright: false
-    property real head: 0
-    property color tone: Theme.pick
+    property bool closable: false
+    property bool pinned: false
+    // Space in the head for buttons, next to the cross.
+    property real actions: 0
+    readonly property real head: title !== "" ? 30 : 0
+    readonly property real corner: Math.min(16, height / 3)
 
-    // The colour of the corners, and what is told about the target while it is held.
-    property color spot: Theme.pick
-    property string note
+    signal closed
 
-    color: Theme.node
-    border.width: 1
-    border.color: bright ? spot : Theme.edge
+    // Lifts it from what is behind.
+    Marks {
+        readonly property real corner: root.corner
+        readonly property real room: 44
+
+        anchors.fill: parent
+        anchors.margins: -room
+        dot_: 1
+        shader: "shade"
+    }
+
+    Marks {
+        readonly property real corner: root.corner
+        readonly property real time: Look.time
+        readonly property real head: root.head
+        readonly property real tab: name.implicitWidth + 24
+        readonly property real gap: 12 + root.actions + (root.closable ? 28 : 0)
+        readonly property real lit: root.bright ? 1 : 0
+
+        anchors.fill: parent
+        dot_: 1
+        shader: "plate"
+    }
+
+    Words {
+        id: name
+
+        x: 14
+        height: root.head
+        visible: root.title !== ""
+        text: root.title
+        color: Theme.surface
+    }
 
     Rectangle {
-        x: 1
-        y: 1
-        width: parent.width - 2
-        height: root.head - 1
-        visible: root.head > 0
-        color: root.tone
-    }
+        x: parent.width - width - 7
+        y: 6
+        width: 26
+        height: 19
+        radius: 6
+        visible: root.closable
+        color: area.containsMouse ? Theme.error : root.pinned ? Theme.accent : Theme.low
 
-    Brackets {
-        tone: root.bright ? Theme.text : root.spot
-    }
+        Icon {
+            anchors.centerIn: parent
+            text: "close"
+            font.pixelSize: 15
+            color: area.containsMouse || root.pinned ? Theme.surface : Theme.text
+        }
 
-    Label {
-        x: parent.width - width
-        y: parent.height + 6
-        visible: root.bright && root.note !== ""
-        text: root.note
-        font.pixelSize: 10
-        color: root.spot
+        MouseArea {
+            id: area
+
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: root.closed()
+        }
     }
 }

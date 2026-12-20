@@ -7,6 +7,8 @@ layout(std140, binding = 0) uniform buf {
     COMMON
     float time;
     float level;
+    float second;
+    vec4 other;
 };
 
 #include "dots.glsl"
@@ -18,7 +20,9 @@ void main() {
     vec4 result = vec4(0.0);
     float at = floor(level * a.x);
     if (bar && p.x < at)
-        result = vec4(p.y > a.y - 3.0 ? dim.rgb : ink.rgb, 1.0);
+        result = vec4(p.y > a.y - 3.0 ? dim.rgb : fill.rgb, 1.0);
+    else if (bar && p.x < floor((level + second) * a.x))
+        result = vec4(other.rgb, 1.0);
     else if (bar && dither(p, 0.4))
         result = vec4(dim.rgb, 1.0);
     float ray = mod(time * 34.0, a.x * 1.6);

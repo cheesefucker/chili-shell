@@ -52,7 +52,7 @@ Rectangle {
             leftMargin: root.margin
             rightMargin: root.margin
         }
-        height: 120
+        height: 124
 
         MouseArea {
             anchors.fill: parent
@@ -80,12 +80,12 @@ Rectangle {
             x: 2
             y: 68
             width: parent.width - 4
-            height: 2
-            color: Theme.textDim
+            height: 1
+            color: Theme.edge
         }
 
         Tabs {
-            x: 2
+            x: 8
             y: 70
             tall: 48
             padding: 18
@@ -137,6 +137,7 @@ Rectangle {
                     y: 14 + card.sunk
                     width: 44
                     height: 44
+                    radius: Theme.radius
                     color: Theme.text
 
                     Icon {
@@ -198,7 +199,7 @@ Rectangle {
 
             anchors {
                 fill: parent
-                margins: 2
+                margins: 6
             }
             visible: !root.searching
             topMargin: 14
@@ -262,7 +263,7 @@ Rectangle {
 
             anchors {
                 fill: parent
-                margins: 2
+                margins: 6
             }
             visible: root.searching && results.tab !== "emoji"
             model: visible ? results.list : []
@@ -273,7 +274,7 @@ Rectangle {
         EmojiGrid {
             anchors {
                 fill: parent
-                margins: 2
+                margins: 6
             }
             visible: results.tab === "emoji"
             cell: 84

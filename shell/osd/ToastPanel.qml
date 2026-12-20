@@ -70,8 +70,8 @@ Scope {
                     property var toast: modelData
 
                     width: ListView.view.width
-                    height: row.implicitHeight + 16
-                    bodyWidth: Math.ceil(row.implicitWidth / 2) * 2 + 20
+                    height: row.implicitHeight + 24
+                    bodyWidth: Math.ceil(row.implicitWidth / 2) * 2 + 28
 
                     // The same toast may get a new text.
                     Connections {
@@ -89,8 +89,8 @@ Scope {
                     ToastRow {
                         id: row
 
-                        x: 10
-                        y: 8
+                        x: 14
+                        y: 12
                         toast: block.toast
                         room: window.width - 90
                     }

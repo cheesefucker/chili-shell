@@ -167,27 +167,24 @@ Scope {
                 anchors.fill: parent
             }
 
-            Rectangle {
-                x: parent.width - Daemon.frameThickness - root.reach / 2 - width / 2
-                y: window.upper
-                width: 26
-                height: window.length
-                radius: Theme.radius
-                color: Theme.field
-                opacity: Math.min(1, root.reach / 60)
+            Marks {
+                readonly property real level: Math.max(0, Math.min(1, mark.value))
+                readonly property real grab: root.dragged ? 1 : 0
+                readonly property real time: 0
 
-                Rectangle {
-                    y: parent.height - height
-                    width: parent.width
-                    height: parent.height * Math.max(0, Math.min(1, mark.value))
-                    radius: parent.radius
-                    color: window.muted ? Theme.hover : Theme.pick
-                }
+                x: parent.width - Daemon.frameThickness - root.reach / 2 - width / 2
+                y: window.upper + (window.length - height) / 2
+                width: Math.round(window.length / 2) * 2
+                height: 28
+                rotation: -90
+                opacity: Math.min(1, root.reach / 40)
+                shader: "level"
+                fill: window.muted ? Theme.textDim : Theme.text
             }
 
-            Label {
+            Words {
                 x: parent.width - Daemon.frameThickness - root.reach / 2 - width / 2
-                y: window.upper + window.length - height - 8
+                y: window.upper - height - 8
                 opacity: swell.value > 0.7 ? 1 : 0
                 text: Math.round(Math.max(0, Math.min(1, mark.value)) * 100)
                 color: window.muted ? Theme.dull : Theme.text

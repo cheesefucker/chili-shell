@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import qs.components
-import qs.deck
 import qs.effects
 import qs.services
 
@@ -35,9 +34,7 @@ Item {
     readonly property bool seen: started || pulled >= 0 || tube.warm > 0
     // The height that the content asks for.
     readonly property real wanted: part.item?.wanted ?? 0
-    readonly property real head: instrument ? plate.head : head_.height
-    // The dashboard is made of instruments on an old screen.
-    readonly property bool instrument: Panels.groups.dashboard.includes(name)
+    readonly property real head: plate.head
     readonly property real lit: tube.warm
     readonly property point off: exit === "right" ? Qt.point(area.width, last.y) : exit === "left" ? Qt.point(Theme.barWidth - size.width, last.y) : exit === "top" ? Qt.point(last.x, -size.height) : Qt.point(last.x, area.height)
     readonly property point goal: {
@@ -185,9 +182,6 @@ Item {
         property real lit: root.started ? 1 : 0
 
         anchors.fill: parent
-        psy: root.instrument ? 0.4 : 1
-        old: root.instrument
-        margin: root.instrument ? 46 : 36
         warm: root.pulled >= 0 && !root.started ? root.pulled : lit
         place: Qt.point(root.x, root.y)
         held: across.held
@@ -199,33 +193,32 @@ Item {
             }
         }
 
-        Surface {
-            anchors.fill: parent
-            visible: !root.instrument
-            head: head_.height
-            tone: Theme.head(root.name)
-            bright: hover.hovered || root.dragging
-            spot: Theme.wire(root.name)
-            note: `x${String(Math.round(root.x)).padStart(4, "0")} y${String(Math.round(root.y)).padStart(4, "0")} ${Math.round(root.width)}×${Math.round(root.height)}`
-        }
-
         // Clicks do not go through.
         MouseArea {
             anchors.fill: parent
             cursorShape: root.dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
         }
 
-        Plate {
+        Surface {
             id: plate
 
             anchors.fill: parent
-            visible: root.instrument
-            title: part.item?.title ?? ""
-            time: root.instrument ? tube.time : 0
+            title: part.item?.title || " "
+            actions: part.item?.actions ?? 0
             bright: hover.hovered || root.dragging
-            near: hover.hovered
+            closable: hover.hovered || pinned || Daemon.tablet
             pinned: Panels.places[root.name] !== undefined
             onClosed: Panels.shut(root.name)
+        }
+
+        // Where it is, while it is carried.
+        Words {
+            x: parent.width - width - 8
+            y: parent.height + 6
+            visible: root.dragging
+            text: `x${`${Math.round(root.x)}`.padStart(4, "0")} y${`${Math.round(root.y)}`.padStart(4, "0")}`
+            font.pixelSize: 12
+            color: Theme.accent
         }
 
         Loader {
@@ -235,22 +228,8 @@ Item {
             width: parent.width
             height: parent.height - y
             active: root.seen
-            source: Qt.resolvedUrl(`../${root.instrument ? "deck" : "parts"}/${root.name[0].toUpperCase()}${root.name.slice(1)}.qml`)
-            onLoaded: {
-                item.waves = tube.waves;
-                item.time = Qt.binding(() => tube.time);
-            }
-        }
-
-        Head {
-            id: head_
-
-            visible: !root.instrument
-            width: parent.width
-            title: part.item?.title ?? ""
-            near: hover.hovered
-            pinned: Panels.places[root.name] !== undefined
-            onClosed: Panels.shut(root.name)
+            source: Qt.resolvedUrl(`../parts/${root.name[0].toUpperCase()}${root.name.slice(1)}.qml`)
+            onLoaded: item.waves = tube.waves
         }
     }
 }

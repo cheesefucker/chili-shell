@@ -15,9 +15,9 @@ Rectangle {
     x: Math.round((edge - 10 + 20 * out.value) / 2) * 2
     y: Math.round((bar.at - height / 2) / 2) * 2
     width: Math.round(label.width / 2 * Math.max(0, Math.min(1, out.value))) * 2 + 16
-    height: 26
+    height: 28
     radius: Theme.radius
-    color: Theme.pick
+    color: Theme.text
     visible: out.value > 0.05
     clip: true
 
@@ -46,7 +46,7 @@ Rectangle {
         width: Math.min(implicitWidth, 420)
         text: root.shown
         textFormat: Text.PlainText
-        color: Theme.text
+        color: Theme.surface
         elide: Text.ElideRight
     }
 }

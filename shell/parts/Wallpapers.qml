@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Widgets
 import qs.components
 import qs.effects
 import qs.services
@@ -45,7 +46,7 @@ Part {
             topMargin: 8
             leftMargin: 10
             rightMargin: 2
-            bottomMargin: 2
+            bottomMargin: 6
         }
         clip: true
         boundsBehavior: Flickable.DragOverBounds
@@ -62,8 +63,10 @@ Part {
             width: grid.cellWidth
             height: grid.cellHeight
 
-            Rectangle {
+            ClippingRectangle {
                 id: frame
+
+                radius: Theme.radius
 
                 width: parent.width - 8
                 height: parent.height - 8
@@ -86,7 +89,7 @@ Part {
 
                 Rectangle {
                     width: parent.width
-                    height: 22
+                    height: 26
                     anchors.bottom: parent.bottom
                     color: Theme.surface
                     visible: area.containsMouse || image.status === Image.Error
@@ -103,6 +106,7 @@ Part {
 
                 Rectangle {
                     anchors.fill: parent
+                    radius: Theme.radius
                     color: "transparent"
                     border.width: cell.current ? 3 : 1
                     border.color: cell.current ? Theme.accent : area.containsMouse ? Theme.text : Theme.edge

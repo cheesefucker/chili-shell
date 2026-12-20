@@ -11,7 +11,7 @@ Item {
     required property Item to
     readonly property bool shown: from !== null && to !== null && from.seen && to.seen
     readonly property real share: shown ? Math.min(from.lit, to.lit) : 0
-    readonly property color tone: shown ? Theme.wire(from.name) : "transparent"
+    readonly property color tone: shown ? Theme.textDim : "transparent"
 
     readonly property rect a: shown ? Qt.rect(from.x, from.y, from.width, from.height) : Qt.rect(0, 0, 0, 0)
     readonly property rect b: shown ? Qt.rect(to.x, to.y, to.width, to.height) : Qt.rect(0, 0, 0, 0)

@@ -10,7 +10,8 @@ Item {
     property bool active: false
     property color ink: active ? Theme.accent : Theme.text
     property real size: 30
-    readonly property alias hovered: area.containsMouse
+    // It lies on a pattern.
+    property bool backed: false
 
     signal clicked
 
@@ -20,9 +21,9 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: Theme.radius
-        color: area.pressed ? Theme.pick : Theme.hover
-        visible: area.containsMouse || area.pressed
+        radius: Math.min(Theme.radius, height / 3)
+        color: area.pressed ? Theme.accent : area.containsMouse ? Theme.hover : Theme.surface
+        visible: area.containsMouse || root.backed
     }
 
     Icon {

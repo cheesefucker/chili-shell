@@ -9,15 +9,24 @@ import qs.services
 Part {
     id: root
 
-    title: Notifications.count === 0 ? "No notifications" : Notifications.silent ? "Notifications, silent" : "Notifications"
-    wanted: list.contentHeight + 6
+    title: Notifications.silent ? "Notifications, silent" : "Notifications"
+    wanted: Notifications.count === 0 ? 44 : list.contentHeight + 8
+    actions: Notifications.count > 0 ? 38 : 0
+
+    Words {
+        x: 14
+        height: parent.height
+        visible: Notifications.count === 0
+        text: "Nothing new"
+        color: Theme.textDim
+    }
 
     IconButton {
-        x: parent.width - width - 32
+        x: parent.width - width - 40
         y: -25
-        size: 24
-        width: 28
-        ink: hovered ? Theme.text : Theme.surface
+        size: 20
+        width: 30
+        backed: true
         visible: Notifications.count > 0
         icon: "delete"
         onClicked: {
@@ -30,7 +39,7 @@ Part {
 
         x: 4
         width: parent.width - 6
-        height: parent.height - 2
+        height: parent.height - 6
         clip: true
         boundsBehavior: Flickable.DragOverBounds
         model: ScriptModel {

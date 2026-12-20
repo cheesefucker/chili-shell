@@ -86,6 +86,8 @@ Item {
         height: Math.round(Math.max(18, tail.value - head.value) / 2) * 2
         radius: Theme.radius
         color: Theme.pick
+        border.width: 1
+        border.color: Theme.mix(Theme.pick, Theme.text, 0.65)
     }
 
     Column {

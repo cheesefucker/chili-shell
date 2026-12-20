@@ -1,5 +1,6 @@
 import QtQuick
 import qs.effects
+import qs.services
 
 // What is inside of a popup, under its head.
 Item {
@@ -8,6 +9,7 @@ Item {
     property string title
     // The height that it needs, if that changes.
     property real wanted: 0
-    // Seconds that run while the popup is seen.
-    property real time: 0
+    readonly property real time: Look.time
+    // Space for its buttons in the head.
+    property real actions: 0
 }

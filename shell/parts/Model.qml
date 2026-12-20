@@ -14,18 +14,20 @@ Part {
 
     Component.onCompleted: Llama.watchers++
     Component.onDestruction: Llama.watchers--
+    onWorkingChanged: waves?.tear(0.5)
 
-    Label {
-        x: 12
-        y: 8
-        width: speed.x - x - 12
+    Words {
+        x: 18
+        y: 15
+        width: 215
         text: root.model?.name ?? Llama.info?.loading ?? (Llama.waiting || "No model")
         elide: Text.ElideRight
     }
 
-    Label {
-        x: 12
-        y: 28
+    Words {
+        x: 18
+        y: 43
+        width: 215
         text: {
             if (!Llama.online)
                 return "Offline";
@@ -38,41 +40,71 @@ Part {
             const phase = root.model.phase === "generating" ? "Writing" : root.model.phase === "prompt" ? "Reading" : "Idle";
             return `${phase} ${Math.round((root.model.used ?? 0) / 1024)}K/${Math.round((root.model.nCtx ?? 0) / 1024)}K`;
         }
-        color: root.working ? Theme.accent : Theme.dull
-    }
-
-    // Tokens in a second.
-    Label {
-        id: speed
-
-        x: parent.width - 14 - width
-        y: 10
-        visible: root.model !== null
-        text: Math.round(Math.min(999, Llama.speed))
-        zoom: 2
-        color: root.working ? Theme.accent : Theme.text
+        color: root.working ? Theme.accent : Theme.textDim
     }
 
     MouseArea {
-        width: parent.width
-        height: 48
+        width: 250
+        height: parent.height
         onClicked: Panels.part("models")
     }
 
-    Value {
-        x: 8
-        y: 54
-        width: parent.width - 16
-        title: "VRAM"
-        text: `${Llama.gigabytes(Llama.gpu?.vramUsed ?? 0)} / ${Llama.gigabytes(Llama.gpu?.vramTotal ?? 0)} GB`
-        level: Llama.gpu?.vramTotal ? Llama.gpu.vramUsed / Llama.gpu.vramTotal : 0
-        bright: hold.containsMouse
+    Rule {
+        x: 250
+        height: parent.height
+    }
+
+    // Tokens in a second, as long as it is remembered.
+    Scope {
+        x: 260
+        y: 10
+        width: rest.x - x - 10
+        height: parent.height - 20
+        time: root.time
+        values: {
+            const peak = Math.max(10, ...Llama.speeds);
+            return Llama.speeds.map(speed => speed / peak);
+        }
+    }
+
+    Rule {
+        id: rest
+
+        x: parent.width - 238
+        height: parent.height
+    }
+
+    Words {
+        x: rest.x + 15
+        y: 6
+        text: `${Math.round(Math.min(999, Llama.speed))}`.padStart(2, "0")
+        font.pixelSize: 33
+        color: root.working ? Theme.accent : root.model !== null ? Theme.text : Theme.low
+    }
+
+    Words {
+        x: parent.width - 18 - width
+        y: 7
+        text: "t/s"
+        color: Theme.textDim
+    }
+
+    Words {
+        x: parent.width - 18 - width
+        y: 29
+        text: `${Llama.gigabytes(Llama.gpu?.vramUsed ?? 0)}G`
+    }
+
+    Meter {
+        part: Llama.gpu?.vramTotal ? Llama.gpu.vramUsed / Llama.gpu.vramTotal : 0
+        x: rest.x + 15
+        y: 58
+        width: 205
+        height: 23
 
         MouseArea {
-            id: hold
-
             anchors.fill: parent
-            hoverEnabled: true
+            anchors.margins: -4
             onClicked: {
                 if (root.model !== null)
                     Llama.toggleModel(root.model.name, "loaded");

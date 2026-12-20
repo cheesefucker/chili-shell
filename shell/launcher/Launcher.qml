@@ -20,7 +20,7 @@ Item {
     readonly property Item view: grid ? emoji : rows
 
     implicitWidth: Theme.launcherWidth
-    implicitHeight: box.height + 14 + list.wanted
+    implicitHeight: box.height + 16 + list.wanted
 
     function open(item: var, alternative: bool): void {
         if (!item)
@@ -56,15 +56,14 @@ Item {
     Surface {
         id: list
 
-        readonly property real wanted: results.list.length === 0 ? 44 : (root.grid ? emoji.height : rows.height) + 4
+        readonly property real wanted: results.list.length === 0 ? 52 : (root.grid ? emoji.height : rows.height) + 12
 
         anchors {
             bottom: box.top
-            bottomMargin: 14
+            bottomMargin: 16
         }
         width: parent.width
         height: Math.round(tall.value / 2) * 2
-        clip: tall.running
 
         Spring {
             id: tall
@@ -80,37 +79,42 @@ Item {
             anchors.fill: parent
         }
 
-        Found {
-            id: rows
+        Item {
+            anchors.fill: parent
+            clip: tall.running
 
-            x: 2
-            y: 2
-            visible: !root.grid && count > 0
-            width: parent.width - 4
-            height: Math.min(count, results.limit) * 50
-            clip: count > results.limit
-            model: root.grid ? [] : results.list
-            onOpened: (item, alternative) => root.open(item, alternative)
-        }
+            Found {
+                id: rows
 
-        EmojiGrid {
-            id: emoji
+                x: 6
+                y: 6
+                visible: !root.grid && count > 0
+                width: parent.width - 12
+                height: Math.min(count, results.limit) * 58
+                clip: count > results.limit
+                model: root.grid ? [] : results.list
+                onOpened: (item, alternative) => root.open(item, alternative)
+            }
 
-            x: 2
-            y: 2
-            visible: root.grid && count > 0
-            width: parent.width - 4
-            height: Math.min(5, Math.ceil(count / columns)) * cell
-            model: root.grid ? results.list : []
-            onOpened: item => root.open(item, false)
-        }
+            EmojiGrid {
+                id: emoji
 
-        Label {
-            x: 16
-            height: 44
-            visible: results.list.length === 0
-            text: "Nothing found"
-            color: Theme.textDim
+                x: 6
+                y: 6
+                visible: root.grid && count > 0
+                width: parent.width - 12
+                height: Math.min(5, Math.ceil(count / columns)) * cell
+                model: root.grid ? results.list : []
+                onOpened: item => root.open(item, false)
+            }
+
+            Label {
+                x: 16
+                height: 52
+                visible: results.list.length === 0
+                text: "Nothing found"
+                color: Theme.textDim
+            }
         }
     }
 
@@ -119,7 +123,8 @@ Item {
 
         anchors.bottom: parent.bottom
         width: parent.width
-        height: 88
+        height: 136
+        title: "Find"
         bright: true
 
         MouseArea {
@@ -127,11 +132,11 @@ Item {
         }
 
         Tabs {
-            x: 2
-            y: 2
+            x: 12
+            y: 40
             model: results.tabs.map(name => [name, root.names[name]])
             current: results.tab
-            padding: 9
+            padding: 12
             onPicked: name => {
                 Panels.tab = name;
                 search.input.forceActiveFocus();
@@ -141,9 +146,9 @@ Item {
         Field {
             id: search
 
-            x: 14
-            y: 32
-            width: parent.width - 28
+            x: 16
+            y: 76
+            width: parent.width - 32
             implicitHeight: 54
             zoom: 2
             placeholder: "Search"

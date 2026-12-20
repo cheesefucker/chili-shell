@@ -1,15 +1,57 @@
 import QtQuick
 import qs.services
 
-// Big digits for the time.
-Text {
-    property real size: 56
+// Big digits for the time, which leave a trail behind.
+Item {
+    id: root
 
-    color: Theme.text
-    font.family: Theme.font
-    font.pixelSize: size
-    font.features: ({
-            tnum: 1
-        })
-    font.letterSpacing: -size * 0.03
+    property string text
+    property real size: 98
+
+    implicitWidth: plain.implicitWidth + 48
+    implicitHeight: plain.implicitHeight
+    onTextChanged: rolling.restart()
+
+    Item {
+        id: letters
+
+        anchors.fill: parent
+
+        Text {
+            id: plain
+
+            height: parent.height
+            verticalAlignment: Text.AlignVCenter
+            text: root.text
+            font.family: Theme.font
+            font.pixelSize: root.size
+            font.weight: Font.Bold
+            font.letterSpacing: -root.size * 0.03
+        }
+    }
+
+    ShaderEffectSource {
+        id: picture
+
+        sourceItem: letters
+        hideSource: true
+        visible: false
+    }
+
+    Marks {
+        readonly property ShaderEffectSource source: picture
+        readonly property real time: Look.time
+        property real roll: 0
+
+        anchors.fill: parent
+        shader: "echo"
+
+        NumberAnimation on roll {
+            id: rolling
+
+            from: 1
+            to: 0
+            duration: 700
+        }
+    }
 }

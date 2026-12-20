@@ -1,4 +1,5 @@
 import QtQuick
+import qs.effects
 import qs.services
 
 // A switch with an icon.
@@ -14,13 +15,22 @@ Rectangle {
     property color tone: Theme.pick
     readonly property bool large: height > 90
     readonly property color ink: active || area.containsMouse ? Theme.text : Theme.dull
+    readonly property bool charged: active && !pulse.low
 
     signal clicked
     signal opened
     signal entered
 
     radius: Theme.radius
-    color: active && !pulse.low ? (area.containsMouse ? Qt.lighter(tone, 1.15) : tone) : area.containsMouse ? Theme.hover : Theme.field
+    color: area.containsMouse ? Theme.hover : "transparent"
+    border.width: 1
+    border.color: area.containsMouse ? Theme.text : Theme.edge
+
+    Charge {
+        anchors.fill: parent
+        visible: root.charged
+        fill: area.containsMouse ? Qt.lighter(root.tone, 1.2) : root.tone
+    }
 
     Timer {
         id: pulse
@@ -36,7 +46,7 @@ Rectangle {
 
     Column {
         anchors.centerIn: parent
-        spacing: root.large ? 8 : 2
+        spacing: root.large ? 8 : 4
 
         Icon {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -45,7 +55,7 @@ Rectangle {
             color: root.ink
         }
 
-        Label {
+        Words {
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.title
             color: root.ink
@@ -58,7 +68,7 @@ Rectangle {
         anchors {
             right: parent.right
             top: parent.top
-            margins: 2
+            margins: 4
         }
         text: "chevron_right"
         font.pixelSize: 14
@@ -82,11 +92,5 @@ Rectangle {
             if (root.paged)
                 root.opened();
         }
-    }
-
-    Brackets {
-        model: area.containsMouse ? 8 : 0
-        out: 1
-        length: 8
     }
 }

@@ -1,18 +1,19 @@
 import QtQuick
 import qs.services
 
-// A share of the whole, and a second one after it.
-Rectangle {
+// A share of the whole as a bar code, and a second one after it.
+Marks {
     id: root
 
     property real part: 0
     property real extra: 0
-    property color fill: Theme.pick
     property color other: Theme.accent
+    readonly property real level: Math.max(0, Math.min(1, first.value))
+    readonly property real second: extra
+    readonly property real time: Look.time
 
-    implicitHeight: 6
-    radius: Math.min(Theme.radius, height / 2)
-    color: Theme.field
+    implicitHeight: 14
+    shader: "code"
 
     Spring {
         id: first
@@ -21,29 +22,5 @@ Rectangle {
         stiffness: 200
         damping: 28
         precision: 0.001
-    }
-
-    Spring {
-        id: second
-
-        target: root.part + root.extra
-        stiffness: 200
-        damping: 28
-        precision: 0.001
-    }
-
-    Rectangle {
-        width: parent.width * Math.max(0, Math.min(1, second.value))
-        height: parent.height
-        radius: parent.radius
-        color: root.other
-        visible: root.extra > 0
-    }
-
-    Rectangle {
-        width: parent.width * Math.max(0, Math.min(1, first.value))
-        height: parent.height
-        radius: parent.radius
-        color: root.fill
     }
 }

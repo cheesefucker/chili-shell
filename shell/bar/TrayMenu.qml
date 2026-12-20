@@ -36,8 +36,8 @@ Item {
 
     x: Math.round((edge + 10 - 60 * (1 - progress)) / 2) * 2
     y: Math.round(Math.max(upper + Daemon.frameRounding, Math.min(lower - Daemon.frameRounding - height, center - height / 2)))
-    width: pages.implicitWidth + 4
-    height: Math.round(pages.implicitHeight / 2) * 2 + 4
+    width: pages.implicitWidth + 12
+    height: Math.round(pages.implicitHeight / 2) * 2 + 12
     visible: progress > 0.01
 
     onItemChanged: {
@@ -78,8 +78,8 @@ Item {
 
             readonly property var menu: root.item?.menu ?? null
 
-            x: 2
-            y: 2
+            x: 6
+            y: 6
             implicitWidth: currentItem?.implicitWidth ?? 0
             implicitHeight: currentItem?.implicitHeight ?? 0
             pushEnter: null
@@ -119,8 +119,8 @@ Item {
             required property QsMenuHandle handle
             readonly property bool filled: opener.children.values.length > 0
 
-            implicitWidth: 248
-            implicitHeight: Math.min(column.implicitHeight, root.room - 4)
+            implicitWidth: 300
+            implicitHeight: Math.min(column.implicitHeight, root.room - 12)
             contentHeight: column.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
             clip: contentHeight > height
@@ -208,7 +208,7 @@ Item {
 
         readonly property color ink: Theme.text
 
-        height: 32
+        height: 36
         radius: Theme.radius
         color: area.containsMouse ? Theme.pick : "transparent"
         opacity: enabled ? 1 : 0.45

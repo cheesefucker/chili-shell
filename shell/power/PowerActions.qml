@@ -11,7 +11,7 @@ Row {
     property string armed: ""
     signal hovered(int index)
 
-    spacing: 2
+    spacing: 8
 
     readonly property var looks: ({
             lock: ["lock", "Lock"],

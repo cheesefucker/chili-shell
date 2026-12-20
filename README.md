@@ -1,6 +1,6 @@
 # chili-shell
 
-A Hyprland shell that rearranges itself when a convertible laptop becomes a tablet. Everything is a small node that can be dragged around, and wires show what belongs together, like in Blender or TouchDesigner. Not tried on a convertible yet: see [docs/PLAN.md](docs/PLAN.md).
+A Hyprland shell that rearranges itself when a convertible laptop becomes a tablet. Everything is a small instrument on an old screen that can be dragged around: thin lines, beams, dots and grain, and wires between what belongs together. Not tried on a convertible yet: see [docs/PLAN.md](docs/PLAN.md).
 
 ## Install
 

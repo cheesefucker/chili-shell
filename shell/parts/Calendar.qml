@@ -3,7 +3,7 @@ import qs.components
 import qs.effects
 import qs.services
 
-// A month. What has passed is dark.
+// A month. What has passed is crossed out.
 Part {
     id: root
 
@@ -45,11 +45,11 @@ Part {
     }
 
     // Back to today.
-    Label {
-        x: 14
-        y: 10
-        height: 26
-        text: `${root.year}-${`${root.month + 1}`.padStart(2, "0")} ${Time.locale.standaloneMonthName(root.month, Locale.ShortFormat)}`
+    Words {
+        x: 18
+        y: 13
+        height: 33
+        text: `${Time.locale.standaloneMonthName(root.month)} ${root.year}`
         color: root.current ? Theme.text : Theme.accent
 
         MouseArea {
@@ -69,10 +69,10 @@ Part {
             required property string modelData
             required property int index
 
-            x: root.width - 82 + index * 36
-            y: 10
-            width: 28
-            implicitHeight: 24
+            x: root.width - 103 + index * 45
+            y: 13
+            width: 35
+            height: 30
             text: modelData
             onClicked: root.turn(index === 0 ? -1 : 1)
         }
@@ -81,17 +81,22 @@ Part {
     Repeater {
         model: 7
 
-        Label {
+        Words {
             required property int index
             readonly property int day: (index + root.firstDay) % 7
 
-            x: 12 + index * 40
-            y: 44
-            width: 36
+            x: 15 + index * 50
+            y: 50
+            width: 45
             horizontalAlignment: Text.AlignHCenter
             text: Time.locale.standaloneDayName(day, Locale.ShortFormat)[0]
-            color: day === 0 || day === 6 ? Theme.accent : Theme.dull
+            color: day === 0 || day === 6 ? Theme.accent : Theme.textDim
         }
+    }
+
+    Rule {
+        y: 80
+        width: parent.width
     }
 
     Repeater {
@@ -110,10 +115,10 @@ Part {
             }
             readonly property bool near: hover.hovered
 
-            x: 12 + index % 7 * 40
-            y: 68 + Math.floor(index / 7) * 33
-            width: 36
-            height: 30
+            x: 15 + index % 7 * 50
+            y: 88 + Math.floor(index / 7) * 38
+            width: 45
+            height: 35
             visible: day > 0 && day <= root.length
 
             Spring {
@@ -151,25 +156,26 @@ Part {
 
             Rectangle {
                 anchors.centerIn: parent
-                width: Math.round(18 * pop.value) * 2
-                height: Math.round(15 * pop.value) * 2
-                radius: Theme.radius
+                width: Math.round(23 * pop.value) * 2
+                height: Math.round(16 * pop.value) * 2
+                radius: 7
                 color: Theme.accent
                 visible: cell.today
             }
 
             Tone {
                 anchors.fill: parent
+                radius: 7
                 fill: Theme.textDim
                 level: 0.5
                 visible: !cell.today && cell.near
             }
 
-            Label {
+            Words {
                 anchors.centerIn: parent
                 visible: pop.value > 0.5
-                text: cell.day
-                color: cell.today ? Theme.surface : cell.past && !cell.near ? Theme.edge : cell.late && !cell.near ? Theme.dull : Theme.text
+                text: cell.past && !cell.near ? "//" : cell.day
+                color: cell.today ? Theme.surface : cell.past && !cell.near ? Theme.low : cell.late && !cell.near ? Theme.textDim : Theme.text
             }
         }
     }
