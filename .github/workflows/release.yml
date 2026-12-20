@@ -1,0 +1,49 @@
+name: release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  arch:
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - name: Install build dependencies
+        run: pacman -Syu --noconfirm --needed base-devel git github-cli libxkbcommon rust
+      - uses: actions/checkout@v4
+      - name: Check that the version matches the tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Cargo.toml has version $version, the tag is $GITHUB_REF_NAME"
+            exit 1
+          fi
+      - name: Build the package
+        run: |
+          useradd -m builder
+          chown -R builder:builder .
+          su builder -c packaging/release.sh
+      - name: Check that pacman finds every dependency
+        run: pacman -U --print dist/*.pkg.tar.zst
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=
+          case "$GITHUB_REF_NAME" in *-*) flags=--prerelease ;; esac
+          printf 'Arch Linux: `sudo pacman -U ./chili-shell-…-x86_64.pkg.tar.zst`, or the command from the [README](https://github.com/%s#install).\n' "$GITHUB_REPOSITORY" > notes.md
+          notes="packaging/notes/$GITHUB_REF_NAME.md"
+          if [ -f "$notes" ]; then
+            printf '\n' >> notes.md
+            cat "$notes" >> notes.md
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/*.pkg.tar.zst --repo "$GITHUB_REPOSITORY" \
+            --title "chili-shell $GITHUB_REF_NAME" --notes-file notes.md $flags

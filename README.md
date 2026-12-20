@@ -4,16 +4,43 @@ A Hyprland shell that rearranges itself when a convertible laptop becomes a tabl
 
 ## Install
 
-On Arch, build the package from [packaging/PKGBUILD](packaging/PKGBUILD) with `makepkg -si`. `chili-shell` then starts the daemon and the shell, restarts them if they crash, and ends with Hyprland.
+### Arch Linux
 
-Without the package: needs Hyprland, Quickshell 0.3+, Qt 6.7+, Rust, and the Material Symbols Rounded and Rubik fonts.
+This downloads the latest release and installs it. Run it again to update:
+
+```sh
+curl -fLo /tmp/chili-shell.pkg.tar.zst "$(curl -fsSL https://api.github.com/repos/cheesefucker/chili-shell/releases/latest | grep -o '"browser_download_url": *"[^"]*\.pkg\.tar\.zst' | cut -d'"' -f4)" && sudo pacman -U /tmp/chili-shell.pkg.tar.zst
+```
+
+Then:
+
+1. Let the shell read the tablet switch, the pen and the keyboard lights, and log in again:
+
+   ```sh
+   sudo usermod -aG input "$USER"
+   ```
+
+2. Turn off your other shell, notification daemon and polkit agent.
+3. Add this to `~/.config/hypr/hyprland.lua`. It starts `chili-shell` with Hyprland and binds its keys; copy the file instead to change them:
+
+   ```lua
+   dofile("/usr/share/doc/chili-shell/hyprland.lua")
+   ```
+
+`chili-shell` starts the daemon and the shell, restarts them if they crash, and ends with Hyprland.
+
+Optional programs add more: `iio-sensor-proxy` rotates the screen, `wl-clipboard` and `cliphist` keep the clipboard history, `grim`, `slurp` and `satty` take screenshots and draw on them, `gpu-screen-recorder` records the screen, `hyprsunset` is the night light.
+
+### From source
+
+Needs Hyprland, Quickshell 0.3+, Qt 6.7+, Rust, and the Material Symbols Rounded, JetBrains Mono Nerd and Rubik fonts (Rubik is in `assets/fonts`).
 
 ```sh
 cargo build --release
 PATH="$PWD/target/release:$PATH" CHILI_SHELL_DIR="$PWD/shell" bin/chili-shell
 ```
 
-The daemon reads the tablet switch from `/dev/input`, so your user has to be in the `input` group. Automatic rotation needs `iio-sensor-proxy`. Screenshots need `grim` and `slurp`, and `satty` or `swappy` to draw on them. Clipboard history needs `wl-clipboard` and `cliphist`; `gpu-screen-recorder` and `hyprsunset` add their own quick settings. Without the daemon the shell stays in the laptop layout.
+[packaging/PKGBUILD](packaging/PKGBUILD) builds a package of the latest commit.
 
 ## Control
 
@@ -55,7 +82,7 @@ Short messages at the top of the screen tell about the keyboard layout, Caps Loc
 
 ### Hyprland
 
-[contrib/hyprland.lua](contrib/hyprland.lua) has key bindings to start with.
+[contrib/hyprland.lua](contrib/hyprland.lua) has the key bindings: Super opens the launcher, Super+Tab the overview, Super+A quick settings, Super+V the clipboard.
 
 ## Lock screen
 
@@ -84,4 +111,4 @@ Copy [config.example.toml](config.example.toml) to `~/.config/chili-shell/config
 
 ## License
 
-GPL-3.0
+GPL-3.0. The Rubik font in `assets/fonts` is under the SIL Open Font License 1.1.
