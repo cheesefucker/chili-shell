@@ -24,6 +24,13 @@ ShellRoot {
 
     Polkit {}
 
+    // The programs are read before somebody looks for them.
+    Timer {
+        interval: 1500
+        running: true
+        onTriggered: Apps.list
+    }
+
     Connections {
         target: Daemon
 

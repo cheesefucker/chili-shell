@@ -30,6 +30,8 @@ PanelWindow {
 
         anchors.fill: parent
         margin: 0
+        // It covers half of the screen while somebody types: only the keys move.
+        alive: false
 
         Rectangle {
             id: panel

@@ -7,7 +7,10 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property var list: DesktopEntries.applications.values.filter(entry => !entry.noDisplay)
+    // They are read a few at a time, and everything that shows them would be made anew for each
+    // of these steps. So the list waits until there are no more.
+    property var list: []
+    readonly property var found: DesktopEntries.applications.values.filter(entry => !entry.noDisplay)
     readonly property var launches: store.launches
     // The last answer of chili-d, so that the launcher does not start without them.
     property var projects: []
@@ -16,6 +19,16 @@ Singleton {
 
     readonly property string latin: "qwertyuiop[]asdfghjkl;'zxcvbnm,."
     readonly property string cyrillic: "йцукенгшщзхъфывапролджэячсмитьбю"
+
+    onFoundChanged: settling.restart()
+    Component.onCompleted: list = found
+
+    Timer {
+        id: settling
+
+        interval: 60
+        onTriggered: root.list = root.found
+    }
 
     function launch(entry: DesktopEntry): void {
         store.launches = Object.assign({}, store.launches, {

@@ -17,6 +17,8 @@ Item {
     Tube {
         anchors.fill: parent
         margin: 0
+        // It is there all day, so it does not move by itself.
+        alive: false
 
         Rectangle {
             anchors.fill: parent

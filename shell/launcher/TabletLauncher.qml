@@ -190,7 +190,7 @@ Rectangle {
 
         readonly property var items: {
             // Looking an entry up does not subscribe to the list, which loads later.
-            DesktopEntries.applications.values;
+            Apps.list;
             return Daemon.dockApps.map(id => DesktopEntries.heuristicLookup(id)).filter(Boolean).slice(0, apps.columns).map(entry => ({
                         title: entry.name,
                         image: Apps.icon(entry, entry.id),
