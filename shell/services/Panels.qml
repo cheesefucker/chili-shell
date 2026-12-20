@@ -37,13 +37,50 @@ Singleton {
     property string pulledScreen: ""
     property real pull: 0
 
-    readonly property var groups: ({
+    // The dashboard shows one theme at a time: two columns of popups, and wide ones under them.
+    readonly property var themes: [
+        {
+            name: "today",
+            icon: "calendar_month",
+            left: ["clock", "passed"],
+            right: ["calendar", "host"],
+            wide: ["battery"]
+        },
+        {
+            name: "media",
+            icon: "music_note",
+            left: ["player"],
+            right: ["mixer"],
+            wide: ["devices"]
+        },
+        {
+            name: "system",
+            icon: "memory",
+            left: ["processor", "network"],
+            right: ["memory", "graphics", "storage"],
+            wide: ["processes"]
+        },
+        {
+            name: "models",
+            icon: "neurology",
+            left: ["model", "shelf"],
+            right: ["engine", "events"],
+            wide: []
+        }
+    ].filter(theme => theme.name !== "models" || Tools.llama)
+    property string theme: "today"
+    readonly property var themed: themes.reduce((all, theme) => [...all, ...theme.left, ...theme.right, ...theme.wide], [])
+
+    readonly property var groups: {
+        const shown = themes.find(other => other.name === theme) ?? themes[0];
+        return {
             control: ["sound", "light", "modes", "news"],
-            dashboard: ["clock", "calendar", "player", "hardware", "model"]
-        })
+            dashboard: ["topics", ...shown.left, ...shown.right, ...shown.wide]
+        };
+    }
     // These share a place.
     readonly property var lists: ["wifi", "bluetooth", "models", "wallpapers"]
-    readonly property var names: [...groups.control, ...groups.dashboard, ...lists]
+    readonly property var names: ["sound", "light", "modes", "news", "topics", ...themed, ...lists]
 
     // The modes that this computer has.
     readonly property var modes: {
@@ -84,11 +121,31 @@ Singleton {
             return SystemStatus.sink !== null;
         if (part === "wallpapers")
             return Daemon.config.wallpaper.enabled;
-        return Tools.llama || part !== "model" && part !== "models";
+        if (part === "battery")
+            return SystemStatus.hasBattery;
+        if (part === "graphics")
+            return Monitor.gpu !== null;
+        return Tools.llama || !["model", "engine", "shelf", "events", "models"].includes(part);
     }
 
     function groupOf(part: string): string {
-        return groups.dashboard.includes(part) ? "dashboard" : "control";
+        return part === "topics" || themed.includes(part) ? "dashboard" : "control";
+    }
+
+    // Changes the theme. What was dragged to a place stays.
+    function choose(name: string): void {
+        if (name === theme)
+            return;
+        const old = groups.dashboard;
+        theme = name;
+        parts = parts.filter(part => part === "topics" || places[part] || !old.includes(part));
+        add(groups.dashboard, partsScreen);
+    }
+
+    function turn(step: int): void {
+        const next = themes[themes.findIndex(other => other.name === theme) + step];
+        if (next)
+            choose(next.name);
     }
 
     function partOpen(part: string): bool {
@@ -125,7 +182,7 @@ Singleton {
             shut(name);
             return;
         }
-        if (!loose.some(other => groups.dashboard.includes(other)))
+        if (!loose.some(other => groupOf(other) === "dashboard"))
             central = false;
         hovering = false;
         add([name], focusedScreen());

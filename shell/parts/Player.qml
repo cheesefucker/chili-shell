@@ -150,15 +150,15 @@ Part {
 
         x: 185
         y: 73
-        visible: others.length > 0
         width: parent.width - x - 18
-        text: `${root.player?.identity} ${others.indexOf(root.player) + 1}/${others.length}`
-        color: Theme.accent
+        text: others.length > 0 ? `${root.player?.identity} ${others.indexOf(root.player) + 1}/${others.length}` : root.player?.trackAlbum ?? ""
+        color: others.length > 0 ? Theme.accent : Theme.textDim
         elide: Text.ElideRight
 
         MouseArea {
             anchors.fill: parent
             anchors.margins: -4
+            enabled: parent.others.length > 0
             onClicked: Players.picked = parent.others[(parent.others.indexOf(root.player) + 1) % parent.others.length]
         }
     }

@@ -43,6 +43,10 @@ Singleton {
         }
     }
 
+    function tokens(count: var): string {
+        return count >= 1000 ? `${(count / 1000).toFixed(count >= 10000 ? 0 : 1)}k` : `${Math.round(count || 0)}`;
+    }
+
     function gigabytes(bytes: real): string {
         return (bytes / 1073741824).toFixed(1);
     }

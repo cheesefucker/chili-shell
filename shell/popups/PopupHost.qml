@@ -43,10 +43,6 @@ Scope {
             readonly property real lower: height - root.bottomInset - 14
             readonly property real end: width - Daemon.frameThickness - 24
             readonly property real gap: 24
-            // Low screens get three columns of the dashboard, and leave the model out if that is
-            // still not enough.
-            readonly property bool low: lower - upper < sizes.calendar.height + sizes.hardware.height + gap && end - 28 > 1330
-            readonly property bool crowded: lower - upper < sizes.clock.height + sizes.player.height + sizes.model.height + 2 * gap
             readonly property bool dragging: popups.count > 0 && popups.held
             readonly property bool hovered: popups.touched
             property int stack: 1
@@ -56,12 +52,14 @@ Scope {
                 // A group is one piece until it is taken apart.
                 const atHome = name => !Panels.lists.includes(name) && !Panels.places[name];
                 const column = Panels.groups.control.filter(open);
-                const links = [["clock", "calendar"], ["clock", "player"], ["calendar", "hardware"], ["hardware", "model"], ["player", "sound"], ["model", "models"], ...Panels.lists.filter(name => name !== "models").map(name => ["modes", name])];
+                const links = [["clock", "calendar"], ["clock", "passed"], ["calendar", "host"], ["passed", "battery"], ["player", "mixer"], ["player", "devices"], ["player", "sound"], ["processor", "memory"], ["processor", "network"], ["memory", "storage"], ["network", "processes"], ["model", "engine"], ["model", "shelf"], ["engine", "events"], ["model", "models"], ...Panels.lists.filter(name => name !== "models").map(name => ["modes", name])];
                 return [...column.slice(1).map((name, i) => [column[i], name]), ...links.filter(link => link.every(open) && !link.some(name => Panels.lists.includes(name) && Panels.beside[name] !== undefined))].filter(link => !link.every(atHome));
             }
 
             readonly property var sizes: {
                 const right = Math.min(475, end - 24);
+                const computing = 236 + Math.max(1, Monitor.coreRows) * 26;
+                const shelf = 54 + Math.max(2, Math.min(5, Llama.models.length)) * 58;
                 return {
                     sound: Qt.size(right, 148),
                     light: Qt.size(right, 58),
@@ -70,8 +68,22 @@ Scope {
                     clock: Qt.size(530, 222),
                     calendar: Qt.size(375, 322),
                     player: Qt.size(530, 342),
-                    hardware: Qt.size(375, 16 + Math.ceil(Monitor.rows / 2) * 113),
-                    model: Qt.size(929, 92),
+                    topics: Qt.size(929, 52),
+                    passed: Qt.size(530, 196),
+                    host: Qt.size(375, 96),
+                    battery: Qt.size(929, 130),
+                    mixer: Qt.size(375, 342),
+                    devices: Qt.size(929, 92 + Math.max(1, SystemStatus.sinks.length, SystemStatus.sources.length) * 38),
+                    processor: Qt.size(530, computing),
+                    memory: Qt.size(375, computing),
+                    network: Qt.size(530, 190),
+                    graphics: Qt.size(375, 128),
+                    storage: Qt.size(375, Math.max(Monitor.gpu !== null ? 0 : 190, 20 + Math.min(3, Monitor.disks.length) * 96)),
+                    processes: Qt.size(929, 238),
+                    model: Qt.size(530, 310),
+                    engine: Qt.size(375, 310),
+                    shelf: Qt.size(530, shelf),
+                    events: Qt.size(375, shelf),
                     wifi: Qt.size(right, Math.min(620, lower - upper)),
                     bluetooth: Qt.size(right, Math.min(620, lower - upper)),
                     models: Qt.size(right, Math.min(880, lower - upper)),
@@ -99,13 +111,20 @@ Scope {
                     result.modes = Qt.point(besideX, besideY(near, sizes.modes.height));
                 for (const name of Panels.lists)
                     result[name] = Qt.point(near !== undefined ? besideX + sizes.modes.width + gap : Math.max(24, result.modes.x - sizes.sound.width - gap), Math.max(upper, Math.min(result.modes.y, lower - sizes[name].height)));
-                const wide = low ? 1328 : 929;
-                const x = Panels.central || start + wide > end ? Math.max(14, (width - wide) / 2) : start;
-                result.clock = Qt.point(x, upper);
-                result.player = Qt.point(x, upper + sizes.clock.height + gap);
-                result.calendar = Qt.point(x + 554, upper);
-                result.hardware = low ? Qt.point(x + 953, upper) : Qt.point(x + 554, upper + sizes.calendar.height + gap);
-                result.model = Qt.point(x, Math.min(lower - sizes.model.height, Math.max(result.player.y + sizes.player.height, low ? 0 : result.hardware.y + sizes.hardware.height) + gap));
+                const x = Panels.central || start + 929 > end ? Math.max(14, (width - 929) / 2) : start;
+                result.topics = Qt.point(x, upper);
+                for (const theme of Panels.themes) {
+                    // Puts them one under another, and tells where the next one goes.
+                    const stack = (names, x, y) => {
+                        for (const name of names.filter(Panels.exists)) {
+                            result[name] = Qt.point(x, y);
+                            y += sizes[name].height + gap;
+                        }
+                        return y;
+                    };
+                    const top = upper + sizes.topics.height + gap;
+                    stack(theme.wide, x, Math.max(stack(theme.left, x, top), stack(theme.right, x + 554, top)));
+                }
                 return result;
             }
             readonly property real besideX: Theme.barWidth + 40
@@ -152,6 +171,15 @@ Scope {
                 anchors.fill: parent
                 focus: true
                 Keys.onEscapePressed: Panels.close()
+                Keys.onLeftPressed: step(-1)
+                Keys.onRightPressed: step(1)
+                Keys.onTabPressed: step(1)
+                Keys.onBacktabPressed: step(-1)
+
+                function step(way: int): void {
+                    if (Panels.partOpen("topics"))
+                        Panels.turn(way);
+                }
 
                 // The canvas, while something is dragged over it.
                 ShaderEffect {
@@ -288,13 +316,28 @@ Scope {
                         }
 
                         name: modelData
-                        edge: near !== undefined ? "left" : ["clock", "hardware", "calendar"].includes(modelData) ? "top" : modelData === "player" ? "left" : modelData === "model" ? "bottom" : "right"
+                        edge: {
+                            if (near !== undefined)
+                                return "left";
+                            if (modelData === "topics")
+                                return "top";
+                            for (const theme of Panels.themes) {
+                                if (theme.left.includes(modelData))
+                                    return "left";
+                                if (theme.wide.includes(modelData))
+                                    return "bottom";
+                            }
+                            return "right";
+                        }
                         home: near !== undefined ? Qt.point(window.besideX, window.besideY(near, height)) : window.homes[modelData] ?? Qt.point(0, 0)
                         size: Qt.size(window.sizes[modelData].width, tall)
                         bounds: Qt.rect(window.start - 16, root.topInset + 10, window.end - window.start + 30, window.lower - root.topInset)
                         area: Qt.size(window.width, window.height)
-                        open: root.here && Panels.parts.includes(modelData) && !(modelData === "model" && window.crowded && Panels.parts.includes("player") && !Panels.places.model)
-                        delay: near !== undefined ? 0 : Math.max(0, order) * 70
+                        // What does not fit on a low screen is left out.
+                        readonly property bool fits: Panels.places[modelData] !== undefined || near !== undefined || home.y + size.height <= window.lower + 2
+
+                        open: root.here && Panels.parts.includes(modelData) && fits
+                        delay: near !== undefined ? 0 : Math.max(0, order) * 45
                         pulled: root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData) ? Panels.pull : -1
                         push: root.volume.reach > 0 ? Math.min(0, window.width - Daemon.frameThickness - root.volume.reach - 14 - base.x - width - (Panels.lists.includes(modelData) && !Panels.places[modelData] ? width + window.gap : 0)) : 0
                         onDraggingChanged: {

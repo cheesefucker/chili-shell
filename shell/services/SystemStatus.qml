@@ -52,6 +52,10 @@ Singleton {
 
     readonly property PwNode sink: Pipewire.defaultAudioSink
     readonly property PwNode source: Pipewire.defaultAudioSource
+    readonly property var sinks: Pipewire.nodes.values.filter(node => node.audio && node.isSink && !node.isStream)
+    readonly property var sources: Pipewire.nodes.values.filter(node => node.audio && !node.isSink && !node.isStream)
+    // Programs that play something.
+    readonly property var streams: Pipewire.nodes.values.filter(node => node.audio && node.isSink && node.isStream)
     readonly property real volume: sink?.audio?.volume ?? 0
     readonly property bool muted: sink?.audio?.muted ?? false
     readonly property string volumeIcon: {

@@ -3,7 +3,8 @@ import qs.components
 import qs.effects
 import qs.services
 
-// The language model that works now: how much memory it takes and how fast it is.
+
+// The language model that works now: what it does, and how fast.
 Part {
     id: root
 
@@ -16,16 +17,15 @@ Part {
 
     Words {
         x: 18
-        y: 15
-        width: 215
+        y: 13
+        width: parent.width - 200
         text: root.model?.name ?? Llama.info?.loading ?? (Llama.waiting || "No model")
         elide: Text.ElideRight
     }
 
     Words {
         x: 18
-        y: 43
-        width: 215
+        y: 39
         text: {
             if (!Llama.online)
                 return "Offline";
@@ -35,79 +35,79 @@ Part {
                 return "Loading";
             if (root.model === null)
                 return "Empty";
-            const phase = root.model.phase === "generating" ? "Writing" : root.model.phase === "prompt" ? "Reading" : "Idle";
-            return `${phase} ${Math.round((root.model.used ?? 0) / 1024)}K/${Math.round((root.model.nCtx ?? 0) / 1024)}K`;
+            return root.model.phase === "generating" ? "Writing" : root.model.phase === "prompt" ? "Reading" : `Idle for ${Monitor.span(root.model.idle ?? 0)}`;
         }
         color: root.working ? Theme.accent : Theme.textDim
     }
 
-    MouseArea {
-        width: 250
-        height: parent.height
-        onClicked: Panels.part("models")
-    }
-
-    Rule {
-        x: 250
-        height: parent.height
-    }
-
-    // Tokens in a second, as long as it is remembered.
-    Scope {
-        x: 260
-        y: 10
-        width: rest.x - x - 10
-        height: parent.height - 20
-        time: root.time
-        values: {
-            const peak = Math.max(10, ...Llama.speeds);
-            return Llama.speeds.map(speed => speed / peak);
-        }
-    }
-
-    Rule {
-        id: rest
-
-        x: parent.width - 238
-        height: parent.height
-    }
-
     Words {
-        x: rest.x + 15
-        y: 6
-        text: `${Math.round(Math.min(999, Llama.speed))}`.padStart(2, "0")
-        font.pixelSize: 33
-        color: root.working ? Theme.accent : root.model !== null ? Theme.text : Theme.low
-    }
+        id: unit
 
-    Words {
-        x: parent.width - 18 - width
-        y: 7
+        x: parent.width - width - 18
+        y: 38
         text: "t/s"
         color: Theme.textDim
     }
 
     Words {
-        x: parent.width - 18 - width
-        y: 29
-        text: `${Llama.gigabytes(Llama.gpu?.vramUsed ?? 0)}G`
+        x: unit.x - width - 8
+        y: 6
+        text: Math.round(Math.min(999, Llama.speed))
+        font.pixelSize: 48
+        color: root.working ? Theme.accent : root.model !== null ? Theme.text : Theme.low
+    }
+
+    Screen {
+        x: 15
+        y: 76
+        width: parent.width - 30
+        height: 92
+
+        Scope {
+            anchors.fill: parent
+            time: root.time
+            values: {
+                const peak = Math.max(10, ...Llama.speeds);
+                return Llama.speeds.map(speed => speed / peak);
+            }
+        }
+    }
+
+    Pair {
+        x: 18
+        y: 174
+        width: parent.width - 36
+        title: "Context"
+        text: `${Llama.tokens(root.model?.used)} / ${Llama.tokens(root.model?.nCtx)}`
     }
 
     Meter {
-        part: Llama.gpu?.vramTotal ? Llama.gpu.vramUsed / Llama.gpu.vramTotal : 0
-        x: rest.x + 15
-        y: 58
-        width: 205
-        height: 23
+        x: 18
+        y: 202
+        width: parent.width - 36
+        height: 14
+        part: root.model?.nCtx ? root.model.used / root.model.nCtx : 0
+        fill: part > 0.9 ? Theme.error : Theme.text
+    }
 
-        MouseArea {
-            anchors.fill: parent
-            anchors.margins: -4
-            onClicked: {
-                if (root.model !== null)
-                    Llama.toggleModel(root.model.name, "loaded");
-                else
-                    Panels.part("models");
+    Grid {
+        id: grid
+
+        x: 18
+        y: 224
+        width: parent.width - 36
+        columns: 2
+        columnSpacing: 28
+
+        Repeater {
+            model: [["Reads", `${Math.round(root.model?.promptSpeed || root.model?.avgPrompt || 0)} t/s`], ["Written", Llama.tokens(root.model?.totalPredicted)], ["Cached", Llama.tokens(root.model?.totalCached)], ["Read", Llama.tokens(root.model?.totalPrompt)], ["Drafts", root.model?.specAccept >= 0 ? `${Math.round(root.model.specAccept * 100)}%` : "–"], ["Unloads in", root.model?.unloadIn > 0 ? Monitor.span(root.model.unloadIn) : "–"]]
+
+            Pair {
+                required property var modelData
+
+                width: (grid.width - 28) / 2
+                title: modelData[0]
+                text: modelData[1]
             }
         }
     }

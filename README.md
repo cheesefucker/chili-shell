@@ -73,7 +73,7 @@ In laptop mode popups open when the pointer stays at an edge of the screen, and 
 | Edge | Opens |
 |---|---|
 | left | bar; drag it to the right to pin it, to the left to hide it again |
-| top, in the middle | dashboard: clock, calendar, player, load of the computer, the language model |
+| top, in the middle | dashboard with themes: the day, media, the computer, language models; the wheel over their names, Tab and the arrows go through them |
 | right | volume in the border itself, brightness, modes, notifications |
 | bottom, in the middle | launcher; it stays once something is typed |
 
