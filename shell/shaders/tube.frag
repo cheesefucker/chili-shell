@@ -51,13 +51,20 @@ void main() {
             shift.x += far;
             apart += abs(far) * 0.22;
         }
+        // Blocks that were read from a wrong place.
+        vec2 block = floor(p / dot_ / vec2(36.0, 10.0));
+        float lost = random(block + floor(seed * 9.0));
+        if (lost > 1.0 - jolt * 0.06) {
+            shift += (vec2(random(block + 3.0), random(block + 8.0)) - 0.5) * vec2(160.0, 60.0);
+            apart += 6.0;
+        }
     }
     if (gauss > 0.001) {
         shift += vec2(sin(p.y * 0.02 + gauss * 34.0), cos(p.x * 0.017 + gauss * 27.0)) * gauss * gauss * 26.0;
         apart += gauss * 8.0;
     }
     vec2 at = (p + shift) / size;
-    vec2 off = vec2(apart + 0.35 * crt, 0.0) / size;
+    vec2 off = vec2(apart + (0.35 + 0.9 * strong) * crt, 0.0) / size;
     vec4 middle = texture(source, at);
     vec3 color = vec3(texture(source, at - off).r, middle.g, texture(source, at + off).b);
     float there = max(middle.a, max(texture(source, at - off).a, texture(source, at + off).a) * step(0.5, apart));
@@ -71,10 +78,12 @@ void main() {
         float light = max(color.r, max(color.g, color.b));
         // The dark line is the lower half of every dot.
         float line = step(0.5, fract(p.y / dot_));
-        color *= mix(1.0, 1.0 - line * (0.4 - 0.2 * light), crt);
+        color *= mix(1.0, 1.0 - line * (0.4 - 0.2 * light + 0.12 * strong), crt);
         float stripe = mod(floor(p.x * ratio), 3.0);
         color *= mix(vec3(1.0), stripe < 1.0 ? vec3(1.09, 0.95, 0.95) : stripe < 2.0 ? vec3(0.95, 1.09, 0.95) : vec3(0.95, 0.95, 1.09), crt * 0.8);
         color *= 1.0 + 0.14 * crt;
+        vec2 far = qt_TexCoord0 * 2.0 - 1.0;
+        color *= 1.0 - strong * crt * (0.1 + 0.4 * smoothstep(0.5, 1.9, dot(far, far)));
         color += (random(floor(p * ratio)) - 0.5) * 0.035 * crt * there;
     }
     color += tint * (0.25 + dot(color, vec3(0.5))) * there;

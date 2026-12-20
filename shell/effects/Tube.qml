@@ -14,6 +14,7 @@ Item {
     property bool moving: false
     property point place: Qt.point(0, 0)
     property bool faulty: true
+    property real strong: 0
     // The room around the picture for its shadow.
     property real margin: 8
 
@@ -103,6 +104,7 @@ Item {
             readonly property real seed: waves.seed
             readonly property real grip: root.grip + root.margin
             readonly property real margin: root.margin
+            readonly property real strong: root.strong
             readonly property real wide: root.line
             readonly property real tall: Math.max(root.open, 2 / Math.max(1, root.height))
             readonly property real ratio: Screen.devicePixelRatio

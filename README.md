@@ -116,10 +116,10 @@ The last row of the modes popup changes the screen itself:
 
 | Switch | Does |
 |---|---|
-| name of the palette | goes to the next one: Ice, Dogma, Seraph, Grove, Signal, and Wall, which is made from the wallpaper |
+| name of the palette | goes to the next one: Wall, which is made from the wallpaper, Ice, Dogma, Seraph, Grove, Signal. A new wallpaper switches to Wall |
 | CRT | lines, glow and colours of an old monitor |
 | Glitch | a fault of the picture now and then; never on battery |
-| Chili | the winged pepper instead of the wallpaper. It moves only over an empty workspace and never on battery |
+| Graph | graphs that build themselves over the wallpaper and turn into one another. They move only over an empty workspace; on battery only when you come to it |
 
 The choice is remembered. Other programs do not change.
 

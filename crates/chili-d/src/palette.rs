@@ -13,6 +13,7 @@ use image::{DynamicImage, ImageReader, imageops::FilterType};
 use material_colors::{
     color::Rgb,
     dynamic_color::{SpecVersion, Variant},
+    hct::Hct,
     image::extract_color,
     scheme::Scheme,
     theme::ThemeBuilder,
@@ -105,7 +106,78 @@ fn palette(picture: &DynamicImage, theme: &Theme) -> Value {
     };
     let mut colours = colours(scheme);
     colours.insert("success".into(), success.into());
-    json!({ "name": "wallpaper", "mode": theme.mode, "colours": colours })
+    json!({ "name": "wallpaper", "mode": theme.mode, "colours": colours, "tube": tube(&pixels) })
+}
+
+/// The six colours that the shell draws with: background, low, middle, ink, accent, alarm.
+/// The first four are shades of the main hue of the picture. The accent is another hue that
+/// stands out in it.
+fn tube(pixels: &[Rgb]) -> [String; 6] {
+    const HUES: usize = 36;
+    const STEP: f64 = 360.0 / HUES as f64;
+    const RED: f64 = 27.0;
+
+    let mut area = [0.0; HUES];
+    let mut vivid = [0.0; HUES];
+    let mut amount = [0.0; HUES];
+    for pixel in pixels {
+        let colour = Hct::new(*pixel);
+        let (chroma, tone) = (colour.get_chroma(), colour.get_tone());
+        // The hue of greys, of shadows and of highlights is an accident.
+        if chroma < 10.0 || !(8.0..96.0).contains(&tone) {
+            continue;
+        }
+        let hue = (colour.get_hue() / STEP) as usize % HUES;
+        area[hue] += chroma;
+        vivid[hue] += chroma * chroma;
+        amount[hue] += 1.0;
+    }
+    let smooth = |list: &[f64; HUES], hue: usize| {
+        list[hue] + 0.6 * (list[(hue + 1) % HUES] + list[(hue + HUES - 1) % HUES])
+    };
+    let middle = |hue: usize| (hue as f64 + 0.5) * STEP;
+    let apart = |a: f64, b: f64| {
+        let far = (a - b).abs() % 360.0;
+        far.min(360.0 - far)
+    };
+    let best = |rate: &dyn Fn(usize) -> f64| {
+        (0..HUES)
+            .max_by(|a, b| rate(*a).total_cmp(&rate(*b)))
+            .unwrap_or_default()
+    };
+
+    let count = pixels.len().max(1) as f64;
+    let main = best(&|hue| smooth(&area, hue));
+    // More colourful than the picture itself, unless it is almost grey.
+    let share = smooth(&amount, main);
+    let chroma = if share / count > 0.02 {
+        (smooth(&area, main) / share * 1.7).clamp(16.0, 64.0)
+    } else {
+        8.0
+    };
+    let base = middle(main);
+    let rate = |hue: usize| {
+        smooth(&vivid, hue) * ((apart(middle(hue), base) - 35.0) / 55.0).clamp(0.0, 1.0)
+    };
+    let other = best(&rate);
+    let accent = if rate(other) / count > 1.5 {
+        middle(other)
+    } else {
+        (base + 150.0) % 360.0
+    };
+    let alarm = if apart(accent, RED) < 30.0 { 75.0 } else { RED };
+    [
+        (base, chroma.min(10.0), 4.0),
+        (base, chroma.min(36.0), 25.0),
+        (base, chroma, 60.0),
+        (base, chroma.min(22.0), 94.0),
+        (accent, 84.0, 66.0),
+        (alarm, 90.0, 62.0),
+    ]
+    .map(|(hue, chroma, tone)| {
+        let colour = Rgb::from(Hct::from(hue, chroma, tone));
+        format!("#{:02x}{:02x}{:02x}", colour.red, colour.green, colour.blue)
+    })
 }
 
 /// The colours under their Material names, as in caelestia's `scheme.json`.
@@ -184,6 +256,27 @@ mod tests {
         let number = u32::from_str_radix(hex, 16).unwrap();
         let [_, red, green, blue] = number.to_be_bytes();
         [red, green, blue]
+    }
+
+    #[test]
+    fn tube_takes_its_accent_from_the_rarer_hue() {
+        let picture: Vec<Rgb> = (0..1000)
+            .map(|at| {
+                if at % 10 == 0 {
+                    Rgb::new(240, 120, 20)
+                } else {
+                    Rgb::new(30, 80, 200)
+                }
+            })
+            .collect();
+        let parse = |hex: &String| Hct::new(hex.parse::<Rgb>().unwrap());
+        let [back, _, middle, ink, accent, _] = tube(&picture).map(|hex| parse(&hex));
+        assert!(back.get_tone() < 8.0 && ink.get_tone() > 88.0);
+        assert!((230.0..300.0).contains(&middle.get_hue()));
+        assert!((30.0..80.0).contains(&accent.get_hue()));
+        // A grey picture must not break it.
+        tube(&[Rgb::new(128, 128, 128)]);
+        tube(&[]);
     }
 
     #[test]

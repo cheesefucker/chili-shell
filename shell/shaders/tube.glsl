@@ -14,6 +14,8 @@ layout(std140, binding = 0) uniform buf {
     float ratio;
     // The room around the picture for its shadow.
     float margin;
+    // Makes the faults of the glass easier to see, for pictures.
+    float strong;
     vec2 size;
     vec4 ink;
     vec4 dim;

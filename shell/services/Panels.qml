@@ -52,7 +52,7 @@ Singleton {
             models: Tools.llama,
             recording: Tools.recorder
         };
-        return ["wifi", "bluetooth", "silent", "night", "awake", "rotation", "tablet", "keyboard", "power", "models", "screenshot", "recording", "phosphor", "crt", "glitches", "scene"].filter(name => has[name] ?? true);
+        return ["wifi", "bluetooth", "silent", "night", "awake", "rotation", "tablet", "keyboard", "power", "models", "screenshot", "recording", "phosphor", "crt", "glitches", "graph"].filter(name => has[name] ?? true);
     }
 
     onOpenChanged: {

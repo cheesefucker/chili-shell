@@ -8,8 +8,6 @@ Item {
 
     required property string path
     property Image front: null
-    // How many of the pixels are needed.
-    property real detail: 1
 
     onPathChanged: next()
     Component.onCompleted: next()
@@ -68,7 +66,7 @@ Item {
         asynchronous: true
         cache: false
         fillMode: Image.PreserveAspectCrop
-        sourceSize: Qt.size(root.width * Screen.devicePixelRatio * root.detail, root.height * Screen.devicePixelRatio * root.detail)
+        sourceSize: Qt.size(root.width * Screen.devicePixelRatio, root.height * Screen.devicePixelRatio)
         onStatusChanged: {
             if (status === Image.Ready && opacity === 0)
                 root.show(this);

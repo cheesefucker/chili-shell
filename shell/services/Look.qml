@@ -4,13 +4,17 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// How the picture looks: the phosphor and the faults of the tube. It is remembered between
+// How the picture looks: the palette and the faults of the tube. It is remembered between
 // sessions.
 Singleton {
     id: root
 
     // Background, low, middle, ink, the second colour and alarm.
     readonly property var tubes: [
+        {
+            name: "Wall",
+            colors: wall
+        },
         {
             name: "Ice",
             colors: ["#05070b", "#1d3c66", "#3f8fdc", "#b4ecff", "#ff2f7d", "#ff5a3c"]
@@ -30,21 +34,21 @@ Singleton {
         {
             name: "Signal",
             colors: ["#0a0502", "#6e1c10", "#e0521c", "#ffc65e", "#3fe0c8", "#ff2d2d"]
-        },
-        {
-            name: "Wall",
-            colors: wall
         }
     ]
     readonly property var tube: tubes[Math.max(0, Math.min(tubes.length - 1, saved.tube))]
     readonly property bool crt: saved.crt
     readonly property bool glitches: saved.glitches
-    readonly property bool scene: saved.scene
+    readonly property bool graph: saved.graph
     // From 1 to 0 after the phosphor changes.
     property real degauss: 0
     // The palette that chili-d makes from the wallpaper.
     property var palette: ({})
+    property var own: null
     readonly property var wall: {
+        if (own?.length === 6)
+            return own;
+        // A palette of another program has no colours for the tube.
         const role = (name, fallback) => palette[name] ? `#${palette[name]}` : fallback;
         const primary = Qt.color(role("primary", "#f9b7a5"));
         const surface = Qt.color(role("surface", "#130d0b"));
@@ -65,6 +69,19 @@ Singleton {
         if (name === "crt") {
             shake.from = 0.5;
             shake.restart();
+        }
+    }
+
+    // A new wallpaper brings its own palette.
+    Connections {
+        property string last: Daemon.wallpaper
+
+        target: Daemon
+
+        function onWallpaperChanged(): void {
+            if (last !== "" && last !== Daemon.wallpaper)
+                saved.tube = 0;
+            last = Daemon.wallpaper;
         }
     }
 
@@ -101,7 +118,7 @@ Singleton {
             property int tube: 0
             property bool crt: true
             property bool glitches: true
-            property bool scene: true
+            property bool graph: true
         }
     }
 
@@ -111,7 +128,9 @@ Singleton {
         onFileChanged: reload()
         onLoaded: {
             try {
-                root.palette = JSON.parse(text()).colours ?? {};
+                const scheme = JSON.parse(text());
+                root.own = scheme.tube ?? null;
+                root.palette = scheme.colours ?? {};
             } catch (error) {
                 console.warn(`${path}: ${error.message}`);
             }

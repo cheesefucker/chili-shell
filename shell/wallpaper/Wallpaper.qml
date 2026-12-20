@@ -15,7 +15,7 @@ PanelWindow {
     onWorkspaceChanged: {
         const next = workspace?.id ?? last;
         if (last !== 0 && next !== last)
-            backdrop.hop(next > last ? 1 : -1);
+            settle.restart();
         last = next;
     }
 
@@ -35,6 +35,8 @@ PanelWindow {
 
         anchors.fill: parent
         margin: 0
+        faulty: false
+        strong: 1
 
         Backdrop {
             id: backdrop
@@ -42,7 +44,27 @@ PanelWindow {
             anchors.fill: parent
             // Nobody looks at it behind the windows, and it should not drain the battery.
             alive: root.empty && !Session.locked && !SystemStatus.onBattery
-            gaze: hover.hovered && root.empty ? Qt.point(hover.point.position.x / width * 2 - 1, hover.point.position.y / height * 2 - 1) : Qt.point(0, 0)
+            hand: hover.hovered && root.empty ? hover.point.position : Qt.point(-9999, -9999)
+        }
+    }
+
+    // The windows of the new workspace are known a little later.
+    Timer {
+        id: settle
+
+        interval: 60
+        onTriggered: {
+            tube.waves.tear(0.7);
+            if (root.empty)
+                backdrop.change();
+        }
+    }
+
+    Connections {
+        target: Look
+
+        function onGlitched(): void {
+            tube.waves.tear(1);
         }
     }
 
@@ -53,7 +75,7 @@ PanelWindow {
     TapHandler {
         onTapped: event => {
             tube.waves.spawn(event.position.x, event.position.y, 1.2, null);
-            backdrop.beat();
+            backdrop.change();
         }
     }
 }
