@@ -117,6 +117,17 @@ else
     say names missing
 fi
 
+# Monitors of a computer without a backlight of its own are set through DDC/CI.
+if [ -z "$(ls /sys/class/backlight 2>/dev/null)" ]; then
+    if ! has ddcutil; then
+        say brightness missing
+    elif ! ls /dev/i2c-* >/dev/null 2>&1; then
+        say brightness off
+    else
+        say brightness ok
+    fi
+fi
+
 tools clipboard wl-copy cliphist
 tools screenshots grim slurp
 if has satty || has swappy; then

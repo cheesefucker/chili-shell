@@ -21,6 +21,7 @@ optdepends=(
     'adw-gtk-theme: colours of the shell in GTK'
     'bluez: Bluetooth'
     'cliphist: clipboard history'
+    'ddcutil: brightness of external monitors'
     'desktop-file-utils: types of files for the default programs'
     'fprintd: unlock with a finger'
     'gpu-screen-recorder: screen recording'

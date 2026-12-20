@@ -1,6 +1,7 @@
 mod backlight;
 mod clipboard;
 mod config;
+mod ddc;
 mod defaults;
 mod folders;
 mod hub;
@@ -22,15 +23,15 @@ mod typing;
 mod wallpaper;
 mod watch;
 
-use std::{path::Path, sync::Arc, thread};
+use std::{path::Path, sync::Arc, thread, time::Duration};
 
 use anyhow::{Context, Result};
 use env_logger::Env;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::{
-    backlight::Backlight, clipboard::Clipboard, config::Config, folders::Folders, hub::Hub,
-    projects::Projects, server::Services, stats::Monitor, typing::Typist,
+    backlight::Backlight, clipboard::Clipboard, config::Config, ddc::Ddc, folders::Folders,
+    hub::Hub, projects::Projects, server::Services, stats::Monitor, typing::Typist,
 };
 
 fn main() -> Result<()> {
@@ -128,23 +129,81 @@ async fn report(name: &str, task: impl Future<Output = Result<()>>) {
     }
 }
 
+/// Buttons on a monitor do not tell anybody, so it is asked from time to time.
+const DDC_POLL: Duration = Duration::from_secs(15);
+/// A monitor may be turned on, or ddcutil installed, later.
+const DDC_SEARCH: Duration = Duration::from_secs(60);
+
 async fn control_backlight(
     hub: &Arc<Hub>,
     bus: &zbus::Connection,
     mut requests: UnboundedReceiver<u8>,
 ) -> Result<()> {
     let Some(backlight) = Backlight::find(Path::new("/sys/class/backlight")) else {
-        return Ok(());
+        return control_monitors(hub, requests).await;
     };
     backlight.follow(hub.clone());
-    while let Some(mut percent) = requests.recv().await {
-        // Only the latest position of a dragged slider matters.
-        while let Ok(newer) = requests.try_recv() {
-            percent = newer;
-        }
+    while let Some(percent) = latest(&mut requests).await {
         if let Err(error) = backlight.set(bus, percent).await {
             log::warn!("brightness: {error:#}");
         }
     }
     Ok(())
+}
+
+/// External monitors, for a computer without a backlight of its own.
+async fn control_monitors(hub: &Arc<Hub>, mut requests: UnboundedReceiver<u8>) -> Result<()> {
+    loop {
+        let Some(ddc) = Ddc::find().await else {
+            tokio::select! {
+                _ = tokio::time::sleep(DDC_SEARCH) => {}
+                request = requests.recv() => {
+                    if request.is_none() {
+                        return Ok(());
+                    }
+                }
+            }
+            continue;
+        };
+        log::info!("brightness of the monitors through DDC/CI");
+        if follow_monitors(hub, &ddc, &mut requests).await {
+            return Ok(());
+        }
+        hub.set_brightness(None);
+    }
+}
+
+/// Returns true when nobody can ask any more, and false when the monitors are lost.
+async fn follow_monitors(hub: &Arc<Hub>, ddc: &Ddc, requests: &mut UnboundedReceiver<u8>) -> bool {
+    let mut poll = tokio::time::interval(DDC_POLL);
+    loop {
+        tokio::select! {
+            _ = poll.tick() => match ddc.percent().await {
+                Ok(percent) => hub.set_brightness(Some(percent)),
+                Err(error) => {
+                    log::warn!("brightness: {error:#}");
+                    return false;
+                }
+            },
+            percent = latest(requests) => {
+                let Some(percent) = percent else {
+                    return true;
+                };
+                hub.set_brightness(Some(percent));
+                if let Err(error) = ddc.set(percent).await {
+                    log::warn!("brightness: {error:#}");
+                }
+                poll.reset();
+            }
+        }
+    }
+}
+
+/// Only the latest position of a dragged slider matters.
+async fn latest(requests: &mut UnboundedReceiver<u8>) -> Option<u8> {
+    let mut percent = requests.recv().await?;
+    while let Ok(newer) = requests.try_recv() {
+        percent = newer;
+    }
+    Some(percent)
 }

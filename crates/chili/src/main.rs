@@ -290,7 +290,7 @@ fn brightness(argument: &str) -> Result<u8> {
     let percent = if argument.starts_with(['+', '-']) {
         let current = send(Request::Status)?
             .brightness
-            .context("the display has no backlight")?;
+            .context("the brightness of this display cannot be set")?;
         i16::from(current).saturating_add(number)
     } else {
         number

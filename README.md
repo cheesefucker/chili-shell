@@ -29,7 +29,7 @@ Then:
 
 `chili-shell` starts the daemon and the shell, restarts them if they crash, and ends with Hyprland.
 
-Optional programs add more: `iio-sensor-proxy` rotates the screen, `wl-clipboard` and `cliphist` keep the clipboard history, `grim`, `slurp` and `satty` take screenshots and draw on them, `gpu-screen-recorder` records the screen, `hyprsunset` is the night light.
+Optional programs add more: `iio-sensor-proxy` rotates the screen, `wl-clipboard` and `cliphist` keep the clipboard history, `grim`, `slurp` and `satty` take screenshots and draw on them, `gpu-screen-recorder` records the screen, `hyprsunset` is the night light, `ddcutil` sets the brightness of external monitors through DDC/CI.
 
 The page Health in the settings shows which of them are missing, what each is for and the command that installs it. In Arch Linux it has a button for each, and one for all of them. It also tells about the `input` group, services that do not run and programs that do not take the colours yet.
 

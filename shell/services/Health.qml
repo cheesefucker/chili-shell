@@ -96,6 +96,15 @@ Singleton {
                 packages: ["fprintd"],
                 extra: () => !Daemon.lock.fingerprint
             },
+            brightness: {
+                title: "Brightness of monitors",
+                detail: "Set through DDC/CI, if the monitor allows it in its menu",
+                packages: ["ddcutil"],
+                off: "The module i2c-dev is not loaded. It loads by itself after a restart",
+                action: "Load",
+                command: ["pkexec", "modprobe", "i2c-dev"],
+                text: "sudo modprobe i2c-dev"
+            },
             names: {
                 title: "Names of devices",
                 detail: "What the graphics card is called",
