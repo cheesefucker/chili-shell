@@ -23,8 +23,8 @@ Item {
     Spring {
         id: rise
 
-        target: root.shown ? 0.035 + 0.045 * root.target.lift : 0.035
-        value: 0.035
+        target: root.shown ? 0.07 + 0.07 * root.target.lift : 0.07
+        value: 0.07
         stiffness: 260
         damping: 24
         precision: 0.0005

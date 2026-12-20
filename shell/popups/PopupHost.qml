@@ -134,10 +134,28 @@ Scope {
                 const bottom = Math.floor(lower / grid) * grid;
                 return Qt.rect(left, top, right - left, bottom - top);
             }
-            // The blocks of the theme that is shown, which hang on wires from the topics.
+            // The blocks of the theme that is shown hang on wires from the topics: each one from
+            // the nearest of those that hang already, so that no wire goes over another block.
             readonly property var tied: {
                 const theme = Panels.themes.find(other => other.name === Panels.theme) ?? Panels.themes[0];
-                return [...theme.left, ...theme.right, ...theme.wide].filter(Panels.exists);
+                const box = name => Qt.rect(homes[name]?.x ?? 0, homes[name]?.y ?? 0, sizes[name]?.width ?? 0, sizes[name]?.height ?? 0);
+                const apart = (a, b) => Math.hypot(Math.max(0, a.x - b.right, b.x - a.right), Math.max(0, a.y - b.bottom, b.y - a.bottom)) + 0.01 * Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2);
+                const hung = ["topics"], pairs = [];
+                let rest = [...theme.left, ...theme.right, ...theme.wide].filter(Panels.exists);
+                while (rest.length > 0) {
+                    let best = null;
+                    for (const from of hung) {
+                        for (const to of rest) {
+                            const far = apart(box(from), box(to));
+                            if (best === null || far < best[2])
+                                best = [from, to, far];
+                        }
+                    }
+                    pairs.push([best[0], best[1]]);
+                    hung.push(best[1]);
+                    rest = rest.filter(name => name !== best[1]);
+                }
+                return pairs;
             }
             // From one theme to the next: far enough to be out of the screen.
             readonly property real page: width + 60
@@ -326,17 +344,17 @@ Scope {
                     }
                 }
 
-                // From the topics to the blocks of the theme.
+                // From the topics through the blocks of the theme.
                 Repeater {
                     model: window.tied
 
                     Wire {
-                        required property string modelData
+                        required property var modelData
 
                         z: 100000
                         spread: true
-                        from: popups.find("topics")
-                        to: popups.find(modelData)
+                        from: popups.find(modelData[0])
+                        to: popups.find(modelData[1])
                         bright: to !== null && (to.hovered || to.dragging)
                     }
                 }
