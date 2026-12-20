@@ -97,6 +97,7 @@ Scope {
 
         screen: root.modelData
         focused: root.focused
+        gripped: rightEdge.pressed
         topInset: Daemon.tablet ? Theme.statusHeight : root.thickness
         bottomInset: root.keyboardOpen ? root.keyboardHeight : root.thickness
         onHoveredChanged: {
@@ -170,9 +171,10 @@ Scope {
             Region {
                 item: statusLine
             }
-            // A swipe goes on outside of the bar.
+            // A swipe goes on outside of the bar and of the edge. What lies under them would
+            // take the pointer as soon as it is there.
             Region {
-                width: edge.taken ? window.width : 0
+                width: edge.taken || edge.pressed || rightEdge.pressed ? window.width : 0
                 height: window.height
             }
             Region {
@@ -228,6 +230,12 @@ Scope {
                 onTriggered: edge.revealed = false
             }
 
+            readonly property alias pressed: press.active
+
+            PointHandler {
+                id: press
+            }
+
             // The bar goes with the hand: to the right it is pinned, and to the left it hides.
             property bool taken: false
             property real from: 0
@@ -274,18 +282,26 @@ Scope {
             DragHandler {
                 id: swipe
 
+                // The translation is already gone when the button is let go.
+                property real far: 0
+
                 enabled: !Daemon.tablet
                 target: null
                 yAxis.enabled: false
+                dragThreshold: 6
                 onActiveTranslationChanged: {
-                    if (active)
-                        edge.pull(activeTranslation.x);
+                    if (!active)
+                        return;
+                    far = activeTranslation.x;
+                    edge.pull(far);
                 }
                 onActiveChanged: {
-                    if (active)
+                    if (active) {
+                        far = 0;
                         edge.take();
-                    else
-                        edge.letGo(activeTranslation.x, centroid.velocity.x);
+                    } else {
+                        edge.letGo(far, centroid.velocity.x);
+                    }
                 }
             }
 
@@ -361,6 +377,10 @@ Scope {
 
             Reel {
                 screen: root.modelData
+            }
+
+            Turn {
+                anchors.fill: parent
             }
         }
 

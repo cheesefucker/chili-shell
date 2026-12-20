@@ -52,7 +52,23 @@ Scope {
             readonly property real end: width - Daemon.frameThickness - 24
             readonly property real gap: 24
             readonly property bool dragging: popups.count > 0 && popups.held
-            readonly property bool hovered: popups.touched
+            readonly property bool hovered: popups.touched || ground.hovered
+            // What was opened by the pointer keeps it between the popups too, and on the way to
+            // them from the edge.
+            readonly property rect floor: {
+                if (!root.here || !Panels.hovering)
+                    return Qt.rect(0, 0, 0, 0);
+                let left = width, right = 0, low = 0;
+                for (const name of Panels.loose) {
+                    const at = homes[name], size = sizes[name];
+                    if (Panels.beside[name] !== undefined || !at || !size)
+                        continue;
+                    left = Math.min(left, at.x - 24);
+                    right = Math.max(right, at.x + size.width + 24);
+                    low = Math.max(low, Math.min(at.y + size.height, lower) + 24);
+                }
+                return right > left ? Qt.rect(left, 0, right - left, low) : Qt.rect(0, 0, 0, 0);
+            }
             property int stack: 1
             // From the modes to the list that they have opened. What was dragged away is free.
             readonly property var wires: {
@@ -130,7 +146,16 @@ Scope {
             mask: Region {
                 width: window.dragging || reel.going || leaf.going || shove.going ? window.width : 0
                 height: window.height
-                regions: popups.regions
+                regions: [...popups.regions, between]
+            }
+
+            Region {
+                id: between
+
+                x: window.floor.x
+                y: window.floor.y
+                width: window.floor.width
+                height: window.floor.height
             }
 
             // A click outside closes what was not dragged to a place.
@@ -205,6 +230,17 @@ Scope {
                         taken.pushedBy = 0;
                         if (enough)
                             Panels.shut(taken.name);
+                    }
+                }
+
+                Item {
+                    x: window.floor.x
+                    y: window.floor.y
+                    width: window.floor.width
+                    height: window.floor.height
+
+                    HoverHandler {
+                        id: ground
                     }
                 }
 

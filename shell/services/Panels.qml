@@ -40,6 +40,8 @@ Singleton {
     property string pulled: ""
     property string pulledScreen: ""
     property real pull: 0
+    // How much further than its place the right edge stretches.
+    readonly property real stretch: 0.14
 
     // Something was dropped there, and the others feel it.
     signal bumped(name: string, at: point, power: real)
@@ -280,7 +282,7 @@ Singleton {
     function drag(panel: string, name: string, amount: real): void {
         pulledScreen = name;
         // The right edge stretches a little further.
-        pull = amount > 1 && panel === "control" ? 1 + 0.14 * (1 - Math.exp((1 - amount) * 4)) : Math.max(0, Math.min(1, amount));
+        pull = amount > 1 && panel === "control" ? 1 + stretch * (1 - Math.exp((1 - amount) * 4)) : Math.max(0, Math.min(1, amount));
         pulled = panel;
     }
 

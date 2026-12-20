@@ -10,6 +10,8 @@ Item {
     required property string screen
     // The pointer came here by itself, and was not left behind by a closed panel.
     property bool entered: false
+    // While a button is held, the pointer belongs to this window wherever it goes.
+    readonly property alias pressed: press.active
     signal opened
 
     HoverHandler {
@@ -21,9 +23,14 @@ Item {
         }
     }
 
+    PointHandler {
+        id: press
+    }
+
     Timer {
         interval: 120
-        running: root.entered
+        // What opens would take the pointer away from the hand.
+        running: root.entered && !root.pressed
         onTriggered: {
             root.opened();
             if (root.panel !== "")

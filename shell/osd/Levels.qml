@@ -16,6 +16,8 @@ Scope {
     required property bool focused
     required property real topInset
     required property real bottomInset
+    // A button is held on the border: what it pulls must not take the pointer from there.
+    required property bool gripped
 
     readonly property alias window: loader.item
     // The pointer came to the edge.
@@ -26,6 +28,8 @@ Scope {
     property bool ready: false
     property bool loaded: false
     readonly property bool drawn: Panels.drawerOpen && Panels.partsScreen === screen.name
+    // The pointer came to it, so a hand may pull it over the whole screen.
+    property bool wide: false
     readonly property bool pulled: Panels.pulled === "control" && Panels.pulledScreen === screen.name
     readonly property bool open: hovered || flashed || dragged || drawn || pulled
     readonly property real volume: SystemStatus.sink?.audio?.volume ?? -1
@@ -40,6 +44,14 @@ Scope {
     onOpenChanged: {
         if (open)
             loaded = true;
+    }
+    onHoveredChanged: {
+        if (hovered)
+            wide = true;
+    }
+    onLoadedChanged: {
+        if (!loaded)
+            wide = false;
     }
     onVolumeChanged: flash()
 
@@ -105,7 +117,7 @@ Scope {
             }
             exclusionMode: ExclusionMode.Ignore
             implicitHeight: 1
-            implicitWidth: !root.loaded ? 1 : Math.min(screen.width, far + margin + island.width + 60)
+            implicitWidth: !root.loaded ? 1 : root.wide ? screen.width : Math.min(screen.width, far * (1 + Panels.stretch) + margin + island.width + 60)
             color: "transparent"
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "chili-osd"
@@ -114,13 +126,19 @@ Scope {
                 Region {
                     x: island.x - 4
                     y: island.y
-                    width: root.hovered || root.drawn || root.dragged || root.pulled ? island.width + 8 : 0
+                    width: !root.gripped && (root.hovered || root.drawn || root.dragged || root.pulled) ? island.width + 8 : 0
                     height: island.height
                 }
+                // Between the border and the island. The border itself feels the pointer: one that
+                // rests there does not notice another window over it.
                 Region {
-                    x: window.width - width
-                    // The island goes away from under the pointer, and the fingers go on.
-                    width: reel.going ? window.width : root.hovered && !root.drawn || root.pulled ? window.margin + 4 : 0
+                    x: window.width - Math.max(2, Daemon.frameThickness) - width
+                    width: !root.gripped && root.hovered && !root.drawn ? window.margin + 4 - Math.max(2, Daemon.frameThickness) : 0
+                    height: window.height
+                }
+                // The island goes away from under the pointer, and the hand goes on.
+                Region {
+                    width: reel.going || hold.active ? window.width : 0
                     height: window.height
                 }
             }
@@ -199,23 +217,10 @@ Scope {
                     screen: root.screen
                 }
 
-                // On the edge itself the wheel and the fingers are for the sound.
-                WheelHandler {
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    blocking: false
-                    onWheel: event => {
-                        if (event.phase === Qt.NoScrollPhase && event.x > island.x + island.width)
-                            SystemStatus.setVolume(root.volume + (event.angleDelta.y > 0 ? 0.03 : -0.03));
-                    }
-                }
-
-                Fingers {
-                    property real from: 0
-
-                    orientation: Qt.Vertical
-                    enabled: going || over.point.position.x > island.x + island.width
-                    onBeginning: from = root.volume
-                    onMoved: SystemStatus.setVolume(Math.max(0, Math.min(1, from - far / 300)))
+                Turn {
+                    x: island.x + island.width
+                    width: parent.width - x
+                    height: parent.height
                 }
 
                 Tube {
@@ -304,6 +309,15 @@ Scope {
                                     NightLight.active = !NightLight.active;
                             }
                         }
+                    }
+                }
+
+                // Over the island, so that it knows of every press. It only looks.
+                Item {
+                    anchors.fill: parent
+
+                    PointHandler {
+                        id: hold
                     }
                 }
 

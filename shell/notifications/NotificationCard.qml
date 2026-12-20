@@ -31,7 +31,8 @@ Flyer {
     function letGo(speed: real): void {
         const far = pushed + speed * 0.16;
         if (Math.abs(far) > card.width * 0.35) {
-            pushed = Math.sign(far) * card.width * 1.2;
+            thrown = true;
+            pushed = Math.sign(far) * Math.max(Math.abs(pushed), card.width * 1.2);
             notification.dismiss();
         } else {
             pushed = 0;
@@ -79,14 +80,21 @@ Flyer {
         DragHandler {
             id: swipe
 
+            // How far the hand was when the card began to follow it.
+            property real start: 0
+
+            enabled: !root.leaving
             target: null
             yAxis.enabled: false
+            dragThreshold: Daemon.tablet ? 10 : 5
             onActiveTranslationChanged: {
                 if (active)
-                    root.pushed = activeTranslation.x;
+                    root.pushed = activeTranslation.x - start;
             }
             onActiveChanged: {
-                if (!active)
+                if (active)
+                    start = centroid.scenePosition.x - centroid.scenePressPosition.x;
+                else
                     root.letGo(centroid.velocity.x);
             }
         }

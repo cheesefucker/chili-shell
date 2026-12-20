@@ -57,11 +57,6 @@ Scope {
                     values: root.open ? Toasts.list : []
                     objectProp: "key"
                 }
-                displaced: Transition {
-                    Motion {
-                        property: "y"
-                    }
-                }
 
                 delegate: Flyer {
                     id: block

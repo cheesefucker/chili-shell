@@ -43,12 +43,19 @@ Scope {
                 right: true
             }
             exclusionMode: ExclusionMode.Ignore
-            implicitWidth: blockWidth + 60
+            // Room for a card that is swiped to the left.
+            implicitWidth: Math.min(screen.width, blockWidth * 2.2 + 60)
             margins.right: root.crowded ? Math.min(416, screen.width - implicitWidth) : 0
             implicitHeight: screen.height
             color: "transparent"
             mask: Region {
                 item: touchable
+
+                // The hand goes on outside of the card.
+                Region {
+                    width: hold.active ? window.width : 0
+                    height: window.height
+                }
             }
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "chili-notifications"
@@ -75,11 +82,6 @@ Scope {
                 model: ScriptModel {
                     values: root.open ? Notifications.popups : []
                 }
-                displaced: Transition {
-                    Motion {
-                        property: "y"
-                    }
-                }
 
                 delegate: NotificationCard {
                     id: card
@@ -99,9 +101,18 @@ Scope {
 
                     Timer {
                         interval: card.lifetime * 1000
-                        running: card.lifetime > 0 && !card.hovered && !card.leaving
+                        running: card.lifetime > 0 && !card.hovered && !card.held && !card.leaving
                         onTriggered: Notifications.hide(card.modelData)
                     }
+                }
+            }
+
+            // Over the cards, to know of every press. It only looks.
+            Item {
+                anchors.fill: parent
+
+                PointHandler {
+                    id: hold
                 }
             }
         }

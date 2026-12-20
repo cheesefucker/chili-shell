@@ -9,6 +9,8 @@ import qs.services
 Part {
     id: root
 
+    busy: finger.active
+
     Words {
         id: name
 
@@ -69,6 +71,18 @@ Part {
         }
     }
 
+    // The cards and the list go with the hand here, and not the whole popup.
+    Item {
+        anchors.fill: list
+        z: 1
+
+        PointHandler {
+            id: finger
+
+            enabled: Notifications.count > 0
+        }
+    }
+
     ListView {
         id: list
 
@@ -91,11 +105,6 @@ Part {
             expanded: true
             plain: true
             divided: index > 0
-        }
-        displaced: Transition {
-            Motion {
-                property: "y"
-            }
         }
     }
 }

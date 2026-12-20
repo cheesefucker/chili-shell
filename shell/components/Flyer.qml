@@ -13,6 +13,8 @@ Item {
     // The finger is still on it.
     property bool held: false
     property bool leaving: false
+    // The hand has thrown it away: it goes on that way, and not back to the edge.
+    property bool thrown: false
     property int delay: 0
     property alias faulty: body.faulty
     readonly property alias out: out.value
@@ -21,6 +23,32 @@ Item {
     ListView.onRemove: {
         ListView.delayRemove = true;
         leaving = true;
+        depart();
+    }
+
+    function depart(): void {
+        if (leaving && thrown && (Math.abs(side.value) > bodyWidth * 1.15 || !side.running))
+            ListView.delayRemove = false;
+    }
+
+    // The list puts it to a new place at once, and it comes there from the last one. A transition
+    // of the list would bring it to a wrong place if the others change their height meanwhile.
+    property real stood: 0
+
+    onYChanged: {
+        if (out.born) {
+            lag.value += stood - y;
+            lag.start();
+        }
+        stood = y;
+    }
+
+    Spring {
+        id: lag
+
+        stiffness: 420
+        damping: 40
+        precision: 0.1
     }
 
     Timer {
@@ -34,7 +62,7 @@ Item {
 
         property bool born: false
 
-        target: born && !root.leaving ? 1 : 0
+        target: born && (!root.leaving || root.thrown) ? 1 : 0
         stiffness: 420
         damping: 40
         precision: 0.002
@@ -50,19 +78,22 @@ Item {
         target: root.pushed
         held: root.held
         stiffness: 520
-        damping: 34
+        damping: 44
         precision: 0.1
+        onValueChanged: root.depart()
+        onRunningChanged: root.depart()
     }
 
     Tube {
         id: body
 
         x: Math.round(root.width - root.bodyWidth + (1 - out.value) * (root.bodyWidth + 40) + side.value)
+        y: Math.round(lag.value)
         width: root.bodyWidth
         height: parent.height
-        place: Qt.point(x, 0)
+        place: Qt.point(x, root.y + y)
         held: root.held
-        moving: out.running || side.running
+        moving: out.running || side.running || lag.running
         warm: root.leaving ? 1 : Math.max(0, Math.min(1, out.value * 1.3 - 0.15))
         opacity: Math.max(0, 1 - Math.abs(side.value) / (root.bodyWidth * 1.2))
     }

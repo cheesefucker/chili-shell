@@ -273,6 +273,7 @@ Item {
             Panels.bumped(root.name, Qt.point(root.x + root.width / 2, root.y + root.height / 2), Math.min(1, 0.45 + Math.hypot(speed.x, speed.y) / 2500));
         }
 
+        enabled: active || !(part.item?.busy ?? false)
         target: null
         // A finger trembles more than a mouse.
         dragThreshold: Daemon.tablet ? 8 : 3
