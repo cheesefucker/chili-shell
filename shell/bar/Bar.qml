@@ -5,7 +5,7 @@ import qs.components
 import qs.effects
 import qs.services
 
-// The left bar is made of islands: the logo, workspaces, the tray that unfolds, the state of the system and the clock.
+// The left bar is made of islands: workspaces, the tray that unfolds, the state of the system and the clock.
 Item {
     id: root
 
@@ -20,7 +20,7 @@ Item {
     property real at: 0
 
     // The icons of the tray get smaller when there is little room.
-    readonly property real unit: Math.max(0.6, Math.min(1, (height - 168 - logo.height - spaces.room - system.height - clock.height) / Math.max(1, 36 * SystemTray.items.values.length)))
+    readonly property real unit: Math.max(0.6, Math.min(1, (height - 156 - spaces.room - system.height - clock.height) / Math.max(1, 36 * SystemTray.items.values.length)))
 
     width: Theme.barWidth
 
@@ -44,36 +44,6 @@ Item {
 
         y: 20
         spacing: 12
-
-        BarItem {
-            id: logo
-
-            bar: root
-            tip: "Launcher"
-            height: 52
-            onClicked: button => {
-                if (button === Qt.LeftButton)
-                    Panels.toggle("launcher");
-                else
-                    Panels.tidy();
-            }
-
-            Surface {
-                x: 10 + logo.lean
-                width: 52
-                height: 52
-                corner: 14
-                bright: logo.hovered
-            }
-
-            Icon {
-                anchors.centerIn: parent
-                anchors.horizontalCenterOffset: logo.lean
-                text: "arch"
-                font.pixelSize: 28
-                color: logo.hovered ? Theme.text : Theme.accent
-            }
-        }
 
         Workspaces {
             id: spaces
@@ -241,7 +211,12 @@ Item {
         }
         height: 92
         tip: Time.fullDate
-        onClicked: Panels.call("clock", clock.middle)
+        onClicked: button => {
+            if (button === Qt.LeftButton)
+                Panels.call("clock", clock.middle);
+            else
+                Panels.tidy();
+        }
 
         Surface {
             x: 10 + clock.lean
