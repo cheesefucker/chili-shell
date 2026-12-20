@@ -9,11 +9,18 @@ Item {
     required property string path
     property Image front: null
 
+    // The size of the picture in memory is not known before.
+    readonly property bool sized: width > 0 && height > 0
+
     onPathChanged: next()
+    onSizedChanged: {
+        if (!front)
+            next();
+    }
     Component.onCompleted: next()
 
     function next(): void {
-        if (path === "")
+        if (path === "" || !sized)
             return;
         settle();
         const image = front === first ? second : first;
@@ -64,7 +71,8 @@ Item {
         anchors.fill: parent
         opacity: 0
         asynchronous: true
-        cache: false
+        // The lock screen takes the picture that the desktop has already read.
+        cache: true
         fillMode: Image.PreserveAspectCrop
         sourceSize: Qt.size(root.width * Screen.devicePixelRatio, root.height * Screen.devicePixelRatio)
         onStatusChanged: {

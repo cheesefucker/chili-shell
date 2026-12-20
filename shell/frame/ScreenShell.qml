@@ -198,6 +198,33 @@ Scope {
             enabled: Session.awake
         }
 
+        // The panels that darken the screen end above the dock.
+        Rectangle {
+            id: dark
+
+            readonly property string panel: Panels.pulled !== "" ? Panels.pulled : Panels.open
+            readonly property bool here: (Panels.pulled !== "" ? Panels.pulledScreen : Panels.screen) === root.modelData.name
+            readonly property real strength: !here ? 0 : panel === "launcher" ? 0.7 : panel === "overview" ? 0.8 : 0
+
+            x: root.thickness
+            y: parent.height - height
+            width: parent.width - 2 * x
+            height: Theme.dockHeight
+            visible: root.dockOpen && shade.value > 0.002
+            color: Theme.surface
+            opacity: shade.value
+
+            Spring {
+                id: shade
+
+                target: dark.strength * (Panels.pulled !== "" ? Math.min(1, Panels.pull) : 1)
+                held: Panels.pulled !== ""
+                stiffness: 420
+                damping: 40
+                precision: 0.002
+            }
+        }
+
         Border {
             anchors.fill: parent
             leftInset: root.thickness
