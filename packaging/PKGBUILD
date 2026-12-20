@@ -64,5 +64,6 @@ package() {
     install -d "$pkgdir/usr/share"
     cp -r --no-preserve=ownership shell "$pkgdir/usr/share/chili-shell"
     install -Dm644 config.example.toml contrib/hyprland.lua README.md -t "$pkgdir/usr/share/doc/chili-shell"
+    install -Dm644 contrib/firefox/* -t "$pkgdir/usr/share/doc/chili-shell/firefox"
     install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }

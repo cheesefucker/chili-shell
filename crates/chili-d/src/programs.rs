@@ -1,12 +1,9 @@
 //! Gives the colours of the shell to the other programs.
-//!
-//! The names of the colours, the templates and most of the places are those of caelestia-cli, so
-//! that what was set up for it goes on working.
 
 use std::{
     collections::BTreeMap,
-    fs,
-    io::Write,
+    env, fs,
+    io::{Cursor, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -15,11 +12,12 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use image::{ImageFormat, RgbImage};
 use material_colors::{color::Rgb, hct::Hct};
 use serde_json::{Value, json};
 
 use crate::{
-    config::{self, Mode, Theme},
+    config::{self, Mode, Program, Theme},
     hub::Hub,
     wallpaper,
 };
@@ -34,6 +32,12 @@ static TUBE: Mutex<Option<Tube>> = Mutex::new(None);
 const GTK: &str = include_str!("../templates/gtk.css");
 const THUNAR: &str = include_str!("../templates/thunar.css");
 const QT: &str = include_str!("../templates/qt.colors");
+const KITTY: &str = include_str!("../templates/kitty.conf");
+const NEOVIM: &str = include_str!("../templates/nvim.lua");
+const FIREFOX: &str = include_str!("../templates/firefox.css");
+const TELEGRAM: &str = include_str!("../templates/telegram.tdesktop-palette");
+const CAVA: &str = include_str!("../templates/cava.conf");
+const HYPRFM: &str = include_str!("../templates/hyprfm.toml");
 const BTOP: &str = include_str!("../templates/btop.theme");
 
 /// The shell has other colours now.
@@ -74,7 +78,9 @@ pub fn refresh(hub: &Arc<Hub>, again: bool) {
 }
 
 fn apply(tube: &Tube, theme: &Theme, always: bool) -> Result<()> {
-    if !theme.programs && theme.hook.is_empty() {
+    let config = config::home()?;
+    let own = config.join("chili-shell/templates");
+    if theme.programs.is_empty() && theme.hook.is_empty() && !own.is_dir() {
         return Ok(());
     }
     let colours = colours(tube, theme.mode);
@@ -82,54 +88,48 @@ fn apply(tube: &Tube, theme: &Theme, always: bool) -> Result<()> {
         Mode::Dark => "dark",
         Mode::Light => "light",
     };
-    // With the names that caelestia knows, so that it can go on from here.
     let scheme = serde_json::to_string_pretty(&json!({
-        "name": "dynamic", "flavour": "default", "mode": mode, "variant": "tonalspot",
-        "colours": colours, "programs": theme.programs,
+        "name": "chili", "mode": mode, "colours": colours, "programs": theme.programs,
     }))?;
-    let own = wallpaper::state_dir()?;
-    let state = own.parent().context("no state directory")?.to_path_buf();
-    let path = own.join("programs.json");
+    let state = wallpaper::state_dir()?;
+    let path = state.join("programs.json");
     if !always && fs::read_to_string(&path).is_ok_and(|old| old == scheme) {
         return Ok(());
     }
-    if theme.programs {
-        let config = config::home()?;
-        for (name, result) in [
-            ("terminals", terminals(&colours, &state)),
-            ("gtk", gtk(&colours, mode, &config)),
-            ("qt", qt(&colours, mode, &config)),
-            ("btop", btop(&colours, mode, &config)),
-            ("fuzzel", fuzzel(&colours, &config)),
-            ("hyprland", hyprland(&colours, &config)),
-            (
-                "templates",
-                templates(
-                    &colours,
-                    mode,
-                    &config.join("chili-shell/templates"),
-                    &own.join("theme"),
-                ),
-            ),
-            (
-                "templates of caelestia",
-                caelestia(&colours, mode, &scheme, theme, &config, &state),
-            ),
-        ] {
-            if let Err(error) = result {
-                log::warn!("colours for {name}: {error:#}");
-            }
+    let filled = state.join("theme");
+    for program in &theme.programs {
+        let result = match program {
+            Program::Terminals => terminals(&colours, &state),
+            Program::Kitty => write(&filled.join("kitty.conf"), fill(KITTY, &colours, mode))
+                .map(|()| signal("USR1", "kitty")),
+            Program::Gtk => gtk(&colours, mode, &config),
+            Program::Qt => qt(&colours, mode, &config),
+            Program::Hyprland => hyprland(&colours, &config),
+            Program::Firefox => firefox(&colours, mode, &config),
+            Program::Telegram => telegram(&colours, mode),
+            Program::Neovim => write(&filled.join("nvim.lua"), fill(NEOVIM, &colours, mode))
+                .map(|()| signal("USR1", "nvim")),
+            Program::Btop => btop(&colours, mode, &config),
+            Program::Cava => cava(&colours, mode, &config),
+            Program::Fuzzel => fuzzel(&colours, &config),
+            Program::Hyprfm => hyprfm(&colours, mode, &config),
+        };
+        if let Err(error) = result {
+            log::warn!("colours for {program:?}: {error:#}");
         }
     }
+    if let Err(error) = templates(&colours, mode, &own, &filled) {
+        log::warn!("templates: {error:#}");
+    }
     write(&path, &scheme)?;
-    run_hook(&theme.hook, &path, mode, &colours);
+    run_hook(&theme.hook, &path, mode);
     Ok(())
 }
 
 /// Sets the colours of the open terminals, and keeps them for the new ones.
 fn terminals(colours: &Colours, state: &Path) -> Result<()> {
     let text = sequences(colours);
-    write(&state.join("chili-shell/sequences.txt"), &text)?;
+    write(&state.join("sequences.txt"), &text)?;
     let uid = rustix::process::getuid().as_raw();
     for entry in fs::read_dir("/dev/pts")?.flatten() {
         let numbered = entry.file_name().to_string_lossy().parse::<u32>().is_ok();
@@ -225,7 +225,7 @@ fn papirus(icons: &str, mode: &str) -> Option<String> {
 /// The platform theme `qtengine` reads a colour scheme of KDE, and follows its config.
 fn qt(colours: &Colours, mode: &str, config: &Path) -> Result<()> {
     let dir = config.join("qtengine");
-    write(&dir.join("chili.colors"), &fill(QT, colours, mode))?;
+    write(&dir.join("chili.colors"), fill(QT, colours, mode))?;
     let path = dir.join("config.json");
     let mut root: Value = match fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text).context("config.json")?,
@@ -251,10 +251,6 @@ fn btop(colours: &Colours, mode: &str, config: &Path) -> Result<()> {
     }
     let text = fill(BTOP, colours, mode);
     write(&dir.join("themes/chili.theme"), &text)?;
-    let other = dir.join("themes/caelestia.theme");
-    if other.exists() {
-        write(&other, &text)?;
-    }
     signal("USR2", "btop");
     Ok(())
 }
@@ -320,54 +316,148 @@ fn replace_section(text: &str, head: &str, lines: &str) -> String {
     result
 }
 
-/// A table of colours for the config of Hyprland, which reads it by itself.
+/// A table of colours for the config of Hyprland.
 fn hyprland(colours: &Colours, config: &Path) -> Result<()> {
     let dir = config.join("hypr");
-    if dir.join("hyprland.lua").exists() {
+    let (file, text) = if dir.join("hyprland.lua").exists() {
         let list: String = colours
             .iter()
             .map(|(name, hex)| format!("  {name} = \"{hex}\",\n"))
             .collect();
-        write(
-            &dir.join("scheme/current.lua"),
-            &format!("return {{\n{list}}}\n"),
-        )
+        ("scheme/current.lua", format!("return {{\n{list}}}\n"))
     } else if dir.join("hyprland.conf").exists() {
         let list: String = colours
             .iter()
             .map(|(name, hex)| format!("${name} = {hex}\n"))
             .collect();
-        write(&dir.join("scheme/current.conf"), &list)
+        ("scheme/current.conf", list)
     } else {
-        Ok(())
-    }
+        return Ok(());
+    };
+    write(&dir.join(file), &text)?;
+    // The screens stay as they are.
+    Command::new("hyprctl")
+        .args(["reload", "config-only"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .status()?;
+    Ok(())
 }
 
-/// Programs that were set up for caelestia read their colours from its directory.
-fn caelestia(
-    colours: &Colours,
-    mode: &str,
-    scheme: &str,
-    theme: &Theme,
-    config: &Path,
-    state: &Path,
-) -> Result<()> {
-    let dir = state.join("caelestia");
+fn cava(colours: &Colours, mode: &str, config: &Path) -> Result<()> {
+    let dir = config.join("cava");
     if !dir.is_dir() {
         return Ok(());
     }
-    let path = dir.join("scheme.json");
-    // The palette of the shell itself may come from there.
-    if Path::new(&theme.scheme) != path {
-        write(&path, scheme)?;
+    write(&dir.join("themes/chili"), fill(CAVA, colours, mode))?;
+    signal("USR2", "cava");
+    Ok(())
+}
+
+/// It watches the folder of its themes.
+fn hyprfm(colours: &Colours, mode: &str, config: &Path) -> Result<()> {
+    let dir = config.join("hyprfm");
+    if !dir.is_dir() {
+        return Ok(());
     }
-    write(&dir.join("sequences.txt"), &sequences(colours))?;
-    templates(
-        colours,
-        mode,
-        &config.join("caelestia/templates"),
-        &dir.join("theme"),
-    )
+    write(&dir.join("themes/chili.toml"), fill(HYPRFM, colours, mode))
+}
+
+/// `chili.cfg` in the directory of Firefox notices the new file by itself.
+fn firefox(colours: &Colours, mode: &str, config: &Path) -> Result<()> {
+    let old = config::expand_home("~/.mozilla/firefox");
+    for root in [config.join("mozilla/firefox"), old] {
+        let Ok(text) = fs::read_to_string(root.join("profiles.ini")) else {
+            continue;
+        };
+        if let Some(profile) = main_profile(&text).map(|name| root.join(name))
+            && profile.is_dir()
+        {
+            let css = fill(FIREFOX, colours, mode);
+            return write(&profile.join("chrome/chili.css"), &css);
+        }
+    }
+    Ok(())
+}
+
+/// The profile that the installed Firefox starts with.
+fn main_profile(text: &str) -> Option<&str> {
+    text.split("\n[")
+        .filter(|part| part.trim_start_matches('[').starts_with("Install"))
+        .flat_map(str::lines)
+        .find_map(|line| line.strip_prefix("Default="))
+        .map(str::trim)
+}
+
+/// Telegram watches the file of the theme that was chosen. It takes the ground of the chats only
+/// from a zip with a picture, and not from a palette.
+fn telegram(colours: &Colours, mode: &str) -> Result<()> {
+    let data = env::var_os("XDG_DATA_HOME")
+        .map_or_else(|| config::expand_home("~/.local/share"), PathBuf::from);
+    let dir = data.join("TelegramDesktop");
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    let ground: Rgb = colours["surfaceContainerLowest"]
+        .parse()
+        .map_err(|_| anyhow::anyhow!("no ground"))?;
+    let mut picture = Cursor::new(Vec::new());
+    RgbImage::from_pixel(2, 2, image::Rgb([ground.red, ground.green, ground.blue]))
+        .write_to(&mut picture, ImageFormat::Png)?;
+    let palette = fill(TELEGRAM, colours, mode);
+    let archive = zip(&[
+        ("colors.tdesktop-theme", palette.as_bytes()),
+        ("background.png", picture.get_ref()),
+    ]);
+    write(&dir.join("chili.tdesktop-theme"), archive)
+}
+
+/// An archive that is not packed.
+fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut body = Vec::new();
+    let mut list = Vec::new();
+    for (name, data) in files {
+        let place = body.len() as u32;
+        // Version, flags, method, time, the first of January 1980.
+        let mut head = Vec::new();
+        for field in [20_u16, 0, 0, 0, 0x21] {
+            head.extend(field.to_le_bytes());
+        }
+        for field in [crc32(data), data.len() as u32, data.len() as u32] {
+            head.extend(field.to_le_bytes());
+        }
+        head.extend((name.len() as u16).to_le_bytes());
+        head.extend([0; 2]);
+
+        body.extend(b"PK\x03\x04");
+        body.extend(&head);
+        body.extend(name.as_bytes());
+        body.extend(*data);
+
+        list.extend(b"PK\x01\x02\x14\x00");
+        list.extend(&head);
+        list.extend([0; 10]);
+        list.extend(place.to_le_bytes());
+        list.extend(name.as_bytes());
+    }
+    let place = body.len() as u32;
+    let count = (files.len() as u16).to_le_bytes();
+    body.extend(&list);
+    body.extend(b"PK\x05\x06\x00\x00\x00\x00");
+    body.extend(count);
+    body.extend(count);
+    body.extend((list.len() as u32).to_le_bytes());
+    body.extend(place.to_le_bytes());
+    body.extend([0; 2]);
+    body
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    !data.iter().fold(!0, |sum, byte| {
+        (0..8).fold(sum ^ u32::from(*byte), |sum, _| {
+            (sum >> 1) ^ (0xedb8_8320 & (sum & 1).wrapping_neg())
+        })
+    })
 }
 
 /// Fills every file of one directory, and puts it into another.
@@ -376,7 +466,7 @@ fn templates(colours: &Colours, mode: &str, from: &Path, to: &Path) -> Result<()
         let path = entry.path();
         if path.is_file() {
             let text = fs::read_to_string(&path).with_context(|| format!("{}", path.display()))?;
-            write(&to.join(entry.file_name()), &fill(&text, colours, mode))?;
+            write(&to.join(entry.file_name()), fill(&text, colours, mode))?;
         }
     }
     Ok(())
@@ -434,7 +524,7 @@ fn take(path: &Path, text: &str) -> Result<()> {
 }
 
 /// A reader never sees a half-written file, and a link stays a link.
-fn write(path: &Path, text: &str) -> Result<()> {
+fn write(path: &Path, text: impl AsRef<[u8]>) -> Result<()> {
     let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let dir = path.parent().context("no directory")?;
     fs::create_dir_all(dir)?;
@@ -447,18 +537,14 @@ fn write(path: &Path, text: &str) -> Result<()> {
 }
 
 /// Lets other programs take the new colours.
-fn run_hook(command: &str, scheme: &Path, mode: &str, colours: &Colours) {
+fn run_hook(command: &str, scheme: &Path, mode: &str) {
     if command.is_empty() {
         return;
     }
     let result = Command::new("sh")
         .args(["-c", command])
         .env("CHILI_SCHEME", scheme)
-        .env("SCHEME_NAME", "dynamic")
-        .env("SCHEME_FLAVOUR", "default")
-        .env("SCHEME_MODE", mode)
-        .env("SCHEME_VARIANT", "tonalspot")
-        .env("SCHEME_COLOURS", json!(colours).to_string())
+        .env("CHILI_MODE", mode)
         .stdin(Stdio::null())
         .status();
     match result {
@@ -758,9 +844,23 @@ mod tests {
     #[test]
     fn every_place_of_our_templates_is_filled() {
         let all = colours(&palettes()[0], Mode::Dark);
-        for template in [GTK, THUNAR, QT, BTOP] {
+        for template in [
+            GTK, THUNAR, QT, BTOP, KITTY, NEOVIM, FIREFOX, TELEGRAM, CAVA, HYPRFM,
+        ] {
             assert!(!fill(template, &all, "dark").contains("{{"));
         }
+    }
+
+    #[test]
+    fn the_profile_of_the_installed_firefox_is_taken() {
+        let text = "[Profile0]\nPath=a\nDefault=1\n\n[Install4F96]\nDefault=b.release\nLocked=1\n";
+        assert_eq!(main_profile(text), Some("b.release"));
+        assert_eq!(main_profile("[Profile0]\nDefault=1\n"), None);
+    }
+
+    #[test]
+    fn checksums_are_those_of_zip() {
+        assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
     }
 
     #[test]

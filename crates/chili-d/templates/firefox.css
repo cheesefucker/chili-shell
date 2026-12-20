@@ -1,0 +1,47 @@
+/* Applied to the running Firefox by contrib/firefox/chili.cfg */
+:root {
+  color-scheme: {{ mode }} !important;
+  --toolbar-color-scheme: {{ mode }} !important;
+  --tab-selected-color-scheme: {{ mode }} !important;
+
+  --color-accent-primary: #{{ primary.hex }} !important;
+  --color-accent-primary-hover: #{{ primary.hex }} !important;
+  --color-accent-primary-active: #{{ primary.hex }} !important;
+  --color-accent-primary-selected: #{{ primary.hex }} !important;
+  --text-color-accent-primary-selected: #{{ onPrimary.hex }} !important;
+
+  --toolbox-background-color: #{{ surfaceContainer.hex }} !important;
+  --toolbox-background-color-inactive: #{{ surfaceContainer.hex }} !important;
+  --toolbox-text-color: #{{ onSurface.hex }} !important;
+  --toolbox-text-color-inactive: #{{ onSurfaceVariant.hex }} !important;
+
+  --tab-background-color-selected: #{{ secondaryContainer.hex }} !important;
+  --tab-text-color-selected: #{{ onSecondaryContainer.hex }} !important;
+  --tab-background-color-hover: #{{ surfaceContainerHighest.hex }} !important;
+
+  --tabs-navbar-separator-color: transparent !important;
+  --toolbar-background-color: #{{ surface.hex }} !important;
+  --toolbar-text-color: #{{ onSurface.hex }} !important;
+  --toolbarbutton-icon-fill: #{{ onSurfaceVariant.hex }} !important;
+  --toolbarbutton-icon-fill-attention: #{{ primary.hex }} !important;
+
+  --toolbar-field-background-color: #{{ surfaceContainerHigh.hex }} !important;
+  --toolbar-field-text-color: #{{ onSurface.hex }} !important;
+  --toolbar-field-border-color: transparent !important;
+  --toolbar-field-background-color-focus: #{{ surfaceContainerHigh.hex }} !important;
+  --toolbar-field-text-color-focus: #{{ onSurface.hex }} !important;
+  --toolbar-field-border-color-focus: #{{ primary.hex }} !important;
+
+  --urlbarview-background-color-hover: #{{ surfaceContainerHighest.hex }} !important;
+  --urlbarview-background-color-selected: #{{ secondaryContainer.hex }} !important;
+  --urlbarview-text-color-selected: #{{ onSecondaryContainer.hex }} !important;
+  --urlbarview-text-color-action: #{{ primary.hex }} !important;
+
+  --panel-background-color: #{{ surfaceContainer.hex }} !important;
+  --panel-text-color: #{{ onSurface.hex }} !important;
+  --panel-border-color: #{{ outlineVariant.hex }} !important;
+
+  --sidebar-background-color: #{{ surface.hex }} !important;
+  --sidebar-text-color: #{{ onSurface.hex }} !important;
+  --sidebar-border-color: #{{ outlineVariant.hex }} !important;
+}

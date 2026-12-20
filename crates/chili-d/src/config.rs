@@ -31,14 +31,32 @@ pub struct Config {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Theme {
-    /// Palette in the format of caelestia's `scheme.json`. Made from the wallpaper if empty.
+    /// A file with a palette. Made from the wallpaper if empty.
     pub scheme: String,
     pub mode: Mode,
     pub style: Style,
-    /// Give the colours of the shell to other programs.
-    pub programs: bool,
+    /// Those that take the colours of the shell.
+    pub programs: Vec<Program>,
     /// Command to run after the colours change. Gets them in the file `$CHILI_SCHEME`.
     pub hook: String,
+}
+
+/// What can take the colours of the shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Program {
+    Terminals,
+    Kitty,
+    Gtk,
+    Qt,
+    Hyprland,
+    Firefox,
+    Telegram,
+    Neovim,
+    Btop,
+    Cava,
+    Fuzzel,
+    Hyprfm,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -298,7 +316,7 @@ impl Default for Theme {
             scheme: String::new(),
             mode: Mode::Dark,
             style: Style::Calm,
-            programs: false,
+            programs: Vec::new(),
             hook: String::new(),
         }
     }

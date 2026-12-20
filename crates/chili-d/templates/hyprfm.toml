@@ -1,0 +1,13 @@
+[colors]
+base = "#{{ surface.hex }}"
+mantle = "#{{ surfaceContainerLow.hex }}"
+crust = "#{{ surfaceContainerLowest.hex }}"
+surface = "#{{ surfaceContainerHigh.hex }}"
+overlay = "#{{ outlineVariant.hex }}"
+text = "#{{ onSurface.hex }}"
+subtext = "#{{ onSurfaceVariant.hex }}"
+muted = "#{{ outline.hex }}"
+accent = "#{{ primary.hex }}"
+success = "#{{ success.hex }}"
+warning = "#{{ yellow.hex }}"
+error = "#{{ error.hex }}"

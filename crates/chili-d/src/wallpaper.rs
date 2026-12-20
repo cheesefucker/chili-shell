@@ -25,11 +25,9 @@ pub fn state_dir() -> Result<PathBuf> {
     Ok(base.join("chili-shell"))
 }
 
-/// The wallpaper set through chili, or else the one of caelestia.
+/// The wallpaper that was set last.
 pub fn current() -> Option<PathBuf> {
-    let own = state_dir().ok()?.join("wallpaper");
-    let caelestia = env::home_dir()?.join(".local/state/caelestia/wallpaper/path.txt");
-    [own, caelestia].iter().find_map(|file| stored(file))
+    stored(&state_dir().ok()?.join("wallpaper"))
 }
 
 pub fn set(image: &Path) -> Result<PathBuf> {

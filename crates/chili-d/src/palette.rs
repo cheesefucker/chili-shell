@@ -223,7 +223,7 @@ fn tube(pixels: &[Rgb], style: Style) -> [String; 6] {
     })
 }
 
-/// The colours under their Material names, as in caelestia's `scheme.json`.
+/// The colours under their Material names.
 fn colours(scheme: &Scheme) -> Map<String, Value> {
     macro_rules! list {
         ($($field:ident)*) => {

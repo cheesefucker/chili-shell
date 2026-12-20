@@ -2,15 +2,17 @@
 # Changes apply on save. Everything below is the default.
 
 [theme]
-# A palette in the format of caelestia's scheme.json. Empty to make one from the wallpaper.
+# A file with a palette, like ~/.local/state/chili-shell/scheme.json. Empty to make one from the
+# wallpaper.
 scheme = ""
 # "dark" or "light"
 mode = "dark"
 # "calm", "accents", "vibrant", "expressive", "neutral" or "monochrome"
 style = "calm"
-# Give the colours of the shell to terminals, GTK, Qt, btop, fuzzel, Hyprland and the files in
-# ~/.config/chili-shell/templates.
-programs = false
+# Programs that take the colours of the shell: "terminals", "kitty", "gtk", "qt", "hyprland",
+# "firefox", "telegram", "neovim", "btop", "cava", "fuzzel", "hyprfm". README.md tells what they
+# need.
+programs = []
 # Runs after the colours change, with a file of them in $CHILI_SCHEME.
 hook = ""
 

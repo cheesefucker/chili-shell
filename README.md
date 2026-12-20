@@ -152,31 +152,35 @@ A new wallpaper makes a Material 3 palette from the picture and saves it to `~/.
 
 ### Colours of other programs
 
-With `theme.programs` other programs take the colours that the shell has now, of the wallpaper or of a ready palette, and change together with it. `theme.mode` makes them dark or light.
+Other programs can take the colours that the shell has now, of the wallpaper or of a ready palette, and change together with it. Choose them in the settings, Appearance → Other programs, or in the config. `theme.mode` makes them dark or light.
 
 ```toml
 [theme]
-programs = true
+programs = ["terminals", "kitty", "gtk", "qt"]
 ```
 
 | Program | What it needs |
 |---|---|
-| terminals | nothing for those that are open; a new one can print `~/.local/state/chili-shell/sequences.txt`, or have a template |
-| GTK | `adw-gtk-theme`; programs with libadwaita take the colours when they are started |
-| Qt | `qtengine` and `QT_QPA_PLATFORMTHEME=qtengine` |
-| btop | `color_theme = "chili"` |
-| fuzzel | a `fuzzel.ini`; only its `[colors]` change |
-| Hyprland | `dofile` of `~/.config/hypr/scheme/current.lua`, a table of colours, and `hyprctl reload config-only` in the hook |
+| `terminals` | nothing for those that are open; a new one can print `~/.local/state/chili-shell/sequences.txt` |
+| `kitty` | `include ${HOME}/.local/state/chili-shell/theme/kitty.conf` |
+| `gtk` | `adw-gtk-theme`; programs with libadwaita take the colours when they are started |
+| `qt` | `qtengine` and `QT_QPA_PLATFORMTHEME=qtengine` |
+| `hyprland` | to use the table of colours that `dofile` gives for `~/.config/hypr/scheme/current.lua` |
+| `firefox` | `chili.cfg` from `/usr/share/doc/chili-shell/firefox` in `/usr/lib/firefox`, and `chili-prefs.js` in `/usr/lib/firefox/defaults/pref` |
+| `telegram` | to choose `~/.local/share/TelegramDesktop/chili.tdesktop-theme` once: Settings → Chat settings → Chat background → Choose from file |
+| `neovim` | to read the table of colours in `~/.local/state/chili-shell/theme/nvim.lua`, again at the signal `SIGUSR1` |
+| `btop` | `color_theme = "chili"` |
+| `cava` | `theme = 'chili'` |
+| `fuzzel` | a `fuzzel.ini`; only its `[colors]` change |
+| `hyprfm` | `theme = 'chili'` |
 
-Every file in `~/.config/chili-shell/templates` is filled and put into `~/.local/state/chili-shell/theme`, where a program can include it. `{{ primary.hex }}` stands for a colour without `#`, and there are `.hexalpha`, `.rgb`, `.rgbalpha` and `{{ mode }}`; the names are in `~/.local/state/chili-shell/programs.json`. `chili reload` fills them again. `theme.hook` runs a command after every change, for example to tell a program to read its colours again:
+Every file in `~/.config/chili-shell/templates` is filled and put into `~/.local/state/chili-shell/theme`, where a program can include it. `{{ primary.hex }}` stands for a colour without `#`, and there are `.hexalpha`, `.rgb`, `.rgbalpha` and `{{ mode }}`; the names are in `~/.local/state/chili-shell/programs.json`. `chili reload` fills them again.
 
-```toml
-hook = "pkill -USR1 -x kitty"
-```
+`theme.hook` runs a command after every change, with the file of the colours in `$CHILI_SCHEME` and `dark` or `light` in `$CHILI_MODE`. Before a file of yours is changed for the first time, a copy of it is kept beside it, with `.before-chili` at the end.
 
-It gets the file with the colours in `$CHILI_SCHEME`. What was set up for caelestia-cli goes on working: its templates, `scheme.json` and hooks are used in the same places. Before a file of yours is changed for the first time, a copy of it is kept beside it, with `.before-chili` at the end. The templates of GTK, Qt and btop come from [caelestia-cli](https://github.com/caelestia-dots/cli).
+The templates of GTK, Qt and btop come from [caelestia-cli](https://github.com/caelestia-dots/cli), GPL-3.0.
 
-`theme.scheme` takes a ready palette instead, such as the one caelestia keeps in `~/.local/state/caelestia/scheme.json`.
+`theme.scheme` takes a ready palette instead of the one of the wallpaper: a file like `~/.local/state/chili-shell/scheme.json`.
 
 ## Configure
 

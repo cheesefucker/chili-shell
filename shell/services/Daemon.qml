@@ -41,7 +41,7 @@ Singleton {
     property var config: ({
             theme: {
                 scheme: "",
-                programs: false
+                programs: []
             },
             frame: {
                 thickness: 10,

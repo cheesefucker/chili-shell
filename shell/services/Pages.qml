@@ -75,11 +75,12 @@ Singleton {
                                 hint: "From the wallpaper"
                             },
                             {
-                                kind: "switch",
+                                kind: "checks",
                                 key: "theme.programs",
                                 title: "Colours of the shell",
-                                detail: "For terminals, GTK, Qt, btop, fuzzel and your own templates",
-                                words: "theme palette gtk qt terminal kitty"
+                                detail: "Who takes them. Some need a line in their own settings, README tells which",
+                                words: "theme palette programs apps",
+                                options: [["terminals", "Open terminals"], ["kitty", "kitty"], ["gtk", "GTK"], ["qt", "Qt"], ["hyprland", "Hyprland"], ["firefox", "Firefox"], ["telegram", "Telegram"], ["neovim", "Neovim"], ["btop", "btop"], ["cava", "cava"], ["fuzzel", "fuzzel"], ["hyprfm", "HyprFM"]]
                             },
                             {
                                 kind: "text",
