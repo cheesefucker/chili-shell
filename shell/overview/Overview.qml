@@ -19,6 +19,8 @@ Item {
     property real away: 1
     property bool open: true
     property Waves waves: null
+    // The pointer anywhere on the screen, in its own place, or null.
+    property var beyond: null
     // The pictures of the windows have come, so it can take the place of the desktop.
     readonly property bool ready: waited || (stationAt(active)?.ready ?? false)
     property bool waited: false
@@ -291,6 +293,13 @@ Item {
             if (hovered || root.carrying)
                 at = point.position;
         }
+    }
+
+    // At the very edge of the screen the pointer is over the frame, outside of the room. The
+    // room still looks there, as far as its own edge.
+    onBeyondChanged: {
+        if (beyond && !pointer.hovered && !carrying)
+            pointer.at = Qt.point(Math.max(0, Math.min(width, beyond.x)), Math.max(0, Math.min(height, beyond.y)));
     }
 
     // Where the pointer is when it opens, before it has moved.

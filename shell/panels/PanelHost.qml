@@ -268,6 +268,8 @@ Scope {
                         corner: Qt.point(space.x, space.y)
                         away: window.progress
                         open: root.open || root.pulling
+                        // Also over the frame of the screen, around it.
+                        beyond: pointer.hovered ? Qt.point(pointer.point.position.x - space.x, pointer.point.position.y - space.y) : null
                         waves: space.waves
                     }
                 }
