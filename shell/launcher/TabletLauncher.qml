@@ -266,7 +266,7 @@ Rectangle {
                 margins: 6
             }
             visible: root.searching && results.tab !== "emoji"
-            model: visible ? results.list : []
+            items: visible ? results.list : []
             clip: true
             onOpened: item => root.open(item)
         }

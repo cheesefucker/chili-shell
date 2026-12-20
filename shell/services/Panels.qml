@@ -81,7 +81,7 @@ Singleton {
         };
     }
     // These share a place.
-    readonly property var lists: ["wifi", "bluetooth", "models", "wallpapers"]
+    readonly property var lists: ["wifi", "bluetooth", "models", "wallpapers", "effects"]
     readonly property var names: ["news", "modes", "topics", ...themed, ...lists]
 
     // The modes that this computer has.
@@ -94,7 +94,7 @@ Singleton {
             models: Tools.llama,
             recording: Tools.recorder
         };
-        return ["wifi", "bluetooth", "silent", "night", "awake", "rotation", "tablet", "keyboard", "power", "models", "screenshot", "recording", "phosphor", "crt", "glitches", "vision"].filter(name => has[name] ?? true);
+        return ["wifi", "bluetooth", "silent", "night", "awake", "rotation", "tablet", "keyboard", "power", "models", "screenshot", "recording", "phosphor", "effects"].filter(name => has[name] ?? true);
     }
 
     onOpenChanged: {

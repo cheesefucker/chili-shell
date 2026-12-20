@@ -79,65 +79,62 @@ Item {
         }
     }
 
-    Strand {
-        tone: Qt.alpha(root.tone, 0.1)
-        thick: 14
-    }
+    // Most of the wires are never seen.
+    Loader {
+        active: root.shown
+        sourceComponent: Item {
+            Strand {
+                tone: Qt.alpha(root.tone, 0.1)
+                thick: 14
+            }
 
-    Strand {
-        tone: Qt.alpha(root.tone, 0.2)
-        thick: 6
-    }
+            Strand {
+                tone: Qt.alpha(root.tone, 0.2)
+                thick: 6
+            }
 
-    Strand {
-        tone: Qt.rgba(1, 0.1, 0.5, 0.7)
-        thick: 1.5
-        astray: root.bend * 0.06
-    }
+            Strand {
+                tone: Qt.rgba(1, 0.1, 0.5, 0.7)
+                thick: 1.5
+                astray: root.bend * 0.06
+            }
 
-    Strand {
-        tone: Qt.rgba(0.1, 0.9, 1, 0.7)
-        thick: 1.5
-        astray: -root.bend * 0.06
-    }
+            Strand {
+                tone: Qt.rgba(0.1, 0.9, 1, 0.7)
+                thick: 1.5
+                astray: -root.bend * 0.06
+            }
 
-    Strand {}
+            Strand {}
 
-    Socket {
-        at: root.start
-    }
+            Socket {
+                at: root.start
+            }
 
-    Socket {
-        at: root.end
-    }
+            Socket {
+                at: root.end
+            }
 
-    // What runs through it.
-    Rectangle {
-        id: packet
+            // What runs through it.
+            Rectangle {
+                id: packet
 
-        property real along: 0
-        readonly property point at: root.spot(along)
+                // Goes with the ticks of the screen, and does not ask for frames of its own.
+                readonly property real along: visible ? Look.time * 1000 / (700 + root.bend * 8) % 1 : 0
+                readonly property point at: root.spot(along)
 
-        x: at.x - width / 2
-        y: at.y - height / 2
-        width: 6
-        height: 6
-        color: Theme.text
-        visible: running.running
+                x: at.x - width / 2
+                y: at.y - height / 2
+                width: 6
+                height: 6
+                color: Theme.text
+                visible: Look.motion && !SystemStatus.onBattery
 
-        NumberAnimation on along {
-            id: running
-
-            from: 0
-            to: 1
-            duration: 700 + root.bend * 8
-            loops: Animation.Infinite
-            running: root.visible && !SystemStatus.onBattery
-        }
-
-        Flare {
-            anchors.centerIn: parent
-            tone: root.tone
+                Flare {
+                    anchors.centerIn: parent
+                    tone: root.tone
+                }
+            }
         }
     }
 }

@@ -256,6 +256,8 @@ Scope {
                 width: Theme.barWidth
                 height: parent.height
                 visible: edge.width > root.thickness
+                // It may be there all day: it lives while the pointer is on it.
+                alive: hover.hovered || trayMenu.shown
 
                 Bar {
                     id: bar

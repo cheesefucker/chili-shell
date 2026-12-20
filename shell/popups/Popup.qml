@@ -183,6 +183,8 @@ Item {
         place: Qt.point(root.x, root.y)
         held: across.held
         moving: across.running || down.running || root.dragging
+        // What was put somewhere may stay for the whole day: it lives under the pointer.
+        alive: hover.hovered || Panels.places[root.name] === undefined
 
         Behavior on lit {
             NumberAnimation {

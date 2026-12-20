@@ -112,12 +112,14 @@ Run only one shell at a time: notifications, polkit and the lock screen belong t
 
 ## Look
 
-The last row of the modes popup changes the screen itself:
+The last tiles of the modes popup change the screen itself. One goes through the palettes: Wall, which is made from the wallpaper, Ice, Dogma, Seraph, Grove, Signal; a new wallpaper switches to Wall. The other, Effects, switches all of these off and on at once, and its right button opens the list:
 
 | Switch | Does |
 |---|---|
-| name of the palette | goes to the next one: Wall, which is made from the wallpaper, Ice, Dogma, Seraph, Grove, Signal. A new wallpaper switches to Wall |
-| CRT | lines, glow and colours of an old monitor |
+| Light | light around what shines |
+| Motion | grain, waves and streams. Costs the most; never on battery. The bar and the popups that were dragged to a place move only under the pointer |
+| Trails | panels bend and leave a trail when they move |
+| CRT | lines and colours of an old screen |
 | Glitch | a fault of the picture now and then; never on battery |
 | Vision | frames around the things on the wallpaper, like a computer looks at it. They follow the pointer. They move only over an empty workspace; on battery only when you come to it |
 

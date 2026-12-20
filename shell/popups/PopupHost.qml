@@ -33,10 +33,15 @@ Scope {
     }
 
     LazyLoader {
-        active: root.loaded
+        // Made once, in the background. While there is nothing to show the window is one
+        // transparent point: to make it anew takes longer than to draw it.
+        loading: true
 
         PanelWindow {
             id: window
+
+            // The compositor has made it large.
+            readonly property bool ready: root.loaded && width > 1 && height > 1
 
             readonly property real start: Daemon.tablet ? 24 : Theme.barWidth + 28
             readonly property real upper: root.topInset + (Daemon.tablet ? 16 : height < 820 ? 14 : 34)
@@ -88,7 +93,8 @@ Scope {
                     wifi: Qt.size(right, Math.min(620, lower - upper)),
                     bluetooth: Qt.size(right, Math.min(620, lower - upper)),
                     models: Qt.size(right, Math.min(880, lower - upper)),
-                    wallpapers: Qt.size(right, Math.min(760, lower - upper))
+                    wallpapers: Qt.size(right, Math.min(760, lower - upper)),
+                    effects: Qt.size(right, Math.min(412, lower - upper))
                 };
             }
             readonly property var homes: {
@@ -128,11 +134,13 @@ Scope {
 
             screen: root.screen
             anchors {
-                left: true
+                left: root.loaded
                 top: true
                 right: true
-                bottom: true
+                bottom: root.loaded
             }
+            implicitWidth: 1
+            implicitHeight: 1
             exclusionMode: ExclusionMode.Ignore
             color: "transparent"
             WlrLayershell.layer: WlrLayer.Overlay
@@ -149,7 +157,7 @@ Scope {
             // A click outside closes what was not dragged to a place.
             HyprlandFocusGrab {
                 active: root.here && !Panels.hovering && Panels.loose.length > 0
-                windows: [window, root.shell, ...(root.levels.window ? [root.levels.window] : [])]
+                windows: root.here ? [window, root.shell, root.levels.window] : []
                 onCleared: Panels.close()
             }
 
@@ -328,9 +336,9 @@ Scope {
                         // What does not fit on a low screen is left out.
                         readonly property bool fits: Panels.places[modelData] !== undefined || near !== undefined || home.y + size.height <= window.lower + 2
 
-                        open: root.here && Panels.parts.includes(modelData) && fits
+                        open: window.ready && root.here && Panels.parts.includes(modelData) && fits
                         delay: near !== undefined ? 0 : Math.max(0, order) * 45
-                        pulled: root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData) ? Panels.pull : -1
+                        pulled: window.ready && root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData) ? Panels.pull : -1
                         onDraggingChanged: {
                             popups.survey();
                             z = window.stack++;

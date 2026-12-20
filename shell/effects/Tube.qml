@@ -23,15 +23,18 @@ Item {
     // Opens from a line, like an old screen.
     property bool old: true
     property real time: Look.time
+    readonly property bool glowing: psy > 0 && Look.glow
     // Something inside of it moves by itself.
     property bool alive: psy > 0
     readonly property bool watching: alive && visible && warm > 0
     property real rush: 0
     // The room around the picture for its light.
-    property real margin: psy > 0 ? 46 : 8
+    property real margin: glowing ? 46 : 8
 
     // Leaves the trail of the last moments behind.
     property var past: []
+    // The copies that follow are made when they are needed for the first time.
+    property bool ghosted: false
     property matrix4x4 trail: Qt.matrix4x4(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 
     readonly property real line: !old ? 1 : Math.max(0.004, Math.min(1, warm / 0.3))
@@ -56,6 +59,17 @@ Item {
         }
     }
 
+    // What nobody sees does not follow the time.
+    Component.onCompleted: time = Look.time
+    Connections {
+        target: Look
+        enabled: root.watching
+
+        function onTimeChanged(): void {
+            root.time = Look.time;
+        }
+    }
+
     onWatchingChanged: Look.watchers += watching ? 1 : -1
     Component.onDestruction: {
         if (watching)
@@ -68,8 +82,10 @@ Item {
             rigid = false;
     }
     onMovingChanged: {
-        if (moving)
+        if (moving && Look.trails) {
+            ghosted = true;
             following.start();
+        }
     }
 
     FrameAnimation {
@@ -116,48 +132,87 @@ Item {
         visible: false
     }
 
+    // The light around what shines, and the streams. They are soft, so a small picture is enough.
+    ShaderEffect {
+        id: light
+
+        readonly property ShaderEffectSource source: picture
+        readonly property size size: Qt.size(width, height)
+        readonly property real time: root.glowing && root.visible ? Look.drift : 0
+
+        anchors.fill: parent
+        anchors.margins: -root.margin
+        visible: root.glowing
+        blending: false
+        fragmentShader: Qt.resolvedUrl("../shaders/glow.frag.qsb")
+    }
+
+    ShaderEffectSource {
+        id: small
+
+        sourceItem: root.glowing ? light : null
+        hideSource: true
+        visible: false
+        textureSize: Qt.size(Math.max(1, Math.ceil(light.width / 4)), Math.max(1, Math.ceil(light.height / 4)))
+    }
+
     Repeater {
-        model: 3
+        model: root.ghosted ? 2 : 0
 
-        ShaderEffect {
+        Glass {
             required property int index
-            readonly property real ghost: 2 - index
-            readonly property ShaderEffectSource source: picture
-            readonly property real dot_: Theme.dot
-            readonly property real crt: Look.crt ? 1 : 0
-            readonly property real gauss: Look.degauss
-            readonly property real flash: root.old && root.warm < 1 ? Math.max(0, 1 - Math.max(0, root.warm - 0.3) * 2.2) : 0
-            readonly property real jolt: waves.jolt + (root.psy > 0 && Look.glitches ? 0.7 * (1 - root.warm) : 0)
-            readonly property real seed: waves.seed + (root.psy > 0 ? root.warm : 0)
-            readonly property real grip: root.grip + root.margin
-            readonly property real margin: root.margin
-            readonly property real strong: root.strong
-            readonly property real wide: root.line
-            readonly property real tall: Math.max(root.open, 2 / Math.max(1, root.height))
-            readonly property real ratio: Screen.devicePixelRatio
-            readonly property real psy: root.psy
-            readonly property real time: root.time
-            readonly property real rush: root.rush
-            readonly property size size: Qt.size(width, height)
-            readonly property color ink: Theme.text
-            readonly property color dim: Theme.textDim
-            readonly property vector4d wave0: waves.wave0
-            readonly property vector4d wave1: waves.wave1
-            readonly property vector4d wave2: waves.wave2
-            readonly property vector4d tone0: waves.tone0
-            readonly property vector4d tone1: waves.tone1
-            readonly property vector4d tone2: waves.tone2
-            readonly property matrix4x4 trail: ghost === 0 && root.rigid ? Qt.matrix4x4(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) : root.trail
 
-            anchors.fill: parent
-            anchors.margins: -root.margin
-            opacity: !root.old ? Math.min(1, root.warm * 1.5) : 1
-            visible: root.warm > 0 && (ghost === 0 || following.running && (Look.crt || root.psy > 0))
-            mesh: GridMesh {
-                resolution: Qt.size(1, 24)
-            }
-            vertexShader: Qt.resolvedUrl("../shaders/tube.vert.qsb")
-            fragmentShader: Qt.resolvedUrl("../shaders/tube.frag.qsb")
+            ghost: 2 - index
+            visible: following.running && root.warm > 0
         }
+    }
+
+    Glass {
+        ghost: 0
+        visible: root.warm > 0
+        // Drawn once and shown again, while something else moves.
+        layer.enabled: root.psy > 0 && root.warm === 1 && !following.running && !root.moving
+    }
+
+    component Glass: ShaderEffect {
+        property real ghost: 0
+        readonly property ShaderEffectSource source: picture
+        // Something has to be there, even if it is not used.
+        readonly property ShaderEffectSource lamp: root.glowing ? small : picture
+        readonly property real lit: root.glowing ? 1 : 0
+        readonly property real dot_: Theme.dot
+        readonly property real crt: Look.crt ? 1 : 0
+        readonly property real gauss: Look.degauss
+        readonly property real flash: root.old && root.warm < 1 ? Math.max(0, 1 - Math.max(0, root.warm - 0.3) * 2.2) : 0
+        readonly property real jolt: waves.jolt + (root.psy > 0 && Look.glitches ? 0.7 * (1 - root.warm) : 0)
+        readonly property real seed: waves.seed + (root.psy > 0 ? root.warm : 0)
+        readonly property real grip: root.grip + root.margin
+        readonly property real margin: root.margin
+        readonly property real strong: root.strong
+        readonly property real wide: root.line
+        readonly property real tall: Math.max(root.open, 2 / Math.max(1, root.height))
+        readonly property real ratio: Screen.devicePixelRatio
+        readonly property real psy: root.psy
+        readonly property real time: root.time
+        readonly property real rush: root.rush
+        readonly property size size: Qt.size(width, height)
+        readonly property color ink: Theme.text
+        readonly property color dim: Theme.textDim
+        readonly property vector4d wave0: waves.wave0
+        readonly property vector4d wave1: waves.wave1
+        readonly property vector4d wave2: waves.wave2
+        readonly property vector4d tone0: waves.tone0
+        readonly property vector4d tone1: waves.tone1
+        readonly property vector4d tone2: waves.tone2
+        readonly property matrix4x4 trail: ghost === 0 && root.rigid ? Qt.matrix4x4(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) : root.trail
+
+        anchors.fill: parent
+        anchors.margins: -root.margin
+        opacity: !root.old ? Math.min(1, root.warm * 1.5) : 1
+        mesh: GridMesh {
+            resolution: Qt.size(1, 24)
+        }
+        vertexShader: Qt.resolvedUrl("../shaders/tube.vert.qsb")
+        fragmentShader: Qt.resolvedUrl("../shaders/tube.frag.qsb")
     }
 }

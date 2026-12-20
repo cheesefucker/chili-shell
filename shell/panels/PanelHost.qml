@@ -51,10 +51,15 @@ Scope {
     }
 
     LazyLoader {
-        active: root.loaded
+        // Made once, in the background. While there is nothing to show the window is one
+        // transparent point: to make it anew takes longer than to draw it.
+        loading: true
 
         PanelWindow {
             id: window
+
+            // The compositor has made it large.
+            readonly property bool ready: root.loaded && width > 1 && height > 1
 
             readonly property real progress: Math.max(0, spring.value)
             readonly property real clear: Math.min(1, progress)
@@ -66,8 +71,8 @@ Scope {
 
                 property bool born: false
 
-                target: !born ? 0 : root.pulling ? Panels.pull : root.open ? 1 : 0
-                held: born && root.pulling
+                target: !born || !window.ready ? 0 : root.pulling ? Panels.pull : root.open ? 1 : 0
+                held: born && window.ready && root.pulling
                 stiffness: root.open ? 420 : 500
                 damping: root.open ? 40 : 45
                 precision: 0.002
@@ -78,13 +83,22 @@ Scope {
                 }
             }
 
+            // It was closed before it has come.
+            Timer {
+                interval: 600
+                running: root.loaded && !root.open && !root.pulling && !spring.running
+                onTriggered: root.loaded = false
+            }
+
             screen: root.screen
             anchors {
-                left: true
+                left: root.loaded
                 top: true
                 right: true
-                bottom: true
+                bottom: root.loaded
             }
+            implicitWidth: 1
+            implicitHeight: 1
             exclusionMode: ExclusionMode.Ignore
             color: "transparent"
             WlrLayershell.layer: WlrLayer.Overlay
@@ -183,7 +197,7 @@ Scope {
         Loader {
             id: holder
 
-            active: root.panel === tube.name && tube.live
+            active: window.ready && root.panel === tube.name && tube.live
             focus: active
             width: tube.whole ? tube.width : implicitWidth
             height: tube.whole ? tube.height : implicitHeight

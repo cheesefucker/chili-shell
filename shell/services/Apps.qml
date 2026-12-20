@@ -9,6 +9,10 @@ Singleton {
 
     readonly property var list: DesktopEntries.applications.values.filter(entry => !entry.noDisplay)
     readonly property var launches: store.launches
+    // The last answer of chili-d, so that the launcher does not start without them.
+    property var projects: []
+    // Where the icons were found.
+    readonly property var icons: ({})
 
     readonly property string latin: "qwertyuiop[]asdfghjkl;'zxcvbnm,."
     readonly property string cyrillic: "йцукенгшщзхъфывапролджэячсмитьбю"
@@ -34,7 +38,11 @@ Singleton {
     }
 
     function icon(entry: var, fallback: string): string {
-        return Quickshell.iconPath(entry?.icon || fallback, "application-x-executable");
+        const name = entry?.icon || fallback;
+        // The search looks through many directories.
+        if (icons[name] === undefined)
+            icons[name] = Quickshell.iconPath(name, "application-x-executable");
+        return icons[name];
     }
 
     // Runs shell commands side by side.

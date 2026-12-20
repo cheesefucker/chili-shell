@@ -82,10 +82,15 @@ Scope {
     LazyLoader {
         id: loader
 
-        active: root.loaded
+        // Made once, in the background. While there is nothing to show the window is one
+        // transparent point: to make it anew takes longer than to draw it.
+        loading: true
 
         PanelWindow {
             id: window
+
+            // The compositor has made it large.
+            readonly property bool ready: root.loaded && width > 1 && height > 1
 
             readonly property real margin: Daemon.frameThickness + 14
             // Where the island stands when the drawer is open.
@@ -95,10 +100,11 @@ Scope {
             anchors {
                 top: true
                 right: true
-                bottom: true
+                bottom: root.loaded
             }
             exclusionMode: ExclusionMode.Ignore
-            implicitWidth: Math.min(screen.width, far + margin + island.width + 60)
+            implicitHeight: 1
+            implicitWidth: !root.loaded ? 1 : Math.min(screen.width, far + margin + island.width + 60)
             color: "transparent"
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "chili-osd"
@@ -122,7 +128,7 @@ Scope {
 
                 property bool born: false
 
-                target: born && root.open ? 1 : 0
+                target: born && window.ready && root.open ? 1 : 0
                 stiffness: 420
                 damping: 38
                 Component.onCompleted: born = true
@@ -130,6 +136,13 @@ Scope {
                     if (!running && born && !root.open)
                         root.loaded = false;
                 }
+            }
+
+            // It was left before it has come.
+            Timer {
+                interval: 600
+                running: root.loaded && !root.open && !out.running
+                onTriggered: root.loaded = false
             }
 
             Spring {

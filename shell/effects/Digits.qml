@@ -41,7 +41,7 @@ Item {
 
     Marks {
         readonly property ShaderEffectSource source: picture
-        readonly property real time: Look.time
+        readonly property real time: visible ? Look.drift : 0
         readonly property real reach: Math.min(1, root.size / 98)
         property real roll: 0
 

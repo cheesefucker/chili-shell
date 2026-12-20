@@ -8,9 +8,9 @@ Marks {
     property real part: 0
     property real extra: 0
     property color other: Theme.accent
-    readonly property real level: Math.max(0, Math.min(1, first.value))
+    readonly property real level: Math.max(0, Math.min(1, Look.motion ? first.value : part))
     readonly property real second: extra
-    readonly property real time: Look.time
+    readonly property real time: visible ? Look.drift : 0
 
     implicitHeight: 14
     shader: "code"
@@ -18,9 +18,10 @@ Marks {
     Spring {
         id: first
 
-        target: root.part
-        stiffness: 200
-        damping: 28
-        precision: 0.001
+        // Short, because there are many of them, and they get a new value every second.
+        target: Look.motion ? root.part : 0
+        stiffness: 420
+        damping: 40
+        precision: 0.006
     }
 }

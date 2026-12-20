@@ -68,7 +68,7 @@ Item {
         visible: height > 90
 
         Marks {
-            readonly property real time: Look.time
+            readonly property real time: visible ? Look.drift : 0
             readonly property real touch: root.at - beams.y - y
             readonly property real near: near_.value
 

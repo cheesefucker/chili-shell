@@ -5,7 +5,7 @@ import qs.services
 Marks {
     id: root
 
-    property real time: Look.time
+    property real time: visible ? Look.drift : 0
     property real part: 0
     // See shaders/gauge.frag.
     property real look: 0

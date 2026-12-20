@@ -57,7 +57,7 @@ Part {
         Marks {
             readonly property real level: root.muted ? 0 : Math.max(0, Math.min(1, mark.value))
             readonly property real power: Math.max(0, loud.value)
-            readonly property real time: root.time
+            readonly property real time: root.quick
 
             anchors.fill: parent
             anchors.margins: 5

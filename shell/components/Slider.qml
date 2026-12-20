@@ -19,7 +19,7 @@ Item {
     Marks {
         readonly property real level: Math.max(0, Math.min(1, root.level))
         readonly property real grab: grip.strength
-        readonly property real time: Look.time
+        readonly property real time: visible ? Look.time : 0
 
         anchors.fill: parent
         shader: "level"

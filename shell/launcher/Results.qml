@@ -12,7 +12,9 @@ QtObject {
     readonly property var tabs: ["all", "apps", "projects", ...(Tools.nia ? ["music"] : []), "clipboard", "emoji", "commands"]
 
     // Last answers of chili-d by kind.
-    property var answers: ({})
+    property var answers: ({
+            projects: Apps.projects
+        })
 
     readonly property var list: {
         switch (tab) {
@@ -30,14 +32,14 @@ QtObject {
             return commands();
         }
         if (!query.trim())
-            return [...apps().slice(0, limit - Math.min(3, projects().length)), ...projects().slice(0, 3)];
+            return [...apps(limit - Math.min(3, projects().length)), ...projects().slice(0, 3)];
         return [...calculation(), ...mixed()].slice(0, limit);
     }
 
     // Apps and projects compete by the quality of the match, commands come last.
     function mixed(): var {
         const wanted = query.trim().toLowerCase();
-        const found = [...apps().slice(0, limit), ...projects().slice(0, 3)];
+        const found = [...apps(limit), ...projects().slice(0, 3)];
         const rated = found.map((item, index) => [item, Apps.best(item.title, wanted) - index * 0.1]);
         rated.sort(([, a], [, b]) => b - a);
         const rest = [...folders().slice(0, 2), ...music().slice(0, 2), ...commands().slice(0, 2)];
@@ -46,8 +48,8 @@ QtObject {
         return [...main, ...rest];
     }
 
-    function apps(): var {
-        return Apps.search(query).map(entry => ({
+    function apps(most = Infinity): var {
+        return Apps.search(query).slice(0, most).map(entry => ({
                     title: entry.name,
                     detail: entry.genericName || entry.comment,
                     image: Apps.icon(entry, entry.id),
@@ -222,6 +224,8 @@ QtObject {
     }
 
     function forget(kinds: var): void {
+        if (!kinds.some(kind => answers[kind] !== undefined))
+            return;
         const left = Object.assign({}, answers);
         for (const kind of kinds)
             delete left[kind];
@@ -242,9 +246,7 @@ QtObject {
             if (query.trim().length > 1)
                 ask("commands");
             else
-                answers = Object.assign({}, answers, {
-                    commands: []
-                });
+                forget(["commands"]);
         }
     }
 
@@ -265,6 +267,12 @@ QtObject {
         function onResultsReceived(kind: string, text: string, items: var): void {
             // Answers to an older query are of no use.
             const stale = ["emoji", "commands", "folders"].includes(kind) && text !== root.query.trim();
+            // The list is not made anew for the same answer.
+            if (kind === "projects") {
+                if (JSON.stringify(items) === JSON.stringify(Apps.projects))
+                    return;
+                Apps.projects = items;
+            }
             if (!stale)
                 root.answers = Object.assign({}, root.answers, {
                     [kind]: items

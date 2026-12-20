@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.effects
 
 // The list of what was found, with one plate that springs to the chosen row. Under the pointer
@@ -6,7 +7,13 @@ import qs.effects
 ListView {
     id: root
 
+    property var items: []
     signal opened(var item, bool alternative)
+
+    // Rows stay while something else is typed, and only show something else.
+    model: ScriptModel {
+        values: root.items.map((item, index) => index)
+    }
 
     boundsBehavior: Flickable.StopAtBounds
     highlightFollowsCurrentItem: false
@@ -33,6 +40,7 @@ ListView {
     }
 
     delegate: ResultRow {
+        entry: root.items[index] ?? {}
         width: root.width
         selected: ListView.isCurrentItem
         onHovered: {
@@ -41,6 +49,6 @@ ListView {
             root.currentIndex = index;
             root.highlightItem?.land();
         }
-        onOpened: root.opened(modelData, false)
+        onOpened: root.opened(entry, false)
     }
 }

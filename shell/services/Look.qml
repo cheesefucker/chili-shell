@@ -37,9 +37,16 @@ Singleton {
         }
     ]
     readonly property var tube: tubes[Math.max(0, Math.min(tubes.length - 1, saved.tube))]
-    readonly property bool crt: saved.crt
-    readonly property bool glitches: saved.glitches
-    readonly property bool vision: saved.vision
+    // All of them at once: the choice of the single ones is kept.
+    readonly property bool effects: saved.effects
+    readonly property bool crt: effects && saved.crt
+    readonly property bool glow: effects && saved.glow
+    readonly property bool motion: effects && saved.motion
+    readonly property bool trails: effects && saved.trails
+    readonly property bool glitches: effects && saved.glitches
+    readonly property bool vision: effects && saved.vision
+    // What was chosen, even while all of them are off.
+    readonly property var chosen: saved
     // From 1 to 0 after the phosphor changes.
     property real degauss: 0
     // The palette that chili-d makes from the wallpaper.
@@ -60,6 +67,9 @@ Singleton {
 
     // Seconds for what moves by itself. They run while somebody watches.
     property real time: Math.random() * 60
+    // The same for slow waves. What they are drawn on is not made anew for every tick.
+    property real drift: time
+    property int ticks: 0
     property int watchers: 0
 
     signal glitched
@@ -72,7 +82,7 @@ Singleton {
 
     function toggle(name: string): void {
         saved[name] = !saved[name];
-        if (name === "crt") {
+        if (name === "crt" || name === "effects") {
             shake.from = 0.5;
             shake.restart();
         }
@@ -103,10 +113,15 @@ Singleton {
 
     // Not every frame: it should flicker, and leave the battery alone.
     Timer {
-        interval: 60
+        interval: 100
         repeat: true
-        running: root.watchers > 0 && !SystemStatus.onBattery
-        onTriggered: root.time = (root.time + 0.06) % 3600
+        running: root.watchers > 0 && root.motion && !SystemStatus.onBattery
+        onTriggered: {
+            root.time = (root.time + 0.1) % 3600;
+            root.ticks = (root.ticks + 1) % 3;
+            if (root.ticks === 0)
+                root.drift = root.time;
+        }
     }
 
     // A fault now and then, but not on the battery.
@@ -130,7 +145,11 @@ Singleton {
             id: saved
 
             property int tube: 0
+            property bool effects: true
             property bool crt: true
+            property bool glow: true
+            property bool motion: true
+            property bool trails: true
             property bool glitches: true
             property bool vision: true
         }

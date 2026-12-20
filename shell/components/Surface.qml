@@ -24,7 +24,7 @@ Item {
 
     Marks {
         readonly property real corner: root.corner
-        readonly property real time: Look.time
+        readonly property real time: visible ? Look.drift : 0
         readonly property real lit: root.bright ? 1 : 0
         // The edge of what does not float is thin.
         readonly property real edge_: root.raised ? 2 : 1

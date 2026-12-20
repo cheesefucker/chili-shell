@@ -6,6 +6,8 @@
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(binding = 1) uniform sampler2D source;
+// See glow.frag.
+layout(binding = 2) uniform sampler2D lamp;
 
 #include "tube.glsl"
 
@@ -21,20 +23,6 @@ vec3 turn(vec3 c, float angle) {
 float rich(vec3 c) {
     float high = max(c.r, max(c.g, c.b));
     return (high - min(c.r, min(c.g, c.b))) / max(high, 0.05) * smoothstep(0.25, 0.7, high);
-}
-
-// What shines: colours a lot, white a little.
-vec3 shine(vec2 at) {
-    vec3 c = texture(source, at).rgb;
-    return c * (0.08 + rich(c));
-}
-
-// Slow streams that bend each other.
-float flow(vec2 p) {
-    vec2 q = p * 0.011;
-    for (int i = 0; i < 4; i++)
-        q += vec2(sin(q.y * 1.6 + time * 0.31 + float(i)), cos(q.x * 1.4 - time * 0.23 + float(i) * 2.0)) * 0.8;
-    return sin(q.x + q.y);
 }
 
 void ripple(vec4 wave, vec4 tone, vec2 p, inout vec2 shift, inout vec3 tint, inout float apart) {
@@ -96,32 +84,18 @@ void main() {
     float there = max(middle.a, max(texture(source, at - off).a, texture(source, at + off).a) * step(0.5, apart));
     vec3 light_ = vec3(0.0);
     if (psy > 0.0) {
-        float stream = flow(p + shift), much = rich(color);
+        vec4 soft = lit > 0.5 ? texture(lamp, at) : vec4(0.0, 0.0, 0.0, 0.5);
+        float stream = soft.a * 2.0 - 1.0, much = rich(color);
         // Colours change along the streams, and black gets an oil film.
         color = max(turn(color, stream * 1.15 * much * psy), 0.0) * (1.0 + 0.3 * much * stream);
         vec3 film = 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + stream * 2.4 + p.y * 0.004 + time * 0.2);
         color += film * (0.035 + 0.06 * max(0.0, stream)) * psy * psy * there * (1.0 - max(color.r, max(color.g, color.b)));
-        for (int i = 0; i < 8; i++) {
-            float angle = float(i) * 0.7854 + 0.4;
-            vec2 d = vec2(cos(angle), sin(angle)) / size;
-            light_ += shine(at + d * 5.0) * 0.06 + shine(at + d * 14.0) * 0.045 + shine(at + d * 27.0) * 0.02;
-        }
-        // Flares are drawn out to the sides, and their colours fall apart.
-        vec3 streak = vec3(0.0);
-        for (int i = 1; i <= 9; i++) {
-            float far = float(i * i) * 1.1 + float(i) * 2.0;
-            float fall = exp(-float(i) * 0.3) * 0.11;
-            streak += (shine(at + vec2(far, 0.0) / size) * vec3(0.5, 0.8, 1.4) + shine(at - vec2(far, 0.0) / size) * vec3(1.4, 0.6, 1.1)) * fall;
-        }
         // What shines does not blind itself, or nothing could be read on it.
-        light_ = max(turn(light_ + streak, stream * 0.9), 0.0) * psy * mix(1.0, 0.12 + 0.3 * (1.0 - smoothstep(0.1, 0.5, much)), there);
+        light_ = soft.rgb * 2.0 * psy * mix(1.0, 0.12 + 0.3 * (1.0 - smoothstep(0.1, 0.5, much)), there);
     }
     if (crt > 0.01) {
-        vec3 glow = vec3(0.0);
-        for (int i = 1; i <= 3; i++) {
-            vec2 d = vec2(float(i) * 2.6) / size;
-            glow += (texture(source, at + vec2(d.x, 0.0)).rgb + texture(source, at - vec2(d.x, 0.0)).rgb + texture(source, at + vec2(0.0, d.y)).rgb + texture(source, at - vec2(0.0, d.y)).rgb) * (0.1 - 0.02 * float(i));
-        }
+        vec2 d = vec2(3.4) / size, e = vec2(d.x, -d.y);
+        vec3 glow = (texture(source, at + d).rgb + texture(source, at - d).rgb + texture(source, at + e).rgb + texture(source, at - e).rgb) * 0.18;
         color += glow * 0.42 * crt;
         float light = max(color.r, max(color.g, color.b));
         // The dark line is the lower half of every dot.

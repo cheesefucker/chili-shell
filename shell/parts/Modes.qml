@@ -115,23 +115,12 @@ Part {
                 run: () => Look.next(),
                 page: Panels.exists("wallpapers") ? "wallpapers" : undefined
             },
-            crt: {
+            effects: {
                 icon: "crt",
-                title: "CRT",
-                active: Look.crt,
-                run: () => Look.toggle("crt")
-            },
-            glitches: {
-                icon: "glitch",
-                title: "Glitch",
-                active: Look.glitches,
-                run: () => Look.toggle("glitches")
-            },
-            vision: {
-                icon: "vision",
-                title: "Vision",
-                active: Look.vision,
-                run: () => Look.toggle("vision")
+                title: "Effects",
+                active: Look.effects,
+                run: () => Look.toggle("effects"),
+                page: "effects"
             }
         })
 

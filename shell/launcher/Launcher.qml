@@ -92,7 +92,7 @@ Item {
                 width: parent.width - 12
                 height: Math.min(count, results.limit) * 58
                 clip: count > results.limit
-                model: root.grid ? [] : results.list
+                items: root.grid ? [] : results.list
                 onOpened: (item, alternative) => root.open(item, alternative)
             }
 

@@ -92,7 +92,7 @@ Part {
 
         Marks {
             readonly property ShaderEffectSource source: picture
-            readonly property real time: root.time
+            readonly property real time: (root.playing ? root.quick : root.time)
             readonly property real beat: Math.max(0, Math.min(1, loud.value))
 
             anchors.fill: parent
@@ -102,7 +102,7 @@ Part {
 
         Scope {
             anchors.fill: parent
-            time: root.time * 0.6
+            time: (root.playing ? root.quick : root.time) * 0.6
             look: 1
             part: 0.1
             visible: art.status !== Image.Ready
@@ -165,7 +165,7 @@ Part {
 
     Marks {
         readonly property real power: Math.max(0, loud.value)
-        readonly property real time: root.time
+        readonly property real time: (root.playing ? root.quick : root.time)
         readonly property real count: 32
 
         x: 185
@@ -186,7 +186,7 @@ Part {
         readonly property real level: root.finite ? Math.max(0, Math.min(1, place.value)) : 0
         readonly property real grab: grip.strength
         readonly property real beat: Math.max(0, Math.min(1, loud.value))
-        readonly property real time: root.time
+        readonly property real time: (root.playing ? root.quick : root.time)
         readonly property real seed_: {
             let sum = 0;
             for (const letter of root.track)

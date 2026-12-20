@@ -7,7 +7,7 @@ import qs.services
 Item {
     id: root
 
-    required property var modelData
+    property var entry: ({})
     required property int index
     property bool selected: false
     signal opened
@@ -18,9 +18,9 @@ Item {
     Emblem {
         x: 12
         y: 13
-        visible: !root.modelData.picture
-        image: root.modelData.image ?? ""
-        icon: root.modelData.icon
+        visible: !root.entry.picture
+        image: root.entry.image ?? ""
+        icon: root.entry.icon ?? ""
         ink: Theme.text
     }
 
@@ -31,7 +31,7 @@ Item {
         y: 13
         width: 32
         height: 32
-        source: root.modelData.picture ?? ""
+        source: root.entry.picture ?? ""
         sourceSize: Qt.size(64, 64)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
@@ -49,7 +49,7 @@ Item {
 
         Label {
             width: parent.width
-            text: root.modelData.title
+            text: root.entry.title ?? ""
             textFormat: Text.PlainText
             color: Theme.text
             elide: Text.ElideRight
@@ -59,7 +59,7 @@ Item {
         Label {
             width: parent.width
             visible: text !== ""
-            text: root.modelData.detail ?? ""
+            text: root.entry.detail ?? ""
             textFormat: Text.PlainText
             color: root.selected ? Theme.text : Theme.dull
             elide: Text.ElideRight
@@ -75,7 +75,7 @@ Item {
             rightMargin: 14
             verticalCenter: parent.verticalCenter
         }
-        text: root.modelData.tag ?? ""
+        text: root.entry.tag ?? ""
         color: root.selected ? Theme.text : Theme.dull
     }
 

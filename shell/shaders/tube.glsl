@@ -21,6 +21,8 @@ layout(std140, binding = 0) uniform buf {
     float time;
     // How fast it moves.
     float rush;
+    // Whether there is light around what shines.
+    float lit;
     vec2 size;
     vec4 ink;
     vec4 dim;
