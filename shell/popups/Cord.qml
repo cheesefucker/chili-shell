@@ -13,6 +13,36 @@ Item {
     property point way: Qt.point(0, 1)
     property real bend: Math.max(8, Math.min(160, Math.hypot(end.x - start.x, end.y - start.y) * 0.45))
     property color tone: Theme.textDim
+    // The pointer as a light: the wire shines where it bends towards it. Without it a spark runs
+    // through the wire by itself.
+    property var light: null
+
+    // Where the light is thrown back, and how strongly: the point of the wire nearest to it.
+    readonly property var shine: {
+        if (light === null)
+            return null;
+        let best = 0, near = Infinity;
+        for (let i = 0; i <= 32; i++) {
+            const at = spot(i / 32), far = Math.hypot(at.x - light.x, at.y - light.y);
+            if (far < near) {
+                near = far;
+                best = i / 32;
+            }
+        }
+        for (let step = 1 / 64; step > 0.001; step /= 2) {
+            for (const t of [best - step, best + step]) {
+                const at = spot(Math.max(0, Math.min(1, t))), far = Math.hypot(at.x - light.x, at.y - light.y);
+                if (far < near) {
+                    near = far;
+                    best = Math.max(0, Math.min(1, t));
+                }
+            }
+        }
+        return {
+            along: best,
+            power: Math.exp(-near / 320)
+        };
+    }
 
     // A point of the curve.
     function spot(t: real): point {
@@ -73,7 +103,7 @@ Item {
                 id: packet
 
                 // Goes with the ticks of the screen, and does not ask for frames of its own.
-                readonly property real along: visible ? Look.time * 1000 / (700 + root.bend * 8) % 1 : 0
+                readonly property real along: root.shine !== null ? root.shine.along : visible ? Look.time * 1000 / (700 + root.bend * 8) % 1 : 0
                 readonly property point at: root.spot(along)
 
                 x: at.x - width / 2
@@ -81,7 +111,8 @@ Item {
                 width: 6
                 height: 6
                 color: Theme.text
-                visible: Look.motion && !SystemStatus.onBattery
+                visible: root.shine !== null ? root.shine.power > 0.03 : Look.motion && !SystemStatus.onBattery
+                opacity: root.shine !== null ? root.shine.power : 1
 
                 Flare {
                     anchors.centerIn: parent

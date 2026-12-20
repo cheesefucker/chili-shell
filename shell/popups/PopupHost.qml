@@ -52,6 +52,23 @@ Scope {
             readonly property real end: width - Daemon.frameThickness - 24
             readonly property real gap: 24
             readonly property bool dragging: popups.count > 0 && popups.held
+            // The dashboard is open: it takes the whole screen, with its grid, and sees the pointer
+            // everywhere.
+            readonly property bool board: root.here && Panels.partOpen("topics")
+            readonly property var hand: board && sight.hovered ? sight.point.position : null
+            // The middle of the blocks of the theme that is shown, where they jump out of.
+            readonly property point hub: {
+                const theme = Panels.themes.find(other => other.name === Panels.theme) ?? Panels.themes[0];
+                const names = ["topics", ...theme.left, ...theme.right, ...theme.wide].filter(name => Panels.exists(name) && homes[name]);
+                let left = width, top = height, right = 0, bottom = 0;
+                for (const name of names) {
+                    left = Math.min(left, homes[name].x);
+                    top = Math.min(top, homes[name].y);
+                    right = Math.max(right, homes[name].x + sizes[name].width);
+                    bottom = Math.max(bottom, homes[name].y + sizes[name].height);
+                }
+                return right > left ? Qt.point((left + right) / 2, (top + bottom) / 2) : Qt.point(width / 2, height / 2);
+            }
             readonly property bool hovered: popups.touched || ground.hovered
             // What was opened by the pointer keeps it between the popups too, and on the way to
             // them from the edge.
@@ -226,7 +243,7 @@ Scope {
 
             // Everything around the popups belongs to the windows.
             mask: Region {
-                width: window.dragging || reel.going || leaf.going || shove.going ? window.width : 0
+                width: window.board || window.dragging || reel.going || leaf.going || shove.going ? window.width : 0
                 height: window.height
                 regions: [...popups.regions, between]
             }
@@ -261,6 +278,17 @@ Scope {
                 Keys.onRightPressed: step(1)
                 Keys.onTabPressed: step(1)
                 Keys.onBacktabPressed: step(-1)
+
+                HoverHandler {
+                    id: sight
+                }
+
+                // A click beside the blocks of the dashboard closes it.
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: window.board
+                    onClicked: Panels.close()
+                }
 
                 // The popup under the pointer tells what two fingers do: they turn the themes, push
                 // the drawer back, or send home what a button of the bar has called.
@@ -346,7 +374,7 @@ Scope {
 
                     anchors.fill: parent
                     visible: opacity > 0
-                    opacity: window.dragging ? 1 : 0
+                    opacity: window.dragging ? 1 : window.board ? 0.6 : 0
                     fragmentShader: Qt.resolvedUrl("../shaders/grid.frag.qsb")
 
                     Behavior on opacity {
@@ -391,19 +419,6 @@ Scope {
                     }
                 }
 
-                // Under the blocks of the dashboard: their places, deeper in the screen.
-                Repeater {
-                    model: ["topics", ...Panels.themed]
-
-                    Depth {
-                        required property string modelData
-                        readonly property Item block: popups.find(modelData)
-
-                        target: block !== null && block.near === undefined ? block : null
-                        eye: Qt.point(window.width / 2, window.height / 2)
-                    }
-                }
-
                 // From the topics through the blocks of the theme.
                 Repeater {
                     model: window.tied
@@ -416,6 +431,7 @@ Scope {
                         from: popups.find(modelData[0])
                         to: popups.find(modelData[1])
                         bright: to !== null && (to.hovered || to.dragging)
+                        light: window.hand
                     }
                 }
 
@@ -538,6 +554,8 @@ Scope {
                         bounds: window.room
                         movable: Panels.themed.includes(modelData) && near === undefined
                         closable: Panels.groupOf(modelData) !== "dashboard" || near !== undefined
+                        source: Panels.groupOf(modelData) === "dashboard" && near === undefined ? window.hub : undefined
+                        hand: window.hand
                         area: Qt.size(window.width, window.height)
                         // What does not fit on a low screen is left out.
                         readonly property bool fits: near !== undefined || home.y + size.height <= window.lower + 2
@@ -550,7 +568,7 @@ Scope {
                         away: bound ? Math.abs(sheet - leaf.value) : -1
                         turned: () => sheet >= 0 && near === undefined && Panels.partOpen("topics") && Math.abs(sheet - leaf.value) > 0.02
                         open: window.ready && root.here && fits && (bound ? Math.abs(sheet - leaf.value) < 0.98 && Panels.exists(modelData) : Panels.parts.includes(modelData))
-                        delay: near !== undefined ? 0 : Math.max(0, order) * 45
+                        delay: near !== undefined ? 0 : Math.max(0, order) * (Panels.groupOf(modelData) === "dashboard" ? 18 : 45)
                         pulled: window.ready && root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData) ? Panels.pull : -1
                         onPlaced: at => Panels.place(root.screen.name, modelData, window.landing(modelData, at))
                         onDraggingChanged: {

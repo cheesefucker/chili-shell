@@ -19,6 +19,11 @@ Item {
     // Only the blocks of the dashboard go with the hand.
     property bool movable: false
     property bool closable: true
+    // Where a block of the dashboard jumps out of, and back into: the middle of them all. Or
+    // undefined, and it comes from its edge.
+    property var source: undefined
+    // The pointer, which it turns to, or null.
+    property var hand: null
     property int delay: 0
     // Pulled by a finger, or -1.
     property real pulled: -1
@@ -50,8 +55,10 @@ Item {
     // The height that the content asks for.
     readonly property real wanted: part.item?.wanted ?? 0
     readonly property real lit: tube.warm
-    readonly property real lift: carried ? 1 : hover.hovered ? 0.4 : 0
-    readonly property point off: exit === "right" ? Qt.point(area.width, last.y) : exit === "left" ? Qt.point(Theme.barWidth - size.width, last.y) : exit === "top" ? Qt.point(last.x, -size.height) : Qt.point(last.x, area.height)
+    readonly property bool jumps: source !== undefined
+    // Changes whenever it turns or moves, for what is tied to its sockets.
+    readonly property var pose: [x, y, width, height, scale, bow.value, lean.value]
+    readonly property point off: jumps ? Qt.point(source.x - size.width / 2, source.y - size.height / 2) : exit === "right" ? Qt.point(area.width, last.y) : exit === "left" ? Qt.point(Theme.barWidth - size.width, last.y) : exit === "top" ? Qt.point(last.x, -size.height) : Qt.point(last.x, area.height)
     readonly property point goal: {
         if (carried)
             return held;
@@ -77,13 +84,49 @@ Item {
     width: size.width
     height: size.height
     visible: seen
+    scale: jumps ? swell.value : 1
+    transform: [
+        Rotation {
+            origin.x: root.width / 2
+            origin.y: root.height / 2
+            axis {
+                x: 1
+                y: 0
+                z: 0
+            }
+            angle: bow.value
+        },
+        Rotation {
+            origin.x: root.width / 2
+            origin.y: root.height / 2
+            axis {
+                x: 0
+                y: 1
+                z: 0
+            }
+            angle: lean.value
+        }
+    ]
+
+    // The middle of a side, in the place of the popups, as it is seen turned.
+    function socket(side: string, now: var): point {
+        const at = side === "left" ? Qt.point(0, height / 2) : side === "right" ? Qt.point(width, height / 2) : side === "top" ? Qt.point(width / 2, 0) : Qt.point(width / 2, height);
+        return parent ? mapToItem(parent, at.x, at.y) : Qt.point(x + at.x, y + at.y);
+    }
 
     function appear(): void {
         if (tube.warm < 0.1 && pulled < 0) {
             exit = edge;
             last = base;
-            across.jump((off.x + base.x) / 2);
-            down.jump((off.y + base.y) / 2);
+            if (jumps) {
+                across.jump(off.x);
+                down.jump(off.y);
+                swell.jump(0.25);
+                pushed = true;
+            } else {
+                across.jump((off.x + base.x) / 2);
+                down.jump((off.y + base.y) / 2);
+            }
         }
         started = true;
         tube.fault = 0.7;
@@ -200,7 +243,7 @@ Item {
         held: root.carried || root.pulled >= 0
         stiffness: 420
         // It swings after a push, and otherwise goes straight to its place.
-        damping: root.pushed ? 17 : 40
+        damping: root.pushed ? root.jumps ? 26 : 17 : 40
         precision: 0.05
         onRunningChanged: root.settle()
     }
@@ -214,6 +257,45 @@ Item {
         damping: across.damping
         precision: 0.05
         onRunningChanged: root.settle()
+    }
+
+    // Out of the middle it swells, with a little jump over its size.
+    Spring {
+        id: swell
+
+        target: root.started || root.pulled >= 0 ? 1 : 0.25
+        value: 1
+        stiffness: 520
+        damping: 22
+        precision: 0.002
+    }
+
+    // It turns to the pointer, as if it looked at it, and more so in the hand.
+    readonly property point toward: {
+        if (hand === null || !jumps)
+            return Qt.point(0, 0);
+        const most = carried ? 14 : 8;
+        const reach = 700;
+        const dx = hand.x - (x + width / 2), dy = hand.y - (y + height / 2);
+        return Qt.point(-most * Math.max(-1, Math.min(1, dy / reach)), most * Math.max(-1, Math.min(1, dx / reach)));
+    }
+
+    Spring {
+        id: bow
+
+        target: root.toward.x
+        stiffness: 120
+        damping: 16
+        precision: 0.01
+    }
+
+    Spring {
+        id: lean
+
+        target: root.toward.y
+        stiffness: bow.stiffness
+        damping: bow.damping
+        precision: 0.01
     }
 
     Spring {

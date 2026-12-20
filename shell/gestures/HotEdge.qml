@@ -7,6 +7,8 @@ Item {
 
     // Empty, if it opens something else by itself.
     property string panel: ""
+    // How long the pointer stays before it opens.
+    property int wait: 120
     required property string screen
     // The pointer came here by itself, and was not left behind by a closed panel.
     property bool entered: false
@@ -28,7 +30,7 @@ Item {
     }
 
     Timer {
-        interval: 120
+        interval: root.wait
         // What opens would take the pointer away from the hand.
         running: root.entered && !root.pressed
         onTriggered: {

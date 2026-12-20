@@ -361,6 +361,7 @@ Scope {
 
             panel: "dashboard"
             screen: root.modelData.name
+            wait: 0
             anchors.horizontalCenter: parent.horizontalCenter
             width: Daemon.tablet ? 0 : Theme.dashboardWidth
             height: window.hotThickness
