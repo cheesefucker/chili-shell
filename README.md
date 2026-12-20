@@ -77,6 +77,8 @@ In laptop mode popups open when the pointer stays at an edge of the screen, and 
 | right | sound and brightness; pull them to the left, or click the arrow, for notifications and modes |
 | bottom, in the middle | launcher; it stays once something is typed |
 
+The overview takes the desktop apart: the camera goes back, the windows rise over their workspace by how lately they were used, and the other workspaces stand at the sides. The room turns to the pointer. The wheel, Tab, the arrows or a drag of the empty room go to the next workspace; a click or Enter flies into it, Escape returns. A middle click closes a window.
+
 `bar.autohide = false` keeps the bar pinned from the start. The bar has the workspaces, the tray, the state of the system and the clock. The arrow unfolds the tray, and the pointer on a tray icon opens its menu. A click on the layout switches it.
 
 Drag a popup away and it stays where it was dropped. Throw it over an edge of the screen to close it. The buttons of the bar open popups beside themselves, one at a time, and the right button on the clock returns them all to their places. The right button on a mode with a list, such as Wi-Fi, opens the list.
@@ -92,7 +94,7 @@ Swipes work in tablet mode, from the very edge of the screen:
 | bottom, in the middle | overview of workspaces |
 | bottom, near a corner | keyboard |
 
-A tap on the date opens the dashboard. In the overview drag a window to another workspace, or flick it up to close it. A button for pen tools appears in the dock while a pen is in use.
+A tap on the date opens the dashboard. In the overview drag a window to a workspace at the side, to the edge or to a number below; flick it up to close it. A button for pen tools appears in the dock while a pen is in use.
 
 ### Toasts
 

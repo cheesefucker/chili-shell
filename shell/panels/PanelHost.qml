@@ -72,10 +72,12 @@ Scope {
 
                 property bool born: false
 
-                target: !born || !window.ready ? 0 : root.pulling ? Panels.pull : root.open ? 1 : 0
+                target: !born || !window.ready || root.panel === "overview" && !(space.item?.ready ?? false) ? 0 : root.pulling ? Panels.pull : root.open ? 1 : 0
                 held: born && window.ready && root.pulling
-                stiffness: root.open ? 420 : 500
-                damping: root.open ? 40 : 45
+                // The camera is heavier than a panel.
+                readonly property bool heavy: root.panel === "overview"
+                stiffness: heavy ? root.open ? 110 : 190 : root.open ? 420 : 500
+                damping: heavy ? root.open ? 17.5 : 28 : root.open ? 40 : 45
                 precision: 0.002
                 Component.onCompleted: born = true
             }
@@ -220,9 +222,19 @@ Scope {
                 }
 
                 Whole {
+                    id: space
+
                     name: "overview"
+                    // It begins as a copy of the desktop, so it has to be there at once.
+                    old: false
+                    fault: 0
+                    warm: Math.max(0, Math.min(1, window.progress * 12))
                     sourceComponent: Overview {
                         screen: root.screen
+                        corner: Qt.point(space.x, space.y)
+                        away: window.progress
+                        open: root.open || root.pulling
+                        waves: space.waves
                     }
                 }
 
@@ -246,6 +258,7 @@ Scope {
         property bool live: true
         property bool whole: false
         property alias sourceComponent: holder.sourceComponent
+        readonly property alias item: holder.item
         readonly property real wide: holder.width
         readonly property real high: holder.height
 

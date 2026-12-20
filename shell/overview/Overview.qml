@@ -1,14 +1,26 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import qs.components
 import qs.effects
 import qs.services
 
-// All workspaces with their windows. Windows can be dragged between them.
+// The desktop is taken apart: the camera goes back, and the windows rise over their workspace.
+// The other workspaces stand at the sides. Windows can be dragged between them.
 Item {
     id: root
 
     required property ShellScreen screen
+    // Where it is on the screen.
+    property point corner: Qt.point(0, 0)
+    // From 0, when it looks exactly like the desktop, to 1. It goes a little over on its way.
+    property real away: 1
+    property bool open: true
+    property Waves waves: null
+    // The pictures of the windows have come, so it can take the place of the desktop.
+    readonly property bool ready: waited || (stations.count > 0 && (stations.itemAt(active - 1)?.ready ?? false))
+    property bool waited: false
+
     readonly property var monitor: Hyprland.monitorFor(screen)
     readonly property int active: monitor?.activeWorkspace?.id ?? 1
     // The last one is always empty, as a place for something new.
@@ -16,83 +28,230 @@ Item {
         const used = Hyprland.workspaces.values.filter(w => w.id > 0 && (w.toplevels.values.length > 0 || w.active)).map(w => w.id);
         return Math.max(Daemon.workspaces, ...used.map(id => id + 1));
     }
-    property int current: active
+    property int current: 1
+
     // The workspace under a dragged window.
     property int hovered: 0
+    property bool carrying: false
+    property point hand
+    // The window that was put down, until it appears in its new place.
+    property var dropped: null
+    readonly property alias swipe: swipe
+    readonly property alias air: air
 
-    readonly property real gap: 26
-    readonly property real ratio: screen.width / screen.height
-    // Picks the number of columns that gives the biggest cards.
-    readonly property int columns: {
-        let best = 1;
-        let size = 0;
-        for (let columns = 1; columns <= count; columns++) {
-            const card = cardWidth(columns);
-            if (card > size) {
-                best = columns;
-                size = card;
-            }
-        }
-        return best;
+    // The camera. Everything is measured from the middle of the screen, in its own pixels.
+    readonly property real wide: screen.width
+    readonly property real high: screen.height
+    readonly property real focal: Math.max(wide, high) * 0.9
+    readonly property real part: Math.max(0, away)
+    readonly property real share: high > wide ? 0.7 : 0.62
+    readonly property real depth: focal * (1 / share - 1) * part
+    readonly property point middle: Qt.point(wide / 2 - corner.x, high / 2 - corner.y - high * 0.025 * part)
+    readonly property point turn: Qt.point(head.turn.x * part, head.turn.y * part)
+    readonly property matrix4x4 view: lens.times(shift(0, 0, depth)).times(about(turn.x, turn.y))
+    readonly property matrix4x4 lens: Qt.matrix4x4(1, 0, middle.x / focal, middle.x, 0, 1, middle.y / focal, middle.y, 0, 0, 0, 0, 0, 0, 1 / focal, 1)
+    // Which workspace is in front of the camera. At the desktop it is exactly the chosen one.
+    readonly property real place: current + (slide.value - current) * Math.min(1, part)
+
+    function shift(x: real, y: real, z: real): matrix4x4 {
+        return Qt.matrix4x4(1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1);
     }
-    readonly property real cellWidth: Math.floor(cardWidth(columns))
-    readonly property real cellHeight: Math.floor(cellWidth / ratio)
 
-    function cardWidth(columns: int): real {
-        const rows = Math.ceil(count / columns);
-        const wide = (width - 80 - (columns - 1) * gap) / columns;
-        const high = (height - 80 - (rows - 1) * gap) / rows;
-        return Math.min(wide, high * ratio);
+    // Degrees to the side, and up.
+    function about(side: real, up: real): matrix4x4 {
+        const a = side * Math.PI / 180, b = up * Math.PI / 180;
+        const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+        return Qt.matrix4x4(ca, 0, sa, 0, sb * sa, cb, -sb * ca, 0, -cb * sa, sb, cb * ca, 0, 0, 0, 0, 1);
     }
 
-    function open(id: int): void {
+    // A workspace that is so many places away from the middle one.
+    function stand(far: real): matrix4x4 {
+        const a = Math.abs(far), near = Math.min(1, a), rest = a - near, side = far < 0 ? -1 : 1;
+        return view.times(shift(side * wide * (0.92 * near + 0.5 * rest), 0, focal * (0.3 * near + 0.36 * rest))).times(about(side * 52 * near, 0));
+    }
+
+    // Where a point of a workspace is seen.
+    function seen(from: matrix4x4, x: real, y: real, z: real): point {
+        const w = from.m41 * x + from.m42 * y + from.m43 * z + from.m44;
+        return Qt.point((from.m11 * x + from.m12 * y + from.m13 * z + from.m14) / w, (from.m21 * x + from.m22 * y + from.m23 * z + from.m24) / w);
+    }
+
+    // The other way round: what is at this point of the screen, at the given height.
+    function under(from: matrix4x4, at: point, z: real): point {
+        const a = from.m11 - at.x * from.m41, b = from.m12 - at.x * from.m42, c = (from.m13 - at.x * from.m43) * z + from.m14 - at.x * from.m44;
+        const d = from.m21 - at.y * from.m41, e = from.m22 - at.y * from.m42, f = (from.m23 - at.y * from.m43) * z + from.m24 - at.y * from.m44;
+        const all = a * e - b * d;
+        return Qt.point((b * f - c * e) / all, (c * d - a * f) / all);
+    }
+
+    function enter(id: int): void {
+        current = id;
         Panels.close();
-        Compositor.focusWorkspace(id);
+        Compositor.afterPanel(() => Compositor.focusWorkspace(id));
+    }
+
+    function step(way: int): void {
+        current = Math.max(1, Math.min(count, current + way));
     }
 
     // The workspace under a point, or zero.
-    function workspaceAt(x: real, y: real): int {
-        for (let i = 0; i < cards.count; i++) {
-            const card = cards.itemAt(i);
-            const inside = card.mapFromItem(root, x, y);
-            if (card.contains(inside))
-                return card.workspace;
+    function workspaceAt(at: point): int {
+        for (let i = 0; i < marks.count; i++) {
+            const mark = marks.itemAt(i);
+            if (mark.contains(mark.mapFromItem(root, at.x, at.y)))
+                return i + 1;
         }
-        return 0;
+        const order = [];
+        for (let i = 0; i < stations.count; i++)
+            order.push(stations.itemAt(i));
+        order.sort((a, b) => Math.abs(a.far) - Math.abs(b.far));
+        return order.find(station => station.covers(at))?.workspace ?? 0;
     }
 
     focus: true
     Component.onCompleted: {
+        current = active;
+        slide.jump(active);
         Hyprland.refreshToplevels();
         Hyprland.refreshMonitors();
     }
-    Keys.onPressed: event => {
-        const steps = {
-            [Qt.Key_Left]: -1,
-            [Qt.Key_Right]: 1,
-            [Qt.Key_Up]: -columns,
-            [Qt.Key_Down]: columns,
-            [Qt.Key_Tab]: 1,
-            [Qt.Key_Backtab]: -1
-        };
-        if (steps[event.key] !== undefined) {
-            const next = current + steps[event.key];
-            if (next >= 1 && next <= count)
-                current = next;
-        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            open(current);
-        } else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
-            open(event.key - Qt.Key_0);
-        } else {
-            return;
+    onOpenChanged: {
+        if (open) {
+            current = active;
+            slide.jump(active);
+            Hyprland.refreshToplevels();
         }
+    }
+    onCurrentChanged: {
+        if (open && part > 0.5 && Look.glitches)
+            waves?.tear(0.35);
+    }
+    // Back to where it was, if nothing was chosen.
+    Keys.onEscapePressed: {
+        current = active;
+        Panels.close();
+    }
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Left || event.key === Qt.Key_Up)
+            step(-1);
+        else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down)
+            step(1);
+        else if (event.key === Qt.Key_Tab)
+            current = current % count + 1;
+        else if (event.key === Qt.Key_Backtab)
+            current = (current + count - 2) % count + 1;
+        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+            enter(current);
+        else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9)
+            enter(event.key - Qt.Key_0);
+        else
+            return;
         event.accepted = true;
+    }
+
+    Spring {
+        id: slide
+
+        target: swipe.going ? swipe.at : root.current
+        held: swipe.going
+        stiffness: 130
+        damping: 18
+        precision: 0.0005
+    }
+
+    // The hand on the empty room or on a workspace at the side turns everything.
+    QtObject {
+        id: swipe
+
+        property bool going: false
+        property real from: 0
+        property real at: 0
+
+        function begin(): void {
+            from = slide.value;
+            at = from;
+            going = true;
+        }
+
+        function move(x: real): void {
+            at = Math.max(0.6, Math.min(root.count + 0.4, from - x / (root.wide * 0.45)));
+        }
+
+        function end(): void {
+            root.current = Math.max(1, Math.min(root.count, Math.round(at + slide.velocity * 0.12)));
+            going = false;
+        }
+    }
+
+    // The scene turns a little to the pointer.
+    HoverHandler {
+        id: pointer
+
+        readonly property point at: hovered || root.carrying ? point.position : Qt.point(root.width * 0.3, root.height * 0.3)
+    }
+
+    // One spring for both ways: every step of it moves the whole room.
+    FrameAnimation {
+        id: head
+
+        readonly property point target: Qt.point((pointer.at.x / Math.max(1, root.width) - 0.5) * -30, (pointer.at.y / Math.max(1, root.height) - 0.5) * 20)
+        property point turn: Qt.point(0, 0)
+        property point speed: Qt.point(0, 0)
+
+        onTargetChanged: start()
+        onTriggered: {
+            const step = Math.min(0.034, frameTime) / 4;
+            let x = turn.x, y = turn.y, u = speed.x, v = speed.y;
+            for (let i = 0; i < 4; i++) {
+                u += ((target.x - x) * 240 - u * 27) * step;
+                v += ((target.y - y) * 240 - v * 27) * step;
+                x += u * step;
+                y += v * step;
+            }
+            if (Math.hypot(target.x - x, target.y - y) < 0.01 && Math.hypot(u, v) < 0.1) {
+                x = target.x;
+                y = target.y;
+                u = v = 0;
+                stop();
+            }
+            speed = Qt.point(u, v);
+            turn = Qt.point(x, y);
+        }
+    }
+
+    WheelHandler {
+        property real turned: 0
+
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: event => {
+            turned += event.angleDelta.y + event.angleDelta.x;
+            if (Math.abs(turned) < 120)
+                return;
+            root.step(turned > 0 ? -1 : 1);
+            turned = 0;
+        }
+    }
+
+    // A window at the edge calls the next workspace.
+    Timer {
+        readonly property int way: !root.carrying ? 0 : root.hand.x < root.width * 0.1 ? -1 : root.hand.x > root.width * 0.9 ? 1 : 0
+
+        interval: 480
+        repeat: true
+        running: way !== 0
+        onTriggered: root.step(way)
+    }
+
+    Timer {
+        interval: 220
+        running: true
+        onTriggered: root.waited = true
     }
 
     // The layout may still be changing when the overview opens.
     Timer {
         interval: 400
-        running: true
+        running: root.open
         onTriggered: Hyprland.refreshToplevels()
     }
 
@@ -106,73 +265,138 @@ Item {
         }
     }
 
-    Rectangle {
+    ShaderEffect {
+        readonly property size size: Qt.size(width, height)
+        readonly property point middle: root.middle
+        readonly property point turn: Qt.point(root.turn.x * Math.PI / 180, root.turn.y * Math.PI / 180)
+        readonly property point went: Qt.point(root.place * 1.7, (1 - root.part) * 3)
+        readonly property real focal: root.focal
+        readonly property real time: Look.motion && !SystemStatus.onBattery ? Look.time : 0
+        // The real windows behind must not be seen next to their pictures.
+        readonly property real power: Math.min(1, root.part * 10)
+        readonly property color back: Theme.surface
+        readonly property color low: Theme.low
+        readonly property color dim: Theme.textDim
+        readonly property color hot: Theme.accent
+
         anchors.fill: parent
-        color: Theme.surface
-        opacity: 0.8
-    }
+        fragmentShader: Qt.resolvedUrl("../shaders/space.frag.qsb")
 
-    MouseArea {
-        anchors.fill: parent
-        onClicked: Panels.close()
-    }
-
-    // The light flows behind the cards to the chosen one.
-    Rectangle {
-        id: light
-
-        readonly property Item card: {
-            cards.count;
-            return cards.itemAt(root.current - 1);
+        TapHandler {
+            onTapped: {
+                root.current = root.active;
+                Panels.close();
+            }
         }
 
-        x: Math.round(grid.x + across.value) - 6
-        y: Math.round(grid.y + down.value) - 6
-        width: root.cellWidth + 12 + Math.min(60, Math.abs(across.velocity) * 0.03)
-        height: root.cellHeight + 12 - Math.min(40, Math.abs(across.velocity) * 0.02)
-        radius: 17
-        color: Qt.alpha(Theme.textDim, 0.45)
-        border.width: 2
-        border.color: Theme.text
-
-        Spring {
-            id: across
-
-            target: light.card?.x ?? 0
-            stiffness: 260
-            damping: 22
-            precision: 0.05
-        }
-
-        Spring {
-            id: down
-
-            target: light.card?.y ?? 0
-            stiffness: 260
-            damping: 22
-            precision: 0.05
+        Swipe {
+            scene: swipe
         }
     }
 
-    Grid {
-        id: grid
+    Repeater {
+        id: stations
 
-        anchors.centerIn: parent
-        columns: root.columns
-        spacing: root.gap
+        model: root.count
+
+        Station {
+            required property int index
+
+            workspace: index + 1
+            overview: root
+        }
+    }
+
+    Item {
+        id: air
+
+        z: 200
+    }
+
+    // All of them in a row. They take windows too.
+    Row {
+        id: row
+
+        z: 150
+        x: Math.round((parent.width - width) / 2)
+        y: parent.height - (height + 26) * Math.min(1, root.part)
+        opacity: Math.min(1, root.part * 1.5)
+        spacing: 6
 
         Repeater {
-            id: cards
+            id: marks
 
             model: root.count
 
-            WorkspaceCard {
-                required property int index
+            Item {
+                id: mark
 
-                width: root.cellWidth
-                height: root.cellHeight
-                workspace: index + 1
-                overview: root
+                required property int index
+                readonly property int workspace: index + 1
+                readonly property int filled: stations.count > index ? stations.itemAt(index)?.filled ?? 0 : 0
+                // How near the camera is to it.
+                readonly property real lit: Math.max(0, 1 - Math.abs(root.place - workspace))
+
+                width: 58
+                height: 44
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.radius
+                    color: Theme.surface
+                    border.width: root.hovered === mark.workspace ? 2 : 1
+                    border.color: root.hovered === mark.workspace ? Theme.accent : area.containsMouse ? Theme.text : Theme.edge
+                }
+
+                Charge {
+                    anchors.fill: parent
+                    opacity: mark.lit
+                    visible: mark.lit > 0.01
+                }
+
+                Words {
+                    id: number
+
+                    y: 4
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: String(mark.workspace).padStart(2, "0")
+                    color: mark.workspace === root.active ? Theme.accent : mark.lit > 0.5 || area.containsMouse ? Theme.text : Theme.dull
+                }
+
+                // As many dots as there are windows.
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 32
+                    spacing: 3
+
+                    Repeater {
+                        model: Math.min(6, mark.filled)
+
+                        Rectangle {
+                            width: 4
+                            height: 4
+                            color: Theme.text
+                        }
+                    }
+                }
+
+                Press {
+                    target: number
+                    down: area.pressed
+                }
+
+                MouseArea {
+                    id: area
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: {
+                        if (root.current === mark.workspace)
+                            root.enter(mark.workspace);
+                        else
+                            root.current = mark.workspace;
+                    }
+                }
             }
         }
     }

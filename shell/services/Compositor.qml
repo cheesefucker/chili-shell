@@ -16,6 +16,26 @@ Singleton {
         run(`focus({ workspace = "${id}" })`, `workspace ${id}`);
     }
 
+    // When a panel gives the keyboard back, Hyprland returns to the last window and to its
+    // workspace. What has to be in front after that is asked for a little later.
+    function afterPanel(action: var): void {
+        later.action = action;
+        later.restart();
+    }
+
+    Timer {
+        id: later
+
+        property var action: null
+
+        interval: 70
+        onTriggered: {
+            const run = action;
+            action = null;
+            run?.();
+        }
+    }
+
     function moveWindow(address: string, workspace: int): void {
         run(`window.move({ window = "address:0x${address}", workspace = "${workspace}", follow = false })`, `movetoworkspacesilent ${workspace},address:0x${address}`);
     }
