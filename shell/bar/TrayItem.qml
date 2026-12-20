@@ -1,7 +1,7 @@
 import QtQuick
 import qs.effects
 import Quickshell.Services.SystemTray
-import Quickshell.Widgets
+import qs.services
 
 BarItem {
     id: root
@@ -30,12 +30,11 @@ BarItem {
         }
     }
 
-    IconImage {
-        id: picture
-
+    Stamp {
         anchors.centerIn: parent
         anchors.horizontalCenterOffset: root.lean
-        implicitSize: 22
+        size: 22
+        ink: root.hovered ? Theme.text : Theme.dull
         source: root.modelData.icon
     }
 }

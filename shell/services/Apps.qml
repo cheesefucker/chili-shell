@@ -33,11 +33,6 @@ Singleton {
         });
     }
 
-    function windowIcon(window: var): string {
-        const name = window?.wayland?.appId || window?.lastIpcObject?.class || "";
-        return icon(DesktopEntries.heuristicLookup(name), name);
-    }
-
     function icon(entry: var, fallback: string): string {
         return Quickshell.iconPath(entry?.icon || fallback, "application-x-executable");
     }

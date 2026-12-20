@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Services.SystemTray
-import Quickshell.Widgets
 import qs.components
 import qs.effects
 import qs.services
@@ -236,10 +235,10 @@ Item {
                 color: Theme.text
             }
 
-            IconImage {
+            Stamp {
                 visible: entry.image !== ""
                 anchors.verticalCenter: parent.verticalCenter
-                implicitSize: 18
+                size: 18
                 source: entry.image
             }
         }

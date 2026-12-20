@@ -1,13 +1,12 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Widgets
 import qs.components
 import qs.effects
 import qs.services
 
-// Workspaces. Each shows a small map of its windows, and the active one opens and shows their
-// icons. The light flows to it from the last one together with the number.
+// Workspaces. Each shows a small map of its windows, and the active one opens and shows
+// a bigger one. The light flows to it from the last one together with the number.
 Item {
     id: root
 
@@ -15,13 +14,14 @@ Item {
     required property ShellScreen screen
     readonly property int active: Hyprland.monitorFor(screen)?.activeWorkspace?.id ?? 1
     readonly property int first: Math.floor((Math.max(active, 1) - 1) / Daemon.workspaces) * Daemon.workspaces + 1
-    readonly property int most: screen.height < 900 ? 2 : 4
     readonly property real cell: 30
     readonly property real open: 40
+    // The map of the active one.
+    readonly property real map: 30
     readonly property real gap: 2
     readonly property int windows: windowsOf(active).length
     // Room for the longest workspace, so that the rest of the bar never moves.
-    readonly property real room: Daemon.workspaces * (cell + gap) + open - cell + 14 + most * 30
+    readonly property real room: Daemon.workspaces * (cell + gap) + open - cell + 8 + map
     readonly property real start: (active - first) * (cell + gap)
     readonly property real end: start + lengthOf(active)
     property int last: active
@@ -30,11 +30,11 @@ Item {
     height: column.height + 8
 
     function windowsOf(id: int): var {
-        return (Hyprland.workspaces.values.find(workspace => workspace.id === id)?.toplevels.values ?? []).slice(0, most);
+        return (Hyprland.workspaces.values.find(workspace => workspace.id === id)?.toplevels.values ?? []).slice(0, 8);
     }
 
     function lengthOf(id: int): real {
-        return id === active ? open + (windows > 0 ? 2 + windows * 30 : 0) : cell;
+        return id === active ? open + (windows > 0 ? map : 0) : cell;
     }
 
     // Where the windows are. Hyprland tells only that something has changed.
@@ -166,12 +166,13 @@ Item {
                 }
 
                 Repeater {
-                    model: pill.current ? [] : pill.windows
+                    model: pill.windows
 
                     Rectangle {
                         required property var modelData
                         required property int index
                         readonly property var info: modelData.lastIpcObject
+                        readonly property bool newest: (info?.focusHistoryID ?? 999) === pill.newest
                         // Before it is known where they are, they stand side by side.
                         readonly property rect share: {
                             if (!info?.at || !info?.size)
@@ -180,40 +181,19 @@ Item {
                             const top = Math.max(0, Math.min(0.9, (info.at[1] - root.screen.y) / root.screen.height));
                             return Qt.rect(left, top, Math.min(1 - left, info.size[0] / root.screen.width), Math.min(1 - top, info.size[1] / root.screen.height));
                         }
-                        readonly property real west: Math.round(share.x * 23)
-                        readonly property real north: Math.round(share.y * 17)
+                        // One more than the map, for the gaps between windows.
+                        readonly property size map: pill.current ? Qt.size(35, 23) : Qt.size(23, 17)
+                        readonly property real west: Math.round(share.x * map.width)
+                        readonly property real north: Math.round(share.y * map.height)
 
-                        x: 32 + west + pill.lean
-                        y: 7 + north
-                        width: Math.max(2, Math.round(share.right * 23) - west - 1)
-                        height: Math.max(2, Math.round(share.bottom * 17) - north - 1)
+                        x: (pill.current ? 19 : 32) + west + pill.lean
+                        y: (pill.current ? root.open - 2 : 7) + north
+                        width: Math.max(2, Math.round(share.right * map.width) - west - 1)
+                        height: Math.max(2, Math.round(share.bottom * map.height) - north - 1)
                         // What floats is seen over the rest.
                         border.width: info?.floating ? 1 : 0
                         border.color: Theme.surface
-                        color: pill.hovered ? Theme.text : (info?.focusHistoryID ?? 999) === pill.newest ? Theme.accent : Theme.textDim
-                    }
-                }
-
-                Repeater {
-                    model: pill.current ? pill.windows : []
-
-                    Item {
-                        id: entry
-
-                        required property var modelData
-                        required property int index
-
-                        x: 24
-                        y: root.open - 2 + index * 30
-                        width: 24
-                        height: 24
-
-                        IconImage {
-                            id: image
-
-                            anchors.fill: parent
-                            source: Apps.windowIcon(entry.modelData)
-                        }
+                        color: pill.current ? (newest ? Theme.text : Qt.alpha(Theme.text, 0.4)) : pill.hovered ? Theme.text : newest ? Theme.accent : Theme.textDim
                     }
                 }
             }

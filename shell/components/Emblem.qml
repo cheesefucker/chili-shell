@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell.Widgets
 import qs.effects
 import qs.services
 
@@ -16,15 +15,12 @@ Item {
     implicitWidth: size
     implicitHeight: size
 
-    IconImage {
-        id: picture
-
+    Stamp {
         anchors.fill: parent
         source: root.image
         asynchronous: true
         visible: root.image !== ""
     }
-
 
     Icon {
         anchors.centerIn: parent
