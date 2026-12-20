@@ -55,9 +55,11 @@ PanelWindow {
 
         interval: 60
         onTriggered: {
-            tube.waves.tear(0.7);
-            if (root.empty)
-                backdrop.change();
+            if (!root.empty)
+                return;
+            backdrop.change();
+            if (Look.glitches)
+                backdrop.spill();
         }
     }
 
@@ -65,7 +67,9 @@ PanelWindow {
         target: Look
 
         function onGlitched(): void {
-            tube.waves.tear(1);
+            // Nobody sees it behind the windows.
+            if (root.empty && !Session.locked)
+                backdrop.spill();
         }
     }
 
@@ -75,7 +79,8 @@ PanelWindow {
 
     TapHandler {
         onTapped: event => {
-            tube.waves.spawn(event.position.x, event.position.y, 1.2, null);
+            if (Look.glitches)
+                backdrop.touch(event.position.x, event.position.y);
             backdrop.change();
         }
     }

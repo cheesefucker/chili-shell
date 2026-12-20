@@ -120,8 +120,8 @@ The last tiles of the modes popup change the screen itself. One goes through the
 | Motion | grain, waves and streams. Costs the most; never on battery. The bar and the popups that were dragged to a place move only under the pointer |
 | Trails | the hand pulls the colours apart like a magnet, panels push each other when they are dropped, bend and leave a trail when they move |
 | CRT | lines and colours of an old screen |
-| Glitch | a fault of the picture now and then; never on battery |
-| Vision | frames around the things on the wallpaper, like a computer looks at it. They follow the pointer. They move only over an empty workspace; on battery only when you come to it |
+| Glitch | a fault of the panels now and then, and the colour of things on the wallpaper runs out around them over an empty workspace, or after a click on one; never on battery by itself |
+| Vision | a couple of frames around the things on the wallpaper, like a computer looks at it. They follow the pointer. They move only over an empty workspace; on battery only when you come to it |
 
 The choice is remembered. Other programs do not change.
 
