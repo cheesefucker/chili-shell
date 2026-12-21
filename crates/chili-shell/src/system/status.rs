@@ -24,6 +24,10 @@ pub struct Wifi {
     pub secure: bool,
     pub path: String,
     pub active: bool,
+    /// A connection for it is saved.
+    pub known: bool,
+    /// The device is on its way to it.
+    pub connecting: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -34,6 +38,8 @@ pub struct Network {
     /// What the wireless card sees.
     pub around: Vec<Wifi>,
     pub has_wifi: bool,
+    /// The wireless device.
+    pub device: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -190,6 +196,8 @@ async fn access_point(conn: &Connection, path: &str, active: Option<&str>) -> Op
             || get::<u32>(&p, "RsnFlags").unwrap_or(0) != 0,
         path: path.to_owned(),
         active: active == Some(path),
+        known: false,
+        connecting: false,
     })
 }
 
@@ -232,12 +240,20 @@ async fn network(conn: &Connection) -> Network {
                 else {
                     continue;
                 };
+                network.device = device.to_string();
+                let state = get::<u32>(&d, "State").unwrap_or(0);
+                let connecting = (40..100).contains(&state);
+                let known = known_ssids(conn, &d).await;
                 let active = path(&w, "ActiveAccessPoint");
                 let points: Vec<zbus::zvariant::OwnedObjectPath> =
                     get(&w, "AccessPoints").unwrap_or_default();
                 for point in points {
-                    if let Some(wifi) = access_point(conn, point.as_str(), active.as_deref()).await
+                    if let Some(mut wifi) =
+                        access_point(conn, point.as_str(), active.as_deref()).await
                     {
+                        wifi.known = known.contains(&wifi.ssid);
+                        wifi.connecting = wifi.active && connecting;
+                        wifi.active &= up;
                         if wifi.active && up {
                             network.wifi = Some(wifi.clone());
                         }
@@ -254,8 +270,187 @@ async fn network(conn: &Connection) -> Network {
     }
     network
         .around
-        .sort_by(|a, b| b.active.cmp(&a.active).then(b.strength.cmp(&a.strength)));
+        .sort_by(|a, b| {
+            b.active
+                .cmp(&a.active)
+                .then(b.known.cmp(&a.known))
+                .then(b.strength.cmp(&a.strength))
+        });
     network
+}
+
+/// The names of the networks the device has saved connections for.
+async fn known_ssids(conn: &Connection, device: &Properties) -> Vec<String> {
+    let available: Vec<zbus::zvariant::OwnedObjectPath> =
+        get(device, "AvailableConnections").unwrap_or_default();
+    let mut names = Vec::new();
+    for connection in available {
+        let settings: Option<HashMap<String, HashMap<String, OwnedValue>>> = conn
+            .call_method(
+                Some(NM),
+                connection.as_str(),
+                Some("org.freedesktop.NetworkManager.Settings.Connection"),
+                "GetSettings",
+                &(),
+            )
+            .await
+            .ok()
+            .and_then(|r| r.body().deserialize().ok());
+        if let Some(ssid) = settings
+            .as_ref()
+            .and_then(|s| s.get("802-11-wireless"))
+            .and_then(|w| get::<Vec<u8>>(w, "ssid"))
+        {
+            names.push(String::from_utf8_lossy(&ssid).into_owned());
+        }
+    }
+    names
+}
+
+/// Something the user asked of the network or of bluetooth.
+#[derive(Clone)]
+pub enum Action {
+    WifiEnabled(bool),
+    /// Connects to an access point: a saved connection, an open one, or with a password.
+    Connect {
+        device: String,
+        point: String,
+        password: Option<String>,
+        known: bool,
+    },
+    Disconnect(String),
+    Scan(String),
+    Powered(String, bool),
+    Discover(String, bool),
+    Device(String, bool),
+}
+
+impl std::fmt::Debug for Action {
+    // The password stays out of the log.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Action::Connect { point, known, .. } => write!(f, "Connect({point}, known: {known})"),
+            Action::WifiEnabled(on) => write!(f, "WifiEnabled({on})"),
+            Action::Disconnect(d) => write!(f, "Disconnect({d})"),
+            Action::Scan(d) => write!(f, "Scan({d})"),
+            Action::Powered(a, on) => write!(f, "Powered({a}, {on})"),
+            Action::Discover(a, on) => write!(f, "Discover({a}, {on})"),
+            Action::Device(d, on) => write!(f, "Device({d}, {on})"),
+        }
+    }
+}
+
+pub fn act(runtime: &tokio::runtime::Handle, action: Action) {
+    use zbus::zvariant::{ObjectPath, Value};
+    runtime.spawn(async move {
+        let result: Result<()> = async {
+            // One connection for all of them: a search of bluetooth lasts while it lives.
+            static BUS: tokio::sync::OnceCell<Connection> = tokio::sync::OnceCell::const_new();
+            let conn = BUS.get_or_try_init(Connection::system).await?;
+            let root = "/org/freedesktop/NetworkManager";
+            match &action {
+                Action::WifiEnabled(on) => {
+                    super::dbus::set(conn, NM, root, NM, "WirelessEnabled", Value::from(*on))
+                        .await?;
+                }
+                Action::Connect {
+                    device,
+                    point,
+                    password,
+                    known,
+                } => {
+                    let device = ObjectPath::try_from(device.as_str())?;
+                    let point = ObjectPath::try_from(point.as_str())?;
+                    if *known && password.is_none() {
+                        conn.call_method(
+                            Some(NM),
+                            root,
+                            Some(NM),
+                            "ActivateConnection",
+                            &(ObjectPath::try_from("/")?, device, point),
+                        )
+                        .await?;
+                    } else {
+                        let mut settings: HashMap<&str, HashMap<&str, Value>> = HashMap::new();
+                        if let Some(password) = password {
+                            settings.insert(
+                                "802-11-wireless-security",
+                                HashMap::from([
+                                    ("key-mgmt", Value::from("wpa-psk")),
+                                    ("psk", Value::from(password.as_str())),
+                                ]),
+                            );
+                        }
+                        conn.call_method(
+                            Some(NM),
+                            root,
+                            Some(NM),
+                            "AddAndActivateConnection",
+                            &(settings, device, point),
+                        )
+                        .await?;
+                    }
+                }
+                Action::Disconnect(device) => {
+                    conn.call_method(
+                        Some(NM),
+                        device.as_str(),
+                        Some("org.freedesktop.NetworkManager.Device"),
+                        "Disconnect",
+                        &(),
+                    )
+                    .await?;
+                }
+                Action::Scan(device) => {
+                    let options: HashMap<&str, Value> = HashMap::new();
+                    conn.call_method(
+                        Some(NM),
+                        device.as_str(),
+                        Some("org.freedesktop.NetworkManager.Device.Wireless"),
+                        "RequestScan",
+                        &(options,),
+                    )
+                    .await?;
+                }
+                Action::Powered(adapter, on) => {
+                    super::dbus::set(
+                        conn,
+                        BLUEZ,
+                        adapter,
+                        "org.bluez.Adapter1",
+                        "Powered",
+                        Value::from(*on),
+                    )
+                    .await?;
+                }
+                Action::Discover(adapter, on) => {
+                    conn.call_method(
+                        Some(BLUEZ),
+                        adapter.as_str(),
+                        Some("org.bluez.Adapter1"),
+                        if *on { "StartDiscovery" } else { "StopDiscovery" },
+                        &(),
+                    )
+                    .await?;
+                }
+                Action::Device(device, on) => {
+                    conn.call_method(
+                        Some(BLUEZ),
+                        device.as_str(),
+                        Some("org.bluez.Device1"),
+                        if *on { "Connect" } else { "Disconnect" },
+                        &(),
+                    )
+                    .await?;
+                }
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(error) = result {
+            log::warn!("{action:?} failed: {error:#}");
+        }
+    });
 }
 
 async fn bluetooth(conn: &Connection) -> Option<Bluetooth> {

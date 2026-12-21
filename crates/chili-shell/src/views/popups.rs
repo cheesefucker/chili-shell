@@ -60,8 +60,9 @@ struct Popup {
 }
 
 impl Popup {
-    fn new(name: &str) -> Option<Self> {
-        let (part, size) = parts::make(name)?;
+    fn new(shell: &Shell, name: &str, room: &Room) -> Option<Self> {
+        let tall = room.lower() - room.upper(shell.tablet());
+        let (part, size) = parts::make(shell, name, room.width, tall)?;
         Some(Self {
             name: name.to_owned(),
             part,
@@ -165,7 +166,7 @@ impl Popups {
         let tablet = shell.tablet();
         for name in panels.parts.iter().filter(|_| here) {
             if !self.list.iter().any(|p| &p.name == name)
-                && let Some(popup) = Popup::new(name)
+                && let Some(popup) = Popup::new(shell, name, &self.room)
             {
                 self.list.push(popup);
             }
@@ -185,6 +186,7 @@ impl Popups {
             if open && !popup.started {
                 popup.appear(shell);
             } else if !open && popup.started {
+                popup.part.close(shell);
                 popup.leave();
             }
             busy |= popup.step(shell, dt);

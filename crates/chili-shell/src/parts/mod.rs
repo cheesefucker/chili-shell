@@ -1,6 +1,9 @@
 //! What is inside of the popups.
 
+pub mod bluetooth;
 pub mod clock;
+pub mod list;
+pub mod wifi;
 
 use std::time::Instant;
 
@@ -35,13 +38,23 @@ pub trait Part {
 
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, size: [f32; 2]);
 
+    /// It begins to leave.
+    fn close(&mut self, _shell: &Shell) {}
+
     fn free(&mut self, _renderer: &mut Renderer) {}
 }
 
 /// The part of the popup with this name, if there is one yet.
-pub fn make(name: &str) -> Option<(Box<dyn Part>, [f32; 2])> {
+pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn Part>, [f32; 2])> {
+    // The lists share the width of the drawer.
+    let drawer = 475.0_f32.min(width - 60.0);
     match name {
         "clock" => Some((Box::new(clock::Clock::new()), [530.0, 222.0])),
+        "wifi" => Some((Box::new(wifi::Wifi::new(shell)), [drawer, 620.0_f32.min(tall)])),
+        "bluetooth" => Some((
+            Box::new(bluetooth::Bluetooth::new(shell)),
+            [drawer, 620.0_f32.min(tall)],
+        )),
         _ => None,
     }
 }
