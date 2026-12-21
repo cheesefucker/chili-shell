@@ -97,6 +97,8 @@ Singleton {
     signal failed(message: string)
     signal screenshotRequested(area: string)
     signal panelRequested(panel: string, action: string)
+    signal pullRequested(panel: string, amount: real)
+    signal dropRequested(panel: string, speed: real)
     signal resultsReceived(kind: string, text: string, items: var)
     signal statsReceived(stats: var)
     signal defaultsReceived(openers: var, programs: var)
@@ -130,6 +132,10 @@ Singleton {
             screenshotRequested(event.area);
         else if (event.type === "panel")
             panelRequested(event.panel, event.action);
+        else if (event.type === "pull")
+            pullRequested(event.panel, event.amount);
+        else if (event.type === "drop")
+            dropRequested(event.panel, event.speed);
         else if (event.type === "results")
             resultsReceived(event.kind, event.text, event.items);
         else if (event.type === "stats")

@@ -456,5 +456,17 @@ Singleton {
             else
                 root.close();
         }
+
+        // A finger over the touchpad pulls a panel out with it. When the finger is gone, the
+        // panel opens if it was pulled far enough or thrown, and slides back otherwise.
+        function onPullRequested(panel: string, amount: real): void {
+            root.drag(panel, root.focusedScreen(), amount);
+        }
+
+        function onDropRequested(panel: string, speed: real): void {
+            if (root.pulled !== panel)
+                return;
+            root.drop(root.pull > 0.4 || speed > 500);
+        }
     }
 }

@@ -45,6 +45,18 @@ enum Command {
     },
     /// Open a part of the shell, or close it if it is open
     Toggle { panel: PanelArg },
+    /// Pull a panel out with a finger, from 0 to 1
+    Pull {
+        panel: PanelArg,
+        amount: f64,
+    },
+    /// Let a pulled panel go: it opens if it was pulled far enough
+    Drop {
+        panel: PanelArg,
+        /// Speed of the finger when it left, in pixels per second along the swipe
+        #[arg(default_value = "0.0")]
+        speed: f64,
+    },
     /// Lock the screen
     Lock {
         /// Wait for the shell to start, for use at login
@@ -200,6 +212,14 @@ fn main() -> Result<()> {
         Command::Open { panel } => open(panel, Visibility::Show),
         Command::Close { panel } => open(panel.unwrap_or(PanelArg::Launcher), Visibility::Hide),
         Command::Toggle { panel } => open(panel, Visibility::Toggle),
+        Command::Pull { panel, amount } => Request::Pull {
+            panel: as_panel(panel),
+            amount,
+        },
+        Command::Drop { panel, speed } => Request::Drop {
+            panel: as_panel(panel),
+            speed,
+        },
         Command::Lock { wait } => {
             if wait {
                 wait_for_shell()?;
@@ -240,32 +260,36 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn open(panel: PanelArg, action: Visibility) -> Request {
+fn as_panel(arg: PanelArg) -> Panel {
+    match arg {
+        PanelArg::Launcher => Panel::Launcher,
+        PanelArg::Clipboard => Panel::Clipboard,
+        PanelArg::Emoji => Panel::Emoji,
+        PanelArg::Control => Panel::Control,
+        PanelArg::Power => Panel::Power,
+        PanelArg::Overview => Panel::Overview,
+        PanelArg::Pen => Panel::Pen,
+        PanelArg::Dashboard => Panel::Dashboard,
+        PanelArg::Sound => Panel::Sound,
+        PanelArg::Light => Panel::Light,
+        PanelArg::Modes => Panel::Modes,
+        PanelArg::News => Panel::News,
+        PanelArg::Clock => Panel::Clock,
+        PanelArg::Calendar => Panel::Calendar,
+        PanelArg::Player => Panel::Player,
+        PanelArg::Hardware => Panel::Hardware,
+        PanelArg::Model => Panel::Model,
+        PanelArg::Models => Panel::Models,
+        PanelArg::Wifi => Panel::Wifi,
+        PanelArg::Bluetooth => Panel::Bluetooth,
+        PanelArg::Wallpapers => Panel::Wallpapers,
+        PanelArg::Settings => Panel::Settings,
+    }
+}
+
+fn open(arg: PanelArg, action: Visibility) -> Request {
     Request::Panel {
-        panel: match panel {
-            PanelArg::Launcher => Panel::Launcher,
-            PanelArg::Clipboard => Panel::Clipboard,
-            PanelArg::Emoji => Panel::Emoji,
-            PanelArg::Control => Panel::Control,
-            PanelArg::Power => Panel::Power,
-            PanelArg::Overview => Panel::Overview,
-            PanelArg::Pen => Panel::Pen,
-            PanelArg::Dashboard => Panel::Dashboard,
-            PanelArg::Sound => Panel::Sound,
-            PanelArg::Light => Panel::Light,
-            PanelArg::Modes => Panel::Modes,
-            PanelArg::News => Panel::News,
-            PanelArg::Clock => Panel::Clock,
-            PanelArg::Calendar => Panel::Calendar,
-            PanelArg::Player => Panel::Player,
-            PanelArg::Hardware => Panel::Hardware,
-            PanelArg::Model => Panel::Model,
-            PanelArg::Models => Panel::Models,
-            PanelArg::Wifi => Panel::Wifi,
-            PanelArg::Bluetooth => Panel::Bluetooth,
-            PanelArg::Wallpapers => Panel::Wallpapers,
-            PanelArg::Settings => Panel::Settings,
-        },
+        panel: as_panel(arg),
         action,
     }
 }

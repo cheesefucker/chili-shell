@@ -146,7 +146,7 @@ pub enum ClipboardAction {
     Wipe,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "lowercase")]
 pub enum Request {
     Status,
@@ -168,6 +168,17 @@ pub enum Request {
     Panel {
         panel: Panel,
         action: Visibility,
+    },
+    /// A panel follows a finger over the touchpad, from 0 to 1.
+    Pull {
+        panel: Panel,
+        amount: f64,
+    },
+    /// The finger is gone: the panel opens if it was pulled far enough.
+    Drop {
+        panel: Panel,
+        /// Speed of the finger when it left, in pixels per second along the swipe.
+        speed: f64,
     },
     Search {
         kind: SearchKind,
@@ -350,6 +361,16 @@ pub enum Event<C> {
     Panel {
         panel: Panel,
         action: Visibility,
+    },
+    /// A finger pulls a panel out, from 0 to 1.
+    Pull {
+        panel: Panel,
+        amount: f64,
+    },
+    /// The finger is gone; the speed is in pixels per second along the swipe.
+    Drop {
+        panel: Panel,
+        speed: f64,
     },
     Lock {
         locked: bool,
