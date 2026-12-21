@@ -59,6 +59,8 @@ Item {
     readonly property real wanted: part.item?.wanted ?? 0
     readonly property real lit: tube.warm
     readonly property bool jumps: source !== undefined
+    // How far it rises from the grid: under the pointer a little, in the hand more.
+    readonly property real lift: taken ? 1 : hovered ? 0.35 : 0
     // Changes whenever it turns or moves, for what is tied to its sockets.
     readonly property var pose: [x, y, width, height, scale, bow.value, lean.value]
     readonly property point off: jumps ? Qt.point(source.x - size.width / 2, source.y - size.height / 2) : exit === "right" ? Qt.point(area.width, last.y) : exit === "left" ? Qt.point(Theme.barWidth - size.width, last.y) : exit === "top" ? Qt.point(last.x, -size.height) : Qt.point(last.x, area.height)
@@ -97,6 +99,12 @@ Item {
         const at = side === "left" ? Qt.point(0, height / 2) : side === "right" ? Qt.point(width, height / 2) : side === "top" ? Qt.point(width / 2, 0) : Qt.point(width / 2, height);
         return parent ? stage.mapToItem(parent, halo + at.x, halo + at.y) : Qt.point(x + at.x, y + at.y);
     }
+    // A corner, 0 to 3 from the upper left by rows, in the place of the popups, as it is seen.
+    function corner(index: int, now: var): point {
+        const at = Qt.point(index % 2 * width, index > 1 ? height : 0);
+        return parent ? stage.mapToItem(parent, halo + at.x, halo + at.y) : Qt.point(x + at.x, y + at.y);
+    }
+
     function appear(): void {
         if (tube.warm < 0.1 && pulled < 0) {
             exit = edge;
@@ -134,6 +142,7 @@ Item {
 
     // Goes on from the light that it has.
     function light(duration: int): void {
+        lighting.stop();
         lighting.to = started ? 1 : 0;
         lighting.duration = duration;
         lighting.restart();
@@ -202,6 +211,11 @@ Item {
         last = Qt.point(across.target, down.target);
         started = false;
         pushed = false;
+        // A block of the dashboard flies back into the middle whole, and only there goes dark.
+        if (jumps) {
+            light(300);
+            return;
+        }
         light(120);
     }
 
@@ -210,6 +224,7 @@ Item {
 
         target: tube
         property: "warm"
+        easing.type: root.jumps && !root.started ? Easing.InCubic : Easing.Linear
     }
 
     Timer {

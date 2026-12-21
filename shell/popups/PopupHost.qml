@@ -283,11 +283,49 @@ Scope {
                     id: sight
                 }
 
-                // A click beside the blocks of the dashboard closes it.
+                // A click beside the blocks of the dashboard closes it, and the hand that goes to
+                // the side with the button held turns its themes.
                 MouseArea {
+                    property real from: 0
+                    property real past: 0
+                    property real speed: 0
+                    property real stamp: 0
+                    property bool swiping: false
+
                     anchors.fill: parent
                     enabled: window.board
-                    onClicked: Panels.close()
+                    onPressed: mouse => {
+                        from = mouse.x;
+                        past = mouse.x;
+                        stamp = Date.now();
+                        speed = 0;
+                        swiping = false;
+                    }
+                    onPositionChanged: mouse => {
+                        const now = Date.now();
+                        if (now > stamp)
+                            speed = (mouse.x - past) / (now - stamp) * 1000;
+                        past = mouse.x;
+                        stamp = now;
+                        if (!swiping && Math.abs(mouse.x - from) > 12) {
+                            swiping = true;
+                            leaf.take();
+                        }
+                        if (swiping)
+                            leaf.move((mouse.x - from) * 0.55);
+                    }
+                    onReleased: {
+                        if (swiping)
+                            leaf.release(speed * 0.55);
+                        else
+                            Panels.close();
+                        swiping = false;
+                    }
+                    onCanceled: {
+                        if (swiping)
+                            leaf.release(0);
+                        swiping = false;
+                    }
                 }
 
                 // The popup under the pointer tells what two fingers do: they turn the themes, push
@@ -379,7 +417,8 @@ Scope {
 
                     Behavior on opacity {
                         NumberAnimation {
-                            duration: 120
+                            duration: 280
+                            easing.type: Easing.OutCubic
                         }
                     }
                 }
@@ -433,6 +472,39 @@ Scope {
                         bright: to !== null && (to.hovered || to.dragging)
                         light: window.hand
                     }
+                }
+
+                // The traces of the blocks of the dashboard on the grid.
+                Repeater {
+                    model: Panels.themed
+
+                    Trace {
+                        required property string modelData
+
+                        target: popups.find(modelData)
+                        eye: Qt.point(eyeX.value, eyeY.value)
+                    }
+                }
+
+                // The eye follows the pointer with a little delay, and goes to the middle without it.
+                Spring {
+                    id: eyeX
+
+                    target: window.hand?.x ?? window.width / 2
+                    value: window.width / 2
+                    stiffness: 140
+                    damping: 20
+                    precision: 0.1
+                }
+
+                Spring {
+                    id: eyeY
+
+                    target: window.hand?.y ?? window.height / 2
+                    value: window.height / 2
+                    stiffness: eyeX.stiffness
+                    damping: eyeX.damping
+                    precision: 0.1
                 }
 
                 Repeater {

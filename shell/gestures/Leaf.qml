@@ -14,7 +14,9 @@ Item {
     // Also up and down.
     property bool upright: false
     property bool free: true
-    readonly property bool going: aside.going || up.going
+    // Pulled by the mouse instead of the fingers.
+    property bool pulled: false
+    readonly property bool going: aside.going || up.going || pulled
     readonly property bool busy: going || spring.running
     readonly property alias value: spring.value
     property real from: 0
@@ -23,6 +25,16 @@ Item {
 
     function jump(): void {
         spring.jump(current);
+    }
+
+    function take(): void {
+        from = at = spring.value;
+        pulled = true;
+    }
+
+    function release(speed: real): void {
+        drop(speed);
+        pulled = false;
     }
 
     function move(far: real): void {
