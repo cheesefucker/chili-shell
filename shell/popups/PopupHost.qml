@@ -333,20 +333,22 @@ Scope {
                 }
 
                 // The popup under the pointer tells what two fingers do: they turn the themes, push
-                // the drawer back, or send home what a button of the bar has called.
+                // the drawer back, or send home what a button of the bar has called. The empty
+                // ground of the board belongs to the themes as well.
                 readonly property string under: popups.under
                 readonly property bool free: under !== ""
 
                 readonly property bool called: free && Panels.beside[under] !== undefined
 
-                // The themes of the dashboard are pages, and go with the fingers.
+                // The themes of the dashboard are pages, and go with the fingers, over the blocks
+                // and over the empty ground alike.
                 Leaf {
                     id: leaf
 
                     current: Panels.themeAt
                     first: 0
                     last: Panels.themes.length - 1
-                    free: root.here && Panels.partOpen("topics") && parent.free && !parent.called && Panels.groupOf(parent.under) === "dashboard"
+                    free: root.here && Panels.partOpen("topics") && (!parent.free || !parent.called && Panels.groupOf(parent.under) === "dashboard")
                     upright: parent.under === "topics"
                     onChosen: index => Panels.choose(Panels.themes[index].name)
                     onCurrentChanged: {
