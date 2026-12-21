@@ -30,6 +30,16 @@ Item {
     property bool reached: false
     // The finger has brought it to its place, and it opens when the finger is gone.
     property bool primed: false
+    // Its size while it is primed: a little larger when it opens, smaller when it goes.
+    property real knock: 1.025
+    // It leaves over its edge as it came, and does not go dark where it stands.
+    property bool retreats: false
+    property bool retreating: false
+    // The hand takes it away where it stands: it shrinks into itself and fades, from 0 to 1,
+    // where it is gone.
+    property real gather: 0
+    // The fingers tug the open one a little away from its place, and it springs back.
+    property real sag: 0
 
     // It stands on a page that is turned: how far away it is now.
     property real aside: 0
@@ -61,7 +71,7 @@ Item {
     readonly property bool seen: started || pulled >= 0 || tube.warm > 0
     // The height that the content asks for.
     readonly property real wanted: part.item?.wanted ?? 0
-    readonly property real lit: tube.warm
+    readonly property real lit: tube.warm * (1 - gather)
     readonly property bool jumps: source !== undefined
     // Changes whenever it turns or moves, for what is tied to its sockets.
     readonly property var pose: [x, y, width, height, scale, bow.value, lean.value]
@@ -87,11 +97,12 @@ Item {
     }
 
     x: across.value + aside + side.value
-    y: down.value
+    y: down.value + sag
     width: size.width
     height: size.height
     visible: seen
-    scale: (jumps ? swell.value : 1) * click.value
+    scale: (jumps ? swell.value : 1) * click.value * (1 - 0.6 * gather)
+    opacity: 1 - gather
 
     // Room around the picture for its light, which turns together with it.
     readonly property real halo: 60
@@ -128,8 +139,21 @@ Item {
     }
 
     function settle(): void {
-        if (!across.running && !down.running)
-            pushed = false;
+        if (across.running || down.running)
+            return;
+        pushed = false;
+        if (retreating) {
+            retreating = false;
+            tube.warm = 0;
+        }
+    }
+
+    // On its way out the picture falls apart into a line, as under the finger that pulls it.
+    function fade(): void {
+        const way = base.y - off.y;
+        const done = way === 0 ? 0 : (down.value - off.y) / way;
+        const part = (done - 0.02) / 0.7;
+        tube.warm = part <= 0 ? 0.01 : Math.min(1, 0.3 + 0.7 * part);
     }
 
     // On the way between two pages the picture falls apart into a line, or gathers itself out of
@@ -166,6 +190,8 @@ Item {
             last = base;
         }
         if (pulled < 0) {
+            if (retreating)
+                return;
             if (!started || tube.warm < 1)
                 light(started ? 60 + 200 * (1 - tube.warm) : 120);
             return;
@@ -183,9 +209,10 @@ Item {
     onPrimedChanged: {
         if (!primed)
             return;
-        click.kick(0.9);
+        click.kick((knock - 1) * 36);
         tube.waves.spawn(width / 2, height / 2, 0.55, null);
-        tube.waves.tear(0.35);
+        if (knock > 1)
+            tube.waves.tear(0.35);
     }
     onAwayChanged: {
         if (started && away >= 0)
@@ -208,6 +235,7 @@ Item {
         }
         if (open) {
             leaving = false;
+            retreating = false;
             // It is already in the hand, and only goes on from there.
             if (pulled >= 0) {
                 started = true;
@@ -222,8 +250,13 @@ Item {
             return;
         last = Qt.point(across.target, down.target);
         started = false;
-        leaving = true;
         pushed = false;
+        if (retreats) {
+            lighting.stop();
+            retreating = true;
+            return;
+        }
+        leaving = true;
         // A block of the dashboard goes dark where it stands, before it can reach the middle.
         if (jumps) {
             light(140);
@@ -268,6 +301,10 @@ Item {
         damping: across.damping
         precision: 0.05
         onRunningChanged: root.settle()
+        onValueChanged: {
+            if (root.retreating)
+                root.fade();
+        }
     }
 
     // Out of the middle it swells, with a little jump over its size.
@@ -284,7 +321,7 @@ Item {
     Spring {
         id: click
 
-        target: root.primed ? 1.025 : 1
+        target: root.primed ? root.knock : 1
         value: 1
         stiffness: 900
         damping: 16
@@ -467,7 +504,7 @@ Item {
 
             Surface {
                 anchors.fill: parent
-                bright: hover.hovered || root.taken || root.primed
+                bright: hover.hovered || root.taken || root.primed && root.knock > 1
             }
 
             // Where it is, while it is carried.

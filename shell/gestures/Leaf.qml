@@ -39,9 +39,12 @@ Item {
 
     function move(far: real): void {
         const to = from - far / pitch;
-        // Behind the ends there is nothing, and it only gives way a little.
-        const soft = over => 0.22 * (1 - Math.exp(-over * 2));
-        at = to > last ? last + soft(to - last) : to < first ? first - soft(first - to) : to;
+        // One swipe turns one page, as it is let go. Behind the ends there is nothing, and past
+        // the next page there is no more for this swipe: it only gives way a little there.
+        const near = Math.round(from);
+        const low = Math.max(first, near - 1), high = Math.min(last, near + 1);
+        const soft = (over, end) => (end ? 0.22 : 0.12) * (1 - Math.exp(-over * 2));
+        at = to > high ? high + soft(to - high, high === last) : to < low ? low - soft(low - to, low === first) : to;
     }
 
     function drop(speed: real): void {

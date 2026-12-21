@@ -48,6 +48,29 @@ Singleton {
         }
     }
 
+    // The compositor finds out what is under the pointer only when it moves. What has come under
+    // a pointer that stands still, without a click, gets its scrolling and its keys once the
+    // pointer is moved to where it already is.
+    function stirPointer(): void {
+        if (Hyprland.usingLua)
+            Hyprland.dispatch("hl.dsp.cursor.move({ x = hl.get_cursor_pos().x, y = hl.get_cursor_pos().y })");
+        else
+            stirring.running = true;
+    }
+
+    Process {
+        id: stirring
+
+        command: ["hyprctl", "cursorpos"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const at = text.trim().split(/,\s*/);
+                if (at.length === 2)
+                    Hyprland.dispatch(`movecursor ${at[0]} ${at[1]}`);
+            }
+        }
+    }
+
     // The special workspace that is open on a monitor, without the prefix, or nothing.
     function special(monitor: var): string {
         return (monitor?.lastIpcObject?.specialWorkspace?.name ?? "").replace("special:", "");

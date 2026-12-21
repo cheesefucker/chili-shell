@@ -29,6 +29,8 @@ Item {
     property bool held: false
     // The finger has brought it to its place, and it opens when the finger is gone.
     property bool primed: false
+    // Its size while it is primed: a little larger when it opens, smaller when it goes.
+    property real knock: 1.025
     readonly property bool opening: unfold > 0
 
     onOpeningChanged: {
@@ -43,9 +45,10 @@ Item {
     onPrimedChanged: {
         if (!primed)
             return;
-        click.kick(0.9);
+        click.kick((knock - 1) * 36);
         box.waves.spawn(box.width / 2, box.height / 2, 0.55, null);
-        box.waves.tear(0.35);
+        if (knock > 1)
+            box.waves.tear(0.35);
     }
 
     implicitWidth: Theme.launcherWidth
@@ -218,7 +221,7 @@ Item {
     Spring {
         id: click
 
-        target: root.primed ? 1.025 : 1
+        target: root.primed ? root.knock : 1
         value: 1
         stiffness: 900
         damping: 16

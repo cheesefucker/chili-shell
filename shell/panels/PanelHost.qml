@@ -86,6 +86,28 @@ Scope {
                 Component.onCompleted: born = true
             }
 
+            // The fingers tug the open panel up with them, harder and harder, and it springs back
+            // to its place when they are gone.
+            Spring {
+                id: tugged
+
+                readonly property bool here: Panels.tugging && Panels.swipeScreen === root.screen.name
+
+                target: here ? Panels.tug * 64 : 0
+                held: here
+                stiffness: 520
+                damping: 21
+                precision: 0.05
+            }
+
+            // The panel may come under a pointer that stands still, when the fingers open it on the
+            // touchpad. It takes the pointer once the compositor has its new shape.
+            Timer {
+                interval: 80
+                running: root.open
+                onTriggered: Compositor.stirPointer()
+            }
+
             // The desktop is taken apart from the beginning, whatever was pulled before.
             Connections {
                 target: root
@@ -202,13 +224,14 @@ Scope {
                     active: window.lead
                     focus: active
                     x: Math.round((parent.width - width) / 4) * 2
-                    y: Math.round((parent.height - height - window.gap) / 2) * 2
+                    y: Math.round((parent.height - height - window.gap) / 2) * 2 - tugged.value
                     sourceComponent: Launcher {
                         rise: climb.value
                         unfold: bloom.value
                         room: window.gap
                         held: root.pulling
                         primed: root.pulling && Panels.armed
+                        knock: Panels.swipeTakes ? 1 : 1.025
                     }
                 }
 

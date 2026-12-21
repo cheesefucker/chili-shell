@@ -204,7 +204,13 @@ Singleton {
         damping: 85
         precision: 0.0005
         onValueChanged: {
-            if (live)
+            if (!live)
+                return;
+            if (root.swipeTugs)
+                root.tug = 1 - Math.exp(-value / root.enough * 0.8);
+            else if (root.swipeTakes)
+                root.take(value);
+            else
                 root.touch(value);
         }
     }
@@ -251,6 +257,7 @@ Singleton {
 
     // Opens popups beside the ones that are there.
     function add(wanted: var, name: string): void {
+        flung = false;
         open = "";
         if (partsScreen !== name) {
             parts = [];
@@ -360,14 +367,34 @@ Singleton {
     property real swipe: -1
     property real swipeAt: 0
     property bool swipeOver: true
-    // The swipe began while something was open: it only closes that, and pulls nothing out.
+    // The swipe began while something else was open: it only closes that, and pulls nothing out.
     property bool swipeCloses: false
+    // The swipe goes the way of the panel that is open: it only tugs it, and it springs back.
+    property bool swipeTugs: false
+    // The swipe goes against the panel that is open: it takes it away with the fingers.
+    property bool swipeTakes: false
+    // The panel that was open when the swipe began, if the fingers tug it or take it away.
+    property string swipeShown: ""
+    // How far the open panel is tugged, from 0 toward 1, which it never reaches.
+    property real tug: 0
+    readonly property bool tugging: !swipeOver && swipeTugs
+    readonly property bool taking: !swipeOver && swipeTakes
+    // The fingers have let the dashboard go, and its blocks go back into the middle.
+    property bool flung: false
     property string swipePanel: ""
     property string swipeScreen: ""
     // How far the fingers pull until the panel is at its place. Let go from there, and it opens.
     readonly property real enough: 0.6
-    // The fingers have brought the panel to its place, and it opens when they are gone.
-    readonly property bool armed: !swipeOver && !swipeCloses && pulled === swipePanel && pull >= 1
+    // Taken away as far as this, the panel goes when the fingers are gone.
+    readonly property real gone: 0.25
+    // Let go now, and the panel opens, or goes if the fingers are taking it away.
+    readonly property bool armed: {
+        if (swipeOver || swipeCloses || swipeTugs)
+            return false;
+        if (swipeTakes)
+            return pulled === swipeShown && pull <= gone;
+        return pulled === swipePanel && pull >= 1;
+    }
 
     // The panel at its place is 1. Further on it only stretches a little, and harder and harder.
     function touch(amount: real): void {
@@ -379,6 +406,15 @@ Singleton {
         pulled = swipePanel;
     }
 
+    // The open panel goes away with the fingers, as far as they took it out. Past the point where
+    // it goes it only gives way a little more, and harder and harder, so that it stays in sight.
+    function take(amount: real): void {
+        const whole = amount / enough;
+        pulledScreen = swipeScreen;
+        pull = whole <= 1 ? 1 - (1 - gone) * Math.max(0, whole) : gone - 0.1 * (1 - Math.exp((1 - whole) * 1.6));
+        pulled = swipeShown;
+    }
+
     function begin(panel: string, swipe: real): void {
         if (!swipeOver)
             finish(0);
@@ -387,7 +423,13 @@ Singleton {
         swipeOver = false;
         swipePanel = panel;
         swipeScreen = focusedScreen();
-        swipeCloses = open !== "" || parts.some(part => groupOf(part) === "dashboard");
+        tug = 0;
+        swipeShown = parts.includes("topics") ? "dashboard" : open === "launcher" ? "launcher" : "";
+        swipeTugs = swipeShown === panel;
+        swipeTakes = swipeShown !== "" && !swipeTugs;
+        if (swipeShown !== "")
+            swipeScreen = swipeShown === "dashboard" ? partsScreen : screen;
+        swipeCloses = swipeShown === "" && (open !== "" || parts.some(part => groupOf(part) === "dashboard"));
         if (swipeCloses) {
             close();
             return;
@@ -398,8 +440,8 @@ Singleton {
         glide.live = true;
     }
 
-    // The fingers are gone. The panel opens if they brought it to its place, and a cancelled
-    // swipe has a speed far below zero.
+    // The fingers are gone. The panel opens if they brought it to its place, or goes if they
+    // took it far enough away; otherwise it returns. A cancelled swipe has a speed far below zero.
     function finish(speed: real): void {
         idle.stop();
         if (swipeOver)
@@ -407,7 +449,18 @@ Singleton {
         swipeOver = true;
         glide.live = false;
         glide.stop();
-        if (swipeCloses || pulled !== swipePanel)
+        tug = 0;
+        if (swipeTakes) {
+            if (pulled !== swipeShown)
+                return;
+            if (speed > -5000 && (pull <= gone || glide.target >= enough)) {
+                flung = swipeShown === "dashboard";
+                close();
+            }
+            release();
+            return;
+        }
+        if (swipeCloses || swipeTugs || pulled !== swipePanel)
             return;
         drop(speed > -5000 && Math.max(pull, glide.target / enough) >= 1);
     }
@@ -567,8 +620,9 @@ Singleton {
                 root.close();
         }
 
-        // Fingers over the touchpad pull a panel out with them. When something is open, the swipe
-        // closes it instead, and only the next swipe opens the panel it belongs to.
+        // Fingers over the touchpad pull a panel out with them. A swipe the way of the panel that
+        // is open only tugs it, and a swipe against it takes it away. Anything else that is open
+        // is closed by any swipe, and only the next swipe opens the panel it belongs to.
         function onPullRequested(panel: string, amount: real, swipe: real, at: real): void {
             // The clock of the touchpad may begin anew, and then a swipe far older is new.
             const fresh = swipe > root.swipe || swipe < root.swipe - 600000;

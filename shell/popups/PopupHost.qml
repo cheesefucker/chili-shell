@@ -257,6 +257,20 @@ Scope {
                 height: window.floor.height
             }
 
+            // The dashboard may come under a pointer that stands still, when the fingers open it on
+            // the touchpad. It takes the pointer once the compositor has its new shape.
+            onBoardChanged: {
+                if (board)
+                    stir.restart();
+            }
+
+            Timer {
+                id: stir
+
+                interval: 80
+                onTriggered: Compositor.stirPointer()
+            }
+
             // A click outside closes what was not dragged to a place.
             HyprlandFocusGrab {
                 active: root.here && !Panels.hovering && Panels.parts.length > 0 && !window.board
@@ -340,12 +354,50 @@ Scope {
 
                 readonly property bool called: free && Panels.beside[under] !== undefined
 
+                // The fingers tug the open dashboard down with them, harder and harder, and it springs
+                // back to its place when they are gone.
+                Spring {
+                    id: tugged
+
+                    readonly property bool here: Panels.tugging && Panels.swipeScreen === root.screen.name
+
+                    target: here ? Panels.tug * 64 : 0
+                    held: here
+                    stiffness: 520
+                    damping: 21
+                    precision: 0.05
+                }
+
+                // The fingers that take the dashboard away shrink each of its blocks where it stands.
+                // Where they may let go, the blocks give way a little deeper, and when the fingers are
+                // gone there, they go all the way.
+                Spring {
+                    id: gathering
+
+                    readonly property bool here: Panels.taking && Panels.swipeScreen === root.screen.name
+                    readonly property real reach: Math.max(0, (1 - Panels.pull) / (1 - Panels.gone))
+                    readonly property bool flung: Panels.flung
+
+                    target: flung ? 1 : !here ? 0 : reach <= 1 ? 0.4 * reach : 0.6 + 0.6 * (reach - 1)
+                    stiffness: 900
+                    damping: 45
+                    precision: 0.002
+
+                    // A dashboard that opens again comes out whole, not from where it was gathered.
+                    onFlungChanged: {
+                        if (!flung)
+                            jump(0);
+                    }
+                }
+
                 // The themes of the dashboard are pages, and go with the fingers, over the blocks
                 // and over the empty ground alike.
                 Leaf {
                     id: leaf
 
                     current: Panels.themeAt
+                    // The themes are wide, and the fingers turn them calmly.
+                    pitch: 460
                     first: 0
                     last: Panels.themes.length - 1
                     free: root.here && Panels.partOpen("topics") && (!parent.free || !parent.called && Panels.groupOf(parent.under) === "dashboard")
@@ -477,6 +529,8 @@ Scope {
                         to: popups.find(modelData[1])
                         bright: to !== null && (to.hovered || to.dragging)
                         light: window.hand
+                        // Only while the dashboard stands whole: a hand that takes it away cuts them.
+                        opacity: Panels.taking || gathering.value > 0 ? 0 : share
                     }
                 }
 
@@ -627,11 +681,17 @@ Scope {
                         turned: () => sheet >= 0 && near === undefined && Panels.partOpen("topics") && Math.abs(sheet - leaf.value) > 0.02
                         open: window.ready && root.here && fits && (bound ? Math.abs(sheet - leaf.value) < 0.98 && Panels.exists(modelData) : Panels.parts.includes(modelData))
                         delay: near !== undefined ? 0 : Math.max(0, order) * (Panels.groupOf(modelData) === "dashboard" ? 18 : 45)
-                        // While a hand pulls the dashboard, only its themes stretch with the
+                        // While a hand pulls the dashboard out, only its themes stretch with the
                         // finger, and the blocks wait out of sight until the hand is gone.
                         readonly property bool inHand: window.ready && root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData)
+                        readonly property bool slab: Panels.groupOf(modelData) === "dashboard" && near === undefined && modelData !== "topics"
+
                         pulled: inHand && (Panels.pulled !== "dashboard" || modelData === "topics") ? Panels.pull : -1
-                        primed: pulled >= 0 && Panels.armed
+                        primed: (pulled >= 0 || slab && Panels.taking) && Panels.armed
+                        knock: Panels.swipeTakes ? 1 : 1.025
+                        retreats: modelData === "topics"
+                        gather: slab ? gathering.value : 0
+                        sag: slab || modelData === "topics" ? tugged.value : 0
                         onPlaced: at => Panels.place(root.screen.name, modelData, window.landing(modelData, at))
                         onTakenChanged: {
                             popups.survey();
