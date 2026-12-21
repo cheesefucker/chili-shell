@@ -113,6 +113,10 @@ pub struct Tube {
     pub margin: f32,
     pub rush: f32,
     pub waves: Waves,
+    /// The picture grows from its middle, from small to 1.
+    pub zoom: f32,
+    /// How much of it is seen.
+    pub opacity: f32,
     press: Spring,
     pub hand: Option<[f32; 2]>,
     hand_at: [f32; 2],
@@ -147,6 +151,8 @@ impl Tube {
             margin: 46.0,
             rush: 0.0,
             waves: Waves::default(),
+            zoom: 1.0,
+            opacity: 1.0,
             press: Spring::new(0.0, 300.0, 11.0).precision(0.006),
             hand: None,
             hand_at: [0.0; 2],
@@ -342,11 +348,12 @@ impl Tube {
         };
         for &ghost in ghosts {
             let mut u = self.uniforms(theme, look, ghost, glowing, scale, full, h);
-            let opacity = if !self.old {
-                (self.warm * 1.5).min(1.0)
-            } else {
-                1.0
-            };
+            let opacity = self.opacity
+                * if !self.old {
+                    (self.warm * 1.5).min(1.0)
+                } else {
+                    1.0
+                };
             u.bytes[64..68].copy_from_slice(&opacity.to_ne_bytes());
             match paint
                 .renderer
@@ -354,7 +361,11 @@ impl Tube {
             {
                 Ok(effect) => paint.scene.effect(
                     effect,
-                    [x - m, y - m, full[0], full[1]],
+                    {
+                        let z = self.zoom;
+                        let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+                        [cx - full[0] * z / 2.0, cy - full[1] * z / 2.0, full[0] * z, full[1] * z]
+                    },
                     u.finish(),
                     [Some(picture), Some(lamp), None, None],
                     paint.clip,

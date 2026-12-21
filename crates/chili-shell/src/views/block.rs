@@ -1,0 +1,226 @@
+//! A block that floats over the windows on an old screen of its own: it comes out from an edge,
+//! or jumps out of a point, warms up, and goes back the same way.
+
+use chili_gfx::{Pass, renderer::Renderer};
+
+use crate::{
+    shell::Shell,
+    ui::{
+        input::Pointer,
+        marks::Plate,
+        motion::{Curve, LINEAR, Spring, Tween},
+        paint::Paint,
+        theme::BAR_WIDTH,
+        tube::Tube,
+    },
+};
+
+/// `Easing.InCubic`.
+const IN_CUBIC: Curve = Curve([0.32, 0.0, 0.67, 0.0]);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edge {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+pub struct Block {
+    pub size: [f32; 2],
+    pub home: [f32; 2],
+    /// The screen it is on.
+    pub area: [f32; 2],
+    pub edge: Edge,
+    /// It jumps out of this point instead of an edge.
+    pub source: Option<[f32; 2]>,
+    /// Seconds it waits before it comes.
+    pub delay: f32,
+    /// Plain, with no plate under what it holds.
+    pub bare: bool,
+    pub tube: Tube,
+    pub started: bool,
+    pub pointer: Pointer,
+    pub hovered: bool,
+    last: [f32; 2],
+    across: Spring,
+    down: Spring,
+    swell: Spring,
+    warm: Tween,
+    leaving: bool,
+    pushed: bool,
+    /// Counts down to the moment it comes.
+    waiting: Option<f32>,
+}
+
+impl Block {
+    pub fn new(size: [f32; 2], edge: Edge) -> Self {
+        Self {
+            size,
+            home: [0.0; 2],
+            area: [0.0; 2],
+            edge,
+            source: None,
+            delay: 0.0,
+            bare: false,
+            tube: Tube::new(),
+            started: false,
+            pointer: Pointer::default(),
+            hovered: false,
+            last: [0.0; 2],
+            across: Spring::new(0.0, 420.0, 40.0).precision(0.05),
+            down: Spring::new(0.0, 420.0, 40.0).precision(0.05),
+            swell: Spring::new(1.0, 520.0, 22.0).precision(0.002),
+            warm: Tween::new(0.0, 0.18, LINEAR),
+            leaving: false,
+            pushed: false,
+            waiting: None,
+        }
+    }
+
+    fn jumps(&self) -> bool {
+        self.source.is_some()
+    }
+
+    /// Where it comes from and where it goes.
+    fn off(&self) -> [f32; 2] {
+        let [w, h] = self.size;
+        if let Some([x, y]) = self.source {
+            return [x - w / 2.0, y - h / 2.0];
+        }
+        match self.edge {
+            Edge::Left => [BAR_WIDTH - w, self.last[1]],
+            Edge::Right => [self.area[0], self.last[1]],
+            Edge::Top => [self.last[0], -h],
+            Edge::Bottom => [self.last[0], self.area[1]],
+        }
+    }
+
+    pub fn rect(&self) -> [f32; 4] {
+        [self.across.value, self.down.value, self.size[0], self.size[1]]
+    }
+
+    /// Opens or closes it.
+    pub fn set_open(&mut self, shell: &Shell, open: bool) {
+        if open && !self.started && self.waiting.is_none() {
+            if self.delay > 0.0 {
+                self.waiting = Some(self.delay);
+            } else {
+                self.appear(shell);
+            }
+        } else if !open {
+            self.waiting = None;
+            if self.started {
+                self.leave();
+            }
+        }
+    }
+
+    fn appear(&mut self, shell: &Shell) {
+        if self.tube.warm < 0.1 {
+            self.last = self.home;
+            let off = self.off();
+            if self.jumps() {
+                self.across.jump(off[0]);
+                self.down.jump(off[1]);
+                self.swell.jump(0.25);
+                self.pushed = true;
+            } else {
+                self.across.jump((off[0] + self.home[0]) / 2.0);
+                self.down.jump((off[1] + self.home[1]) / 2.0);
+            }
+        }
+        self.started = true;
+        self.leaving = false;
+        self.tube.fault = 0.7;
+        self.light(0.18);
+        self.tube.waves.tear(0.9, shell.theme.glitches());
+    }
+
+    fn leave(&mut self) {
+        self.last = [self.across.target, self.down.target];
+        self.started = false;
+        self.pushed = false;
+        self.leaving = true;
+        self.light(if self.jumps() { 0.14 } else { 0.12 });
+    }
+
+    fn light(&mut self, duration: f32) {
+        self.warm.duration = duration;
+        self.warm.curve = if self.jumps() && !self.started { IN_CUBIC } else { LINEAR };
+        self.warm.jump(self.tube.warm);
+        self.warm.set(if self.started { 1.0 } else { 0.0 });
+    }
+
+    /// It is dark and goes nowhere.
+    pub fn gone(&self) -> bool {
+        !self.started && self.waiting.is_none() && self.tube.warm <= 0.0 && !self.warm.moving()
+    }
+
+    pub fn step(&mut self, shell: &Shell, dt: f32) -> bool {
+        let mut busy = false;
+        if let Some(left) = self.waiting.as_mut() {
+            *left -= dt;
+            busy = true;
+            if *left <= 0.0 {
+                self.waiting = None;
+                self.appear(shell);
+            }
+        }
+        let goal = if self.started || self.leaving { self.home } else { self.off() };
+        let damping = if self.pushed {
+            if self.jumps() { 26.0 } else { 17.0 }
+        } else {
+            40.0
+        };
+        self.across.damping = damping;
+        self.down.damping = damping;
+        self.across.set(goal[0]);
+        self.down.set(goal[1]);
+        self.swell.set(if self.started { 1.0 } else { 0.25 });
+        busy |= self.across.step(dt);
+        busy |= self.down.step(dt);
+        if self.jumps() {
+            busy |= self.swell.step(dt);
+        }
+        busy |= self.warm.step(dt);
+        if !self.across.moving() && !self.down.moving() {
+            self.pushed = false;
+        }
+        self.tube.warm = self.warm.value;
+        self.tube.zoom = if self.jumps() { self.swell.value } else { 1.0 };
+        self.tube.place = [self.across.value, self.down.value];
+        self.tube.moving = self.across.moving() || self.down.moving();
+        busy |= self.tube.step(dt, &shell.theme);
+        busy || self.tube.alive() && self.tube.warm > 0.0
+    }
+
+    /// Draws `content`, in the coordinates of the block, on its plate.
+    pub fn draw(
+        &mut self,
+        shell: &Shell,
+        paint: &mut Paint,
+        passes: &mut Vec<Pass>,
+        content: impl FnOnce(&mut Paint, &mut Vec<Pass>),
+    ) {
+        let rect = self.rect();
+        let size = self.size;
+        let bright = self.hovered;
+        let bare = self.bare;
+        self.tube
+            .draw(paint, passes, &shell.theme, &shell.look, rect, |paint, passes| {
+                if !bare {
+                    Plate {
+                        bright,
+                        ..Plate::default()
+                    }
+                    .draw(paint, &shell.theme, shell.look.drift, [0.0, 0.0, size[0], size[1]]);
+                }
+                content(paint, passes);
+            });
+    }
+
+    pub fn free(&mut self, renderer: &mut Renderer) {
+        self.tube.free(renderer);
+    }
+}
