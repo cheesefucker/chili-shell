@@ -19,9 +19,17 @@ pub const MONTHS: [&str; 12] = [
 
 pub fn now() -> Local {
     let mut t: libc::time_t = 0;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     unsafe {
         libc::time(&mut t);
+    }
+    at(t as i64)
+}
+
+/// The local time of a moment in seconds since 1970.
+pub fn at(seconds: i64) -> Local {
+    let t = seconds as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    unsafe {
         libc::tzset();
         libc::localtime_r(&t, &mut tm);
     }

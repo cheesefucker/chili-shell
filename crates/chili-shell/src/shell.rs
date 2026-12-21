@@ -21,6 +21,7 @@ pub enum Message {
     /// The programs were found again.
     Apps(Vec<crate::system::apps::Entry>),
     Icon(String, u32, Option<crate::system::icons::Picture>),
+    Notes(crate::system::notifications::Told),
     /// The wallpaper of a screen was read.
     Wallpaper(String, String, Option<crate::system::icons::Picture>),
 }
@@ -38,6 +39,7 @@ pub struct Shell {
     pub system: System,
     pub apps: std::cell::RefCell<crate::system::apps::Apps>,
     pub icons: std::cell::RefCell<crate::system::icons::Icons>,
+    pub notes: std::cell::RefCell<crate::system::notifications::Notes>,
     /// What the services found, by kind, with the text they looked for.
     pub answers: std::collections::HashMap<chili_ipc::SearchKind, (String, Vec<chili_ipc::Item>)>,
     /// What is open. The views change it while they hold the shell only to read.
@@ -106,9 +108,14 @@ impl Shell {
             panels: std::cell::RefCell::new(crate::panels::Panels::new()),
             apps: std::cell::RefCell::new(crate::system::apps::Apps::new(Vec::new())),
             icons: std::cell::RefCell::new(crate::system::icons::Icons::new({
+                let post = post.clone();
                 crate::system::icons::Loader::spawn(move |name, px, picture| post(Message::Icon(name, px, picture)))
             })),
             answers: std::collections::HashMap::new(),
+            notes: std::cell::RefCell::new(crate::system::notifications::Notes::new({
+                let post = post.clone();
+                crate::system::notifications::spawn(&runtime, move |told| post(Message::Notes(told)))
+            })),
             runtime,
         }
     }

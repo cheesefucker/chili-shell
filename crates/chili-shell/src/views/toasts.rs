@@ -1,0 +1,489 @@
+//! Notifications as they come: cards at the top right that fly in, wait and fly out.
+
+use std::time::{Duration, Instant, SystemTime};
+
+use chili_gfx::{Pass, TextureId, renderer::Renderer};
+
+use crate::{
+    shell::Shell,
+    system::{
+        notifications::{Note, Notes, Urgency},
+        time,
+    },
+    ui::{
+        input::{Input, LEFT, MIDDLE, inside},
+        marks::Plate,
+        motion::Spring,
+        paint::Paint,
+        text::Font,
+        theme::{LETTERS, RADIUS},
+        tube::Tube,
+    },
+};
+
+const GAP: f32 = 10.0;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Hit {
+    Card,
+    Close,
+    Action(String),
+}
+
+struct Card {
+    id: u32,
+    tube: Tube,
+    /// From 0 behind the right edge to 1 in place.
+    out: Spring,
+    /// Pushed aside by the hand.
+    side: Spring,
+    /// Where it stands, following the others.
+    y: Spring,
+    height: f32,
+    /// Seconds left on the screen; `None` stays.
+    left: Option<f32>,
+    leaving: bool,
+    thrown: bool,
+    picture: Option<TextureId>,
+    hovered: bool,
+    hits: Vec<(Hit, [f32; 4])>,
+}
+
+impl Card {
+    fn new(id: u32, y: f32, lifetime: f32) -> Self {
+        let mut out = Spring::new(0.0, 420.0, 40.0).precision(0.002);
+        out.set(1.0);
+        Self {
+            id,
+            tube: Tube::new(),
+            out,
+            side: Spring::new(0.0, 520.0, 44.0).precision(0.1),
+            y: Spring::new(y, 420.0, 40.0).precision(0.1),
+            height: 72.0,
+            left: (lifetime > 0.0).then_some(lifetime),
+            leaving: false,
+            thrown: false,
+            picture: None,
+            hovered: false,
+            hits: Vec::new(),
+        }
+    }
+
+    fn x(&self, right: f32, width: f32) -> f32 {
+        (right - width + (1.0 - self.out.value) * (width + 40.0) + self.side.value).round()
+    }
+
+    fn gone(&self, width: f32) -> bool {
+        self.leaving
+            && ((!self.thrown && self.out.value <= 0.002 && !self.out.moving())
+                || (self.thrown && (self.side.value.abs() > width * 1.15 || !self.side.moving())))
+    }
+}
+
+/// The cards of one screen.
+pub struct Toasts {
+    cards: Vec<Card>,
+    width: f32,
+    right: f32,
+    top: f32,
+    at: Option<[f32; 2]>,
+    /// Where the hand took a card, and the card.
+    grab: Option<(u32, f32, bool)>,
+    last_move: Option<(Instant, f32)>,
+    speed: f32,
+}
+
+impl Toasts {
+    pub fn new() -> Self {
+        Self {
+            cards: Vec::new(),
+            width: 400.0,
+            right: 0.0,
+            top: 0.0,
+            at: None,
+            grab: None,
+            last_move: None,
+            speed: 0.0,
+        }
+    }
+
+    pub fn any(&self) -> bool {
+        !self.cards.is_empty()
+    }
+
+    fn shown(shell: &Shell, screen: &str) -> bool {
+        let focused = shell.hypr.focused().map_or(true, |m| m.name == screen);
+        let panels = shell.panels.borrow();
+        focused && !panels.part_open("news") && !shell.state.locked
+    }
+
+    pub fn update(&mut self, shell: &Shell, screen: &str, area: [f32; 2], top: f32, dt: f32) -> bool {
+        self.width = 400.0_f32.min(area[0] - 48.0);
+        self.right = area[0] - 24.0 - shell.thickness();
+        self.top = top + 34.0;
+        let shown = Self::shown(shell, screen);
+        let mut expired = Vec::new();
+        let mut busy = false;
+        {
+            let notes = shell.notes.borrow();
+            let popups: Vec<u32> = if shown { notes.popups.clone() } else { Vec::new() };
+            for id in &popups {
+                if !self.cards.iter().any(|c| c.id == *id && !c.leaving)
+                    && let Some(note) = notes.get(*id)
+                {
+                    let lifetime = Notes::lifetime(note, shell.config.notifications.timeout);
+                    self.cards.retain(|c| c.id != *id);
+                    let at = self.cards.iter().position(|c| !c.leaving).unwrap_or(0);
+                    self.cards.insert(at.min(self.cards.len()), Card::new(*id, self.top, lifetime));
+                }
+            }
+            for card in &mut self.cards {
+                if !card.leaving && !popups.contains(&card.id) {
+                    card.leaving = true;
+                    card.out.set(if card.thrown { 1.0 } else { 0.0 });
+                }
+            }
+            // The newest first, from the top down.
+            let order: Vec<u32> = popups.clone();
+            let mut y = self.top;
+            for id in order {
+                if let Some(card) = self.cards.iter_mut().find(|c| c.id == id) {
+                    card.y.set(y);
+                    y += card.height + GAP;
+                }
+            }
+        }
+        let width = self.width;
+        for card in &mut self.cards {
+            busy |= card.out.step(dt);
+            busy |= card.side.step(dt);
+            busy |= card.y.step(dt);
+            let held = self.grab.is_some_and(|g| g.0 == card.id && g.2);
+            card.tube.warm = if card.leaving {
+                1.0
+            } else {
+                (card.out.value * 1.3 - 0.15).clamp(0.0, 1.0)
+            };
+            card.tube.opacity = (1.0 - card.side.value.abs() / (width * 1.2)).max(0.0);
+            card.tube.held = held;
+            card.tube.moving = card.out.moving() || card.side.moving() || card.y.moving();
+            card.tube.place = [card.x(self.right, width), card.y.value];
+            busy |= card.tube.step(dt, &shell.theme);
+            if !card.leaving
+                && !card.hovered
+                && !held
+                && let Some(left) = card.left.as_mut()
+            {
+                *left -= dt;
+                if *left <= 0.0 {
+                    expired.push(card.id);
+                }
+            }
+        }
+        if !expired.is_empty() {
+            let mut notes = shell.notes.borrow_mut();
+            for id in expired {
+                notes.hide(id);
+            }
+        }
+        busy
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.cards
+            .iter()
+            .filter(|c| !c.leaving && !c.hovered)
+            .filter_map(|c| c.left)
+            .map(|left| Instant::now() + Duration::from_secs_f32(left.max(0.0)))
+            .min()
+    }
+
+    fn card_at(&self, p: [f32; 2]) -> Option<usize> {
+        self.cards.iter().position(|c| {
+            !c.leaving && inside([c.x(self.right, self.width), c.y.value, self.width, c.height], p)
+        })
+    }
+
+    pub fn hovered(&self) -> bool {
+        self.at.is_some_and(|p| self.card_at(p).is_some()) || self.grab.is_some()
+    }
+
+    fn let_go(&mut self, shell: &Shell, id: u32, speed: f32) {
+        let width = self.width;
+        if let Some(card) = self.cards.iter_mut().find(|c| c.id == id) {
+            let far = card.side.target + speed * 0.16;
+            card.side.hold(false);
+            if far.abs() > width * 0.35 {
+                card.thrown = true;
+                card.side.set(far.signum() * card.side.target.abs().max(width * 1.2));
+                shell.notes.borrow_mut().dismiss(id);
+            } else {
+                card.side.set(0.0);
+            }
+        }
+    }
+
+    pub fn input(&mut self, shell: &Shell, input: Input) -> bool {
+        match input {
+            Input::Move(p) => self.at = Some(p),
+            Input::Leave => self.at = None,
+            _ => {}
+        }
+        let under = self.at.and_then(|p| self.card_at(p));
+        for (i, card) in self.cards.iter_mut().enumerate() {
+            card.hovered = Some(i) == under;
+        }
+        let local_hit = |cards: &Vec<Card>, at: Option<[f32; 2]>, right: f32, width: f32| -> Option<(u32, Hit)> {
+            let p = at?;
+            let i = cards.iter().position(|c| !c.leaving && inside([c.x(right, width), c.y.value, width, c.height], p))?;
+            let card = &cards[i];
+            let local = [p[0] - card.x(right, width), p[1] - card.y.value];
+            let hit = card
+                .hits
+                .iter()
+                .find(|(_, r)| inside(*r, local))
+                .map_or(Hit::Card, |(h, _)| h.clone());
+            Some((card.id, hit))
+        };
+        match input {
+            Input::Press(LEFT) => {
+                if let (Some(p), Some(i)) = (self.at, under) {
+                    self.grab = Some((self.cards[i].id, p[0], false));
+                    self.speed = 0.0;
+                    self.last_move = None;
+                }
+            }
+            Input::Move(p) => {
+                if let Some((id, from, dragging)) = self.grab {
+                    let far = p[0] - from;
+                    if !dragging && far.abs() > 5.0 {
+                        self.grab = Some((id, from, true));
+                    }
+                    if self.grab.is_some_and(|g| g.2) {
+                        let now = Instant::now();
+                        if let Some((then, before)) = self.last_move {
+                            let dt = now.duration_since(then).as_secs_f32().max(0.001);
+                            self.speed += ((far - before) / dt - self.speed) * 0.5;
+                        }
+                        self.last_move = Some((now, far));
+                        if let Some(card) = self.cards.iter_mut().find(|c| c.id == id) {
+                            card.side.hold(true);
+                            card.side.jump(far);
+                            card.side.set(far);
+                        }
+                    }
+                }
+            }
+            Input::Release(LEFT) => {
+                if let Some((id, _, dragging)) = self.grab.take() {
+                    if dragging {
+                        let speed = self.speed;
+                        self.let_go(shell, id, speed);
+                    } else if let Some((hit_id, hit)) = local_hit(&self.cards, self.at, self.right, self.width)
+                        && hit_id == id
+                    {
+                        let mut notes = shell.notes.borrow_mut();
+                        match hit {
+                            Hit::Close => notes.dismiss(id),
+                            Hit::Action(key) => notes.invoke(id, &key),
+                            Hit::Card => notes.activate(id),
+                        }
+                    }
+                }
+            }
+            Input::Release(MIDDLE) => {
+                if let Some(i) = under {
+                    shell.notes.borrow_mut().dismiss(self.cards[i].id);
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+
+    pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>) {
+        let width = self.width;
+        for card in self.cards.iter_mut().filter(|c| c.gone(width)) {
+            card.tube.free(paint.renderer);
+            if let Some(texture) = card.picture.take() {
+                paint.renderer.remove(texture);
+            }
+        }
+        self.cards.retain(|c| !c.gone(width));
+        let notes = shell.notes.borrow();
+        let theme = &shell.theme;
+        for card in &mut self.cards {
+            let Some(note) = notes.get(card.id).cloned().or_else(|| None) else {
+                // Closed while it flies away: it keeps no face.
+                if card.leaving {
+                    continue;
+                }
+                continue;
+            };
+            if card.picture.is_none()
+                && let Some(image) = &note.image
+                && let Ok(texture) = paint.renderer.texture(image.width, image.height, chili_gfx::renderer::FORMAT, false)
+            {
+                let _ = paint.renderer.write(texture, [0, 0, image.width, image.height], &image.pixels);
+                card.picture = Some(texture);
+            }
+            card.height = height(paint, &note, width);
+            let rect = [card.x(self.right, width), card.y.value, width, card.height];
+            let hovered = card.hovered;
+            let picture = card.picture;
+            let mut hits = Vec::new();
+            card.tube.draw(paint, passes, theme, &shell.look, rect, |paint, _| {
+                face(shell, paint, &note, [width, rect[3]], hovered, picture, &mut hits);
+            });
+            card.hits = hits;
+        }
+    }
+
+    pub fn input_region(&self) -> Vec<[i32; 4]> {
+        let mut region: Vec<[i32; 4]> = self
+            .cards
+            .iter()
+            .filter(|c| !c.leaving)
+            .map(|c| {
+                [
+                    c.x(self.right, self.width) as i32,
+                    c.y.value as i32,
+                    self.width as i32,
+                    c.height as i32,
+                ]
+            })
+            .collect();
+        if self.grab.is_some() {
+            region.push([0, 0, 1 << 15, 1 << 15]);
+        }
+        region
+    }
+
+    pub fn free(&mut self, renderer: &mut Renderer) {
+        for card in &mut self.cards {
+            card.tube.free(renderer);
+            if let Some(texture) = card.picture.take() {
+                renderer.remove(texture);
+            }
+        }
+    }
+}
+
+fn body_width(width: f32) -> f32 {
+    width - 72.0 - 14.0
+}
+
+fn height(paint: &mut Paint, note: &Note, width: f32) -> f32 {
+    let line = paint.measure("A", Font::mono(LETTERS))[1];
+    let mut content = line;
+    if !note.body.is_empty() {
+        let body = paint.layout(&note.body, Font::mono(LETTERS), Some(body_width(width)));
+        content += 2.0 + body.height.min(line * 3.0);
+    }
+    if note.actions.iter().any(|(key, label)| key != "default" && !label.is_empty()) {
+        content += 6.0 + 32.0 + 4.0;
+    }
+    (content + 26.0).max(72.0)
+}
+
+fn face(
+    shell: &Shell,
+    paint: &mut Paint,
+    note: &Note,
+    size: [f32; 2],
+    hovered: bool,
+    picture: Option<TextureId>,
+    hits: &mut Vec<(Hit, [f32; 4])>,
+) {
+    let theme = &shell.theme;
+    let [w, h] = size;
+    Plate {
+        bright: hovered,
+        ..Plate::default()
+    }
+    .draw(paint, theme, shell.look.drift, [0.0, 0.0, w, h]);
+    let urgent = note.urgency == Urgency::Critical;
+    let icon_box = [14.0, 14.0, 44.0, 44.0];
+    paint.rect(icon_box, if urgent { theme.error } else { theme.field() }, RADIUS);
+    let image = picture.or_else(|| {
+        let name = if !note.image_path.is_empty() {
+            note.image_path.clone()
+        } else if !note.icon.is_empty() {
+            note.icon.trim_start_matches("file://").to_owned()
+        } else {
+            let apps = shell.apps.borrow();
+            let wanted = if note.desktop.is_empty() { &note.app } else { &note.desktop };
+            apps.list
+                .iter()
+                .find(|e| e.id.eq_ignore_ascii_case(wanted) || e.name.eq_ignore_ascii_case(wanted))
+                .map(|e| e.icon.clone())
+                .unwrap_or_default()
+        };
+        shell.icons.borrow_mut().get(&name, (88.0 * paint.scale / 2.0).round() as u32 * 2)
+    });
+    match image {
+        Some(texture) => paint.image(texture, icon_box, RADIUS, 1.0),
+        None => paint.centered(
+            if urgent { "priority_high" } else { "notifications" },
+            Font::icons(20.0),
+            icon_box,
+            if urgent { theme.surface } else { theme.text },
+        ),
+    }
+    let font = Font::mono(LETTERS);
+    let x = 72.0;
+    let right = w - 14.0;
+    let mut y = 12.0;
+    let summary = if note.summary.is_empty() { &note.app } else { &note.summary };
+    let stamp = {
+        let since = note.arrived.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+        let local = time::at(since);
+        format!("{}:{}", local.hours(), local.minutes())
+    };
+    let side = if hovered { "×".to_owned() } else { stamp };
+    let side_size = paint.measure(&side, font);
+    let side_x = right - side_size[0].max(if hovered { 22.0 } else { 0.0 });
+    let line = side_size[1];
+    paint.with_clip([x, y, (side_x - 8.0 - x).max(0.0), line], |paint| {
+        paint.label(summary, font, x, y, if urgent { theme.error } else { theme.accent });
+    });
+    if hovered {
+        let close = [side_x - 8.0, y - 8.0, right - side_x + 16.0, line + 16.0];
+        let over = false;
+        paint.label("×", font, right - side_size[0], y, if over { theme.error } else { theme.text });
+        hits.push((Hit::Close, close));
+    } else {
+        paint.label(&side, font, side_x, y, theme.text_dim);
+    }
+    y += line + 2.0;
+    if !note.body.is_empty() {
+        let body = paint.layout(&note.body, font, Some(body_width(w)));
+        let tall = body.height.min(line * 3.0);
+        paint.with_clip([x, y, body_width(w), tall], |paint| {
+            paint.draw_layout(&body, x, y, theme.text);
+        });
+        y += tall;
+    }
+    let buttons: Vec<&(String, String)> = note
+        .actions
+        .iter()
+        .filter(|(key, label)| key != "default" && !label.is_empty())
+        .collect();
+    if !buttons.is_empty() {
+        y += 6.0;
+        let mut bx = x;
+        for (key, label) in buttons {
+            let words = label.to_uppercase();
+            let size = paint.measure(&words, font);
+            let bw = size[0] + 24.0;
+            if bx + bw > right && bx > x {
+                break;
+            }
+            let rect = [bx, y, bw, 32.0];
+            paint.outline(rect, [0.0; 4], theme.edge(), 1.0, RADIUS);
+            paint.label(&words, font, bx + 12.0, y + (32.0 - size[1]) / 2.0, theme.text);
+            hits.push((Hit::Action(key.clone()), rect));
+            bx += bw + 12.0;
+        }
+    }
+}

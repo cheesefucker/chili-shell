@@ -231,6 +231,12 @@ impl App {
                 }
                 self.text.trim();
             }
+            Message::Notes(told) => {
+                self.shell.notes.get_mut().told(told);
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
             Message::Icon(name, px, picture) => {
                 self.shell
                     .icons
