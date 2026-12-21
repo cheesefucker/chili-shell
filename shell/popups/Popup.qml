@@ -49,10 +49,9 @@ Item {
     property string exit: edge
     property bool started: false
     property bool pushed: false
-    readonly property alias dragging: drag.active
+    readonly property bool dragging: carried
     // Held still for a moment, and so taken: only then it goes with the hand.
     property bool armed: false
-    property bool stirred: false
     readonly property bool taken: armed || dragging
     readonly property alias hovered: hover.hovered
     readonly property bool seen: started || pulled >= 0 || tube.warm > 0
@@ -317,76 +316,41 @@ Item {
         margin: 10
     }
 
-    DragHandler {
-        id: drag
-
-        property point grab
-
-        // To the nearest point of the grid where it is dropped.
-        function drop(): void {
-            const speed = centroid.velocity;
-            if (Math.hypot(root.held.x - root.base.x, root.held.y - root.base.y) < 8)
-                return;
-            const snap = (at, from, to) => Math.max(from, Math.min(to, Math.round(at / 16) * 16));
-            root.placed(Qt.point(snap(root.held.x, root.bounds.x, root.bounds.x + root.bounds.width - root.width), snap(root.held.y, root.bounds.y, root.bounds.y + root.bounds.height - root.height)));
-            // It lands where it was dropped, without swinging.
-            across.velocity = 0;
-            down.velocity = 0;
-            tube.waves.tear(0.6);
-            Panels.bumped(root.name, Qt.point(root.x + root.width / 2, root.y + root.height / 2), Math.min(1, 0.45 + Math.hypot(speed.x, speed.y) / 2500));
-        }
-
-        enabled: root.movable && (active || !(part.item?.busy ?? false))
-        target: null
-        // Until it is taken, it does not move at all.
-        dragThreshold: root.armed || active ? 0 : 30000
-        onActiveChanged: {
-            if (active) {
-                Panels.hold();
-                grab = Qt.point(across.value, down.value);
-                root.held = grab;
-                root.carried = true;
-                return;
-            }
-            drop();
-            root.carried = false;
-            root.armed = false;
-        }
-        onActiveTranslationChanged: {
-            if (active)
-                root.held = Qt.point(grab.x + centroid.scenePosition.x - centroid.scenePressPosition.x, grab.y + centroid.scenePosition.y - centroid.scenePressPosition.y);
-        }
-    }
-
-    // The hand that holds it, still.
-    PointHandler {
-        id: press
-
-        readonly property bool far: active && Math.hypot(point.position.x - point.pressPosition.x, point.position.y - point.pressPosition.y) > (Daemon.tablet ? 10 : 5)
-
-        enabled: root.movable
-        acceptedButtons: Qt.LeftButton
-        onActiveChanged: {
-            root.stirred = false;
-            if (!active && !drag.active)
-                root.armed = false;
-        }
-        onFarChanged: {
-            if (far && !root.armed)
-                root.stirred = true;
-        }
-    }
-
+    // Held still for a moment, it is taken, and then goes with the hand.
     Timer {
         interval: 380
-        running: press.active && !root.stirred && !root.armed && !(part.item?.busy ?? false)
+        running: root.movable && grip.pressed && !grip.stirred && !root.armed && !(part.item?.busy ?? false)
         onTriggered: {
             root.held = Qt.point(across.value, down.value);
+            grip.grab = root.held;
+            grip.from = grip.hand;
             root.armed = true;
+            root.carried = true;
             Panels.hold();
             tube.fault = 0.5;
             tube.waves.tear(0.7);
         }
+    }
+
+    // To the nearest point of the grid where it is dropped.
+    function drop(): void {
+        const speed = Qt.point(across.velocity, down.velocity);
+        if (Math.hypot(held.x - base.x, held.y - base.y) < 8)
+            return;
+        const snap = (at, from, to) => Math.max(from, Math.min(to, Math.round(at / 16) * 16));
+        placed(Qt.point(snap(held.x, bounds.x, bounds.x + bounds.width - width), snap(held.y, bounds.y, bounds.y + bounds.height - height)));
+        // It lands where it was dropped, without swinging.
+        across.velocity = 0;
+        down.velocity = 0;
+        tube.waves.tear(0.6);
+        Panels.bumped(name, Qt.point(x + width / 2, y + height / 2), Math.min(1, 0.45 + Math.hypot(speed.x, speed.y) / 2500));
+    }
+
+    function letGo(): void {
+        if (carried)
+            drop();
+        carried = false;
+        armed = false;
     }
 
     Item {
@@ -434,10 +398,33 @@ Item {
             held: across.held || root.sliding
             moving: across.running || down.running || root.dragging || root.sliding
 
-            // Clicks do not go through.
+            // Clicks do not go through. Held still, it takes the block.
             MouseArea {
+                id: grip
+
+                // In the place of the whole screen, which does not turn.
+                property point hand
+                property point from
+                property point grab
+                property bool stirred: false
+
                 anchors.fill: parent
+                preventStealing: root.taken
                 cursorShape: root.taken ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                onPressed: mouse => {
+                    hand = mapToItem(null, mouse.x, mouse.y);
+                    from = hand;
+                    stirred = false;
+                }
+                onPositionChanged: mouse => {
+                    hand = mapToItem(null, mouse.x, mouse.y);
+                    if (root.carried)
+                        root.held = Qt.point(grab.x + hand.x - from.x, grab.y + hand.y - from.y);
+                    else if (Math.hypot(hand.x - from.x, hand.y - from.y) > (Daemon.tablet ? 10 : 5))
+                        stirred = true;
+                }
+                onReleased: root.letGo()
+                onCanceled: root.letGo()
             }
 
             Surface {
