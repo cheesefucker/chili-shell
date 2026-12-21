@@ -318,3 +318,69 @@ mod tests {
         }
     }
 }
+
+/// What is known of one icon at one size.
+enum Slot {
+    Asked,
+    Ready(chili_gfx::TextureId),
+    Missing,
+}
+
+/// The icons that were drawn, as textures, and those on their way.
+pub struct Icons {
+    loader: Loader,
+    map: HashMap<(String, u32), Slot>,
+}
+
+impl Icons {
+    pub fn new(loader: Loader) -> Self {
+        Self {
+            loader,
+            map: HashMap::new(),
+        }
+    }
+
+    /// The texture of an icon `px` pixels across; it is asked for if it is not there yet.
+    pub fn get(&mut self, name: &str, px: u32) -> Option<chili_gfx::TextureId> {
+        if name.is_empty() {
+            return None;
+        }
+        let key = (name.to_owned(), px);
+        match self.map.get(&key) {
+            Some(Slot::Ready(texture)) => Some(*texture),
+            Some(Slot::Asked) => None,
+            Some(Slot::Missing) => None,
+            None => {
+                self.loader.ask(name, px);
+                self.map.insert(key, Slot::Asked);
+                None
+            }
+        }
+    }
+
+    /// The icon, or the one of any program while it is missing.
+    pub fn get_or_any(&mut self, name: &str, px: u32) -> Option<chili_gfx::TextureId> {
+        let missing = matches!(self.map.get(&(name.to_owned(), px)), Some(Slot::Missing)) || name.is_empty();
+        if missing {
+            self.get("application-x-executable", px)
+        } else {
+            self.get(name, px)
+        }
+    }
+
+    /// An icon came from the loader.
+    pub fn arrived(&mut self, renderer: &mut chili_gfx::Renderer, name: String, px: u32, picture: Option<Picture>) {
+        let slot = picture
+            .and_then(|p| {
+                let texture = renderer
+                    .texture(p.width, p.height, chili_gfx::renderer::FORMAT, false)
+                    .ok()?;
+                renderer
+                    .write(texture, [0, 0, p.width, p.height], &p.pixels)
+                    .ok()?;
+                Some(Slot::Ready(texture))
+            })
+            .unwrap_or(Slot::Missing);
+        self.map.insert((name, px), slot);
+    }
+}

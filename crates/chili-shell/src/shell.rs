@@ -18,6 +18,9 @@ pub enum Message {
     Event(Box<Event<Config>>),
     Hypr(Box<Hypr>),
     System(Box<System>),
+    /// The programs were found again.
+    Apps(Vec<crate::system::apps::Entry>),
+    Icon(String, u32, Option<crate::system::icons::Picture>),
 }
 
 /// The state every part of the screen reads.
@@ -31,6 +34,10 @@ pub struct Shell {
     pub hypr: Hypr,
     pub now: Local,
     pub system: System,
+    pub apps: std::cell::RefCell<crate::system::apps::Apps>,
+    pub icons: std::cell::RefCell<crate::system::icons::Icons>,
+    /// What the services found, by kind, with the text they looked for.
+    pub answers: std::collections::HashMap<chili_ipc::SearchKind, (String, Vec<chili_ipc::Item>)>,
     /// What is open. The views change it while they hold the shell only to read.
     pub panels: std::cell::RefCell<crate::panels::Panels>,
     /// The runtime of the services of the shell itself.
@@ -70,9 +77,23 @@ impl Shell {
         let state = services.hub.state();
         let mut theme = Theme::load();
         theme.read_scheme(state.scheme.as_deref());
+        let sender = Arc::new(Mutex::new(sender));
+        let post = {
+            let sender = sender.clone();
+            move |message| {
+                if let Ok(sender) = sender.lock() {
+                    let _ = sender.send(message);
+                }
+            }
+        };
+        // The programs are found away from the screen.
+        {
+            let post = post.clone();
+            std::thread::spawn(move || post(Message::Apps(crate::system::apps::find())));
+        }
         Self {
             services,
-            sender: Arc::new(Mutex::new(sender)),
+            sender,
             state,
             config,
             theme,
@@ -81,6 +102,11 @@ impl Shell {
             now: time::now(),
             system: System::default(),
             panels: std::cell::RefCell::new(crate::panels::Panels::new()),
+            apps: std::cell::RefCell::new(crate::system::apps::Apps::new(Vec::new())),
+            icons: std::cell::RefCell::new(crate::system::icons::Icons::new({
+                crate::system::icons::Loader::spawn(move |name, px, picture| post(Message::Icon(name, px, picture)))
+            })),
+            answers: std::collections::HashMap::new(),
             runtime,
         }
     }

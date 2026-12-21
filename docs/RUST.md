@@ -106,21 +106,21 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
 ### 2. Рендерер
 - [x] Uber-quad: прямоугольники, скругления, рамки, тени, клип.
 - [x] Текст: cosmic-text, атлас глифов (R8 + RGBA для эмодзи), ChiliMono, ChiliIcons (семейство задаётся явно: fontdb не читает имена ChiliIcons), запасные шрифты.
-- [ ] Картинки: PNG/JPEG/WebP/SVG (resvg) в фоне, кеш текстур.
+- [~] Картинки: PNG и SVG (resvg) в своём потоке, кеш текстур по имени и размеру (`system/icons.rs`). Ещё нет: JPEG/WebP (обои, обложки).
 - [x] Offscreen-цели и пайплайны эффектов (в т. ч. меш GridMesh со своим vert); damage/scissor с долгом каждого изображения swapchain.
 
 ### 3. Ядро UI
-- [ ] Ввод: указатель, касание, клавиатура (xkb), колесо, перетаскивание, захват.
+- [~] Ввод: указатель, колесо, клавиатура (xkb SCTK, повторы), захват фокуса Hyprland (`hyprland-focus-grab-v1`, XML в `protocols/`). Ещё нет: касание.
 - [x] Spring, Tween, дедлайны вью (`Screen::deadline` → один calloop-таймер), время `Look`.
 - [x] Тема: палитры Look, Theme-токены, смешивание цветов, state в `~/.local/state/chili-shell` (первый раз берётся из Quickshell).
-- [ ] Поле ввода текста (курсор, выделение, IME не нужен).
+- [x] Поле ввода текста (`ui/field.rs`: каретка, слова по ctrl, скрытый ввод). Выделения нет.
 
 ### 4. Сервисы в процессе
 - [x] Hub → события в UI (`Hub::listen`); сокет CLI в своём потоке (`server::run`); UI спрашивает через `Services::ask`. Перезапуск паникующих сервисов — ещё нет.
 - [x] Hyprland: события socket2, запросы (мониторы, воркспейсы, окна, раскладка, dispatch) — `system/hyprland.rs`.
-- [ ] UPower, NetworkManager, BlueZ, MPRIS, PipeWire (громкость, устройства), уведомления (сервер
-      org.freedesktop.Notifications), трей (SNI watcher + host + dbusmenu), idle-notify,
-      idle-inhibit, приложения (.desktop) и иконки.
+- [~] UPower, PowerProfiles, NetworkManager (сети вокруг, известные, вход с паролем), BlueZ (поиск,
+      подключение) — `system/status.rs`; приложения (.desktop, счёт как в Apps.qml) — `system/apps.rs`;
+      иконки темы — `system/icons.rs`. Ещё нет: MPRIS, PipeWire, уведомления, трей, idle.
 
 ### 5. Эффекты
 - [x] Tube (строки, свечение, волны, разрывы, призраки), Waves, Glow — `ui/tube.rs`. Ещё нет: Look-таймер (10/30 Гц), глитчи по таймеру, degauss при смене палитры.
@@ -130,8 +130,8 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
 - [x] Рамка и резервы (резервы — 1×1 shm-буфер). Края HotEdge — ещё нет.
 - [x] Бар: обзор, воркспейсы с картами окон, профили питания, раскладка, сеть, bluetooth, батарея, часы, выезд по наведению, закрепление перетаскиванием. Ещё нет: трей + меню, свайп двумя пальцами.
 - [ ] OSD/Levels, тосты.
-- [ ] Лаунчер (поиск, вкладки, буфер обмена, эмодзи, команды, обои), планшетный лаунчер.
-- [ ] Попапы на пружинах, PopupHost, провода, дашборд и его части (Parts).
+- [~] Лаунчер: поле, вкладки, результаты (приложения, проекты, папки, клипы, эмодзи, команды, калькулятор), Glance, запуск, ctrl+enter, del — `views/launcher.rs`, `views/found.rs`. Ещё нет: провода, сетка эмодзи, музыка (nia), свайп между вкладками, планшетный лаунчер.
+- [~] Попапы на пружинах (`views/block.rs`, `views/popups.rs`, модель `panels.rs`): часы, Wi‑Fi, Bluetooth у бара; закрытие кликом мимо и Esc. Ещё нет: провода, дашборд, режимы, остальные части.
 - [ ] Правый ящик: уровни, новости, режимы.
 - [ ] Уведомления.
 - [ ] Лок + PAM, idle.
@@ -156,12 +156,15 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
   библиотеки драйвера) против 525 МБ у `qs`. Все 27 шейдеров Qt компилируются glslc без правок.
 - 2026-12-21. Бар в стекле Tube, D-Bus-статус (UPower, PowerProfiles, NM, BlueZ) в `system/status.rs`.
 
+- 2026-12-21. Попапы у бара, клавиатура, поле ввода, лаунчер с иконками темы. `poke` умеет `type` и `key`
+  (виртуальная клавиатура); клавиши шлются, только когда лог показал `keyboard enters` нового шелла.
+
 ## Как проверять рядом с работающим шеллом
 
 ```sh
 cargo build -p chili-shell --example poke
 CHILI_ABOVE=1 CHILI_SOCKET=/tmp/x.sock CHILI_QUIT_AFTER=6 target/debug/chili-shell &
-CHILI_SOCKET=/tmp/x.sock target/debug/chili bar show
+CHILI_SOCKET=/tmp/x.sock target/debug/chili bar show      # или: chili open launcher
 target/debug/examples/poke move 1 700 wait 500 click   # виртуальный указатель
 grim -g "0,0 110x300" shot.png
 ```

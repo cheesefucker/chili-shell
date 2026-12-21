@@ -36,8 +36,8 @@ pub struct Drawn {
     _scale: Option<WpFractionalScaleV1>,
     scene: Scene,
     last: Option<Instant>,
-    /// It takes the keyboard when it is clicked.
-    keys: bool,
+    /// How it takes the keyboard.
+    keys: KeyboardInteractivity,
 }
 
 impl Drawn {
@@ -49,7 +49,7 @@ impl Drawn {
             _scale: scale,
             scene: Scene::default(),
             last: None,
-            keys: false,
+            keys: KeyboardInteractivity::None,
         }
     }
 
@@ -79,6 +79,7 @@ pub struct Screen {
     overlay: Drawn,
     frame: Frame,
     popups: crate::views::popups::Popups,
+    launcher: crate::views::launcher::Launcher,
     /// Clicks beside the popups close them.
     grab: Option<crate::protocols::focus_grab::hyprland_focus_grab_v1::HyprlandFocusGrabV1>,
     reserves: Vec<Reserve>,
@@ -130,6 +131,7 @@ impl Screen {
             overlay,
             frame: Frame::new(&app.shell, &name_of),
             popups: crate::views::popups::Popups::new(),
+            launcher: crate::views::launcher::Launcher::new(),
             grab: None,
             reserves,
             pointer: None,
@@ -202,6 +204,12 @@ impl Screen {
                 fingers: vertical.discrete == 0 && vertical.value120 == 0,
             },
         };
+        if self.launcher.open() {
+            if self.launcher.input(shell, input) {
+                self.overlay.surface.damage_all();
+            }
+            return;
+        }
         let popups = self.popups.input(shell, input);
         let frame = if self.popups.hovered() && !matches!(input, Input::Leave) {
             self.frame.input(shell, Input::Leave)
@@ -219,7 +227,7 @@ impl Screen {
             shell.panels.borrow_mut().close();
             true
         } else {
-            self.popups.key(shell, key)
+            self.launcher.key(shell, key) || self.popups.key(shell, key)
         };
         if changed {
             self.overlay.surface.damage_all();
@@ -279,16 +287,19 @@ impl Screen {
             bottom: self.frame.bottom_inset(),
         };
         moving |= self.popups.update(shell, &self.name, dt);
+        moving |= self.launcher.update(shell, &self.name, [w, h], dt);
         let grabbed = self.popups.open() && !shell.panels.borrow().hovering;
         // The keys come here only while something here may want them.
-        let keys = self.popups.open();
+        let keys = if self.launcher.open() {
+            KeyboardInteractivity::Exclusive
+        } else if self.popups.open() {
+            KeyboardInteractivity::OnDemand
+        } else {
+            KeyboardInteractivity::None
+        };
         if keys != drawn.keys {
             drawn.keys = keys;
-            drawn.surface.layer.set_keyboard_interactivity(if keys {
-                KeyboardInteractivity::OnDemand
-            } else {
-                KeyboardInteractivity::None
-            });
+            drawn.surface.layer.set_keyboard_interactivity(keys);
         }
         if grabbed && self.grab.is_none()
             && let Some(grabs) = grabs
@@ -312,9 +323,15 @@ impl Screen {
             };
             self.frame.draw(shell, &mut paint, &mut passes, w, h, &self.name);
             self.popups.draw(shell, &mut paint, &mut passes);
+            if self.launcher.seen() {
+                self.launcher.draw(shell, &mut paint, &mut passes, [w, h]);
+            }
         }
         let mut region = self.frame.input_region(shell, w, h);
         region.extend(self.popups.input_region());
+        if self.launcher.open() {
+            region = vec![[0, 0, w as i32, h as i32]];
+        }
         drawn.surface.set_input(compositor, Some(&region));
         passes.push(Pass {
             output: Output::Screen,
@@ -336,14 +353,17 @@ impl Screen {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        [self.frame.deadline(), self.popups.deadline()]
+        [self.frame.deadline(), self.popups.deadline(), self.launcher.deadline()]
             .into_iter()
             .flatten()
             .min()
     }
 
     pub fn wake(&mut self, now: Instant) {
-        let popups = self.popups.deadline().is_some_and(|at| at <= now);
+        let popups = [self.popups.deadline(), self.launcher.deadline()]
+            .into_iter()
+            .flatten()
+            .any(|at| at <= now);
         if self.frame.wake(now) || popups {
             self.overlay.surface.damage_all();
         }
@@ -365,6 +385,7 @@ impl Screen {
             grab.destroy();
         }
         self.popups.free(renderer);
+        self.launcher.free(renderer);
         self.overlay.surface.destroy(renderer);
     }
 }

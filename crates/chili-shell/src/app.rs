@@ -224,6 +224,16 @@ impl App {
     pub fn message(&mut self, message: Message, qh: &QueueHandle<Self>) {
         match message {
             Message::Event(event) => self.event(*event),
+            Message::Apps(list) => self.shell.apps.get_mut().list = list,
+            Message::Icon(name, px, picture) => {
+                self.shell
+                    .icons
+                    .get_mut()
+                    .arrived(&mut self.renderer, name, px, picture);
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
             Message::System(system) => {
                 self.shell.system = *system;
                 for screen in &mut self.screens {
@@ -251,6 +261,9 @@ impl App {
             }
             Event::Config { config } => self.shell.config = config,
             Event::Error { message } => log::warn!("{message}"),
+            Event::Results { kind, text, items } => {
+                self.shell.answers.insert(kind, (text, items));
+            }
             Event::Panel { panel, action } => {
                 let name = serde_json::to_value(panel)
                     .ok()
