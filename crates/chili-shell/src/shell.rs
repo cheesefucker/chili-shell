@@ -4,11 +4,18 @@ use calloop::channel::Sender;
 use chili_ipc::{Event, Mode, Request, State};
 use chili_services::{config::Config, server::Services};
 
-use crate::ui::theme::Theme;
+use crate::{
+    system::{
+        hyprland::Hypr,
+        time::{self, Local},
+    },
+    ui::{theme::Theme, tube::Look},
+};
 
 /// What reaches the UI thread from elsewhere.
 pub enum Message {
     Event(Box<Event<Config>>),
+    Hypr(Box<Hypr>),
 }
 
 /// The state every part of the screen reads.
@@ -18,8 +25,9 @@ pub struct Shell {
     pub state: State,
     pub config: Config,
     pub theme: Theme,
-    /// Seconds for what moves by itself, as `Look.time`.
-    pub time: f32,
+    pub look: Look,
+    pub hypr: Hypr,
+    pub now: Local,
 }
 
 impl Shell {
@@ -34,7 +42,9 @@ impl Shell {
             state,
             config,
             theme,
-            time: rand_seconds(),
+            look: Look::new(rand_seconds()),
+            hypr: Hypr::default(),
+            now: time::now(),
         }
     }
 
@@ -46,6 +56,10 @@ impl Shell {
                 let _ = sender.send(Message::Event(Box::new(event)));
             }
         });
+    }
+
+    pub fn sender(&self) -> Arc<Mutex<Sender<Message>>> {
+        self.sender.clone()
     }
 
     pub fn tablet(&self) -> bool {

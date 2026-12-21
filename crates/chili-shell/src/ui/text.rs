@@ -168,10 +168,23 @@ pub struct Text {
 }
 
 impl Text {
-    pub fn new(fonts: &[Vec<u8>]) -> Self {
+    /// `fonts` are pairs of a family and the bytes of its file. A family is given because the
+    /// names of the icon font are not read by every library.
+    pub fn new(fonts: &[(&str, &'static [u8])]) -> Self {
+        use cosmic_text::fontdb::{FaceInfo, ID, Language, Source, Stretch, Style, Weight};
         let mut system = FontSystem::new();
-        for font in fonts {
-            system.db_mut().load_font_data(font.clone());
+        for (family, bytes) in fonts {
+            system.db_mut().push_face_info(FaceInfo {
+                id: ID::dummy(),
+                source: Source::Binary(std::sync::Arc::new(*bytes)),
+                index: 0,
+                families: vec![((*family).to_owned(), Language::English_UnitedStates)],
+                post_script_name: family.replace(' ', ""),
+                style: Style::Normal,
+                weight: Weight::NORMAL,
+                stretch: Stretch::Normal,
+                monospaced: true,
+            });
         }
         Self {
             fonts: system,

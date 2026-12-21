@@ -25,7 +25,7 @@ use crate::{
     app::App,
     shell::Shell,
     surface::Surface,
-    ui::{paint::Paint, text::Text, theme::STATUS_HEIGHT},
+    ui::{input::Input, paint::Paint, text::Text, theme::STATUS_HEIGHT},
     views::frame::Frame,
 };
 
@@ -81,6 +81,7 @@ pub struct Screen {
 
 impl Screen {
     pub fn new(app: &App, qh: &QueueHandle<App>, output: WlOutput, name: String) -> Self {
+        let name_of = name.clone();
         let overlay = Drawn::new(app, qh, &output, Layer::Top, "chili-shell", Anchor::all());
         let layer = &overlay.surface.layer;
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
@@ -115,7 +116,7 @@ impl Screen {
             output,
             name,
             overlay,
-            frame: Frame::new(&app.shell),
+            frame: Frame::new(&app.shell, &name_of),
             reserves,
             pointer: None,
         }
@@ -159,13 +160,35 @@ impl Screen {
         }
     }
 
-    pub fn pointer(&mut self, event: &PointerEvent) {
+    pub fn pointer(&mut self, shell: &Shell, event: &PointerEvent) {
         if !self.overlay.surface.is(&event.surface) {
             return;
         }
-        match event.kind {
-            PointerEventKind::Leave { .. } => self.pointer = None,
-            _ => self.pointer = Some(event.position),
+        let at = [event.position.0 as f32, event.position.1 as f32];
+        let input = match event.kind {
+            PointerEventKind::Leave { .. } => {
+                self.pointer = None;
+                Input::Leave
+            }
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                self.pointer = Some(event.position);
+                Input::Move(at)
+            }
+            PointerEventKind::Press { button, .. } => Input::Press(button),
+            PointerEventKind::Release { button, .. } => Input::Release(button),
+            PointerEventKind::Axis { vertical, .. } => Input::Scroll {
+                dy: if vertical.discrete != 0 {
+                    vertical.discrete as f32
+                } else if vertical.value120 != 0 {
+                    vertical.value120 as f32 / 120.0
+                } else {
+                    vertical.absolute as f32 / 15.0
+                },
+                fingers: vertical.discrete == 0 && vertical.value120 == 0,
+            },
+        };
+        if self.frame.input(shell, input) {
+            self.overlay.surface.damage_all();
         }
     }
 
@@ -213,8 +236,9 @@ impl Screen {
         let dt = drawn.tick();
         let w = drawn.surface.width as f32;
         let h = drawn.surface.height as f32;
-        let moving = self.frame.update(shell, dt);
+        let moving = self.frame.update(shell, &self.name, dt);
         drawn.scene.clear();
+        let mut passes = Vec::new();
         {
             let mut paint = Paint {
                 scene: &mut drawn.scene,
@@ -223,26 +247,39 @@ impl Screen {
                 scale: drawn.surface.scale as f32,
                 clip: None,
             };
-            self.frame.draw(shell, &mut paint, w, h);
+            self.frame.draw(shell, &mut paint, &mut passes, w, h, &self.name);
         }
         drawn
             .surface
-            .set_input(compositor, Some(&self.frame.input(shell, w, h)));
-        let mut passes = [Pass {
+            .set_input(compositor, Some(&self.frame.input_region(shell, w, h)));
+        passes.push(Pass {
             output: Output::Screen,
             size: [w, h],
             origin: [0.0, 0.0],
             clear: Some([0.0; 4]),
             scene: std::mem::take(&mut drawn.scene),
-        }];
+        });
         let result = drawn.surface.present(renderer, display, qh, &mut passes);
-        drawn.scene = std::mem::take(&mut passes[0].scene);
+        if let Some(last) = passes.last_mut() {
+            drawn.scene = std::mem::take(&mut last.scene);
+        }
         if moving {
             drawn.surface.damage_all();
         } else {
             drawn.last = None;
         }
         result
+    }
+
+    pub fn watching(&self) -> bool {
+        self.frame.watching()
+    }
+
+    /// The clock of moving things ticked: what follows it draws again.
+    pub fn ticked(&mut self) {
+        if self.frame.watching() {
+            self.overlay.surface.damage_all();
+        }
     }
 
     pub fn destroy(&mut self, renderer: &mut Renderer) {

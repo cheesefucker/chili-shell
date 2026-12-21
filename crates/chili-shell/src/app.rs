@@ -163,6 +163,12 @@ impl App {
     pub fn message(&mut self, message: Message, qh: &QueueHandle<Self>) {
         match message {
             Message::Event(event) => self.event(*event),
+            Message::Hypr(hypr) => {
+                self.shell.hypr = *hypr;
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
         }
         self.draw(qh);
     }
@@ -345,7 +351,7 @@ impl PointerHandler for App {
     ) {
         for event in events {
             for screen in &mut self.screens {
-                screen.pointer(event);
+                screen.pointer(&self.shell, event);
             }
         }
         self.draw(qh);

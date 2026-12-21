@@ -8,6 +8,7 @@ fn main() {
         Path::new(&here).join("../../shell/shaders"),
     ];
     let mut table = String::new();
+    let mut names = String::from("pub fn by_name(name: &str) -> Option<&'static [u8]> {\n    Some(match name {\n");
     for dir in &dirs {
         println!("cargo:rerun-if-changed={}", dir.display());
         let mut entries: Vec<_> = fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).collect();
@@ -35,7 +36,10 @@ fn main() {
                 target.display().to_string()
             )
             .unwrap();
+            writeln!(names, "        {name:?} => {ident},").unwrap();
         }
     }
+    names.push_str("        _ => return None,\n    })\n}\n");
+    table.push_str(&names);
     fs::write(Path::new(&out).join("shaders.rs"), table).unwrap();
 }

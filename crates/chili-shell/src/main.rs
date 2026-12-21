@@ -4,6 +4,7 @@ mod app;
 mod screen;
 mod shell;
 mod surface;
+mod system;
 mod ui;
 mod views;
 
@@ -24,9 +25,9 @@ use crate::{
     ui::text::Text,
 };
 
-const FONTS: &[&[u8]] = &[
-    include_bytes!("../../../shell/fonts/ChiliMono.ttf"),
-    include_bytes!("../../../shell/fonts/ChiliIcons.ttf"),
+const FONTS: &[(&str, &[u8])] = &[
+    ("Chili Mono", include_bytes!("../../../shell/fonts/ChiliMono.ttf")),
+    ("Chili Icons", include_bytes!("../../../shell/fonts/ChiliIcons.ttf")),
 ];
 
 fn main() -> Result<()> {
@@ -73,8 +74,33 @@ fn main() -> Result<()> {
     });
     log::info!("listening on {}", socket.display());
 
-    let shell = Shell::new(services, sender);
-    let text = Text::new(&FONTS.iter().map(|f| f.to_vec()).collect::<Vec<_>>());
+    let shell = Shell::new(services, sender.clone());
+    {
+        let sender = std::sync::Mutex::new(sender.clone());
+        system::hyprland::spawn(move |hypr| {
+            if let Ok(sender) = sender.lock() {
+                let _ = sender.send(Message::Hypr(Box::new(hypr)));
+            }
+        });
+    }
+    // The clock changes every minute; the shell looks at it then.
+    event_loop
+        .handle()
+        .insert_source(
+            calloop::timer::Timer::from_duration(Duration::from_secs(
+                system::time::now().to_next_minute(),
+            )),
+            |_, _, app: &mut App| {
+                let now = system::time::now();
+                app.shell.now = now;
+                for screen in &mut app.screens {
+                    screen.changed(&app.shell);
+                }
+                calloop::timer::TimeoutAction::ToDuration(Duration::from_secs(now.to_next_minute()))
+            },
+        )
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let text = Text::new(FONTS);
     let mut app = App::new(&conn, &globals, &qh, shell, text)?;
     let quit_after = std::env::var("CHILI_QUIT_AFTER")
         .ok()

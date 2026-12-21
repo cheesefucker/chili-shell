@@ -1,0 +1,393 @@
+use crate::{
+    shell::Shell,
+    system::hyprland,
+    ui::{
+        input::{Input, LEFT, Lean, Pointer},
+        marks::{Plate, charge},
+        motion::Spring,
+        paint::Paint,
+        text::Font,
+        theme::{BAR_WIDTH, Color, CORNER, RADIUS},
+    },
+};
+
+const CELL: f32 = 30.0;
+const OPEN: f32 = 40.0;
+const MAP: f32 = 30.0;
+const GAP: f32 = 2.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Hit {
+    Overview,
+    Workspace(i64),
+    Clock,
+}
+
+/// The left bar, made of islands: workspaces, the tray that unfolds, the state of the system and
+/// the clock.
+pub struct Bar {
+    pointer: Pointer,
+    hits: Vec<(Hit, [f32; 4])>,
+    glance: Lean,
+    clock: Lean,
+    head: Spring,
+    tail: Spring,
+    last: i64,
+    lengths: Vec<Spring>,
+    leans: Vec<Lean>,
+    turn: f32,
+    screen: String,
+}
+
+impl Bar {
+    pub fn new(screen: &str) -> Self {
+        Self {
+            pointer: Pointer::default(),
+            hits: Vec::new(),
+            glance: Lean::default(),
+            clock: Lean::default(),
+            head: Spring::new(0.0, 190.0, 17.0).precision(0.05),
+            tail: Spring::new(OPEN, 190.0, 17.0).precision(0.05),
+            last: 1,
+            lengths: Vec::new(),
+            leans: Vec::new(),
+            turn: 0.0,
+            screen: screen.to_owned(),
+        }
+    }
+
+    pub fn hovered(&self) -> bool {
+        self.pointer.at.is_some()
+    }
+
+    fn count(shell: &Shell) -> usize {
+        shell.config.bar.workspaces.max(1) as usize
+    }
+
+    fn active(shell: &Shell, screen: &str) -> i64 {
+        shell.hypr.monitor(screen).map_or(1, |m| m.workspace)
+    }
+
+    fn first(shell: &Shell, screen: &str) -> i64 {
+        let n = Self::count(shell) as i64;
+        (Self::active(shell, screen).max(1) - 1) / n * n + 1
+    }
+
+    fn length_of(shell: &Shell, screen: &str, id: i64) -> f32 {
+        if id == Self::active(shell, screen) {
+            OPEN + if shell.hypr.windows_of(id).is_empty() { 0.0 } else { MAP }
+        } else {
+            CELL
+        }
+    }
+
+    pub fn step(&mut self, shell: &Shell, screen: &str, dt: f32) -> bool {
+        let n = Self::count(shell);
+        let active = Self::active(shell, screen);
+        let first = Self::first(shell, screen);
+        if active != self.last {
+            let down = active > self.last;
+            self.last = active;
+            self.head.stiffness = if down { 200.0 } else { 420.0 };
+            self.head.damping = if down { 20.0 } else { 30.0 };
+            self.tail.stiffness = if down { 420.0 } else { 200.0 };
+            self.tail.damping = if down { 30.0 } else { 20.0 };
+        }
+        let start = (active - first) as f32 * (CELL + GAP);
+        self.head.set(start);
+        self.tail.set(start + Self::length_of(shell, screen, active));
+        if self.lengths.len() != n {
+            self.lengths = (0..n)
+                .map(|i| {
+                    let length = Self::length_of(shell, screen, first + i as i64);
+                    Spring::new(length, 240.0, 20.0).precision(0.05)
+                })
+                .collect();
+            self.leans = vec![Lean::default(); n];
+        }
+        let mut moving = self.head.step(dt) | self.tail.step(dt);
+        for (i, length) in self.lengths.iter_mut().enumerate() {
+            length.set(Self::length_of(shell, screen, first + i as i64));
+            moving |= length.step(dt);
+        }
+        for lean in &mut self.leans {
+            moving |= lean.step(dt);
+        }
+        moving |= self.glance.step(dt);
+        moving |= self.clock.step(dt);
+        moving
+    }
+
+    fn workspaces_height(&self) -> f32 {
+        let column: f32 = self.lengths.iter().map(|l| l.value).sum::<f32>()
+            + GAP * self.lengths.len().saturating_sub(1) as f32;
+        column + 8.0
+    }
+
+    pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, height: f32, screen: &str) {
+        self.hits.clear();
+        let theme = &shell.theme;
+        let drift = shell.look.drift;
+        let quiet = Plate::quiet();
+
+        // The upper column: the glance and the workspaces.
+        let mut y = 20.0;
+        quiet.draw(paint, theme, drift, [10.0, y, 52.0, 44.0]);
+        let overview = [0.0, 0.0, BAR_WIDTH, y + 4.0 + 36.0];
+        self.small(
+            shell,
+            paint,
+            [0.0, y + 4.0, BAR_WIDTH, 36.0],
+            "select_window",
+            "",
+            false,
+            self.pointer.over(overview),
+            self.glance.value(),
+            theme.dull(),
+        );
+        self.hits.push((Hit::Overview, overview));
+        y += 44.0 + 12.0;
+        let spaces_top = y;
+        self.draw_workspaces(shell, paint, spaces_top, screen);
+        let upper_bottom = spaces_top + self.workspaces_height();
+
+        // The lower islands, from the bottom.
+        let clock_h = 92.0;
+        let clock_y = height - 20.0 - clock_h;
+        let lean = self.clock.value();
+        let clock_rect = [0.0, clock_y, BAR_WIDTH, clock_h];
+        let hovered = self.pointer.over(clock_rect);
+        Plate {
+            bright: hovered,
+            ..quiet
+        }
+        .draw(paint, theme, drift, [10.0 + lean, clock_y, 52.0, clock_h]);
+        let digits = Font {
+            bold: true,
+            ..Font::mono(32.0)
+        };
+        let now = shell.now;
+        self.digits(paint, &now.hours(), digits, 18.0 + lean, clock_y + 6.0, 40.0, theme.text);
+        self.digits(paint, &now.minutes(), digits, 18.0 + lean, clock_y + 46.0, 40.0, theme.accent);
+        self.hits.push((Hit::Clock, clock_rect));
+        let lower_top = clock_y;
+
+        // A quiet island takes the rest of the room: it lies low, with a thin dim edge.
+        let from = upper_bottom + 12.0;
+        let filler_y = (from / 2.0).round() * 2.0;
+        let filler_h = (((lower_top - 12.0 - from) / 2.0).round() * 2.0).max(0.0);
+        if filler_h > 36.0 {
+            Plate {
+                raised: false,
+                ..quiet
+            }
+            .draw(paint, theme, drift, [10.0, filler_y, 52.0, filler_h]);
+        }
+    }
+
+    fn draw_workspaces(&mut self, shell: &Shell, paint: &mut Paint, top: f32, screen: &str) {
+        let theme = &shell.theme;
+        let drift = shell.look.drift;
+        let height = self.workspaces_height();
+        Plate::quiet().draw(paint, theme, drift, [10.0, top, 52.0, height]);
+        let column_y = top + 4.0;
+        let thin = (self.head.velocity.abs() * 0.006).round().min(5.0) * 2.0;
+        let charge_y = column_y + ((self.head.value.min(self.tail.value - 18.0)) / 2.0).round() * 2.0;
+        let charge_h = (((self.tail.value - self.head.value).max(18.0)) / 2.0).round() * 2.0;
+        charge(paint, theme, drift, [14.0 + thin / 2.0, charge_y, 44.0 - thin, charge_h], 10.0);
+
+        let first = Self::first(shell, screen);
+        let active = Self::active(shell, screen);
+        let monitor = shell.hypr.monitor(screen).cloned().unwrap_or_default();
+        let mut y = column_y;
+        for i in 0..self.lengths.len() {
+            let workspace = first + i as i64;
+            let length = self.lengths[i].value;
+            let current = workspace == active;
+            let rect = [0.0, y, BAR_WIDTH, length];
+            let hovered = self.pointer.over(rect);
+            self.leans[i].press(self.pointer.pressed(rect));
+            let lean = self.leans[i].value();
+            let windows = shell.hypr.windows_of(workspace);
+            let newest = windows.iter().map(|w| w.focus).min().unwrap_or(999);
+            let clip = [0.0, y, BAR_WIDTH, length];
+            paint.with_clip(clip, |paint| {
+                if hovered && !current {
+                    paint.rect([14.0 + lean, y, 44.0, length], theme.hover(), 10.0);
+                }
+                if !current {
+                    let color = if hovered || !windows.is_empty() {
+                        theme.text
+                    } else {
+                        theme.dull()
+                    };
+                    let layout = paint.layout(&workspace.to_string(), Font::mono(14.0), None);
+                    paint.draw_layout(&layout, 18.0 + lean, y + (CELL - layout.height) / 2.0, color);
+                }
+                if !current && windows.is_empty() {
+                    let color = if hovered { theme.text_dim } else { theme.low };
+                    paint.rect([32.0 + lean, y + 14.0, 22.0, 2.0], color, 0.0);
+                }
+                let count = windows.len().max(1) as f32;
+                for (index, window) in windows.iter().enumerate() {
+                    let share = if monitor.width > 0 {
+                        let sw = monitor.width as f32;
+                        let sh = monitor.height as f32;
+                        let left = ((window.at[0] - monitor.x) as f32 / sw).clamp(0.0, 0.9);
+                        let top = ((window.at[1] - monitor.y) as f32 / sh).clamp(0.0, 0.9);
+                        [
+                            left,
+                            top,
+                            (1.0 - left).min(window.size[0] as f32 / sw),
+                            (1.0 - top).min(window.size[1] as f32 / sh),
+                        ]
+                    } else {
+                        [index as f32 / count, 0.0, 1.0 / count, 1.0]
+                    };
+                    // One more than the map, for the gaps between windows.
+                    let map = if current { [35.0, 23.0] } else { [23.0, 17.0] };
+                    let west = (share[0] * map[0]).round();
+                    let north = (share[1] * map[1]).round();
+                    let w = (((share[0] + share[2]) * map[0]).round() - west - 1.0).max(2.0);
+                    let h = (((share[1] + share[3]) * map[1]).round() - north - 1.0).max(2.0);
+                    let x = if current { 19.0 } else { 32.0 } + west + lean;
+                    let wy = y + if current { OPEN - 2.0 } else { 7.0 } + north;
+                    let is_newest = window.focus == newest;
+                    let color: Color = if current {
+                        if is_newest {
+                            theme.text
+                        } else {
+                            crate::ui::theme::alpha(theme.text, 0.4)
+                        }
+                    } else if hovered {
+                        theme.text
+                    } else if is_newest {
+                        theme.accent
+                    } else {
+                        theme.text_dim
+                    };
+                    // What floats is seen over the rest.
+                    if window.floating {
+                        paint.outline([x, wy, w, h], color, theme.surface, 1.0, 0.0);
+                    } else {
+                        paint.rect([x, wy, w, h], color, 0.0);
+                    }
+                }
+            });
+            self.hits.push((Hit::Workspace(workspace), rect));
+            y += length + GAP;
+        }
+        let digits = Font {
+            bold: true,
+            ..Font::mono(28.0)
+        };
+        self.digits(
+            paint,
+            &active.to_string(),
+            digits,
+            28.0,
+            column_y + (self.head.value / 2.0).round() * 2.0,
+            OPEN,
+            theme.text,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn digits(&self, paint: &mut Paint, text: &str, font: Font, x: f32, y: f32, height: f32, color: Color) {
+        let layout = paint.layout(text, font, None);
+        paint.draw_layout(&layout, x, y + (height - layout.height) / 2.0, color);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn small(
+        &self,
+        shell: &Shell,
+        paint: &mut Paint,
+        rect: [f32; 4],
+        icon: &str,
+        note: &str,
+        lit: bool,
+        hovered: bool,
+        lean: f32,
+        tone: Color,
+    ) {
+        let theme = &shell.theme;
+        let [x, y, w, h] = rect;
+        let plate = [x + 14.0 + lean, y + 2.0, 44.0, h - 4.0];
+        if lit {
+            charge(paint, theme, shell.look.drift, plate, RADIUS);
+        } else if hovered {
+            paint.rect(plate, theme.hover(), RADIUS);
+        }
+        let ink = if hovered || lit { theme.text } else { tone };
+        let icon_layout = (!icon.is_empty()).then(|| paint.layout(icon, Font::icons(22.0), None));
+        let note_layout = (!note.is_empty()).then(|| {
+            paint.layout(
+                &note.to_uppercase(),
+                Font::mono(if icon.is_empty() { 16.0 } else { 12.0 }),
+                None,
+            )
+        });
+        let total = icon_layout.as_ref().map_or(0.0, |l| l.height)
+            + note_layout.as_ref().map_or(0.0, |l| l.height);
+        let mut cy = y + (h - total) / 2.0;
+        let mid = x + w / 2.0 + lean;
+        if let Some(layout) = icon_layout {
+            paint.draw_layout(&layout, mid - layout.width / 2.0, cy, ink);
+            cy += layout.height;
+        }
+        if let Some(layout) = note_layout {
+            paint.draw_layout(&layout, mid - layout.width / 2.0, cy, ink);
+        }
+        let _ = CORNER;
+    }
+
+    /// Takes the pointer, in the coordinates of the bar; returns whether anything changed.
+    pub fn input(&mut self, shell: &Shell, input: Input) -> bool {
+        self.pointer.feed(input);
+        let hit = self
+            .pointer
+            .at
+            .and_then(|p| self.hits.iter().find(|(_, r)| crate::ui::input::inside(*r, p)))
+            .map(|(hit, _)| *hit);
+        match input {
+            Input::Press(_) => {
+                match hit {
+                    Some(Hit::Overview) => self.glance.press(true),
+                    Some(Hit::Clock) => self.clock.press(true),
+                    _ => {}
+                }
+            }
+            Input::Release(button) => {
+                self.glance.press(false);
+                self.clock.press(false);
+                for lean in &mut self.leans {
+                    lean.press(false);
+                }
+                if button == LEFT
+                    && let Some(Hit::Workspace(id)) = hit
+                {
+                    hyprland::dispatch(format!("workspace {id}"));
+                }
+            }
+            Input::Scroll { dy, fingers } => {
+                // Two fingers are not a wheel.
+                if fingers {
+                    return false;
+                }
+                if let Some(Hit::Workspace(_)) = hit {
+                    self.turn += dy;
+                    if self.turn.abs() >= 1.0 {
+                        let next = Self::active(shell, &self.screen) + self.turn.signum() as i64;
+                        self.turn = 0.0;
+                        if next >= 1 {
+                            hyprland::dispatch(format!("workspace {next}"));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+}
