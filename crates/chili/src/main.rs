@@ -57,6 +57,8 @@ enum Command {
         #[arg(default_value = "0.0")]
         speed: f64,
     },
+    /// Print which panels of the shell are open, for the touchpad gestures
+    Panels,
     /// Lock the screen
     Lock {
         /// Wait for the shell to start, for use at login
@@ -181,6 +183,7 @@ impl From<VisibilityArg> for Visibility {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    let panels = matches!(cli.command, Command::Panels);
     let status = match cli.command {
         Command::Status { json } => Some(json),
         _ => None,
@@ -220,6 +223,10 @@ fn main() -> Result<()> {
             panel: as_panel(panel),
             speed,
         },
+        Command::Panels => Request::Panels {
+            launcher: None,
+            dashboard: None,
+        },
         Command::Lock { wait } => {
             if wait {
                 wait_for_shell()?;
@@ -250,6 +257,10 @@ fn main() -> Result<()> {
     };
 
     let state = send(request)?;
+    if panels {
+        println!("{} {}", state.panels.panel_launcher, state.panels.panel_dashboard);
+        return Ok(());
+    }
     if let Some(json) = status {
         if json {
             println!("{}", serde_json::to_string(&state)?);

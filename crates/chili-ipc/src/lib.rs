@@ -196,6 +196,14 @@ pub enum Request {
     Shown {
         shown: bool,
     },
+    /// The shell reports which panels it has open, for the touchpad gestures.
+    /// Without the fields it only asks what is open now.
+    Panels {
+        #[serde(default)]
+        launcher: Option<bool>,
+        #[serde(default)]
+        dashboard: Option<bool>,
+    },
     /// Lock the screen.
     Lock,
     /// The shell reports that the screen is locked or unlocked.
@@ -322,6 +330,13 @@ pub enum TextField {
     Terminal,
 }
 
+/// Which panels of the shell are open, as the shell reports them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Panels {
+    pub panel_launcher: bool,
+    pub panel_dashboard: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     pub mode: Mode,
@@ -346,6 +361,9 @@ pub struct State {
     pub wallpaper: Option<String>,
     /// File with the palette.
     pub scheme: Option<String>,
+    /// Which panels the shell has open.
+    #[serde(flatten)]
+    pub panels: Panels,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -429,7 +447,7 @@ mod tests {
         });
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
-            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null,"locked":false,"pen":false,"caps_lock":false,"num_lock":false,"wallpaper":null,"scheme":null}"#
+            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null,"locked":false,"pen":false,"caps_lock":false,"num_lock":false,"wallpaper":null,"scheme":null,"panel_launcher":false,"panel_dashboard":false}"#
         );
     }
 }

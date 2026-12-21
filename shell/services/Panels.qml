@@ -135,6 +135,22 @@ Singleton {
         return ["wifi", "bluetooth", "silent", "night", "awake", "rotation", "tablet", "keyboard", "power", "models", "screenshot", "recording", "phosphor", "effects"].filter(name => has[name] ?? true);
     }
 
+    // Whether something is open: a panel takes the screen, and the popups live beside it.
+    readonly property bool busy: open !== "" || parts.length > 0
+    // The panel a finger is pulling now, or "closing" when the swipe closes what is open.
+    property string dragging: ""
+
+    // Tells chili-d which panels are open, so that the touchpad gestures know
+    // what a swipe should close first. It computes from the properties directly,
+    // because their bindings are not yet fresh inside the change handlers.
+    function report(): void {
+        Daemon.send({
+            cmd: "panels",
+            launcher: ["launcher", "clipboard", "emoji"].includes(open),
+            dashboard: parts.some(part => groupOf(part) === "dashboard")
+        });
+    }
+
     onOpenChanged: {
         if (open === "")
             closing.restart();
@@ -142,7 +158,10 @@ Singleton {
             cmd: "shown",
             shown: open !== ""
         });
+        report();
     }
+
+    onPartsChanged: report()
 
     FileView {
         path: Quickshell.statePath("dashboard.json")
@@ -457,15 +476,30 @@ Singleton {
                 root.close();
         }
 
-        // A finger over the touchpad pulls a panel out with it. When the finger is gone, the
-        // panel opens if it was pulled far enough or thrown, and slides back otherwise.
+        // A finger over the touchpad pulls a panel out with it. When something else is open,
+        // the swipe closes it instead, and only the next swipe opens the panel it belongs to.
         function onPullRequested(panel: string, amount: real): void {
+            if (root.busy) {
+                root.dragging = "closing";
+                const held = root.open !== "" ? root.open : root.groupOf(root.parts[0]);
+                root.drag(held, root.focusedScreen(), 1 - amount);
+                return;
+            }
+            root.dragging = panel;
             root.drag(panel, root.focusedScreen(), amount);
         }
 
         function onDropRequested(panel: string, speed: real): void {
+            if (root.dragging === "closing") {
+                root.dragging = "";
+                if (root.pull < 0.5 || speed > 500)
+                    root.close();
+                root.pulled = "";
+                return;
+            }
             if (root.pulled !== panel)
                 return;
+            root.dragging = "";
             root.drop(root.pull > 0.4 || speed > 500);
         }
     }

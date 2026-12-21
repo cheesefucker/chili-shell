@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{Result, ensure};
-use chili_ipc::{Event, Mode, ModeRequest, RotationRequest, State, TextField, Visibility};
+use chili_ipc::{Event, Mode, ModeRequest, Panels, RotationRequest, State, TextField, Visibility};
 use tokio::sync::watch;
 
 use crate::{config::Config, leds::Locks};
@@ -39,6 +39,8 @@ struct Inner {
     locks: Locks,
     wallpaper: Option<String>,
     scheme: Option<String>,
+    panel_launcher: bool,
+    panel_dashboard: bool,
     config: Config,
     subscribers: Vec<UnixStream>,
     watch: watch::Sender<State>,
@@ -63,6 +65,8 @@ impl Hub {
             locks: Locks::default(),
             wallpaper: None,
             scheme: None,
+            panel_launcher: false,
+            panel_dashboard: false,
             config,
             subscribers: Vec::new(),
             watch: watch::Sender::new(State::default()),
@@ -124,6 +128,19 @@ impl Hub {
                 RotationRequest::Inverted => 2,
                 RotationRequest::Right => 3,
             };
+        })
+    }
+
+    /// The shell reports which panels it has open, so that the touchpad gestures know what a
+    /// swipe should close first. `None` leaves a panel untouched, as when only asking.
+    pub fn set_panels(&self, launcher: Option<bool>, dashboard: Option<bool>) -> State {
+        self.update(|inner| {
+            if let Some(launcher) = launcher {
+                inner.panel_launcher = launcher;
+            }
+            if let Some(dashboard) = dashboard {
+                inner.panel_dashboard = dashboard;
+            }
         })
     }
 
@@ -271,6 +288,10 @@ impl Inner {
             num_lock: self.locks.num,
             wallpaper: self.wallpaper.clone(),
             scheme: self.scheme.clone(),
+            panels: Panels {
+                panel_launcher: self.panel_launcher,
+                panel_dashboard: self.panel_dashboard,
+            },
         }
     }
 

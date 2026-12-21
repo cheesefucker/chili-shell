@@ -190,6 +190,7 @@ impl Services {
                 hub.state()
             }
             Request::Shown { shown } => hub.set_panel_shown(shown),
+            Request::Panels { launcher, dashboard } => hub.set_panels(launcher, dashboard),
             Request::Locked { locked } => hub.set_locked(locked),
             Request::Wallpaper { path } => {
                 let state = hub.set_wallpaper(Some(wallpaper::set(path.as_ref())?));
