@@ -208,6 +208,7 @@ Scope {
                         unfold: bloom.value
                         room: window.gap
                         held: root.pulling
+                        primed: root.pulling && Panels.armed
                     }
                 }
 

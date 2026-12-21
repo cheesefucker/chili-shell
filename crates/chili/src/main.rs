@@ -49,6 +49,12 @@ enum Command {
     Pull {
         panel: PanelArg,
         amount: f64,
+        /// The swipe it belongs to, by the time it began, in milliseconds
+        #[arg(long, default_value = "0")]
+        swipe: f64,
+        /// When the finger was there, in milliseconds
+        #[arg(long, default_value = "0")]
+        at: f64,
     },
     /// Let a pulled panel go: it opens if it was pulled far enough
     #[command(allow_negative_numbers = true)]
@@ -57,6 +63,12 @@ enum Command {
         /// Speed of the finger when it left, in pixels per second along the swipe
         #[arg(default_value = "0.0")]
         speed: f64,
+        /// The swipe it belongs to, by the time it began, in milliseconds
+        #[arg(long, default_value = "0")]
+        swipe: f64,
+        /// When the finger left, in milliseconds
+        #[arg(long, default_value = "0")]
+        at: f64,
     },
     /// Print which panels of the shell are open, for the touchpad gestures
     Panels,
@@ -216,13 +228,27 @@ fn main() -> Result<()> {
         Command::Open { panel } => open(panel, Visibility::Show),
         Command::Close { panel } => open(panel.unwrap_or(PanelArg::Launcher), Visibility::Hide),
         Command::Toggle { panel } => open(panel, Visibility::Toggle),
-        Command::Pull { panel, amount } => Request::Pull {
+        Command::Pull {
+            panel,
+            amount,
+            swipe,
+            at,
+        } => Request::Pull {
             panel: as_panel(panel),
             amount,
+            swipe,
+            at,
         },
-        Command::Drop { panel, speed } => Request::Drop {
+        Command::Drop {
+            panel,
+            speed,
+            swipe,
+            at,
+        } => Request::Drop {
             panel: as_panel(panel),
             speed,
+            swipe,
+            at,
         },
         Command::Panels => Request::Panels {
             launcher: None,

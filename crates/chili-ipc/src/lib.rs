@@ -173,12 +173,22 @@ pub enum Request {
     Pull {
         panel: Panel,
         amount: f64,
+        /// The swipe it belongs to, by the time it began.
+        #[serde(default)]
+        swipe: f64,
+        /// When the finger was there, to put late messages back in order.
+        #[serde(default)]
+        at: f64,
     },
     /// The finger is gone: the panel opens if it was pulled far enough.
     Drop {
         panel: Panel,
         /// Speed of the finger when it left, in pixels per second along the swipe.
         speed: f64,
+        #[serde(default)]
+        swipe: f64,
+        #[serde(default)]
+        at: f64,
     },
     Search {
         kind: SearchKind,
@@ -384,11 +394,15 @@ pub enum Event<C> {
     Pull {
         panel: Panel,
         amount: f64,
+        swipe: f64,
+        at: f64,
     },
     /// The finger is gone; the speed is in pixels per second along the swipe.
     Drop {
         panel: Panel,
         speed: f64,
+        swipe: f64,
+        at: f64,
     },
     Lock {
         locked: bool,

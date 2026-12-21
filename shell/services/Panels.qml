@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Networking
+import qs.effects
 
 // What is open. A panel takes the screen for itself: the launcher, the overview, the power
 // and pen menus. Popups are small, and there may be many of them at once.
@@ -137,8 +138,6 @@ Singleton {
 
     // Whether something is open: a panel takes the screen, and the popups live beside it.
     readonly property bool busy: open !== "" || parts.length > 0
-    // The panel a finger is pulling now, or "closing" when the swipe closes what is open.
-    property string dragging: ""
 
     // Tells chili-d which panels are open, so that the touchpad gestures know
     // what a swipe should close first. It computes from the properties directly,
@@ -182,15 +181,32 @@ Singleton {
         interval: 500
     }
 
-    // The end of a swipe is not always told: a drop may be lost, mismatched, or arrive out of
-    // order, for the commands of the gesture run as separate processes. When no pull follows for
-    // a moment, the hand is let go of, so that a panel is not left held halfway.
+    // The end of a swipe may be lost, if its process fails. When nothing comes for a long while,
+    // the fingers are taken to be gone, so that a panel is not left held halfway. The wait is
+    // long, because fingers that rest on the touchpad tell nothing either.
     Timer {
         id: idle
 
-        interval: 400
+        interval: 5000
 
-        onTriggered: root.settle(0)
+        onTriggered: root.finish(0)
+    }
+
+    // The fingers over the touchpad move in steps, and the messages come unevenly, each in a
+    // process of its own. The panel follows them on a stiff spring that is never late by more
+    // than a frame or two, and goes evenly between the steps.
+    Spring {
+        id: glide
+
+        property bool live: false
+
+        stiffness: 1800
+        damping: 85
+        precision: 0.0005
+        onValueChanged: {
+            if (live)
+                root.touch(value);
+        }
     }
 
     function focusedScreen(): string {
@@ -328,11 +344,73 @@ Singleton {
         pulledScreen = name;
         // The right edge stretches a little further.
         pull = amount > 1 && panel === "control" ? 1 + stretch * (1 - Math.exp((1 - amount) * 4)) : Math.max(0, Math.min(1, amount));
+        // The groups come to the middle of the screen, so a group must be in the middle while
+        // the finger pulls it, not only after it is let go. Otherwise it starts at the left and
+        // flies to the middle at the end.
+        if (groups[panel] !== undefined)
+            central = true;
         pulled = panel;
     }
 
     // The swipe of two fingers that goes on now.
     property var hand: null
+
+    // The swipe of three fingers over the touchpad: by the time it began, and the time of its
+    // newest message. Messages of a swipe that is over, or older than the newest, are late.
+    property real swipe: -1
+    property real swipeAt: 0
+    property bool swipeOver: true
+    // The swipe began while something was open: it only closes that, and pulls nothing out.
+    property bool swipeCloses: false
+    property string swipePanel: ""
+    property string swipeScreen: ""
+    // How far the fingers pull until the panel is at its place. Let go from there, and it opens.
+    readonly property real enough: 0.6
+    // The fingers have brought the panel to its place, and it opens when they are gone.
+    readonly property bool armed: !swipeOver && !swipeCloses && pulled === swipePanel && pull >= 1
+
+    // The panel at its place is 1. Further on it only stretches a little, and harder and harder.
+    function touch(amount: real): void {
+        const whole = amount / enough;
+        pulledScreen = swipeScreen;
+        pull = whole <= 1 ? Math.max(0, whole) : 1 + 0.14 * (1 - Math.exp((1 - whole) * 1.6));
+        if (groups[swipePanel] !== undefined)
+            central = true;
+        pulled = swipePanel;
+    }
+
+    function begin(panel: string, swipe: real): void {
+        if (!swipeOver)
+            finish(0);
+        root.swipe = swipe;
+        swipeAt = 0;
+        swipeOver = false;
+        swipePanel = panel;
+        swipeScreen = focusedScreen();
+        swipeCloses = open !== "" || parts.some(part => groupOf(part) === "dashboard");
+        if (swipeCloses) {
+            close();
+            return;
+        }
+        glide.live = false;
+        glide.target = 0;
+        glide.jump(0);
+        glide.live = true;
+    }
+
+    // The fingers are gone. The panel opens if they brought it to its place, and a cancelled
+    // swipe has a speed far below zero.
+    function finish(speed: real): void {
+        idle.stop();
+        if (swipeOver)
+            return;
+        swipeOver = true;
+        glide.live = false;
+        glide.stop();
+        if (swipeCloses || pulled !== swipePanel)
+            return;
+        drop(speed > -5000 && Math.max(pull, glide.target / enough) >= 1);
+    }
 
     // Lets the drawer go. The speed is to the left, and back if it was open before.
     function letGo(back: bool, speed: real): void {
@@ -367,24 +445,6 @@ Singleton {
     function release(): void {
         pulled = "";
         pull = 0;
-    }
-
-    // Lets go of whatever the hand was holding. The drop of a swipe calls this with the speed of
-    // the throw; the watchdog calls it with 0 when the end of the swipe was never told. Without
-    // it, a lost or reordered drop leaves the panel held halfway between its edge and its place.
-    function settle(speed: real): void {
-        if (dragging === "closing") {
-            dragging = "";
-            if (pull < 0.5 || speed > 500)
-                close();
-            pulled = "";
-            pull = 0;
-            return;
-        }
-        if (pulled === "")
-            return;
-        dragging = "";
-        drop(pull > 0.4 || speed > 500);
     }
 
     // The finger that pulled the apps has stopped: the workspaces come instead.
@@ -507,30 +567,24 @@ Singleton {
                 root.close();
         }
 
-        // A finger over the touchpad pulls a panel out with it. When something else is open,
-        // the swipe closes it instead, and only the next swipe opens the panel it belongs to.
-        function onPullRequested(panel: string, amount: real): void {
-            idle.restart();
-            if (root.busy) {
-                root.dragging = "closing";
-                const held = root.open !== "" ? root.open : root.groupOf(root.parts[0]);
-                root.drag(held, root.focusedScreen(), 1 - amount);
+        // Fingers over the touchpad pull a panel out with them. When something is open, the swipe
+        // closes it instead, and only the next swipe opens the panel it belongs to.
+        function onPullRequested(panel: string, amount: real, swipe: real, at: real): void {
+            // The clock of the touchpad may begin anew, and then a swipe far older is new.
+            const fresh = swipe > root.swipe || swipe < root.swipe - 600000;
+            if (!fresh && (swipe !== root.swipe || root.swipeOver || at < root.swipeAt))
                 return;
-            }
-            root.dragging = panel;
-            root.drag(panel, root.focusedScreen(), amount);
+            if (fresh)
+                root.begin(panel, swipe);
+            root.swipeAt = at;
+            idle.restart();
+            if (!root.swipeCloses)
+                glide.target = amount;
         }
 
-        function onDropRequested(panel: string, speed: real): void {
-            if (root.dragging === "closing") {
-                idle.stop();
-                root.settle(speed);
-                return;
-            }
-            if (root.pulled !== panel)
-                return;
-            idle.stop();
-            root.settle(speed);
+        function onDropRequested(panel: string, speed: real, swipe: real, at: real): void {
+            if (swipe === root.swipe)
+                root.finish(speed);
         }
     }
 }

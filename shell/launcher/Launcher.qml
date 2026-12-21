@@ -27,6 +27,8 @@ Item {
     // To the edge of the screen.
     property real room: 0
     property bool held: false
+    // The finger has brought it to its place, and it opens when the finger is gone.
+    property bool primed: false
     readonly property bool opening: unfold > 0
 
     onOpeningChanged: {
@@ -36,6 +38,14 @@ Item {
     Component.onCompleted: {
         if (!held)
             box.waves.tear(0.9);
+    }
+    // The box answers with a knock, as a key that gives way under the finger.
+    onPrimedChanged: {
+        if (!primed)
+            return;
+        click.kick(0.9);
+        box.waves.spawn(box.width / 2, box.height / 2, 0.55, null);
+        box.waves.tear(0.35);
     }
 
     implicitWidth: Theme.launcherWidth
@@ -205,6 +215,16 @@ Item {
         }
     }
 
+    Spring {
+        id: click
+
+        target: root.primed ? 1.025 : 1
+        value: 1
+        stiffness: 900
+        damping: 16
+        precision: 0.0005
+    }
+
     Tube {
         id: box
 
@@ -216,6 +236,7 @@ Item {
         place: Qt.point(0, y)
         held: root.held
         moving: root.rise !== 1
+        scale: click.value
 
         Surface {
             anchors.fill: parent

@@ -28,6 +28,8 @@ Item {
     // Pulled by a finger, or -1.
     property real pulled: -1
     property bool reached: false
+    // The finger has brought it to its place, and it opens when the finger is gone.
+    property bool primed: false
 
     // It stands on a page that is turned: how far away it is now.
     property real aside: 0
@@ -89,7 +91,7 @@ Item {
     width: size.width
     height: size.height
     visible: seen
-    scale: jumps ? swell.value : 1
+    scale: (jumps ? swell.value : 1) * click.value
 
     // Room around the picture for its light, which turns together with it.
     readonly property real halo: 60
@@ -175,6 +177,15 @@ Item {
         const part = (pulled - 0.02 - delay * 0.001) / 0.7;
         // Up to 0.3 it is only a line.
         tube.warm = part <= 0 ? 0.01 : Math.min(1, 0.3 + 0.7 * part);
+    }
+    // It answers with a knock when the finger brings it to its place, as a key that gives way
+    // under it, and lets go of it softly when the finger takes it back.
+    onPrimedChanged: {
+        if (!primed)
+            return;
+        click.kick(0.9);
+        tube.waves.spawn(width / 2, height / 2, 0.55, null);
+        tube.waves.tear(0.35);
     }
     onAwayChanged: {
         if (started && away >= 0)
@@ -268,6 +279,16 @@ Item {
         stiffness: 520
         damping: 22
         precision: 0.002
+    }
+
+    Spring {
+        id: click
+
+        target: root.primed ? 1.025 : 1
+        value: 1
+        stiffness: 900
+        damping: 16
+        precision: 0.0005
     }
 
     // It turns to the pointer, as if it looked at it, and more so in the hand.
@@ -446,7 +467,7 @@ Item {
 
             Surface {
                 anchors.fill: parent
-                bright: hover.hovered || root.taken
+                bright: hover.hovered || root.taken || root.primed
             }
 
             // Where it is, while it is carried.

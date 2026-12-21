@@ -610,7 +610,9 @@ Scope {
                         bounds: window.room
                         movable: Panels.themed.includes(modelData) && near === undefined
                         closable: Panels.groupOf(modelData) !== "dashboard" || near !== undefined
-                        source: Panels.groupOf(modelData) === "dashboard" && near === undefined ? window.hub : undefined
+                        // The themes come from behind the top edge, and the blocks jump out of
+                        // their common middle.
+                        source: modelData === "topics" || near !== undefined || Panels.groupOf(modelData) !== "dashboard" ? undefined : window.hub
                         hand: window.hand
                         area: Qt.size(window.width, window.height)
                         // What does not fit on a low screen is left out.
@@ -625,7 +627,11 @@ Scope {
                         turned: () => sheet >= 0 && near === undefined && Panels.partOpen("topics") && Math.abs(sheet - leaf.value) > 0.02
                         open: window.ready && root.here && fits && (bound ? Math.abs(sheet - leaf.value) < 0.98 && Panels.exists(modelData) : Panels.parts.includes(modelData))
                         delay: near !== undefined ? 0 : Math.max(0, order) * (Panels.groupOf(modelData) === "dashboard" ? 18 : 45)
-                        pulled: window.ready && root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData) ? Panels.pull : -1
+                        // While a hand pulls the dashboard, only its themes stretch with the
+                        // finger, and the blocks wait out of sight until the hand is gone.
+                        readonly property bool inHand: window.ready && root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData)
+                        pulled: inHand && (Panels.pulled !== "dashboard" || modelData === "topics") ? Panels.pull : -1
+                        primed: pulled >= 0 && Panels.armed
                         onPlaced: at => Panels.place(root.screen.name, modelData, window.landing(modelData, at))
                         onTakenChanged: {
                             popups.survey();

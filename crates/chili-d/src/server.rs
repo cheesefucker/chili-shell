@@ -165,12 +165,32 @@ impl Services {
                 hub.send(&Event::Panel { panel, action })?;
                 hub.state()
             }
-            Request::Pull { panel, amount } => {
-                hub.send(&Event::Pull { panel, amount })?;
+            Request::Pull {
+                panel,
+                amount,
+                swipe,
+                at,
+            } => {
+                hub.send(&Event::Pull {
+                    panel,
+                    amount,
+                    swipe,
+                    at,
+                })?;
                 hub.state()
             }
-            Request::Drop { panel, speed } => {
-                hub.send(&Event::Drop { panel, speed })?;
+            Request::Drop {
+                panel,
+                speed,
+                swipe,
+                at,
+            } => {
+                hub.send(&Event::Drop {
+                    panel,
+                    speed,
+                    swipe,
+                    at,
+                })?;
                 hub.state()
             }
             Request::Clipboard { action, id } => {
