@@ -54,8 +54,7 @@ pub struct Services {
     pub config_path: PathBuf,
 }
 
-pub fn run(listener: UnixListener, services: Services) -> Result<()> {
-    let services = Arc::new(services);
+pub fn run(listener: UnixListener, services: Arc<Services>) -> Result<()> {
     loop {
         let (stream, _) = listener.accept().context("cannot accept a connection")?;
         let services = services.clone();

@@ -9,5 +9,5 @@ fn main() -> Result<()> {
     let listener = server::bind(&socket)?;
     let services = chili_services::start()?;
     log::info!("listening on {}", socket.display());
-    server::run(listener, services)
+    server::run(listener, std::sync::Arc::new(services))
 }

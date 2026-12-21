@@ -1,0 +1,70 @@
+use std::sync::{Arc, Mutex};
+
+use calloop::channel::Sender;
+use chili_ipc::{Event, Mode, Request, State};
+use chili_services::{config::Config, server::Services};
+
+use crate::ui::theme::Theme;
+
+/// What reaches the UI thread from elsewhere.
+pub enum Message {
+    Event(Box<Event<Config>>),
+}
+
+/// The state every part of the screen reads.
+pub struct Shell {
+    pub services: Arc<Services>,
+    sender: Arc<Mutex<Sender<Message>>>,
+    pub state: State,
+    pub config: Config,
+    pub theme: Theme,
+    /// Seconds for what moves by itself, as `Look.time`.
+    pub time: f32,
+}
+
+impl Shell {
+    pub fn new(services: Arc<Services>, sender: Sender<Message>) -> Self {
+        let config = services.hub.config();
+        let state = services.hub.state();
+        let mut theme = Theme::load();
+        theme.read_scheme(state.scheme.as_deref());
+        Self {
+            services,
+            sender: Arc::new(Mutex::new(sender)),
+            state,
+            config,
+            theme,
+            time: rand_seconds(),
+        }
+    }
+
+    /// Sends a request to the services; what they answer comes back as a message.
+    pub fn ask(&self, request: Request) {
+        let sender = self.sender.clone();
+        self.services.ask(request, move |event| {
+            if let Ok(sender) = sender.lock() {
+                let _ = sender.send(Message::Event(Box::new(event)));
+            }
+        });
+    }
+
+    pub fn tablet(&self) -> bool {
+        self.state.mode == Mode::Tablet
+    }
+
+    pub fn thickness(&self) -> f32 {
+        self.config.frame.thickness as f32
+    }
+
+    pub fn rounding(&self) -> f32 {
+        self.config.frame.rounding as f32
+    }
+}
+
+fn rand_seconds() -> f32 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    (nanos % 60_000) as f32 / 1000.0
+}

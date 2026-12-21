@@ -1,12 +1,13 @@
-use std::ffi::c_void;
+use std::{ffi::c_void, time::Instant};
 
 use anyhow::Result;
-use chili_gfx::{Output, Pass, Quad, Renderer, Scene};
+use chili_gfx::{Output, Pass, Renderer, Scene};
 use smithay_client_toolkit::{
+    compositor::CompositorState,
     reexports::{
         client::{
             QueueHandle,
-            protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+            protocol::{wl_buffer::WlBuffer, wl_output::WlOutput, wl_surface::WlSurface},
         },
         protocols::wp::{
             fractional_scale::v1::client::wp_fractional_scale_v1::WpFractionalScaleV1,
@@ -20,48 +21,127 @@ use smithay_client_toolkit::{
     },
 };
 
-use crate::{app::App, surface::Surface};
+use crate::{
+    app::App,
+    shell::Shell,
+    surface::Surface,
+    ui::{paint::Paint, text::Text, theme::STATUS_HEIGHT},
+    views::frame::Frame,
+};
+
+/// A surface drawn by Vulkan with its viewport and scale.
+pub struct Drawn {
+    pub surface: Surface,
+    viewport: Option<WpViewport>,
+    _scale: Option<WpFractionalScaleV1>,
+    scene: Scene,
+    last: Option<Instant>,
+}
+
+impl Drawn {
+    fn new(app: &App, qh: &QueueHandle<App>, output: &WlOutput, layer: Layer, namespace: &str, anchor: Anchor) -> Self {
+        let (surface, viewport, scale) = app.layer_surface(qh, output, layer, namespace, anchor);
+        Self {
+            surface,
+            viewport,
+            _scale: scale,
+            scene: Scene::default(),
+            last: None,
+        }
+    }
+
+    /// Seconds since the last frame, at most a tenth.
+    fn tick(&mut self) -> f32 {
+        let now = Instant::now();
+        let dt = self
+            .last
+            .map_or(1.0 / 60.0, |l| now.duration_since(l).as_secs_f32())
+            .min(0.1);
+        self.last = Some(now);
+        dt
+    }
+}
+
+/// A side of the screen kept free of windows by an empty surface.
+struct Reserve {
+    layer: LayerSurface,
+    zone: i32,
+    configured: bool,
+}
 
 /// Everything the shell shows on one output.
 pub struct Screen {
     pub output: WlOutput,
     pub name: String,
-    overlay: Surface,
-    viewport: Option<WpViewport>,
-    _scale: Option<WpFractionalScaleV1>,
+    overlay: Drawn,
+    frame: Frame,
+    reserves: Vec<Reserve>,
     pointer: Option<(f64, f64)>,
-    scene: Scene,
 }
 
 impl Screen {
     pub fn new(app: &App, qh: &QueueHandle<App>, output: WlOutput, name: String) -> Self {
-        let (overlay, viewport, scale) =
-            app.layer_surface(qh, &output, Layer::Overlay, "chili-shell", Anchor::all());
-        overlay.layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-        overlay.layer.set_exclusive_zone(-1);
-        overlay.set_input(&app.compositor, Some(&[]));
-        overlay.layer.commit();
+        let overlay = Drawn::new(app, qh, &output, Layer::Top, "chili-shell", Anchor::all());
+        let layer = &overlay.surface.layer;
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.set_exclusive_zone(-1);
+        overlay.surface.set_input(&app.compositor, Some(&[]));
+        layer.commit();
+        let reserves = [Anchor::LEFT, Anchor::TOP, Anchor::RIGHT, Anchor::BOTTOM]
+            .into_iter()
+            .map(|anchor| {
+                let wl = app.compositor.create_surface(qh);
+                let layer = app.layers.create_layer_surface(
+                    qh,
+                    wl,
+                    Layer::Top,
+                    Some("chili-reserve"),
+                    Some(&output),
+                );
+                layer.set_anchor(anchor);
+                layer.set_size(1, 1);
+                layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+                layer.set_exclusive_zone(0);
+                app.compositor_empty_input(layer.wl_surface());
+                layer.commit();
+                Reserve {
+                    layer,
+                    zone: 0,
+                    configured: false,
+                }
+            })
+            .collect();
         Self {
             output,
             name,
             overlay,
-            viewport,
-            _scale: scale,
+            frame: Frame::new(&app.shell),
+            reserves,
             pointer: None,
-            scene: Scene::default(),
         }
     }
 
     pub fn owns(&self, wl: &WlSurface) -> bool {
-        self.overlay.is(wl)
+        self.overlay.surface.is(wl) || self.reserves.iter().any(|r| r.layer.wl_surface() == wl)
     }
 
     pub fn surface_mut(&mut self, wl: &WlSurface) -> Option<&mut Surface> {
-        self.overlay.is(wl).then_some(&mut self.overlay)
+        self.overlay
+            .surface
+            .is(wl)
+            .then_some(&mut self.overlay.surface)
     }
 
-    pub fn configure(&mut self, wl: &WlSurface, size: (u32, u32)) {
-        let viewport = self.viewport.clone();
+    pub fn configure(&mut self, wl: &WlSurface, size: (u32, u32), blank: &WlBuffer) {
+        if let Some(reserve) = self.reserves.iter_mut().find(|r| r.layer.wl_surface() == wl) {
+            if !reserve.configured {
+                reserve.configured = true;
+                reserve.layer.wl_surface().attach(Some(blank), 0, 0);
+                reserve.layer.commit();
+            }
+            return;
+        }
+        let viewport = self.overlay.viewport.clone();
         if let Some(surface) = self.surface_mut(wl) {
             surface.width = size.0;
             surface.height = size.1;
@@ -74,65 +154,98 @@ impl Screen {
     }
 
     pub fn closed(&mut self, layer: &LayerSurface, renderer: &mut Renderer) {
-        if self.overlay.is(layer.wl_surface()) {
-            self.overlay.destroy(renderer);
+        if self.overlay.surface.is(layer.wl_surface()) {
+            self.overlay.surface.destroy(renderer);
         }
     }
 
     pub fn pointer(&mut self, event: &PointerEvent) {
-        if !self.overlay.is(&event.surface) {
+        if !self.overlay.surface.is(&event.surface) {
             return;
         }
         match event.kind {
             PointerEventKind::Leave { .. } => self.pointer = None,
             _ => self.pointer = Some(event.position),
         }
-        self.overlay.damage_all();
+    }
+
+    /// The shell changed: everything that follows it looks again.
+    pub fn changed(&mut self, shell: &Shell) {
+        let keyboard_open = false;
+        let zones = [
+            if !shell.tablet() && shell.state.bar_visible {
+                crate::ui::theme::BAR_WIDTH
+            } else {
+                shell.thickness()
+            },
+            if shell.tablet() {
+                STATUS_HEIGHT
+            } else {
+                shell.thickness()
+            },
+            shell.thickness(),
+            if keyboard_open { 0.0 } else { shell.thickness() },
+        ];
+        for (reserve, zone) in self.reserves.iter_mut().zip(zones) {
+            let zone = zone as i32;
+            if reserve.zone != zone {
+                reserve.zone = zone;
+                reserve.layer.set_exclusive_zone(zone);
+                reserve.layer.commit();
+            }
+        }
+        self.overlay.surface.damage_all();
     }
 
     pub fn draw(
         &mut self,
+        shell: &Shell,
+        text: &mut Text,
         renderer: &mut Renderer,
+        compositor: &CompositorState,
         display: *mut c_void,
         qh: &QueueHandle<App>,
-        time: f32,
     ) -> Result<()> {
-        if !self.overlay.ready() {
+        let drawn = &mut self.overlay;
+        if !drawn.surface.ready() {
             return Ok(());
         }
-        let w = self.overlay.width as f32;
-        let h = self.overlay.height as f32;
-        self.scene.clear();
-        let edge = [0.71, 0.93, 1.0, 1.0];
-        let t = 8.0;
-        let pulse = 0.5 + 0.5 * (time * 2.0).sin();
-        self.scene.quad(None, Quad::plate([0.0, 0.0, w, t], edge, 0.0));
-        self.scene.quad(None, Quad::plate([0.0, h - t, w, t], edge, 0.0));
-        self.scene.quad(None, Quad::plate([0.0, 0.0, t, h], edge, 0.0));
-        self.scene.quad(None, Quad::plate([w - t, 0.0, t, h], edge, 0.0));
-        let mut plate = Quad::plate(
-            [w / 2.0 - 200.0, h / 2.0 - 60.0, 400.0, 120.0],
-            [0.02, 0.03, 0.05, 0.85],
-            14.0,
-        );
-        plate.line = [1.0, 0.18, 0.49, pulse];
-        plate.shape[1] = 2.0;
-        self.scene.quad(None, plate);
+        let dt = drawn.tick();
+        let w = drawn.surface.width as f32;
+        let h = drawn.surface.height as f32;
+        let moving = self.frame.update(shell, dt);
+        drawn.scene.clear();
+        {
+            let mut paint = Paint {
+                scene: &mut drawn.scene,
+                text,
+                renderer,
+                scale: drawn.surface.scale as f32,
+                clip: None,
+            };
+            self.frame.draw(shell, &mut paint, w, h);
+        }
+        drawn
+            .surface
+            .set_input(compositor, Some(&self.frame.input(shell, w, h)));
         let mut passes = [Pass {
             output: Output::Screen,
             size: [w, h],
             origin: [0.0, 0.0],
             clear: Some([0.0; 4]),
-            scene: std::mem::take(&mut self.scene),
+            scene: std::mem::take(&mut drawn.scene),
         }];
-        let result = self.overlay.present(renderer, display, qh, &mut passes);
-        self.scene = std::mem::take(&mut passes[0].scene);
-        // A test: the plate breathes.
-        self.overlay.damage([w / 2.0 - 202.0, h / 2.0 - 62.0, 404.0, 124.0]);
+        let result = drawn.surface.present(renderer, display, qh, &mut passes);
+        drawn.scene = std::mem::take(&mut passes[0].scene);
+        if moving {
+            drawn.surface.damage_all();
+        } else {
+            drawn.last = None;
+        }
         result
     }
 
     pub fn destroy(&mut self, renderer: &mut Renderer) {
-        self.overlay.destroy(renderer);
+        self.overlay.surface.destroy(renderer);
     }
 }

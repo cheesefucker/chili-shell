@@ -1,5 +1,6 @@
 use std::{ffi::c_void, sync::Arc, time::Instant};
 
+
 use chili_gfx::{Gpu, Renderer};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
@@ -31,7 +32,17 @@ use smithay_client_toolkit::{
     },
 };
 
-use crate::{screen::Screen, surface::Surface};
+use smithay_client_toolkit::{
+    reexports::client::protocol::{wl_buffer::WlBuffer, wl_shm},
+    shm::{Shm, ShmHandler, raw::RawPool},
+};
+
+use crate::{
+    screen::Screen,
+    shell::{Message, Shell},
+    surface::Surface,
+    ui::text::Text,
+};
 
 pub struct App {
     pub registry: RegistryState,
@@ -43,6 +54,12 @@ pub struct App {
     pub fractional: Option<WpFractionalScaleManagerV1>,
     pub display: *mut c_void,
     pub renderer: Renderer,
+    pub shm: Shm,
+    /// A transparent pixel for surfaces that only hold a place.
+    pub blank: WlBuffer,
+    _blank_pool: RawPool,
+    pub shell: Shell,
+    pub text: Text,
     pub screens: Vec<Screen>,
     pub pointer: Option<wl_pointer::WlPointer>,
     pub touch: Option<wl_touch::WlTouch>,
@@ -58,11 +75,22 @@ impl App {
         conn: &Connection,
         globals: &smithay_client_toolkit::reexports::client::globals::GlobalList,
         qh: &QueueHandle<Self>,
+        shell: Shell,
+        text: Text,
     ) -> anyhow::Result<Self> {
         let display = conn.backend().display_ptr() as *mut c_void;
         let gpu = Arc::new(Gpu::new(display, None)?);
         let renderer = Renderer::new(gpu)?;
+        let shm = Shm::bind(globals, qh)?;
+        let mut pool = RawPool::new(4, &shm)?;
+        pool.mmap()[..4].copy_from_slice(&[0; 4]);
+        let blank = pool.create_buffer(0, 1, 1, 4, wl_shm::Format::Argb8888, Ignore, qh);
         Ok(Self {
+            shm,
+            blank,
+            _blank_pool: pool,
+            shell,
+            text,
             registry: RegistryState::new(globals),
             outputs: OutputState::new(globals, qh),
             seats: SeatState::new(globals, qh),
@@ -109,13 +137,51 @@ impl App {
         self.screens.iter_mut().find_map(|s| s.surface_mut(wl))
     }
 
+    pub fn compositor_empty_input(&self, surface: &wl_surface::WlSurface) {
+        if let Ok(region) = smithay_client_toolkit::compositor::Region::new(&self.compositor) {
+            surface.set_input_region(Some(region.wl_region()));
+        }
+    }
+
     /// Draws every surface that waits for a frame.
     pub fn draw(&mut self, qh: &QueueHandle<Self>) {
-        let time = self.started.elapsed().as_secs_f32();
         for screen in &mut self.screens {
-            if let Err(error) = screen.draw(&mut self.renderer, self.display, qh, time) {
+            if let Err(error) = screen.draw(
+                &self.shell,
+                &mut self.text,
+                &mut self.renderer,
+                &self.compositor,
+                self.display,
+                qh,
+            ) {
                 log::error!("cannot draw: {error:#}");
             }
+        }
+        self.text.trim();
+    }
+
+    pub fn message(&mut self, message: Message, qh: &QueueHandle<Self>) {
+        match message {
+            Message::Event(event) => self.event(*event),
+        }
+        self.draw(qh);
+    }
+
+    fn event(&mut self, event: chili_ipc::Event<chili_services::config::Config>) {
+        use chili_ipc::Event;
+        match event {
+            Event::State(state) => {
+                if state.scheme != self.shell.state.scheme {
+                    self.shell.theme.read_scheme(state.scheme.as_deref());
+                }
+                self.shell.state = state;
+            }
+            Event::Config { config } => self.shell.config = config,
+            Event::Error { message } => log::warn!("{message}"),
+            other => log::debug!("not handled yet: {other:?}"),
+        }
+        for screen in &mut self.screens {
+            screen.changed(&self.shell);
         }
     }
 }
@@ -184,7 +250,8 @@ impl OutputHandler for App {
             .and_then(|i| i.name)
             .unwrap_or_default();
         log::info!("screen {name}");
-        let screen = Screen::new(self, qh, output, name);
+        let mut screen = Screen::new(self, qh, output, name);
+        screen.changed(&self.shell);
         self.screens.push(screen);
     }
 
@@ -218,7 +285,7 @@ impl LayerShellHandler for App {
             .iter_mut()
             .find(|s| s.owns(layer.wl_surface()))
         {
-            screen.configure(layer.wl_surface(), configure.new_size);
+            screen.configure(layer.wl_surface(), configure.new_size, &self.blank);
         }
         self.draw(qh);
     }
@@ -344,6 +411,12 @@ pub struct Ignore;
 
 impl<I: Proxy> smithay_client_toolkit::dispatch2::Dispatch2<I, App> for Ignore {
     fn event(&self, _: &mut App, _: &I, _: I::Event, _: &Connection, _: &QueueHandle<App>) {}
+}
+
+impl ShmHandler for App {
+    fn shm_state(&mut self) -> &mut Shm {
+        &mut self.shm
+    }
 }
 
 delegate_registry!(App);
