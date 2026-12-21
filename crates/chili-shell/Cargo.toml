@@ -1,0 +1,20 @@
+[package]
+name = "chili-shell"
+description = "The shell of chili-shell: everything on the screen, and the services behind it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+bytemuck = "1.25"
+calloop = "0.14.5"
+chili-gfx = { path = "../chili-gfx" }
+chili-ipc = { path = "../chili-ipc" }
+chili-services = { path = "../chili-services" }
+env_logger = "0.11.13"
+log = "0.4.35"
+smithay-client-toolkit = "0.21.1"
+wayland-backend = { version = "0.3.17", features = ["client_system"] }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }

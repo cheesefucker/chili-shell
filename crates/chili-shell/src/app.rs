@@ -1,0 +1,358 @@
+use std::{ffi::c_void, sync::Arc, time::Instant};
+
+use chili_gfx::{Gpu, Renderer};
+use smithay_client_toolkit::{
+    compositor::{CompositorHandler, CompositorState},
+    delegate_registry,
+    output::{OutputHandler, OutputState},
+    reexports::{
+        client::{
+            Connection, Proxy, QueueHandle,
+            protocol::{wl_output, wl_pointer, wl_seat, wl_surface, wl_touch},
+        },
+        protocols::wp::{
+            fractional_scale::v1::client::{
+                wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+                wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+            },
+            viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
+        },
+    },
+    registry::{ProvidesRegistryState, RegistryState},
+    registry_handlers,
+    seat::{
+        Capability, SeatHandler, SeatState,
+        pointer::{PointerEvent, PointerHandler},
+        touch::TouchHandler,
+    },
+    shell::{
+        WaylandSurface,
+        wlr_layer::{Anchor, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure},
+    },
+};
+
+use crate::{screen::Screen, surface::Surface};
+
+pub struct App {
+    pub registry: RegistryState,
+    pub outputs: OutputState,
+    pub seats: SeatState,
+    pub compositor: CompositorState,
+    pub layers: LayerShell,
+    pub viewporter: Option<WpViewporter>,
+    pub fractional: Option<WpFractionalScaleManagerV1>,
+    pub display: *mut c_void,
+    pub renderer: Renderer,
+    pub screens: Vec<Screen>,
+    pub pointer: Option<wl_pointer::WlPointer>,
+    pub touch: Option<wl_touch::WlTouch>,
+    pub started: Instant,
+    pub exit: bool,
+}
+
+/// Remembers which surface a fractional scale belongs to.
+pub struct ScaleOf(pub wl_surface::WlSurface);
+
+impl App {
+    pub fn new(
+        conn: &Connection,
+        globals: &smithay_client_toolkit::reexports::client::globals::GlobalList,
+        qh: &QueueHandle<Self>,
+    ) -> anyhow::Result<Self> {
+        let display = conn.backend().display_ptr() as *mut c_void;
+        let gpu = Arc::new(Gpu::new(display, None)?);
+        let renderer = Renderer::new(gpu)?;
+        Ok(Self {
+            registry: RegistryState::new(globals),
+            outputs: OutputState::new(globals, qh),
+            seats: SeatState::new(globals, qh),
+            compositor: CompositorState::bind(globals, qh)?,
+            layers: LayerShell::bind(globals, qh)?,
+            viewporter: globals.bind(qh, 1..=1, Ignore).ok(),
+            fractional: globals.bind(qh, 1..=1, Ignore).ok(),
+            display,
+            renderer,
+            screens: Vec::new(),
+            pointer: None,
+            touch: None,
+            started: Instant::now(),
+            exit: false,
+        })
+    }
+
+    /// A layer surface on an output, with its viewport and fractional scale.
+    pub fn layer_surface(
+        &self,
+        qh: &QueueHandle<Self>,
+        output: &wl_output::WlOutput,
+        layer: Layer,
+        namespace: &str,
+        anchor: Anchor,
+    ) -> (Surface, Option<WpViewport>, Option<WpFractionalScaleV1>) {
+        let wl = self.compositor.create_surface(qh);
+        let viewport = self
+            .viewporter
+            .as_ref()
+            .map(|v| v.get_viewport(&wl, qh, Ignore));
+        let scale = self
+            .fractional
+            .as_ref()
+            .map(|f| f.get_fractional_scale(&wl, qh, ScaleOf(wl.clone())));
+        let surface = self
+            .layers
+            .create_layer_surface(qh, wl, layer, Some(namespace), Some(output));
+        surface.set_anchor(anchor);
+        (Surface::new(surface), viewport, scale)
+    }
+
+    fn surface_mut(&mut self, wl: &wl_surface::WlSurface) -> Option<&mut Surface> {
+        self.screens.iter_mut().find_map(|s| s.surface_mut(wl))
+    }
+
+    /// Draws every surface that waits for a frame.
+    pub fn draw(&mut self, qh: &QueueHandle<Self>) {
+        let time = self.started.elapsed().as_secs_f32();
+        for screen in &mut self.screens {
+            if let Err(error) = screen.draw(&mut self.renderer, self.display, qh, time) {
+                log::error!("cannot draw: {error:#}");
+            }
+        }
+    }
+}
+
+impl CompositorHandler for App {
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        surface: &wl_surface::WlSurface,
+        factor: i32,
+    ) {
+        let fractional = self.fractional.is_some();
+        if let Some(s) = self.surface_mut(surface)
+            && !fractional
+        {
+            s.scale = factor as f64;
+            s.damage_all();
+        }
+    }
+
+    fn transform_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: wl_output::Transform,
+    ) {
+    }
+
+    fn frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, surface: &wl_surface::WlSurface, _: u32) {
+        if let Some(s) = self.surface_mut(surface) {
+            s.waiting = false;
+        }
+        self.draw(qh);
+    }
+
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+}
+
+impl OutputHandler for App {
+    fn output_state(&mut self) -> &mut OutputState {
+        &mut self.outputs
+    }
+
+    fn new_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        let name = self
+            .outputs
+            .info(&output)
+            .and_then(|i| i.name)
+            .unwrap_or_default();
+        log::info!("screen {name}");
+        let screen = Screen::new(self, qh, output, name);
+        self.screens.push(screen);
+    }
+
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+
+    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        if let Some(index) = self.screens.iter().position(|s| s.output == output) {
+            let mut screen = self.screens.remove(index);
+            screen.destroy(&mut self.renderer);
+        }
+    }
+}
+
+impl LayerShellHandler for App {
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        for screen in &mut self.screens {
+            screen.closed(layer, &mut self.renderer);
+        }
+    }
+
+    fn configure(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        layer: &LayerSurface,
+        configure: LayerSurfaceConfigure,
+        _: u32,
+    ) {
+        if let Some(screen) = self
+            .screens
+            .iter_mut()
+            .find(|s| s.owns(layer.wl_surface()))
+        {
+            screen.configure(layer.wl_surface(), configure.new_size);
+        }
+        self.draw(qh);
+    }
+}
+
+impl SeatHandler for App {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seats
+    }
+
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
+        if capability == Capability::Pointer && self.pointer.is_none() {
+            self.pointer = self.seats.get_pointer(qh, &seat).ok();
+        }
+        if capability == Capability::Touch && self.touch.is_none() {
+            self.touch = self.seats.get_touch(qh, &seat).ok();
+        }
+    }
+
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
+        if capability == Capability::Pointer
+            && let Some(pointer) = self.pointer.take()
+        {
+            pointer.release();
+        }
+        if capability == Capability::Touch
+            && let Some(touch) = self.touch.take()
+        {
+            touch.release();
+        }
+    }
+
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+impl PointerHandler for App {
+    fn pointer_frame(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        _: &wl_pointer::WlPointer,
+        events: &[PointerEvent],
+    ) {
+        for event in events {
+            for screen in &mut self.screens {
+                screen.pointer(event);
+            }
+        }
+        self.draw(qh);
+    }
+}
+
+impl TouchHandler for App {
+    fn down(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: u32,
+        _: u32,
+        _: wl_surface::WlSurface,
+        _: i32,
+        _: (f64, f64),
+    ) {
+    }
+
+    fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, _: i32) {}
+
+    fn motion(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: u32,
+        _: i32,
+        _: (f64, f64),
+    ) {
+    }
+
+    fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64, _: f64) {}
+
+    fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64) {}
+
+    fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {}
+}
+
+impl smithay_client_toolkit::dispatch2::Dispatch2<wp_fractional_scale_v1::WpFractionalScaleV1, App>
+    for ScaleOf
+{
+    fn event(
+        &self,
+        state: &mut App,
+        _: &wp_fractional_scale_v1::WpFractionalScaleV1,
+        event: wp_fractional_scale_v1::Event,
+        _: &Connection,
+        _: &QueueHandle<App>,
+    ) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event
+            && let Some(surface) = state.surface_mut(&self.0)
+        {
+            surface.scale = scale as f64 / 120.0;
+            surface.damage_all();
+        }
+    }
+}
+
+/// For objects whose events nobody needs.
+pub struct Ignore;
+
+impl<I: Proxy> smithay_client_toolkit::dispatch2::Dispatch2<I, App> for Ignore {
+    fn event(&self, _: &mut App, _: &I, _: I::Event, _: &Connection, _: &QueueHandle<App>) {}
+}
+
+delegate_registry!(App);
+
+impl ProvidesRegistryState for App {
+    fn registry(&mut self) -> &mut RegistryState {
+        &mut self.registry
+    }
+    registry_handlers![OutputState, SeatState];
+}
+
+smithay_client_toolkit::delegate_dispatch2!(App);

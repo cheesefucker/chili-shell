@@ -93,13 +93,14 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
 
 ### 0. Подготовка
 - [x] Ветка, план.
-- [ ] `chili-d` → библиотека `chili-services` + тонкий бинарник `chili-d` (пока для старого QML).
-- [ ] Шейдеры: `shaders/build.sh` (glslc → .spv), общий заголовок вместо qt-блока.
+- [x] `chili-d` → библиотека `chili-services` + тонкий бинарник `chili-d` (пока для старого QML).
+- [x] Шейдеры: `build.rs` у `chili-gfx` компилирует `shell/shaders` и свои через glslc; Qt-блок `buf` остаётся как есть, `qt_Matrix` считает рендерер.
 
 ### 1. Wayland + Vulkan
-- [ ] SCTK: экраны, layer-shell, seat, фракционный масштаб + viewporter.
-- [ ] Vulkan: инстанс, выбор GPU (main_device из linux-dmabuf feedback ↔ DRM-узел устройства),
-      swapchain на поверхность, пересоздание при resize, FIFO/MAILBOX.
+- [x] SCTK: экраны, layer-shell, seat, фракционный масштаб + viewporter.
+- [x] Vulkan: инстанс, swapchain на поверхность, пересоздание при resize, MAILBOX, timeline-семафор,
+      push-дескрипторы, dynamic rendering. Выбор GPU по DRM-узлу готов в `Gpu::new`, но main_device
+      из linux-dmabuf feedback ещё не передаётся.
 - [ ] Кадр только по запросу; замер RSS и пробуждений в простое.
 
 ### 2. Рендерер
@@ -150,3 +151,6 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
 - [ ] Проверка на X380.
 
 ## Журнал
+
+- 2026-12-21. Каркас: Vulkan рисует overlay на каждом экране; RSS 48 МБ (своих 4.7 МБ, остальное —
+  библиотеки драйвера) против 525 МБ у `qs`. Все 27 шейдеров Qt компилируются glslc без правок.
