@@ -48,6 +48,8 @@ Item {
     property bool carried: false
     property string exit: edge
     property bool started: false
+    // It goes away now: it stays where it stands, and does not fly back into the middle.
+    property bool leaving: false
     property bool pushed: false
     readonly property bool dragging: carried
     // Held still for a moment, and so taken: only then it goes with the hand.
@@ -67,7 +69,7 @@ Item {
             return held;
         if (pulled >= 0)
             return Qt.point(off.x + (base.x - off.x) * pulled, off.y + (base.y - off.y) * pulled);
-        return started ? base : off;
+        return started || leaving ? base : off;
     }
     // Dropped somewhere new, at a point of the grid.
     signal placed(at: point)
@@ -194,6 +196,7 @@ Item {
             return;
         }
         if (open) {
+            leaving = false;
             // It is already in the hand, and only goes on from there.
             if (pulled >= 0) {
                 started = true;
@@ -208,10 +211,11 @@ Item {
             return;
         last = Qt.point(across.target, down.target);
         started = false;
+        leaving = true;
         pushed = false;
-        // A block of the dashboard flies back into the middle whole, and only there goes dark.
+        // A block of the dashboard goes dark where it stands, before it can reach the middle.
         if (jumps) {
-            light(300);
+            light(140);
             return;
         }
         light(120);
