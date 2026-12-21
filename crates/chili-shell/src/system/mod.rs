@@ -1,6 +1,7 @@
 pub mod hyprland;
 pub mod time;
 pub mod apps;
+pub mod audio;
 pub mod dbus;
 pub mod icons;
 pub mod notifications;

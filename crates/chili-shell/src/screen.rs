@@ -84,6 +84,7 @@ pub struct Screen {
     popups: crate::views::popups::Popups,
     launcher: crate::views::launcher::Launcher,
     toasts: crate::views::toasts::Toasts,
+    levels: crate::views::levels::Levels,
     /// Clicks beside the popups close them.
     grab: Option<crate::protocols::focus_grab::hyprland_focus_grab_v1::HyprlandFocusGrabV1>,
     reserves: Vec<Reserve>,
@@ -150,6 +151,7 @@ impl Screen {
             popups: crate::views::popups::Popups::new(),
             launcher: crate::views::launcher::Launcher::new(),
             toasts: crate::views::toasts::Toasts::new(),
+            levels: crate::views::levels::Levels::new(),
             grab: None,
             reserves,
             pointer: None,
@@ -316,7 +318,15 @@ impl Screen {
             }
             return;
         }
-        let popups = self.popups.input(shell, input) || toasts;
+        let levels = self.levels.input(shell, &self.name, input);
+        if self.levels.hovered() && !matches!(input, Input::Leave) {
+            let _ = self.popups.input(shell, Input::Leave);
+            if self.frame.input(shell, Input::Leave) || toasts || levels {
+                self.overlay.surface.damage_all();
+            }
+            return;
+        }
+        let popups = self.popups.input(shell, input) || toasts || levels;
         let frame = if self.popups.hovered() && !matches!(input, Input::Leave) {
             self.frame.input(shell, Input::Leave)
         } else {
@@ -398,6 +408,13 @@ impl Screen {
         moving |= self.popups.update(shell, &self.name, dt);
         moving |= self.launcher.update(shell, &self.name, [w, h], dt);
         moving |= self.toasts.update(shell, &self.name, [w, h], self.frame.top_inset(), dt);
+        moving |= self.levels.update(
+            shell,
+            &self.name,
+            [w, h],
+            [self.frame.top_inset().max(shell.thickness()), self.frame.bottom_inset().max(shell.thickness())],
+            dt,
+        );
         let grabbed = self.popups.open() && !shell.panels.borrow().hovering;
         // The keys come here only while something here may want them.
         let keys = if self.launcher.open() {
@@ -433,6 +450,7 @@ impl Screen {
             };
             self.frame.draw(shell, &mut paint, &mut passes, w, h, &self.name);
             self.popups.draw(shell, &mut paint, &mut passes);
+            self.levels.draw(shell, &self.name, &mut paint, &mut passes);
             self.toasts.draw(shell, &mut paint, &mut passes);
             if self.launcher.seen() {
                 self.launcher.draw(shell, &mut paint, &mut passes, [w, h]);
@@ -441,6 +459,7 @@ impl Screen {
         let mut region = self.frame.input_region(shell, w, h);
         region.extend(self.popups.input_region());
         region.extend(self.toasts.input_region());
+        region.extend(self.levels.input_region(shell, &self.name));
         if self.launcher.open() {
             region = vec![[0, 0, w as i32, h as i32]];
         }
@@ -470,6 +489,7 @@ impl Screen {
             self.popups.deadline(),
             self.launcher.deadline(),
             self.toasts.deadline(),
+            self.levels.deadline(),
         ]
             .into_iter()
             .flatten()
@@ -477,7 +497,7 @@ impl Screen {
     }
 
     pub fn wake(&mut self, now: Instant) {
-        let popups = [self.popups.deadline(), self.launcher.deadline(), self.toasts.deadline()]
+        let popups = [self.popups.deadline(), self.launcher.deadline(), self.toasts.deadline(), self.levels.deadline()]
             .into_iter()
             .flatten()
             .any(|at| at <= now);
@@ -504,6 +524,7 @@ impl Screen {
         self.popups.free(renderer);
         self.launcher.free(renderer);
         self.toasts.free(renderer);
+        self.levels.free(renderer);
         self.wallpaper.free(renderer);
         self.back.surface.destroy(renderer);
         self.overlay.surface.destroy(renderer);

@@ -231,6 +231,14 @@ impl App {
                 }
                 self.text.trim();
             }
+            Message::Audio(audio) => {
+                if audio != self.shell.audio {
+                    self.shell.audio = audio;
+                    for screen in &mut self.screens {
+                        screen.changed(&self.shell);
+                    }
+                }
+            }
             Message::Notes(told) => {
                 self.shell.notes.get_mut().told(told);
                 for screen in &mut self.screens {
