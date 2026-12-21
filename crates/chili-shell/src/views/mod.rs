@@ -4,3 +4,4 @@ pub mod launcher;
 pub mod bar;
 pub mod block;
 pub mod popups;
+pub mod wallpaper;

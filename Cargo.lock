@@ -294,6 +294,7 @@ dependencies = [
  "cosmic-text",
  "env_logger",
  "futures-util",
+ "image",
  "libc",
  "log",
  "png",

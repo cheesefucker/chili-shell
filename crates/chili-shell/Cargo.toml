@@ -15,6 +15,7 @@ chili-services = { path = "../chili-services" }
 cosmic-text = "0.19"
 env_logger = "0.11.13"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 libc = "0.2.192"
 log = "0.4.35"
 png = "0.18.1"

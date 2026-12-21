@@ -77,6 +77,9 @@ pub struct Screen {
     pub output: WlOutput,
     pub name: String,
     overlay: Drawn,
+    /// The wallpaper, behind everything.
+    back: Drawn,
+    wallpaper: crate::views::wallpaper::Wallpaper,
     frame: Frame,
     popups: crate::views::popups::Popups,
     launcher: crate::views::launcher::Launcher,
@@ -101,6 +104,17 @@ impl Screen {
         layer.set_exclusive_zone(-1);
         overlay.surface.set_input(&app.compositor, Some(&[]));
         layer.commit();
+        // While another shell runs, the wallpaper is tried over everything, if it is asked for.
+        let back_layer = if std::env::var_os("CHILI_WALLPAPER_ABOVE").is_some() {
+            Layer::Overlay
+        } else {
+            Layer::Background
+        };
+        let back = Drawn::new(app, qh, &output, back_layer, "chili-wallpaper", Anchor::all());
+        back.surface.layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        back.surface.layer.set_exclusive_zone(-1);
+        back.surface.set_input(&app.compositor, Some(&[]));
+        back.surface.layer.commit();
         let reserves = [Anchor::LEFT, Anchor::TOP, Anchor::RIGHT, Anchor::BOTTOM]
             .into_iter()
             .map(|anchor| {
@@ -129,6 +143,8 @@ impl Screen {
             output,
             name,
             overlay,
+            back,
+            wallpaper: crate::views::wallpaper::Wallpaper::new(),
             frame: Frame::new(&app.shell, &name_of),
             popups: crate::views::popups::Popups::new(),
             launcher: crate::views::launcher::Launcher::new(),
@@ -139,14 +155,91 @@ impl Screen {
     }
 
     pub fn owns(&self, wl: &WlSurface) -> bool {
-        self.overlay.surface.is(wl) || self.reserves.iter().any(|r| r.layer.wl_surface() == wl)
+        self.overlay.surface.is(wl) || self.back.surface.is(wl) || self.reserves.iter().any(|r| r.layer.wl_surface() == wl)
     }
 
     pub fn surface_mut(&mut self, wl: &WlSurface) -> Option<&mut Surface> {
+        if self.back.surface.is(wl) {
+            return Some(&mut self.back.surface);
+        }
         self.overlay
             .surface
             .is(wl)
             .then_some(&mut self.overlay.surface)
+    }
+
+    pub fn wallpaper_arrived(
+        &mut self,
+        renderer: &mut Renderer,
+        path: String,
+        picture: Option<crate::system::icons::Picture>,
+    ) {
+        self.wallpaper.arrived(renderer, path, picture);
+        self.back.surface.damage_all();
+    }
+
+    /// Draws the wallpaper if it changed.
+    fn draw_back(
+        &mut self,
+        shell: &Shell,
+        text: &mut Text,
+        renderer: &mut Renderer,
+        display: *mut c_void,
+        qh: &QueueHandle<App>,
+    ) -> Result<()> {
+        let drawn = &mut self.back;
+        let size = drawn.surface.buffer_size();
+        if let Some((path, size)) = self.wallpaper.wanted(shell, [size.0, size.1]) {
+            let post = shell.post();
+            let screen = self.name.clone();
+            std::thread::spawn(move || {
+                let picture = crate::system::picture::cover(std::path::Path::new(&path), size[0], size[1]);
+                post(crate::shell::Message::Wallpaper(screen, path, picture));
+            });
+        }
+        if self.wallpaper.recoloured(shell) {
+            drawn.surface.damage_all();
+        }
+        if !drawn.surface.ready() {
+            return Ok(());
+        }
+        let dt = drawn.tick();
+        let w = drawn.surface.width as f32;
+        let h = drawn.surface.height as f32;
+        let moving = self.wallpaper.update(shell, dt);
+        drawn.scene.clear();
+        let mut passes = Vec::new();
+        let mut done = Vec::new();
+        {
+            let mut paint = Paint {
+                scene: &mut drawn.scene,
+                text,
+                renderer,
+                scale: drawn.surface.scale as f32,
+                clip: None,
+            };
+            self.wallpaper.draw(shell, &mut paint, &mut passes, [w, h], &mut done);
+        }
+        for texture in done {
+            renderer.remove(texture);
+        }
+        passes.push(Pass {
+            output: Output::Screen,
+            size: [w, h],
+            origin: [0.0, 0.0],
+            clear: Some([0.0; 4]),
+            scene: std::mem::take(&mut drawn.scene),
+        });
+        let result = drawn.surface.present(renderer, display, qh, &mut passes);
+        if let Some(last) = passes.last_mut() {
+            drawn.scene = std::mem::take(&mut last.scene);
+        }
+        if moving {
+            drawn.surface.damage_all();
+        } else {
+            drawn.last = None;
+        }
+        result
     }
 
     pub fn configure(&mut self, wl: &WlSurface, size: (u32, u32), blank: &WlBuffer) {
@@ -171,6 +264,9 @@ impl Screen {
     }
 
     pub fn closed(&mut self, layer: &LayerSurface, renderer: &mut Renderer) {
+        if self.back.surface.is(layer.wl_surface()) {
+            self.back.surface.destroy(renderer);
+        }
         if self.overlay.surface.is(layer.wl_surface()) {
             self.overlay.surface.destroy(renderer);
         }
@@ -272,6 +368,9 @@ impl Screen {
         display: *mut c_void,
         qh: &QueueHandle<App>,
     ) -> Result<()> {
+        if let Err(error) = self.draw_back(shell, text, renderer, display, qh) {
+            log::error!("cannot draw the wallpaper: {error:#}");
+        }
         let drawn = &mut self.overlay;
         if !drawn.surface.ready() {
             return Ok(());
@@ -386,6 +485,8 @@ impl Screen {
         }
         self.popups.free(renderer);
         self.launcher.free(renderer);
+        self.wallpaper.free(renderer);
+        self.back.surface.destroy(renderer);
         self.overlay.surface.destroy(renderer);
     }
 }

@@ -225,6 +225,12 @@ impl App {
         match message {
             Message::Event(event) => self.event(*event),
             Message::Apps(list) => self.shell.apps.get_mut().list = list,
+            Message::Wallpaper(screen, path, picture) => {
+                if let Some(one) = self.screens.iter_mut().find(|one| one.name == screen) {
+                    one.wallpaper_arrived(&mut self.renderer, path, picture);
+                }
+                self.text.trim();
+            }
             Message::Icon(name, px, picture) => {
                 self.shell
                     .icons

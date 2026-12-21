@@ -21,6 +21,8 @@ pub enum Message {
     /// The programs were found again.
     Apps(Vec<crate::system::apps::Entry>),
     Icon(String, u32, Option<crate::system::icons::Picture>),
+    /// The wallpaper of a screen was read.
+    Wallpaper(String, String, Option<crate::system::icons::Picture>),
 }
 
 /// The state every part of the screen reads.
