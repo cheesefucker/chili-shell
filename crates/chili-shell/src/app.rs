@@ -13,7 +13,7 @@ use smithay_client_toolkit::{
     reexports::{
         client::{
             Connection, Proxy, QueueHandle,
-            protocol::{wl_output, wl_pointer, wl_seat, wl_surface, wl_touch},
+            protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface, wl_touch},
         },
         protocols::wp::{
             fractional_scale::v1::client::{
@@ -27,6 +27,7 @@ use smithay_client_toolkit::{
     registry_handlers,
     seat::{
         Capability, SeatHandler, SeatState,
+        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
         pointer::{PointerEvent, PointerHandler},
         touch::TouchHandler,
     },
@@ -68,6 +69,10 @@ pub struct App {
     pub text: Text,
     pub screens: Vec<Screen>,
     pub pointer: Option<wl_pointer::WlPointer>,
+    pub keyboard: Option<wl_keyboard::WlKeyboard>,
+    /// The surface the keys go to.
+    pub keyboard_focus: Option<wl_surface::WlSurface>,
+    pub modifiers: Modifiers,
     pub touch: Option<wl_touch::WlTouch>,
     pub started: Instant,
     pub exit: bool,
@@ -113,6 +118,9 @@ impl App {
             renderer,
             screens: Vec::new(),
             pointer: None,
+            keyboard: None,
+            keyboard_focus: None,
+            modifiers: Modifiers::default(),
             touch: None,
             started: Instant::now(),
             exit: false,
@@ -396,6 +404,22 @@ impl SeatHandler for App {
         if capability == Capability::Touch && self.touch.is_none() {
             self.touch = self.seats.get_touch(qh, &seat).ok();
         }
+        if capability == Capability::Keyboard
+            && self.keyboard.is_none()
+            && let Some(handle) = self.loop_handle.clone()
+        {
+            self.keyboard = self
+                .seats
+                .get_keyboard_with_repeat(
+                    qh,
+                    &seat,
+                    None,
+                    handle,
+                    Box::new(|app, _, event| app.key(event)),
+                )
+                .inspect_err(|error| log::warn!("no keyboard: {error}"))
+                .ok();
+        }
     }
 
     fn remove_capability(
@@ -415,9 +439,113 @@ impl SeatHandler for App {
         {
             touch.release();
         }
+        if capability == Capability::Keyboard
+            && let Some(keyboard) = self.keyboard.take()
+        {
+            keyboard.release();
+        }
     }
 
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+impl App {
+    /// A key went down or repeats: it goes to the screen that has the keyboard.
+    fn key(&mut self, event: KeyEvent) {
+        let Some(focus) = self.keyboard_focus.clone() else {
+            return;
+        };
+        let key = crate::ui::input::Key {
+            sym: event.keysym,
+            text: event.utf8.filter(|t| t.chars().all(|c| !c.is_control())),
+            ctrl: self.modifiers.ctrl,
+            shift: self.modifiers.shift,
+            alt: self.modifiers.alt,
+        };
+        for screen in &mut self.screens {
+            if screen.owns(&focus) {
+                screen.key(&self.shell, &key);
+            }
+        }
+        if let Some(qh) = self.qh.clone() {
+            self.draw(&qh);
+        }
+    }
+}
+
+impl KeyboardHandler for App {
+    fn enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        surface: &wl_surface::WlSurface,
+        _: u32,
+        _: &[u32],
+        _: &[Keysym],
+    ) {
+        log::debug!("keyboard enters {}", surface.id());
+        self.keyboard_focus = Some(surface.clone());
+    }
+
+    fn leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        surface: &wl_surface::WlSurface,
+        _: u32,
+    ) {
+        log::debug!("keyboard leaves {}", surface.id());
+        if self.keyboard_focus.as_ref() == Some(surface) {
+            self.keyboard_focus = None;
+        }
+    }
+
+    fn press_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        event: KeyEvent,
+    ) {
+        self.key(event);
+    }
+
+    fn repeat_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        event: KeyEvent,
+    ) {
+        self.key(event);
+    }
+
+    fn release_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        _: KeyEvent,
+    ) {
+    }
+
+    fn update_modifiers(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        modifiers: Modifiers,
+        _: RawModifiers,
+        _: u32,
+    ) {
+        self.modifiers = modifiers;
+    }
 }
 
 impl PointerHandler for App {

@@ -36,6 +36,8 @@ pub struct Drawn {
     _scale: Option<WpFractionalScaleV1>,
     scene: Scene,
     last: Option<Instant>,
+    /// It takes the keyboard when it is clicked.
+    keys: bool,
 }
 
 impl Drawn {
@@ -47,6 +49,7 @@ impl Drawn {
             _scale: scale,
             scene: Scene::default(),
             last: None,
+            keys: false,
         }
     }
 
@@ -210,6 +213,19 @@ impl Screen {
         }
     }
 
+    /// A key for this screen.
+    pub fn key(&mut self, shell: &Shell, key: &crate::ui::input::Key) {
+        let changed = if key.sym == crate::ui::input::Keysym::Escape {
+            shell.panels.borrow_mut().close();
+            true
+        } else {
+            self.popups.key(shell, key)
+        };
+        if changed {
+            self.overlay.surface.damage_all();
+        }
+    }
+
     /// The shell changed: everything that follows it looks again.
     pub fn changed(&mut self, shell: &Shell) {
         let keyboard_open = false;
@@ -264,6 +280,16 @@ impl Screen {
         };
         moving |= self.popups.update(shell, &self.name, dt);
         let grabbed = self.popups.open() && !shell.panels.borrow().hovering;
+        // The keys come here only while something here may want them.
+        let keys = self.popups.open();
+        if keys != drawn.keys {
+            drawn.keys = keys;
+            drawn.surface.layer.set_keyboard_interactivity(if keys {
+                KeyboardInteractivity::OnDemand
+            } else {
+                KeyboardInteractivity::None
+            });
+        }
         if grabbed && self.grab.is_none()
             && let Some(grabs) = grabs
         {

@@ -238,6 +238,15 @@ impl Popups {
         changed
     }
 
+    /// The newest popup that takes the key has it.
+    pub fn key(&mut self, shell: &Shell, key: &crate::ui::input::Key) -> bool {
+        self.list
+            .iter_mut()
+            .rev()
+            .filter(|p| p.started)
+            .any(|p| p.part.key(shell, key))
+    }
+
     pub fn hovered(&self) -> bool {
         self.hovered
     }

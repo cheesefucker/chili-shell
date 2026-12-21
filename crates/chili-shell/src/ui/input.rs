@@ -15,6 +15,19 @@ pub enum Input {
     Scroll { dy: f32, fingers: bool },
 }
 
+pub use smithay_client_toolkit::seat::keyboard::Keysym;
+
+/// A key that went down, or repeats.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Key {
+    pub sym: Keysym,
+    /// What it types, if anything.
+    pub text: Option<String>,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
 /// Where the pointer is and which button is held.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Pointer {

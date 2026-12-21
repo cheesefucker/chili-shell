@@ -1,6 +1,7 @@
-//! Moves a virtual pointer, to try the shell without hands: `poke move X Y`, `poke click`,
-//! `poke press`, `poke release`, `poke drag X Y X2 Y2`, `poke scroll DY`, `poke wait MS`, in any
-//! sequence.
+//! Moves a virtual pointer and types on a virtual keyboard, to try the shell without hands:
+//! `poke move X Y`, `poke click`, `poke press`, `poke release`, `poke drag X Y X2 Y2`,
+//! `poke scroll DY`, `poke key NAME` (esc, enter, backspace, tab, up, down, left, right),
+//! `poke type TEXT` (small letters, digits, space), `poke wait MS`, in any sequence.
 
 use std::{thread, time::Duration};
 
@@ -14,7 +15,75 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::{
     zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1,
 };
 
+use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
+    zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1,
+    zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1,
+};
+
 struct State;
+
+impl Dispatch<ZwpVirtualKeyboardManagerV1, ()> for State {
+    fn event(_: &mut Self, _: &ZwpVirtualKeyboardManagerV1, _: <ZwpVirtualKeyboardManagerV1 as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+impl Dispatch<ZwpVirtualKeyboardV1, ()> for State {
+    fn event(_: &mut Self, _: &ZwpVirtualKeyboardV1, _: <ZwpVirtualKeyboardV1 as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+/// The evdev code of a key by its name or its letter.
+fn code(name: &str) -> u32 {
+    const ROWS: [(&str, u32); 4] = [("1234567890", 2), ("qwertyuiop", 16), ("asdfghjkl", 30), ("zxcvbnm", 44)];
+    match name {
+        "esc" => 1,
+        "backspace" => 14,
+        "tab" => 15,
+        "enter" => 28,
+        "space" | " " => 57,
+        "up" => 103,
+        "left" => 105,
+        "right" => 106,
+        "down" => 108,
+        "-" => 12,
+        "." => 52,
+        _ => {
+            let c = name.chars().next().expect("a key");
+            ROWS.iter()
+                .find_map(|(row, first)| row.find(c).map(|i| first + i as u32))
+                .unwrap_or_else(|| panic!("no key {name}"))
+        }
+    }
+}
+
+/// A keyboard with the US layout.
+fn keyboard(manager: &ZwpVirtualKeyboardManagerV1, seat: &wl_seat::WlSeat, qh: &QueueHandle<State>) -> ZwpVirtualKeyboardV1 {
+    use std::io::Write;
+    use std::os::fd::AsFd;
+    let context = xkbcommon::xkb::Context::new(xkbcommon::xkb::CONTEXT_NO_FLAGS);
+    let keymap = xkbcommon::xkb::Keymap::new_from_names(&context, "", "", "us", "", None, xkbcommon::xkb::KEYMAP_COMPILE_NO_FLAGS)
+        .expect("a keymap");
+    let text = keymap.get_as_string(xkbcommon::xkb::KEYMAP_FORMAT_TEXT_V1);
+    let mut file = tempfile();
+    file.write_all(text.as_bytes()).expect("keymap written");
+    file.write_all(&[0]).expect("keymap written");
+    let keyboard = manager.create_virtual_keyboard(seat, qh, ());
+    keyboard.keymap(1, file.as_fd(), text.len() as u32 + 1);
+    keyboard
+}
+
+fn tempfile() -> std::fs::File {
+    let name = std::ffi::CString::new("poke-keymap").expect("a name");
+    let fd = unsafe { libc_memfd(name.as_ptr()) };
+    assert!(fd >= 0, "memfd");
+    unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(fd) }
+}
+
+unsafe extern "C" {
+    #[link_name = "memfd_create"]
+    fn memfd_create(name: *const std::ffi::c_char, flags: u32) -> i32;
+}
+
+unsafe fn libc_memfd(name: *const std::ffi::c_char) -> i32 {
+    unsafe { memfd_create(name, 0) }
+}
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
     fn event(_: &mut Self, _: &wl_registry::WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
@@ -38,6 +107,8 @@ fn main() {
     let seat: wl_seat::WlSeat = globals.bind(&qh, 1..=7, ()).expect("seat");
     let manager: ZwlrVirtualPointerManagerV1 = globals.bind(&qh, 1..=2, ()).expect("virtual pointer");
     let pointer = manager.create_virtual_pointer(Some(&seat), &qh, ());
+    let keys: Option<ZwpVirtualKeyboardManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let mut board: Option<ZwpVirtualKeyboardV1> = None;
     let mut time = 1u32;
     let mut at = (0u32, 0u32);
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -101,6 +172,29 @@ fn main() {
                 pointer.axis_source(wl_pointer::AxisSource::Wheel);
                 pointer.axis_discrete(time, wl_pointer::Axis::VerticalScroll, num(&args[i + 1]) * 15.0, num(&args[i + 1]) as i32);
                 pointer.frame();
+                i += 2;
+            }
+            "key" | "type" => {
+                let board = board.get_or_insert_with(|| {
+                    let board = keyboard(keys.as_ref().expect("virtual keyboard"), &seat, &qh);
+                    flush(&mut queue);
+                    board
+                });
+                let names: Vec<String> = if args[i] == "key" {
+                    vec![args[i + 1].clone()]
+                } else {
+                    args[i + 1].chars().map(String::from).collect()
+                };
+                for name in names {
+                    let key = code(&name);
+                    time += 16;
+                    board.key(time, key, 1);
+                    flush(&mut queue);
+                    time += 16;
+                    board.key(time, key, 0);
+                    flush(&mut queue);
+                    thread::sleep(Duration::from_millis(20));
+                }
                 i += 2;
             }
             "wait" => {

@@ -28,4 +28,6 @@ wayland-scanner = "0.31.11"
 zbus = { version = "6.7", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
+wayland-protocols-misc = { version = "0.3.12", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
+xkbcommon = "0.8.0"

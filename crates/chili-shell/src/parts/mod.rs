@@ -36,6 +36,11 @@ pub trait Part {
         false
     }
 
+    /// A key; returns whether it was taken.
+    fn key(&mut self, _shell: &Shell, _key: &crate::ui::input::Key) -> bool {
+        false
+    }
+
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, size: [f32; 2]);
 
     /// It begins to leave.
