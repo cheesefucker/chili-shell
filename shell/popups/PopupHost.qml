@@ -284,13 +284,17 @@ Scope {
                 }
 
                 // A click beside the blocks of the dashboard closes it, and the hand that goes to
-                // the side with the button held turns its themes.
+                // the side with the button held turns its themes. The content goes with the hand
+                // one to one: a pixel of the cursor moves a pixel of the page.
                 MouseArea {
                     property real from: 0
                     property real past: 0
                     property real speed: 0
                     property real stamp: 0
                     property bool swiping: false
+
+                    // What the hand must move the leaf by, so that the blocks keep up with it.
+                    readonly real gain: leaf.pitch / window.page
 
                     anchors.fill: parent
                     enabled: window.board
@@ -312,11 +316,11 @@ Scope {
                             leaf.take();
                         }
                         if (swiping)
-                            leaf.move((mouse.x - from) * 0.55);
+                            leaf.move((mouse.x - from) * gain);
                     }
                     onReleased: {
                         if (swiping)
-                            leaf.release(speed * 0.55);
+                            leaf.release(speed * gain);
                         else
                             Panels.close();
                         swiping = false;
