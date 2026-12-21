@@ -53,7 +53,7 @@ impl Popup {
         Some(Self {
             name: name.to_owned(),
             part,
-            block: Block::new(size, Edge::Left),
+            block: Block::new(size, if matches!(name, "news" | "modes") { Edge::Right } else { Edge::Left }),
         })
     }
 }
@@ -87,11 +87,37 @@ impl Popups {
             }
         }
         let room = self.room;
+        let upper = room.upper(tablet);
+        let lower = room.lower();
+        let end = room.width - shell.thickness() - 24.0;
+        let drawer = 475.0_f32.min(room.width - 60.0);
+        let modes_tall = parts::modes::height(shell);
+        let right = end - drawer;
+        let modes_y = upper.max(lower - modes_tall);
+        // The news and the modes jump out of their common middle.
+        let dock = [right + drawer / 2.0, (upper + lower) / 2.0];
         let mut busy = false;
         for popup in &mut self.list {
             let open = here && panels.part_open(&popup.name);
             let block = &mut popup.block;
             block.area = [room.width, room.height];
+            if !panels.beside.contains_key(&popup.name) {
+                match popup.name.as_str() {
+                    "news" => {
+                        block.home = [right, upper];
+                        block.source = Some(dock);
+                    }
+                    "modes" => {
+                        block.home = [right, modes_y];
+                        block.source = Some(dock);
+                    }
+                    "wifi" | "bluetooth" => {
+                        let tall = block.size[1];
+                        block.home = [(right - 160.0 - block.size[0] - 24.0).max(24.0), upper.max(modes_y.min(lower - tall))];
+                    }
+                    _ => {}
+                }
+            }
             if let Some(middle) = panels.beside.get(&popup.name) {
                 let tall = block.size[1];
                 let y = (middle - tall / 2.0)

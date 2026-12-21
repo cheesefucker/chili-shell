@@ -3,6 +3,8 @@
 pub mod bluetooth;
 pub mod clock;
 pub mod list;
+pub mod modes;
+pub mod news;
 pub mod wifi;
 
 use std::time::Instant;
@@ -55,6 +57,11 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
     let drawer = 475.0_f32.min(width - 60.0);
     match name {
         "clock" => Some((Box::new(clock::Clock::new()), [530.0, 222.0])),
+        "modes" => Some((Box::new(modes::Modes::new()), [drawer, modes::height(shell)])),
+        "news" => Some((
+            Box::new(news::News::new()),
+            [drawer, 200.0_f32.max(tall - modes::height(shell) - 24.0)],
+        )),
         "wifi" => Some((Box::new(wifi::Wifi::new(shell)), [drawer, 620.0_f32.min(tall)])),
         "bluetooth" => Some((
             Box::new(bluetooth::Bluetooth::new(shell)),
@@ -155,6 +162,7 @@ impl Digits {
                 renderer: paint.renderer,
                 scale,
                 clip: None,
+                origin: [0.0, 0.0],
             };
             inner.label(text, font, 0.0, (height - measured[1]) / 2.0, [1.0, 1.0, 1.0, 1.0]);
         }

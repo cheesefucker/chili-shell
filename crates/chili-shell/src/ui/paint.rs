@@ -69,8 +69,10 @@ pub struct Paint<'a> {
     pub text: &'a mut Text,
     pub renderer: &'a mut Renderer,
     pub scale: f32,
-    /// `[x, y, w, h]`.
+    /// `[x, y, w, h]`, on the surface.
     pub clip: Option<[f32; 4]>,
+    /// Where the point 0, 0 of what is drawn now is on the surface.
+    pub origin: [f32; 2],
 }
 
 impl Paint<'_> {
@@ -79,7 +81,21 @@ impl Paint<'_> {
             .map_or(NO_CLIP, |c| [c[0], c[1], c[0] + c[2], c[1] + c[3]])
     }
 
+    fn at(&self, rect: [f32; 4]) -> [f32; 4] {
+        [rect[0] + self.origin[0], rect[1] + self.origin[1], rect[2], rect[3]]
+    }
+
+    /// Draws with the point 0, 0 moved to a point.
+    pub fn with_origin<R>(&mut self, at: [f32; 2], draw: impl FnOnce(&mut Self) -> R) -> R {
+        let old = self.origin;
+        self.origin = [old[0] + at[0], old[1] + at[1]];
+        let result = draw(self);
+        self.origin = old;
+        result
+    }
+
     pub fn with_clip<R>(&mut self, clip: [f32; 4], draw: impl FnOnce(&mut Self) -> R) -> R {
+        let clip = self.at(clip);
         let old = self.clip;
         self.clip = Some(match old {
             Some(o) => {
@@ -100,14 +116,14 @@ impl Paint<'_> {
         if color[3] <= 0.0 {
             return;
         }
-        let mut quad = Quad::plate(rect, color, radius);
+        let mut quad = Quad::plate(self.at(rect), color, radius);
         quad.clip = self.clip_bounds();
         self.scene.quad(None, quad);
     }
 
     /// A plate with an edge drawn inside it.
     pub fn outline(&mut self, rect: [f32; 4], fill: Color, line: Color, width: f32, radius: f32) {
-        let mut quad = Quad::plate(rect, fill, radius);
+        let mut quad = Quad::plate(self.at(rect), fill, radius);
         quad.line = line;
         quad.shape[1] = width;
         quad.clip = self.clip_bounds();
@@ -115,7 +131,7 @@ impl Paint<'_> {
     }
 
     pub fn shadow(&mut self, rect: [f32; 4], color: Color, radius: f32, soft: f32) {
-        let mut quad = Quad::plate(rect, color, radius);
+        let mut quad = Quad::plate(self.at(rect), color, radius);
         quad.shape[2] = soft;
         quad.shape[3] = SHADOW;
         quad.clip = self.clip_bounds();
@@ -135,7 +151,7 @@ impl Paint<'_> {
         opacity: f32,
     ) {
         let quad = Quad {
-            rect,
+            rect: self.at(rect),
             uv,
             color: [1.0, 1.0, 1.0, opacity],
             line: [0.0; 4],
@@ -157,7 +173,7 @@ impl Paint<'_> {
     pub fn draw_layout(&mut self, layout: &Layout, x: f32, y: f32, color: Color) {
         let clip = self.clip;
         self.text
-            .draw(self.renderer, self.scene, layout, x, y, color, clip);
+            .draw(self.renderer, self.scene, layout, x + self.origin[0], y + self.origin[1], color, clip);
     }
 
     /// Writes text with its top left corner at a point and returns its size.
@@ -201,6 +217,7 @@ impl Paint<'_> {
         match self.renderer.effect(name, code) {
             Ok(effect) => {
                 let clip = self.clip;
+                let rect = self.at(rect);
                 self.scene
                     .effect(effect, rect, uniforms.finish(), textures, clip);
             }

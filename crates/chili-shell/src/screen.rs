@@ -221,6 +221,7 @@ impl Screen {
                 renderer,
                 scale: drawn.surface.scale as f32,
                 clip: None,
+                origin: [0.0, 0.0],
             };
             self.wallpaper.draw(shell, &mut paint, &mut passes, [w, h], &mut done);
         }
@@ -447,6 +448,7 @@ impl Screen {
                 renderer,
                 scale: drawn.surface.scale as f32,
                 clip: None,
+                origin: [0.0, 0.0],
             };
             self.frame.draw(shell, &mut paint, &mut passes, w, h, &self.name);
             self.popups.draw(shell, &mut paint, &mut passes);

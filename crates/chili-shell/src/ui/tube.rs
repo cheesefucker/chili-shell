@@ -299,6 +299,7 @@ impl Tube {
                 renderer: paint.renderer,
                 scale,
                 clip: None,
+                origin: [0.0, 0.0],
             };
             content(&mut inner, passes);
         }

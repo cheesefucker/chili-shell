@@ -24,7 +24,7 @@ use crate::{
 const GAP: f32 = 10.0;
 
 #[derive(Debug, Clone, PartialEq)]
-enum Hit {
+pub enum Hit {
     Card,
     Close,
     Action(String),
@@ -327,13 +327,13 @@ impl Toasts {
                 let _ = paint.renderer.write(texture, [0, 0, image.width, image.height], &image.pixels);
                 card.picture = Some(texture);
             }
-            card.height = height(paint, &note, width);
+            card.height = height(paint, &note, width, 3);
             let rect = [card.x(self.right, width), card.y.value, width, card.height];
             let hovered = card.hovered;
             let picture = card.picture;
             let mut hits = Vec::new();
             card.tube.draw(paint, passes, theme, &shell.look, rect, |paint, _| {
-                face(shell, paint, &note, [width, rect[3]], hovered, picture, &mut hits);
+                face(shell, paint, &note, [width, rect[3]], Face { hovered, plain: false, divided: false, lines: 3 }, picture, &mut hits);
             });
             card.hits = hits;
         }
@@ -373,12 +373,24 @@ fn body_width(width: f32) -> f32 {
     width - 72.0 - 14.0
 }
 
-fn height(paint: &mut Paint, note: &Note, width: f32) -> f32 {
+/// How a card is drawn.
+#[derive(Debug, Clone, Copy)]
+pub struct Face {
+    pub hovered: bool,
+    /// A row of a list, without a plate of its own.
+    pub plain: bool,
+    /// A line above it.
+    pub divided: bool,
+    /// The most lines of its body.
+    pub lines: u32,
+}
+
+pub fn height(paint: &mut Paint, note: &Note, width: f32, lines: u32) -> f32 {
     let line = paint.measure("A", Font::mono(LETTERS))[1];
     let mut content = line;
     if !note.body.is_empty() {
         let body = paint.layout(&note.body, Font::mono(LETTERS), Some(body_width(width)));
-        content += 2.0 + body.height.min(line * 3.0);
+        content += 2.0 + body.height.min(line * lines as f32);
     }
     if note.actions.iter().any(|(key, label)| key != "default" && !label.is_empty()) {
         content += 6.0 + 32.0 + 4.0;
@@ -386,22 +398,28 @@ fn height(paint: &mut Paint, note: &Note, width: f32) -> f32 {
     (content + 26.0).max(72.0)
 }
 
-fn face(
+pub fn face(
     shell: &Shell,
     paint: &mut Paint,
     note: &Note,
     size: [f32; 2],
-    hovered: bool,
+    look: Face,
     picture: Option<TextureId>,
     hits: &mut Vec<(Hit, [f32; 4])>,
 ) {
     let theme = &shell.theme;
     let [w, h] = size;
-    Plate {
-        bright: hovered,
-        ..Plate::default()
+    let hovered = look.hovered;
+    if !look.plain {
+        Plate {
+            bright: hovered,
+            ..Plate::default()
+        }
+        .draw(paint, theme, shell.look.drift, [0.0, 0.0, w, h]);
     }
-    .draw(paint, theme, shell.look.drift, [0.0, 0.0, w, h]);
+    if look.divided {
+        paint.rect([0.0, 0.0, w, 1.0], theme.edge(), 0.0);
+    }
     let urgent = note.urgency == Urgency::Critical;
     let icon_box = [14.0, 14.0, 44.0, 44.0];
     paint.rect(icon_box, if urgent { theme.error } else { theme.field() }, RADIUS);
@@ -458,7 +476,7 @@ fn face(
     y += line + 2.0;
     if !note.body.is_empty() {
         let body = paint.layout(&note.body, font, Some(body_width(w)));
-        let tall = body.height.min(line * 3.0);
+        let tall = body.height.min(line * look.lines as f32);
         paint.with_clip([x, y, body_width(w), tall], |paint| {
             paint.draw_layout(&body, x, y, theme.text);
         });

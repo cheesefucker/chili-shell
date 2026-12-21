@@ -335,10 +335,10 @@ impl Levels {
                     changed = true;
                 }
                 Some(Hit::Handle) => {
+                    let drawn = Self::drawn(shell, screen);
                     let mut panels = shell.panels.borrow_mut();
-                    if Self::drawn(shell, screen) {
-                        drop(panels);
-                        shell.panels.borrow_mut().close();
+                    if drawn {
+                        panels.close();
                     } else {
                         panels.show_group("control", screen);
                     }
