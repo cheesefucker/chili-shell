@@ -138,7 +138,10 @@ impl Popup {
         self.tube.place = [self.across.value, self.down.value];
         self.tube.moving = self.across.moving() || self.down.moving();
         busy |= self.tube.step(dt, &shell.theme);
-        busy |= self.part.update(shell, dt);
+        // What is inside does nothing more once it leaves.
+        if self.started {
+            busy |= self.part.update(shell, dt);
+        }
         busy || self.tube.alive() && self.tube.warm > 0.0
     }
 }

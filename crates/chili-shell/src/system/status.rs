@@ -342,6 +342,7 @@ impl std::fmt::Debug for Action {
 
 pub fn act(runtime: &tokio::runtime::Handle, action: Action) {
     use zbus::zvariant::{ObjectPath, Value};
+    log::debug!("{action:?}");
     runtime.spawn(async move {
         let result: Result<()> = async {
             // One connection for all of them: a search of bluetooth lasts while it lives.
