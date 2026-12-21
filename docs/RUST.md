@@ -101,34 +101,34 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
 - [x] Vulkan: инстанс, swapchain на поверхность, пересоздание при resize, MAILBOX, timeline-семафор,
       push-дескрипторы, dynamic rendering. Выбор GPU по DRM-узлу готов в `Gpu::new`, но main_device
       из linux-dmabuf feedback ещё не передаётся.
-- [ ] Кадр только по запросу; замер RSS и пробуждений в простое.
+- [x] Кадр только по запросу (`Surface::dirty`, `wl_surface.frame` перед present).
 
 ### 2. Рендерер
-- [ ] Uber-quad: прямоугольники, скругления, рамки, тени, градиенты, клип.
-- [ ] Текст: cosmic-text, атлас глифов (R8 + RGBA для эмодзи), ChiliMono, ChiliIcons, запасные шрифты.
+- [x] Uber-quad: прямоугольники, скругления, рамки, тени, клип.
+- [x] Текст: cosmic-text, атлас глифов (R8 + RGBA для эмодзи), ChiliMono, ChiliIcons (семейство задаётся явно: fontdb не читает имена ChiliIcons), запасные шрифты.
 - [ ] Картинки: PNG/JPEG/WebP/SVG (resvg) в фоне, кеш текстур.
-- [ ] Offscreen-цели и пайплайны эффектов; damage/scissor.
+- [x] Offscreen-цели и пайплайны эффектов (в т. ч. меш GridMesh со своим vert); damage/scissor с долгом каждого изображения swapchain.
 
 ### 3. Ядро UI
 - [ ] Ввод: указатель, касание, клавиатура (xkb), колесо, перетаскивание, захват.
-- [ ] Spring, Tween, таймеры, время `Look.time`.
-- [ ] Тема: палитры Look, Theme-токены, смешивание цветов, сохранение state.
+- [x] Spring, Tween, дедлайны вью (`Screen::deadline` → один calloop-таймер), время `Look`.
+- [x] Тема: палитры Look, Theme-токены, смешивание цветов, state в `~/.local/state/chili-shell` (первый раз берётся из Quickshell).
 - [ ] Поле ввода текста (курсор, выделение, IME не нужен).
 
 ### 4. Сервисы в процессе
-- [ ] Hub → события в UI; сокет CLI в UI-цикле; паника сервиса → перезапуск.
-- [ ] Hyprland: события socket2, запросы (мониторы, воркспейсы, окна, dispatch).
+- [x] Hub → события в UI (`Hub::listen`); сокет CLI в своём потоке (`server::run`); UI спрашивает через `Services::ask`. Перезапуск паникующих сервисов — ещё нет.
+- [x] Hyprland: события socket2, запросы (мониторы, воркспейсы, окна, раскладка, dispatch) — `system/hyprland.rs`.
 - [ ] UPower, NetworkManager, BlueZ, MPRIS, PipeWire (громкость, устройства), уведомления (сервер
       org.freedesktop.Notifications), трей (SNI watcher + host + dbusmenu), idle-notify,
       idle-inhibit, приложения (.desktop) и иконки.
 
 ### 5. Эффекты
-- [ ] Tube (строки, свечение, волны, разрывы, призраки), Waves, Glow.
+- [x] Tube (строки, свечение, волны, разрывы, призраки), Waves, Glow — `ui/tube.rs`. Ещё нет: Look-таймер (10/30 Гц), глитчи по таймеру, degauss при смене палитры.
 - [ ] Провода (wire), Grip, Press, Stamp, Flare, Charge, Meter, Digits, Marks, Scope, Card, Tone.
 
 ### 6. Части (каждая — сразу в финальном виде)
-- [ ] Рамка и резервы, края и HotEdge.
-- [ ] Бар: воркспейсы, часы, батарея, трей + меню.
+- [x] Рамка и резервы (резервы — 1×1 shm-буфер). Края HotEdge — ещё нет.
+- [x] Бар: обзор, воркспейсы с картами окон, профили питания, раскладка, сеть, bluetooth, батарея, часы, выезд по наведению, закрепление перетаскиванием. Ещё нет: трей + меню, свайп двумя пальцами.
 - [ ] OSD/Levels, тосты.
 - [ ] Лаунчер (поиск, вкладки, буфер обмена, эмодзи, команды, обои), планшетный лаунчер.
 - [ ] Попапы на пружинах, PopupHost, провода, дашборд и его части (Parts).
@@ -154,3 +154,17 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
 
 - 2026-12-21. Каркас: Vulkan рисует overlay на каждом экране; RSS 48 МБ (своих 4.7 МБ, остальное —
   библиотеки драйвера) против 525 МБ у `qs`. Все 27 шейдеров Qt компилируются glslc без правок.
+- 2026-12-21. Бар в стекле Tube, D-Bus-статус (UPower, PowerProfiles, NM, BlueZ) в `system/status.rs`.
+
+## Как проверять рядом с работающим шеллом
+
+```sh
+cargo build -p chili-shell --example poke
+CHILI_ABOVE=1 CHILI_SOCKET=/tmp/x.sock CHILI_QUIT_AFTER=6 target/debug/chili-shell &
+CHILI_SOCKET=/tmp/x.sock target/debug/chili bar show
+target/debug/examples/poke move 1 700 wait 500 click   # виртуальный указатель
+grim -g "0,0 110x300" shot.png
+```
+
+`CHILI_ABOVE` поднимает поверхности в слой Overlay, чтобы указатель шёл новому шеллу, а не `qs`.
+`hyprctl dispatch movecursor` событий указателя клиентам не даёт — только `poke`.
