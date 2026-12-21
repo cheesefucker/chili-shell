@@ -15,7 +15,8 @@ Item {
     readonly property bool shown: target !== null && target.seen && target.jumps
     readonly property bool lit: shown && (target.hovered || target.taken)
     readonly property real shrink: 1 - depth * (1 + (shown ? target.lift : 0))
-    readonly property rect near: shown ? Qt.rect(target.x, target.y, target.width, target.height) : Qt.rect(0, 0, 0, 0)
+    // The block as it is now, swollen or shrunk around its middle.
+    readonly property rect near: shown ? Qt.rect(target.x + target.width * (1 - target.scale) / 2, target.y + target.height * (1 - target.scale) / 2, target.width * target.scale, target.height * target.scale) : Qt.rect(0, 0, 0, 0)
     readonly property rect far: Qt.rect(eye.x + (near.x - eye.x) * shrink, eye.y + (near.y - eye.y) * shrink, near.width * shrink, near.height * shrink)
     readonly property color tone: lit ? Theme.accent : Theme.textDim
 
