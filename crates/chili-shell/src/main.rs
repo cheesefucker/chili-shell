@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 
 mod app;
+mod panels;
+mod parts;
 mod screen;
 mod shell;
 mod surface;

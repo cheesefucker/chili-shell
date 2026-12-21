@@ -152,6 +152,12 @@ impl App {
 
     /// Draws every surface that waits for a frame.
     pub fn draw(&mut self, qh: &QueueHandle<Self>) {
+        if std::mem::take(&mut self.shell.panels.get_mut().changed) {
+            self.shell.report_panels();
+            for screen in &mut self.screens {
+                screen.changed(&self.shell);
+            }
+        }
         for screen in &mut self.screens {
             if let Err(error) = screen.draw(
                 &self.shell,
@@ -229,6 +235,21 @@ impl App {
             }
             Event::Config { config } => self.shell.config = config,
             Event::Error { message } => log::warn!("{message}"),
+            Event::Panel { panel, action } => {
+                let name = serde_json::to_value(panel)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .unwrap_or_default();
+                let screen = self.shell.focused_screen();
+                let tablet = self.shell.tablet();
+                let panels = self.shell.panels.get_mut();
+                match action {
+                    chili_ipc::Visibility::Toggle => panels.toggle(&name, &screen, tablet),
+                    chili_ipc::Visibility::Show => panels.show(&name, &screen, tablet),
+                    chili_ipc::Visibility::Hide => panels.close(),
+                }
+                self.shell.report_panels();
+            }
             other => log::debug!("not handled yet: {other:?}"),
         }
         for screen in &mut self.screens {

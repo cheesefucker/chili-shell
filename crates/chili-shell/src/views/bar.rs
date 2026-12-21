@@ -455,6 +455,17 @@ impl Bar {
             .at
             .and_then(|p| self.hits.iter().find(|(_, r)| crate::ui::input::inside(*r, p)))
             .map(|(hit, _)| hit.clone());
+        let middle = self
+            .pointer
+            .at
+            .and_then(|p| self.hits.iter().find(|(_, r)| crate::ui::input::inside(*r, p)))
+            .map_or(0.0, |(_, r)| r[1] + r[3] / 2.0);
+        let call = |name: &str| {
+            shell
+                .panels
+                .borrow_mut()
+                .call(name, middle, &self.screen);
+        };
         match input {
             Input::Press(_) => {
                 match hit {
@@ -476,8 +487,18 @@ impl Bar {
                         Some(Hit::Profile(name)) => {
                             crate::system::status::set_profile(&shell.runtime, name.to_owned());
                         }
+                        Some(Hit::Clock) => call("clock"),
+                        Some(Hit::Network) => call("wifi"),
+                        Some(Hit::Bluetooth) => call("bluetooth"),
+                        Some(Hit::Battery) => call("modes"),
+                        Some(Hit::Overview) => {
+                            let screen = shell.focused_screen();
+                            shell.panels.borrow_mut().toggle("overview", &screen, shell.tablet());
+                        }
                         _ => {}
                     }
+                } else if button == crate::ui::input::RIGHT && hit == Some(Hit::Clock) {
+                    shell.panels.borrow_mut().tidy();
                 }
             }
             Input::Scroll { dy, fingers } => {

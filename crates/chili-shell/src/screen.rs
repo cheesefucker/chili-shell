@@ -75,6 +75,7 @@ pub struct Screen {
     pub name: String,
     overlay: Drawn,
     frame: Frame,
+    popups: crate::views::popups::Popups,
     reserves: Vec<Reserve>,
     pointer: Option<(f64, f64)>,
 }
@@ -123,6 +124,7 @@ impl Screen {
             name,
             overlay,
             frame: Frame::new(&app.shell, &name_of),
+            popups: crate::views::popups::Popups::new(),
             reserves,
             pointer: None,
         }
@@ -194,7 +196,13 @@ impl Screen {
                 fingers: vertical.discrete == 0 && vertical.value120 == 0,
             },
         };
-        if self.frame.input(shell, input) {
+        let popups = self.popups.input(shell, input);
+        let frame = if self.popups.hovered() && !matches!(input, Input::Leave) {
+            self.frame.input(shell, Input::Leave)
+        } else {
+            self.frame.input(shell, input)
+        };
+        if popups || frame {
             self.overlay.surface.damage_all();
         }
     }
@@ -243,7 +251,14 @@ impl Screen {
         let dt = drawn.tick();
         let w = drawn.surface.width as f32;
         let h = drawn.surface.height as f32;
-        let moving = self.frame.update(shell, &self.name, dt);
+        let mut moving = self.frame.update(shell, &self.name, dt);
+        self.popups.room = crate::views::popups::Room {
+            width: w,
+            height: h,
+            top: self.frame.top_inset(),
+            bottom: self.frame.bottom_inset(),
+        };
+        moving |= self.popups.update(shell, &self.name, dt);
         drawn.scene.clear();
         let mut passes = Vec::new();
         {
@@ -255,10 +270,11 @@ impl Screen {
                 clip: None,
             };
             self.frame.draw(shell, &mut paint, &mut passes, w, h, &self.name);
+            self.popups.draw(shell, &mut paint, &mut passes);
         }
-        drawn
-            .surface
-            .set_input(compositor, Some(&self.frame.input_region(shell, w, h)));
+        let mut region = self.frame.input_region(shell, w, h);
+        region.extend(self.popups.input_region());
+        drawn.surface.set_input(compositor, Some(&region));
         passes.push(Pass {
             output: Output::Screen,
             size: [w, h],
@@ -279,11 +295,15 @@ impl Screen {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        self.frame.deadline()
+        [self.frame.deadline(), self.popups.deadline()]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     pub fn wake(&mut self, now: Instant) {
-        if self.frame.wake(now) {
+        let popups = self.popups.deadline().is_some_and(|at| at <= now);
+        if self.frame.wake(now) || popups {
             self.overlay.surface.damage_all();
         }
     }
@@ -300,6 +320,7 @@ impl Screen {
     }
 
     pub fn destroy(&mut self, renderer: &mut Renderer) {
+        self.popups.free(renderer);
         self.overlay.surface.destroy(renderer);
     }
 }

@@ -31,11 +31,36 @@ pub struct Shell {
     pub hypr: Hypr,
     pub now: Local,
     pub system: System,
+    /// What is open. The views change it while they hold the shell only to read.
+    pub panels: std::cell::RefCell<crate::panels::Panels>,
     /// The runtime of the services of the shell itself.
     pub runtime: tokio::runtime::Handle,
 }
 
 impl Shell {
+    /// The screen the panels open on when nothing says where.
+    pub fn focused_screen(&self) -> String {
+        self.hypr
+            .focused()
+            .map(|m| m.name.clone())
+            .unwrap_or_default()
+    }
+
+    /// Tells the services which panels are open, for the touchpad gestures.
+    pub fn report_panels(&self) {
+        let panels = self.panels.borrow();
+        let launcher = panels.open == "launcher";
+        let dashboard = panels.parts.iter().any(|p| p == "topics");
+        drop(panels);
+        let panels = &self.state.panels;
+        if panels.panel_launcher != launcher || panels.panel_dashboard != dashboard {
+            self.ask(chili_ipc::Request::Panels {
+                launcher: Some(launcher),
+                dashboard: Some(dashboard),
+            });
+        }
+    }
+
     pub fn new(
         services: Arc<Services>,
         sender: Sender<Message>,
@@ -55,6 +80,7 @@ impl Shell {
             hypr: Hypr::default(),
             now: time::now(),
             system: System::default(),
+            panels: std::cell::RefCell::new(crate::panels::Panels::new()),
             runtime,
         }
     }

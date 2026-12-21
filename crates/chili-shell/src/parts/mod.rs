@@ -1,0 +1,164 @@
+//! What is inside of the popups.
+
+pub mod clock;
+
+use std::time::Instant;
+
+use chili_gfx::{Pass, scene::Scene, renderer::Renderer, Output};
+
+use crate::{
+    shell::Shell,
+    ui::{
+        input::Input,
+        paint::Paint,
+        text::Font,
+        theme::{Color, Theme, alpha},
+        tube::Canvas,
+    },
+};
+
+/// The content of a popup, under its head.
+pub trait Part {
+    /// Moves what moves by itself; returns whether it needs another frame.
+    fn update(&mut self, _shell: &Shell, _dt: f32) -> bool {
+        false
+    }
+
+    /// When it has to be drawn again without any event.
+    fn deadline(&self) -> Option<Instant> {
+        None
+    }
+
+    fn input(&mut self, _shell: &Shell, _input: Input) -> bool {
+        false
+    }
+
+    fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, size: [f32; 2]);
+
+    fn free(&mut self, _renderer: &mut Renderer) {}
+}
+
+/// The part of the popup with this name, if there is one yet.
+pub fn make(name: &str) -> Option<(Box<dyn Part>, [f32; 2])> {
+    match name {
+        "clock" => Some((Box::new(clock::Clock::new()), [530.0, 222.0])),
+        _ => None,
+    }
+}
+
+/// Text of an instrument: capitals, a little apart.
+pub fn words(paint: &mut Paint, text: &str, size: f32, x: f32, y: f32, color: Color) -> [f32; 2] {
+    paint.label(&text.to_uppercase(), Font::mono(size), x, y, color)
+}
+
+pub fn words_width(paint: &mut Paint, text: &str, size: f32) -> f32 {
+    paint.measure(&text.to_uppercase(), Font::mono(size))[0]
+}
+
+/// A thin line between two parts of an instrument, with knots at its ends.
+pub fn rule(paint: &mut Paint, theme: &Theme, x: f32, y: f32, length: f32, upright: bool) {
+    let dim = theme.text_dim;
+    let line = [dim[0] / 1.3, dim[1] / 1.3, dim[2] / 1.3, dim[3]];
+    let (w, h) = if upright { (1.0, length) } else { (length, 1.0) };
+    paint.rect([x, y, w, h], line, 0.0);
+    for i in 0..2 {
+        let at = i as f32 * (length - 3.0);
+        let knot = if upright {
+            [x - 1.0, y + at, 3.0, 3.0]
+        } else {
+            [x + at, y - 1.0, 3.0, 3.0]
+        };
+        paint.rect(knot, theme.text, 0.0);
+    }
+}
+
+/// Big digits for the time, which leave a trail behind.
+pub struct Digits {
+    canvas: Canvas,
+    shown: String,
+    /// The trail is torn for a while after the text changes.
+    roll: crate::ui::motion::Tween,
+}
+
+impl Digits {
+    pub fn new() -> Self {
+        Self {
+            canvas: Canvas::default(),
+            shown: String::new(),
+            roll: crate::ui::motion::Tween::new(0.0, 0.7, crate::ui::motion::LINEAR),
+        }
+    }
+
+    pub fn step(&mut self, dt: f32) -> bool {
+        self.roll.step(dt)
+    }
+
+    pub fn rolling(&self) -> bool {
+        self.roll.moving()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
+        &mut self,
+        shell: &Shell,
+        paint: &mut Paint,
+        passes: &mut Vec<Pass>,
+        text: &str,
+        size: f32,
+        x: f32,
+        y: f32,
+        height: f32,
+        tone: Color,
+    ) {
+        if self.shown != text {
+            if !self.shown.is_empty() {
+                self.roll.jump(1.0);
+                self.roll.set(0.0);
+            }
+            self.shown = text.to_owned();
+        }
+        let font = Font {
+            bold: true,
+            ..Font::mono(size)
+        };
+        let measured = paint.measure(text, font);
+        let w = measured[0] + 48.0;
+        let scale = paint.scale;
+        let texture = self.canvas.ensure(
+            paint.renderer,
+            (w * scale).ceil() as u32,
+            (height * scale).ceil() as u32,
+        );
+        let mut scene = Scene::default();
+        {
+            let mut inner = Paint {
+                scene: &mut scene,
+                text: paint.text,
+                renderer: paint.renderer,
+                scale,
+                clip: None,
+            };
+            inner.label(text, font, 0.0, (height - measured[1]) / 2.0, [1.0, 1.0, 1.0, 1.0]);
+        }
+        passes.push(Pass {
+            output: Output::Texture(texture),
+            size: [w, height],
+            origin: [0.0, 0.0],
+            clear: Some([0.0; 4]),
+            scene,
+        });
+        crate::ui::marks::Marks::new(&shell.theme, "echo")
+            .ink(tone)
+            .texture(1, texture)
+            .draw(paint, [x, y, w, height], |u| {
+                u.float(shell.look.drift)
+                    .float(self.roll.value)
+                    .float((size / 98.0).min(1.0));
+            });
+        let _ = alpha;
+    }
+
+    pub fn free(&mut self, renderer: &mut Renderer) {
+        self.canvas.free(renderer);
+    }
+}
