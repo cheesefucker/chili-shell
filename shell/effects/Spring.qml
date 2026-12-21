@@ -86,14 +86,18 @@ FrameAnimation {
             }
             return;
         }
-        // A frame that came late does not throw it forward: it waits instead of jumping.
-        const step = Math.min(1 / 60, frameTime) / 4;
+        // A slow machine draws fewer frames, and the spring keeps its time over them. Only a frame
+        // that came very late does not throw it forward: it waits instead of jumping.
+        const time = Math.min(1 / 24, frameTime);
+        const steps = Math.max(4, Math.ceil(time * 240));
+        const step = time / steps;
+        const to = target, k = stiffness, c = damping, near = precision;
         let v = value, s = velocity;
-        for (let i = 0; i < 4; i++) {
-            s += ((target - v) * stiffness - s * damping) * step;
+        for (let i = 0; i < steps; i++) {
+            s += ((to - v) * k - s * c) * step;
             v += s * step;
         }
-        if (Math.abs(s) < precision * 10 && Math.abs(target - v) < precision) {
+        if (Math.abs(s) < near * 10 && Math.abs(to - v) < near) {
             velocity = 0;
             value = target;
             stop();

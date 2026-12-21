@@ -19,28 +19,36 @@ Item {
 
     // Where the light is thrown back, and how strongly: the point of the wire nearest to it.
     readonly property var shine: {
-        if (light === null)
+        if (light === null || !visible)
             return null;
+        // In plain numbers: this runs for every move of the pointer and every frame of the ends.
+        const sx = start.x, sy = start.y, ex = end.x, ey = end.y, lx = light.x, ly = light.y;
+        const ax = sx + way.x * bend, ay = sy + way.y * bend, bx = ex - way.x * bend, by = ey - way.y * bend;
+        const far = t => {
+            const u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+            const x = a * sx + b * ax + c * bx + d * ex - lx, y = a * sy + b * ay + c * by + d * ey - ly;
+            return x * x + y * y;
+        };
         let best = 0, near = Infinity;
-        for (let i = 0; i <= 32; i++) {
-            const at = spot(i / 32), far = Math.hypot(at.x - light.x, at.y - light.y);
-            if (far < near) {
-                near = far;
-                best = i / 32;
+        for (let i = 0; i <= 20; i++) {
+            const here = far(i / 20);
+            if (here < near) {
+                near = here;
+                best = i / 20;
             }
         }
-        for (let step = 1 / 64; step > 0.001; step /= 2) {
-            for (const t of [best - step, best + step]) {
-                const at = spot(Math.max(0, Math.min(1, t))), far = Math.hypot(at.x - light.x, at.y - light.y);
-                if (far < near) {
-                    near = far;
-                    best = Math.max(0, Math.min(1, t));
+        for (let step = 1 / 40; step > 0.002; step /= 2) {
+            for (const t of [Math.max(0, best - step), Math.min(1, best + step)]) {
+                const here = far(t);
+                if (here < near) {
+                    near = here;
+                    best = t;
                 }
             }
         }
         return {
             along: best,
-            power: Math.exp(-near / 320)
+            power: Math.exp(-Math.sqrt(near) / 320)
         };
     }
 
