@@ -59,8 +59,6 @@ Item {
     readonly property real wanted: part.item?.wanted ?? 0
     readonly property real lit: tube.warm
     readonly property bool jumps: source !== undefined
-    // How far it rises from the grid: under the pointer a little, in the hand more.
-    readonly property real lift: taken ? 1 : hovered ? 0.35 : 0
     // Changes whenever it turns or moves, for what is tied to its sockets.
     readonly property var pose: [x, y, width, height, scale, bow.value, lean.value]
     readonly property point off: jumps ? Qt.point(source.x - size.width / 2, source.y - size.height / 2) : exit === "right" ? Qt.point(area.width, last.y) : exit === "left" ? Qt.point(Theme.barWidth - size.width, last.y) : exit === "top" ? Qt.point(last.x, -size.height) : Qt.point(last.x, area.height)

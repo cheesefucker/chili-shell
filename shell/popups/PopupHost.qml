@@ -482,29 +482,7 @@ Scope {
                         required property string modelData
 
                         target: popups.find(modelData)
-                        eye: Qt.point(eyeX.value, eyeY.value)
                     }
-                }
-
-                // The eye follows the pointer with a little delay, and goes to the middle without it.
-                Spring {
-                    id: eyeX
-
-                    target: window.hand?.x ?? window.width / 2
-                    value: window.width / 2
-                    stiffness: 140
-                    damping: 20
-                    precision: 0.1
-                }
-
-                Spring {
-                    id: eyeY
-
-                    target: window.hand?.y ?? window.height / 2
-                    value: window.height / 2
-                    stiffness: eyeX.stiffness
-                    damping: eyeX.damping
-                    precision: 0.1
                 }
 
                 Repeater {
