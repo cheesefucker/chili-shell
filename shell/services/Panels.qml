@@ -153,6 +153,8 @@ Singleton {
     onOpenChanged: {
         if (open === "")
             closing.restart();
+        else
+            flung = "";
         Daemon.send({
             cmd: "shown",
             shown: open !== ""
@@ -257,7 +259,7 @@ Singleton {
 
     // Opens popups beside the ones that are there.
     function add(wanted: var, name: string): void {
-        flung = false;
+        flung = "";
         open = "";
         if (partsScreen !== name) {
             parts = [];
@@ -379,8 +381,8 @@ Singleton {
     property real tug: 0
     readonly property bool tugging: !swipeOver && swipeTugs
     readonly property bool taking: !swipeOver && swipeTakes
-    // The fingers have let the dashboard go, and its blocks go back into the middle.
-    property bool flung: false
+    // The fingers have let the dashboard or the launcher go, and its blocks shrink where they stand.
+    property string flung: ""
     property string swipePanel: ""
     property string swipeScreen: ""
     // How far the fingers pull until the panel is at its place. Let go from there, and it opens.
@@ -454,7 +456,7 @@ Singleton {
             if (pulled !== swipeShown)
                 return;
             if (speed > -5000 && (pull <= gone || glide.target >= enough)) {
-                flung = swipeShown === "dashboard";
+                flung = swipeShown;
                 close();
             }
             release();
@@ -555,8 +557,8 @@ Singleton {
     function hover(panel: string, name: string): void {
         if (open !== "" || pulled !== "" || parts.length > 0)
             return;
-        // The dashboard stays until a click beside its blocks.
-        hovering = panel !== "dashboard";
+        // The dashboard and the launcher stay until a click beside their blocks.
+        hovering = panel !== "dashboard" && panel !== "launcher";
         if (groups[panel]) {
             showGroup(panel, name);
             return;

@@ -2,59 +2,50 @@ import QtQuick
 import qs.components
 import qs.effects
 import qs.gestures
+import qs.popups
 import qs.services
 
-// The laptop launcher: what was found in one popup, and the search box in another one below.
-// The box comes from under the screen, and the list opens out of it.
+// The laptop launcher, as blocks over a grid that are tied by wires, like the dashboard. The
+// search is a narrow block that comes from under the screen, and alone follows the fingers that
+// pull it out. When they let it go, the kinds, what was found and a look at what is chosen jump
+// out of the middle of them all. It goes only by a click beside its blocks.
 Item {
     id: root
 
     readonly property var names: ({
-            all: "All",
-            apps: "Apps",
-            projects: "Projects",
-            music: "Music",
-            clipboard: "Clips",
-            emoji: "Emoji",
-            commands: "Run"
+            all: ["All", "search"],
+            apps: ["Apps", "apps"],
+            projects: ["Projects", "folder_code"],
+            music: ["Music", "music_note"],
+            clipboard: ["Clips", "content_paste"],
+            emoji: ["Emoji", ""],
+            commands: ["Run", "terminal"]
         })
     readonly property bool grid: results.tab === "emoji"
     readonly property Item view: grid ? emoji : rows
+    readonly property var chosen: results.list[view.currentIndex] ?? null
 
-    // How far the box and the list have come, from 0 to 1.
-    property real rise: 1
-    property real unfold: 1
+    // It is open, or it is pulled out by the fingers, or taken away by them.
+    property bool open: false
+    property bool pulling: false
     // To the edge of the screen.
     property real room: 0
-    property bool held: false
-    // The finger has brought it to its place, and it opens when the finger is gone.
-    property bool primed: false
-    // Its size while it is primed: a little larger when it opens, smaller when it goes.
-    property real knock: 1.025
-    readonly property bool opening: unfold > 0
+    // The fingers tug the open launcher up, and it springs back.
+    property real tug: 0
+    // Everything has gone dark, and it may be taken away.
+    readonly property bool gone: !search.seen && !found.seen && !kinds.seen && !glance.seen && canvas.opacity === 0
 
-    onOpeningChanged: {
-        if (opening && !held)
-            list.waves.tear(0.9);
-    }
-    Component.onCompleted: {
-        if (!held)
-            box.waves.tear(0.9);
-    }
-    // The box answers with a knock, as a key that gives way under the finger.
-    onPrimedChanged: {
-        if (!primed)
-            return;
-        click.kick((knock - 1) * 36);
-        box.waves.spawn(box.width / 2, box.height / 2, 0.55, null);
-        if (knock > 1)
-            box.waves.tear(0.35);
-    }
+    // The blocks stand on the grid, a cell and a half apart, as the blocks of the dashboard.
+    readonly property real gap: 24
+    readonly property real wide: 929
+    readonly property real start: Math.round((width - wide) / 32) * 16
+    readonly property real lowest: Math.round((height - room - search.size.height) / 16) * 16
+    readonly property real floor: lowest - gap
+    readonly property point hub: Qt.point(start + wide / 2, (floor - found.size.height + lowest + search.size.height) / 2)
+    readonly property var hand: open && sight.hovered ? sight.point.position : null
+    readonly property bool taking: Panels.taking && Panels.pulled === "launcher"
 
-    implicitWidth: Theme.launcherWidth
-    implicitHeight: box.height + 16 + list.wanted
-
-    function open(item: var, alternative: bool): void {
+    function launch(item: var, alternative: bool): void {
         if (!item)
             return;
         if (!grid)
@@ -77,7 +68,42 @@ Item {
         Panels.tab = tabs[(tabs.indexOf(results.tab) + step + tabs.length) % tabs.length];
     }
 
-    // The tabs are pages, and go with two fingers.
+    Results {
+        id: results
+
+        query: field.text
+        onListChanged: {
+            rows.currentIndex = 0;
+            emoji.currentIndex = 0;
+        }
+    }
+
+    HoverHandler {
+        id: sight
+    }
+
+    // The grid under the blocks, while the launcher is open.
+    ShaderEffect {
+        id: canvas
+
+        readonly property size size: Qt.size(width, height)
+        readonly property color back: Theme.surface
+        readonly property color ink: Theme.textDim
+
+        anchors.fill: parent
+        visible: opacity > 0
+        opacity: root.open ? 0.9 : 0
+        fragmentShader: Qt.resolvedUrl("../shaders/grid.frag.qsb")
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 280
+                easing.type: Easing.OutCubic
+            }
+        }
+    }
+
+    // The kinds are pages, and go with two fingers, over the blocks and over the empty grid alike.
     Leaf {
         id: leaf
 
@@ -92,187 +118,113 @@ Item {
         }
     }
 
-    Results {
-        id: results
+    // A click beside the blocks closes the launcher, and the hand that goes to the side with the
+    // button held turns its kinds, one to one with the cursor.
+    MouseArea {
+        property real from: 0
+        property real past: 0
+        property real speed: 0
+        property real stamp: 0
+        property bool swiping: false
 
-        query: search.text
-        onListChanged: {
-            rows.currentIndex = 0;
-            emoji.currentIndex = 0;
+        readonly property real gain: leaf.pitch / found.width
+
+        anchors.fill: parent
+        enabled: root.open
+        onPressed: mouse => {
+            from = mouse.x;
+            past = mouse.x;
+            stamp = Date.now();
+            speed = 0;
+            swiping = false;
+        }
+        onPositionChanged: mouse => {
+            const now = Date.now();
+            if (now > stamp)
+                speed = (mouse.x - past) / (now - stamp) * 1000;
+            past = mouse.x;
+            stamp = now;
+            if (!swiping && Math.abs(mouse.x - from) > 12) {
+                swiping = true;
+                leaf.take();
+            }
+            if (swiping)
+                leaf.move((mouse.x - from) * gain);
+        }
+        onReleased: {
+            if (swiping)
+                leaf.release(speed * gain);
+            else
+                Panels.close();
+            swiping = false;
+            field.input.forceActiveFocus();
+        }
+        onCanceled: {
+            if (swiping)
+                leaf.release(0);
+            swiping = false;
         }
     }
 
-    Tube {
-        id: list
-
-        readonly property real aside: (leaf.current - leaf.value) * width
-        readonly property real wanted: results.list.length === 0 ? 52 : (root.grid ? emoji.height : rows.height) + 12
-
-        // Out of the box and back into it: the last line of the picture is on its edge.
-        y: Math.round((box.y - 16 - height + (1 - root.unfold) * (height / 2 + 20)) / 2) * 2
-        width: parent.width
-        height: Math.round(tall.value / 2) * 2
-        warm: Math.max(0, Math.min(1, (root.unfold - 0.1) * 1.2))
-        fault: 1.1
-        place: Qt.point(0, y)
-        held: root.held
-        moving: root.unfold !== 1
-
-        Surface {
-            anchors.fill: parent
-        }
-
-        Spring {
-            id: tall
-
-            target: list.wanted
-            stiffness: 500
-            damping: 45
-            precision: 0.05
-        }
-
-        // Clicks inside must not reach the area that closes the panel.
-        MouseArea {
-            anchors.fill: parent
-        }
-
-        Item {
-            anchors.fill: parent
-            clip: tall.running || leaf.busy
-
-            Found {
-                id: rows
-
-                x: 6 + list.aside
-                y: 6
-                visible: !root.grid && count > 0
-                width: parent.width - 12
-                height: Math.min(count, results.limit) * 58
-                clip: count > results.limit
-                items: root.grid ? [] : results.list
-                come: root.unfold
-                onOpened: (item, alternative) => root.open(item, alternative)
-            }
-
-            EmojiGrid {
-                id: emoji
-
-                x: 6 + list.aside
-                y: 6
-                visible: root.grid && count > 0
-                width: parent.width - 12
-                height: Math.min(5, Math.ceil(count / columns)) * cell
-                model: root.grid ? results.list : []
-                onOpened: item => root.open(item, false)
-            }
-
-            // The page that comes or goes beside this one.
-            Loader {
-                id: beside
-
-                readonly property int way: leaf.value > leaf.current ? 1 : -1
-                readonly property string tab: results.tabs[leaf.current + way] ?? ""
-
-                active: leaf.busy && Math.abs(leaf.value - leaf.current) > 0.002 && tab !== ""
-                x: list.aside + way * list.width
-                width: list.width
-                height: parent.height
-                sourceComponent: Item {
-                    readonly property alias answers: near.answers
-
-                    Results {
-                        id: near
-
-                        query: search.text
-                        tab: beside.tab
-                    }
-
-                    Found {
-                        x: 6
-                        y: 6
-                        visible: near.tab !== "emoji"
-                        width: parent.width - 12
-                        height: Math.min(count, near.limit) * 58
-                        clip: true
-                        items: near.tab === "emoji" ? [] : near.list
-                    }
-
-                    EmojiGrid {
-                        x: 6
-                        y: 6
-                        visible: near.tab === "emoji"
-                        width: parent.width - 12
-                        height: Math.min(5, Math.ceil(count / columns)) * cell
-                        model: near.tab === "emoji" ? near.list : []
-                    }
-                }
-            }
-
-            Label {
-                x: 16 + list.aside
-                height: 52
-                visible: results.list.length === 0
-                text: "Nothing found"
-                color: Theme.textDim
-            }
-        }
-    }
-
+    // The fingers that take the launcher away shrink each of its blocks where it stands. Where
+    // they may let go, the blocks give way a little deeper, and when the fingers are gone there,
+    // they go all the way.
     Spring {
-        id: click
+        id: gathering
 
-        target: root.primed ? root.knock : 1
-        value: 1
+        readonly property real reach: Math.max(0, (1 - Panels.pull) / (1 - Panels.gone))
+        readonly property bool flung: Panels.flung === "launcher"
+
+        target: flung ? 1 : !root.taking ? 0 : reach <= 1 ? 0.4 * reach : 0.6 + 0.6 * (reach - 1)
         stiffness: 900
-        damping: 16
-        precision: 0.0005
+        damping: 45
+        precision: 0.002
+
+        // A launcher that opens again comes out whole, not from where it was gathered.
+        onFlungChanged: {
+            if (!flung)
+                jump(0);
+        }
     }
 
-    Tube {
-        id: box
+    Repeater {
+        model: [found, kinds, glance]
 
-        y: Math.round((parent.height - height + (1 - root.rise) * (height + root.room)) / 2) * 2
-        width: parent.width
-        height: 108
-        warm: Math.max(0, Math.min(1, root.rise * 1.08))
-        fault: 1.1
-        place: Qt.point(0, y)
-        held: root.held
-        moving: root.rise !== 1
-        scale: click.value
+        Trace {
+            required property Item modelData
 
-        Surface {
-            anchors.fill: parent
-            bright: true
+            target: modelData
         }
+    }
 
-        MouseArea {
-            anchors.fill: parent
-        }
+    Popup {
+        id: search
 
-        Tabs {
-            x: 12
-            y: 12
-            model: results.tabs.map(name => [name, root.names[name]])
-            current: results.tab
-            place: leaf.value
-            padding: 12
-            onPicked: name => {
-                Panels.tab = name;
-                search.input.forceActiveFocus();
-            }
-        }
+        name: "search"
+        parted: false
+        edge: "bottom"
+        home: Qt.point(root.start, root.lowest)
+        size: Qt.size(root.wide, 72)
+        bounds: Qt.rect(0, 0, root.width, root.height)
+        area: Qt.size(root.width, root.height)
+        open: root.open
+        closable: false
+        pulled: root.pulling ? Panels.pull : -1
+        primed: pulled >= 0 && Panels.armed
+        knock: Panels.swipeTakes ? 1 : 1.025
+        retreats: true
+        sag: -root.tug
 
         Field {
-            id: search
+            id: field
 
-            x: 16
-            y: 48
-            width: parent.width - 32
+            x: 20
+            y: 9
+            width: parent.width - 40 - kind.width - 16
             implicitHeight: 54
             zoom: 2
             placeholder: "Search"
-            onAccepted: root.open(results.list[root.view.currentIndex], false)
+            onAccepted: root.launch(root.chosen, false)
             Component.onCompleted: input.forceActiveFocus()
 
             Keys.onPressed: event => {
@@ -293,12 +245,184 @@ Item {
                 else if (event.key === Qt.Key_Backtab)
                     root.switchTab(-1);
                 else if (ctrl && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter))
-                    root.open(results.list[root.view.currentIndex], true);
-                else if (event.key === Qt.Key_Delete && results.list[root.view.currentIndex]?.remove)
-                    results.list[root.view.currentIndex].remove();
+                    root.launch(root.chosen, true);
+                else if (event.key === Qt.Key_Delete && root.chosen?.remove)
+                    root.chosen.remove();
                 else
                     event.accepted = false;
             }
         }
+
+        // The kind that is searched, and how much was found.
+        Words {
+            id: kind
+
+            x: parent.width - width - 24
+            height: parent.height
+            text: `${root.names[results.tab]?.[0] ?? ""} ${results.list.length}`
+            color: Theme.dull
+        }
+    }
+
+    Slab {
+        id: kinds
+
+        name: "kinds"
+        order: 2
+        home: Qt.point(root.start, root.floor - size.height)
+        size: Qt.size(150, results.tabs.length * 44 + 12)
+
+        Kinds {
+            anchors.fill: parent
+            model: results.tabs.map(name => [name, ...root.names[name]])
+            current: results.tab
+            place: leaf.value
+            onPicked: name => {
+                Panels.tab = name;
+                field.input.forceActiveFocus();
+            }
+        }
+    }
+
+    Slab {
+        id: found
+
+        readonly property real aside: (leaf.current - leaf.value) * width
+
+        name: "found"
+        order: 1
+        home: Qt.point(root.start + kinds.size.width + root.gap, root.floor - size.height)
+        size: Qt.size(535, results.limit * 58 + 12)
+
+        Item {
+            anchors.fill: parent
+            clip: leaf.busy
+
+            Found {
+                id: rows
+
+                x: 6 + found.aside
+                y: 6
+                visible: !root.grid && count > 0
+                width: parent.width - 12
+                height: Math.min(count, results.limit) * 58
+                clip: count > results.limit
+                items: root.grid ? [] : results.list
+                onOpened: (item, alternative) => root.launch(item, alternative)
+            }
+
+            EmojiGrid {
+                id: emoji
+
+                x: 6 + found.aside
+                y: 6
+                visible: root.grid && count > 0
+                width: parent.width - 12
+                height: Math.min(Math.floor((parent.height - 12) / cell), Math.ceil(count / columns)) * cell
+                model: root.grid ? results.list : []
+                onOpened: item => root.launch(item, false)
+            }
+
+            // The page that comes or goes beside this one.
+            Loader {
+                id: beside
+
+                readonly property int way: leaf.value > leaf.current ? 1 : -1
+                readonly property string tab: results.tabs[leaf.current + way] ?? ""
+
+                active: leaf.busy && Math.abs(leaf.value - leaf.current) > 0.002 && tab !== ""
+                x: found.aside + way * found.width
+                width: found.width
+                height: parent.height
+                sourceComponent: Item {
+                    readonly property alias answers: near.answers
+
+                    Results {
+                        id: near
+
+                        query: field.text
+                        tab: beside.tab
+                    }
+
+                    Found {
+                        x: 6
+                        y: 6
+                        visible: near.tab !== "emoji"
+                        width: parent.width - 12
+                        height: Math.min(count, near.limit) * 58
+                        clip: true
+                        items: near.tab === "emoji" ? [] : near.list
+                    }
+
+                    EmojiGrid {
+                        x: 6
+                        y: 6
+                        visible: near.tab === "emoji"
+                        width: parent.width - 12
+                        height: Math.min(Math.floor((parent.height - 12) / cell), Math.ceil(count / columns)) * cell
+                        model: near.tab === "emoji" ? near.list : []
+                    }
+                }
+            }
+
+            Label {
+                x: 20 + found.aside
+                height: 64
+                visible: results.list.length === 0
+                text: "Nothing found"
+                color: Theme.textDim
+            }
+        }
+    }
+
+    Slab {
+        id: glance
+
+        name: "glance"
+        order: 3
+        home: Qt.point(found.home.x + found.size.width + root.gap, root.floor - size.height)
+        size: Qt.size(root.wide - found.size.width - kinds.size.width - 2 * root.gap, 340)
+
+        Glance {
+            anchors.fill: parent
+            entry: root.chosen
+            sign: root.grid
+        }
+    }
+
+    // From the search through the blocks. Only while the launcher stands whole: a hand that
+    // takes it away cuts them.
+    Repeater {
+        model: [[search, found], [found, kinds], [found, glance]]
+
+        Wire {
+            required property var modelData
+
+            spread: true
+            from: modelData[0]
+            to: modelData[1]
+            bright: to !== null && to.hovered
+            light: root.hand
+            cut: root.taking || gathering.value > 0
+        }
+    }
+
+    // A block that jumps out of the middle of them all, and goes dark where it stands.
+    component Slab: Popup {
+        property int order: 0
+
+        parted: false
+        edge: "bottom"
+        bounds: Qt.rect(0, 0, root.width, root.height)
+        area: Qt.size(root.width, root.height)
+        open: root.open
+        closable: false
+        source: root.hub
+        hand: root.hand
+        delay: order * 24
+        primed: root.taking && Panels.armed
+        knock: 1
+        gather: gathering.value
+        sag: -root.tug
     }
 }

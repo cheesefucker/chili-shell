@@ -17,6 +17,39 @@ Item {
     property var light: null
     readonly property bool shown: from !== null && to !== null && from.seen && to.seen
     readonly property real share: shown ? Math.min(from.lit, to.lit) : 0
+    // Cut by a hand that takes the popups away.
+    property bool cut: false
+    // Both ends have come to rest once, after they were opened. Until then the wire would only
+    // run after them.
+    readonly property bool settled: shown && (from.settled ?? true) && (to.settled ?? true)
+    readonly property bool open: shown && (from.started ?? true) && (to.started ?? true)
+    property bool tied: false
+    property real come: 0
+
+    onSettledChanged: {
+        if (settled && !tied) {
+            tied = true;
+            coming.restart();
+        }
+    }
+    onOpenChanged: {
+        if (open)
+            return;
+        tied = false;
+        coming.stop();
+        come = 0;
+    }
+
+    NumberAnimation {
+        id: coming
+
+        target: root
+        property: "come"
+        from: 0
+        to: 1
+        duration: 140
+        easing.type: Easing.OutCubic
+    }
     readonly property color tone: !shown ? "transparent" : bright ? Theme.accent : Theme.textDim
 
     readonly property rect a: shown ? Qt.rect(from.x, from.y, from.width, from.height) : Qt.rect(0, 0, 0, 0)
@@ -28,8 +61,8 @@ Item {
     readonly property point end: spread && shown ? to.socket(back, to.pose) : leash ? Qt.point(b.x, Math.max(b.y + 24, Math.min(a.y - 24, b.bottom - 24))) : way.x !== 0 ? Qt.point(way.x > 0 ? b.x : b.right, b.y + 13) : Qt.point(b.x + 24, way.y > 0 ? b.y : b.bottom)
     readonly property real bend: Math.max(8, Math.min(160, Math.hypot(end.x - start.x, end.y - start.y) * 0.45))
 
-    visible: share > 0
-    opacity: share
+    visible: share > 0 && come > 0 && !cut
+    opacity: share * come
 
     Cord {
         shown: root.shown

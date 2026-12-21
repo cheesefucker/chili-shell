@@ -376,7 +376,7 @@ Scope {
 
                     readonly property bool here: Panels.taking && Panels.swipeScreen === root.screen.name
                     readonly property real reach: Math.max(0, (1 - Panels.pull) / (1 - Panels.gone))
-                    readonly property bool flung: Panels.flung
+                    readonly property bool flung: Panels.flung === "dashboard"
 
                     target: flung ? 1 : !here ? 0 : reach <= 1 ? 0.4 * reach : 0.6 + 0.6 * (reach - 1)
                     stiffness: 900
@@ -530,7 +530,7 @@ Scope {
                         bright: to !== null && (to.hovered || to.dragging)
                         light: window.hand
                         // Only while the dashboard stands whole: a hand that takes it away cuts them.
-                        opacity: Panels.taking || gathering.value > 0 ? 0 : share
+                        cut: Panels.taking || gathering.value > 0
                     }
                 }
 

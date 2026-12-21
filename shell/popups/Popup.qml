@@ -16,6 +16,9 @@ Item {
     required property rect bounds
     required property size area
     required property bool open
+    // Shows a part of the shell by its name. Otherwise it shows what is put inside of it.
+    property bool parted: true
+    default property alias content: inside.data
     // Only the blocks of the dashboard go with the hand.
     property bool movable: false
     property bool closable: true
@@ -69,6 +72,9 @@ Item {
     readonly property bool taken: armed || dragging
     readonly property alias hovered: hover.hovered
     readonly property bool seen: started || pulled >= 0 || tube.warm > 0
+    // Open, nearly whole, and nearly at its place: the wires are tied to it only then. The long
+    // tail of the springs is not waited for.
+    readonly property bool settled: started && pulled < 0 && tube.warm > 0.9 && Math.abs(across.value - across.target) < 8 && Math.abs(down.value - down.target) < 8 && Math.abs(swell.value - swell.target) < 0.05
     // The height that the content asks for.
     readonly property real wanted: part.item?.wanted ?? 0
     readonly property real lit: tube.warm * (1 - gather)
@@ -532,9 +538,15 @@ Item {
 
                 width: parent.width
                 height: parent.height
-                active: root.seen
+                active: root.seen && root.parted
                 source: Qt.resolvedUrl(`../parts/${root.name[0].toUpperCase()}${root.name.slice(1)}.qml`)
                 onLoaded: item.waves = tube.waves
+            }
+
+            Item {
+                id: inside
+
+                anchors.fill: parent
             }
 
             // Sits on the corner, so that nothing is under it.

@@ -87,6 +87,7 @@ QtObject {
                     tag: item.run.length > 1 ? "" : item.tag,
                     open: () => Apps.run(item.run, item.id),
                     // The folder instead of the set.
+                    other: "folder",
                     alternative: () => Apps.start(["xdg-open", item.id], "")
                 }));
     }
@@ -100,6 +101,7 @@ QtObject {
                     icon: item.icon,
                     tag: "",
                     open: () => Apps.start(["xdg-open", item.id], ""),
+                    other: "editor",
                     alternative: () => Apps.run([Daemon.config.projects?.open ?? "xdg-open ."], item.id)
                 }));
     }
@@ -113,6 +115,7 @@ QtObject {
                     icon: item.icon,
                     tag: "",
                     open: () => Apps.start(["nia", "--play", item.id], ""),
+                    other: "player",
                     alternative: () => Apps.start(["nia", "--open", item.id], "")
                 }));
     }
@@ -202,6 +205,7 @@ QtObject {
                     icon: item.icon,
                     tag: "",
                     open: () => Apps.run(item.run, ""),
+                    other: "terminal",
                     alternative: () => Apps.start(["xdg-terminal-exec", "sh", "-c", `${item.title}; exec \${SHELL:-sh}`], "")
                 }));
     }
