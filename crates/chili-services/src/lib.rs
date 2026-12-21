@@ -1,0 +1,27 @@
+pub mod backlight;
+pub mod clipboard;
+pub mod config;
+pub mod ddc;
+pub mod defaults;
+pub mod folders;
+pub mod hub;
+pub mod hyprland;
+pub mod keymap;
+pub mod leds;
+pub mod palette;
+pub mod pen;
+pub mod programs;
+pub mod projects;
+pub mod regions;
+pub mod search;
+pub mod sensors;
+pub mod server;
+pub mod session;
+pub mod stats;
+pub mod tablet;
+pub mod typing;
+pub mod wallpaper;
+pub mod watch;
+mod start;
+
+pub use start::start;

@@ -135,6 +135,43 @@ fn defaults(request: Request) -> Result<Event<Config>> {
 }
 
 impl Services {
+    /// Answers a request from the same process: slow answers come later from another thread.
+    pub fn ask(
+        self: &Arc<Self>,
+        request: Request,
+        answer: impl Fn(Event<Config>) + Send + Sync + 'static,
+    ) {
+        match request {
+            Request::Subscribe => {}
+            Request::Search { kind, text } => {
+                let services = self.clone();
+                thread::spawn(move || {
+                    let items = services.search(kind, &text);
+                    answer(Event::Results { kind, text, items });
+                });
+            }
+            Request::Stats => {
+                let services = self.clone();
+                thread::spawn(move || answer(Event::Stats(services.monitor.stats())));
+            }
+            request @ (Request::Defaults | Request::Default { .. }) => {
+                thread::spawn(move || match defaults(request) {
+                    Ok(event) => answer(event),
+                    Err(error) => answer(Event::Error {
+                        message: format!("{error:#}"),
+                    }),
+                });
+            }
+            request => {
+                if let Err(error) = self.handle(request) {
+                    answer(Event::Error {
+                        message: format!("{error:#}"),
+                    });
+                }
+            }
+        }
+    }
+
     fn search(&self, kind: SearchKind, text: &str) -> Vec<Item> {
         match kind {
             SearchKind::Projects => self.projects.list(&self.hub.config().projects),

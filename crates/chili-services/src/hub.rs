@@ -12,6 +12,9 @@ use tokio::sync::watch;
 
 use crate::{config::Config, leds::Locks};
 
+/// Hears every event in the same process, without encoding.
+pub type Listener = Box<dyn Fn(&Event<Config>) + Send>;
+
 /// The time in which a window gets the focus back from a panel.
 const FOCUS_RETURN: Duration = Duration::from_millis(600);
 
@@ -43,6 +46,8 @@ struct Inner {
     panel_dashboard: bool,
     config: Config,
     subscribers: Vec<UnixStream>,
+    /// Listeners in the same process: the shell itself.
+    listeners: Vec<Listener>,
     watch: watch::Sender<State>,
 }
 
@@ -69,6 +74,7 @@ impl Hub {
             panel_dashboard: false,
             config,
             subscribers: Vec::new(),
+            listeners: Vec::new(),
             watch: watch::Sender::new(State::default()),
         };
         inner.watch.send_replace(inner.state());
@@ -214,7 +220,10 @@ impl Hub {
     pub fn send(&self, event: &Event<Config>) -> Result<()> {
         let mut inner = self.lock();
         inner.broadcast(event);
-        ensure!(!inner.subscribers.is_empty(), "the shell is not running");
+        ensure!(
+            !inner.subscribers.is_empty() || !inner.listeners.is_empty(),
+            "the shell is not running"
+        );
         Ok(())
     }
 
@@ -243,6 +252,14 @@ impl Hub {
         stream.write_all(&line(&Event::State(inner.state()))?)?;
         inner.subscribers.push(stream);
         Ok(())
+    }
+
+    /// Like `subscribe`, for a listener in the same process.
+    pub fn listen(&self, listener: Listener) {
+        let mut inner = self.lock();
+        listener(&inner.config_event());
+        listener(&Event::State(inner.state()));
+        inner.listeners.push(listener);
     }
 
     fn update(&self, change: impl FnOnce(&mut Inner)) -> State {
@@ -327,6 +344,12 @@ impl Inner {
 
     /// Subscribers that are gone or stuck are dropped; the shell reconnects by itself.
     fn broadcast(&mut self, event: &Event<Config>) {
+        for listener in &self.listeners {
+            listener(event);
+        }
+        if self.subscribers.is_empty() {
+            return;
+        }
         match line(event) {
             Ok(line) => self
                 .subscribers

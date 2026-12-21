@@ -1,46 +1,17 @@
-mod backlight;
-mod clipboard;
-mod config;
-mod ddc;
-mod defaults;
-mod folders;
-mod hub;
-mod hyprland;
-mod keymap;
-mod leds;
-mod palette;
-mod pen;
-mod programs;
-mod projects;
-mod regions;
-mod search;
-mod sensors;
-mod server;
-mod session;
-mod stats;
-mod tablet;
-mod typing;
-mod wallpaper;
-mod watch;
 
 use std::{path::Path, sync::Arc, thread, time::Duration};
 
 use anyhow::{Context, Result};
-use env_logger::Env;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::{
+    config, leds, palette, pen, sensors, session, tablet, wallpaper, watch,
     backlight::Backlight, clipboard::Clipboard, config::Config, ddc::Ddc, folders::Folders,
     hub::Hub, projects::Projects, server::Services, stats::Monitor, typing::Typist,
 };
 
-fn main() -> Result<()> {
-    env_logger::Builder::from_env(Env::default().default_filter_or("info")).init();
-
-    let socket =
-        chili_ipc::socket_path().context("neither CHILI_SOCKET nor XDG_RUNTIME_DIR is set")?;
-    let listener = server::bind(&socket)?;
-
+/// Starts everything that watches the system and returns what requests act upon.
+pub fn start() -> Result<Services> {
     let config_path = config::path()?;
     let config = Config::load(&config_path).or_else(|error| {
         log::error!("{error:#}; using the defaults");
@@ -75,10 +46,7 @@ fn main() -> Result<()> {
         .inspect_err(|error| log::warn!("the on-screen keyboard cannot type: {error:#}"))
         .ok();
 
-    log::info!("listening on {}", socket.display());
-    server::run(
-        listener,
-        Services {
+    Ok(Services {
             hub,
             typist,
             clipboard,
@@ -87,8 +55,7 @@ fn main() -> Result<()> {
             backlight,
             monitor: Monitor::find(),
             config_path,
-        },
-    )
+    })
 }
 
 /// Runs everything that talks to D-Bus.

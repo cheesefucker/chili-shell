@@ -179,7 +179,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "chili-d"
+name = "chili-ipc"
+version = "0.8.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "chili-services"
 version = "0.8.1"
 dependencies = [
  "anyhow",
@@ -202,14 +210,6 @@ dependencies = [
  "wayland-protocols-misc",
  "xkbcommon",
  "zbus",
-]
-
-[[package]]
-name = "chili-ipc"
-version = "0.8.1"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]

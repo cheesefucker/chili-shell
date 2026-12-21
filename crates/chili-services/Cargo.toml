@@ -1,6 +1,6 @@
 [package]
-name = "chili-d"
-description = "System daemon of chili-shell"
+name = "chili-services"
+description = "System services of chili-shell: the state, the devices, the search, the session"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -26,3 +26,10 @@ wayland-client = "0.31.15"
 wayland-protocols-misc = { version = "0.3.12", features = ["client"] }
 xkbcommon = { version = "0.9.0", default-features = false }
 zbus = { version = "6.7.0", default-features = false, features = ["tokio", "proxy"] }
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "chili-d"
+path = "src/bin/chili-d.rs"
