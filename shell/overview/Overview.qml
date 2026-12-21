@@ -40,6 +40,12 @@ Item {
         return Math.max(Daemon.workspaces, ...used.map(id => id + 1));
     }
     property int current: 1
+    // The usual workspace that the camera stands over, also while it looks at a special one.
+    property int column: 1
+    // The row it looks at: the usual ones are 0, the special ones are above and below them.
+    readonly property int level: rowOf(current)
+    readonly property int highest: -Math.ceil(specials.length / 2)
+    readonly property int lowest: Math.floor(specials.length / 2)
 
     // The workspace under a dragged window.
     readonly property int nowhere: -1000
@@ -82,8 +88,10 @@ Item {
         const x = wide / (w * scale), y = high / (h * scale);
         return Qt.vector4d((1 - x) / 2, (1 - y) / 2, x, y);
     }
-    // Which workspace is in front of the camera. At the desktop it is exactly the chosen one.
-    readonly property real place: current + (slide.value - current) * Math.min(1, part)
+    // Where the camera looks, along the row and across the rows. At the desktop it is exactly the
+    // chosen workspace.
+    readonly property real placeX: column + (slide.value - column) * Math.min(1, part)
+    readonly property real placeY: level + (rise.value - level) * Math.min(1, part)
 
     function shift(x: real, y: real, z: real): matrix4x4 {
         return Qt.matrix4x4(1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1);
@@ -96,10 +104,43 @@ Item {
         return Qt.matrix4x4(ca, 0, sa, 0, sb * sa, cb, -sb * ca, 0, -cb * sa, sb, cb * ca, 0, 0, 0, 0, 1);
     }
 
-    // A workspace that is so many places away from the middle one.
-    function stand(far: real): matrix4x4 {
+    // A workspace that is so many places away from the middle one, to the side and up or down.
+    function stand(far: real, up: real): matrix4x4 {
         const a = Math.abs(far), near = Math.min(1, a), rest = a - near, side = far < 0 ? -1 : 1;
-        return view.times(shift(side * wide * (0.92 * near + 0.5 * rest), 0, focal * (0.3 * near + 0.36 * rest))).times(about(side * 52 * near, 0));
+        const b = Math.abs(up), close = Math.min(1, b), beyond = b - close, way = up < 0 ? -1 : 1;
+        const x = side * wide * (0.92 * near + 0.5 * rest), y = way * high * (1.12 * close + 0.6 * beyond);
+        const z = focal * (0.3 * near + 0.36 * rest + 0.3 * close + 0.36 * beyond);
+        return view.times(shift(x, y, z)).times(about(side * 52 * near, -way * 40 * close));
+    }
+
+    // The rows of the special workspaces: the first is above the usual ones, the second below,
+    // and so on further out.
+    function rowOf(id: int): int {
+        if (id >= 1)
+            return 0;
+        const index = -id;
+        return index % 2 === 0 ? -(index / 2 + 1) : (index + 1) / 2;
+    }
+
+    // What is in a row, over the usual workspace of the camera.
+    function inRow(row: int): int {
+        if (row === 0)
+            return column;
+        const index = row < 0 ? (-row - 1) * 2 : row * 2 - 1;
+        return index < specials.length ? -index : column;
+    }
+
+    // Where a workspace is from the camera: the special ones stand over the usual one it is at.
+    function offsetOf(id: int): point {
+        return id >= 1 ? Qt.point(id - placeX, -placeY) : Qt.point(0, rowOf(id) - placeY);
+    }
+
+    // As it was before the overview opened.
+    function settle(): void {
+        column = monitor?.activeWorkspace?.id ?? column;
+        current = active;
+        slide.jump(column);
+        rise.jump(level);
     }
 
     // Where a point of a workspace is seen.
@@ -139,9 +180,14 @@ Item {
     // What is asked for after that is done at the end.
     function enter(id: int, then: var): void {
         current = id;
+        Panels.close();
+        go(id, then);
+    }
+
+    // Goes to a workspace once the overview has left the screen.
+    function go(id: int, then: var): void {
         const shown = special;
         const wanted = specialAt(id);
-        Panels.close();
         Compositor.afterPanel(() => {
             // An open special workspace would stay over the other one.
             if (shown !== wanted)
@@ -152,8 +198,14 @@ Item {
         });
     }
 
+    // Along the row of the usual workspaces. From a special one it goes back down into the row.
     function step(way: int): void {
-        current = Math.max(first, Math.min(count, current + way));
+        current = Math.max(1, Math.min(count, column + way));
+    }
+
+    // Across the rows.
+    function climb(way: int): void {
+        current = inRow(Math.max(highest, Math.min(lowest, level + way)));
     }
 
     // The workspace under a point, or nowhere.
@@ -168,7 +220,7 @@ Item {
             order.push(stations.itemAt(i));
         for (let i = 0; i < extras.count; i++)
             order.push(extras.itemAt(i));
-        order.sort((a, b) => Math.abs(a.far) - Math.abs(b.far));
+        order.sort((a, b) => a.far - b.far);
         return order.find(station => station.covers(at))?.workspace ?? nowhere;
     }
 
@@ -220,25 +272,30 @@ Item {
     focus: true
     Component.onCompleted: {
         cursor.running = true;
-        current = active;
-        slide.jump(active);
+        settle();
         Hyprland.refreshToplevels();
         Hyprland.refreshMonitors();
+    }
+    onCurrentChanged: {
+        if (current >= 1)
+            column = current;
     }
     onOpenChanged: {
         if (open) {
             cursor.running = true;
-            current = active;
-            slide.jump(active);
+            settle();
             Hyprland.refreshToplevels();
+            return;
         }
+        // Taken away by the fingers, it goes into the workspace that it looks at, as the camera
+        // has gone there on its way back.
+        if (Panels.flung === "overview" && current !== active)
+            go(current, null);
     }
     // Hyprland answers a little later which special workspace is open.
     onActiveChanged: {
-        if (open && part < 0.2) {
-            current = active;
-            slide.jump(active);
-        }
+        if (open && part < 0.2)
+            settle();
     }
     onFirstChanged: current = Math.max(first, current)
     // Back to where it was, if nothing was chosen.
@@ -247,10 +304,14 @@ Item {
         Panels.close();
     }
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Left || event.key === Qt.Key_Up)
+        if (event.key === Qt.Key_Left)
             step(-1);
-        else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down)
+        else if (event.key === Qt.Key_Right)
             step(1);
+        else if (event.key === Qt.Key_Up)
+            climb(-1);
+        else if (event.key === Qt.Key_Down)
+            climb(1);
         else if (event.key === Qt.Key_Tab)
             current = current < count ? current + 1 : first;
         else if (event.key === Qt.Key_Backtab)
@@ -267,33 +328,59 @@ Item {
     Spring {
         id: slide
 
-        target: swipe.going ? swipe.at : root.current
-        held: swipe.going
+        target: swipe.going && !swipe.upright ? swipe.at : root.column
+        held: swipe.going && !swipe.upright
         stiffness: 130
         damping: 23
         precision: 0.0005
     }
 
-    // The hand on the empty room or on a workspace at the side turns everything.
+    Spring {
+        id: rise
+
+        target: swipe.going && swipe.upright ? swipe.at : root.level
+        held: swipe.going && swipe.upright
+        stiffness: slide.stiffness
+        damping: slide.damping
+        precision: slide.precision
+    }
+
+    // The hand on the empty room or on a workspace at the side turns everything, along the row
+    // or, up and down, across the rows.
     QtObject {
         id: swipe
 
         property bool going: false
+        property bool upright: false
         property real from: 0
         property real at: 0
 
         function begin(): void {
             from = slide.value;
             at = from;
+            upright = false;
+            going = true;
+        }
+
+        function beginUp(): void {
+            from = rise.value;
+            at = from;
+            upright = true;
             going = true;
         }
 
         function move(x: real): void {
-            at = Math.max(root.first - 0.4, Math.min(root.count + 0.4, from - x / (root.wide * 0.45)));
+            if (upright)
+                at = Math.max(root.highest - 0.4, Math.min(root.lowest + 0.4, from - x / (root.high * 0.45)));
+            else
+                at = Math.max(0.6, Math.min(root.count + 0.4, from - x / (root.wide * 0.45)));
         }
 
         function end(): void {
-            root.current = Math.max(root.first, Math.min(root.count, Math.round(at + slide.velocity * 0.12)));
+            if (upright)
+                root.current = root.inRow(Math.max(root.highest, Math.min(root.lowest, Math.round(at + rise.velocity * 0.12))));
+            else
+                root.current = Math.max(1, Math.min(root.count, Math.round(at + slide.velocity * 0.12)));
             going = false;
         }
     }
@@ -378,7 +465,7 @@ Item {
     }
 
     component Turn: Fingers {
-        onBegan: swipe.begin()
+        onBegan: upright ? swipe.beginUp() : swipe.begin()
         // The way of the fingers is short.
         onMoved: swipe.move(far * 2.6)
         onDropped: swipe.end()
@@ -536,7 +623,7 @@ Item {
                 readonly property int workspace: root.first + index
                 readonly property int filled: root.stationAt(workspace)?.filled ?? 0
                 // How near the camera is to it.
-                readonly property real lit: Math.max(0, 1 - Math.abs(root.place - workspace))
+                readonly property real lit: root.stationAt(workspace)?.near ?? 0
 
                 width: Math.max(58, number.implicitWidth + 24)
                 height: 44

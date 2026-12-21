@@ -37,8 +37,9 @@ Scope {
         if (pulling) {
             panel = Panels.pulled;
             loaded = true;
-        } else if (!open && Panels.pull === 0 && (panel !== "launcher" || Daemon.tablet)) {
-            // The launcher of the laptop goes away by itself, when its blocks have gone dark.
+        } else if (!open && Panels.pull === 0 && panel !== "overview" && (panel !== "launcher" || Daemon.tablet)) {
+            // The launcher of the laptop goes away by itself, when its blocks have gone dark, and the
+            // camera of the overview when it is back at the desktop.
             loaded = false;
         }
     }
@@ -77,14 +78,32 @@ Scope {
 
                 property bool born: false
 
+                // The overview may be late for the fingers, while the pictures of the windows come.
+                // It catches up with them quickly first, and only then goes with them.
+                property bool caught: false
+
                 target: !born || !window.ready || root.panel === "overview" && !window.primed ? 0 : root.pulling ? Panels.pull : root.open ? 1 : 0
-                held: born && window.ready && root.pulling
+                held: born && window.ready && root.pulling && caught
                 // The camera is heavier than a panel.
                 readonly property bool heavy: root.panel === "overview"
-                stiffness: heavy ? root.open ? 110 : 190 : root.open ? 420 : 500
-                damping: heavy ? root.open ? 21 : 28 : root.open ? 40 : 45
+                readonly property bool late: root.pulling && !caught
+                stiffness: late ? 900 : heavy ? root.open ? 110 : 190 : root.open ? 420 : 500
+                damping: late ? 60 : heavy ? root.open ? 21 : 28 : root.open ? 40 : 45
                 precision: 0.002
                 Component.onCompleted: born = true
+                onValueChanged: {
+                    if (!caught && root.pulling && target > 0 && Math.abs(value - target) < 0.03)
+                        caught = true;
+                }
+            }
+
+            Connections {
+                target: root
+
+                function onPullingChanged(): void {
+                    // Taken back by the fingers, it is there already.
+                    spring.caught = !root.pulling || Panels.pulled !== "overview" || root.open;
+                }
             }
 
             // The fingers tug the open panel up with them, harder and harder, and it springs back

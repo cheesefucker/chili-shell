@@ -426,7 +426,9 @@ Singleton {
         swipePanel = panel;
         swipeScreen = focusedScreen();
         tug = 0;
-        swipeShown = parts.includes("topics") ? "dashboard" : open === "launcher" ? "launcher" : "";
+        // The overview goes back down with a swipe down, and up only it is tugged. A swipe that
+        // would pull the launcher only closes it.
+        swipeShown = parts.includes("topics") ? "dashboard" : open === "launcher" ? "launcher" : open === "overview" && panel !== "launcher" ? "overview" : "";
         swipeTugs = swipeShown === panel;
         swipeTakes = swipeShown !== "" && !swipeTugs;
         if (swipeShown !== "")

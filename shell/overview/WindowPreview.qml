@@ -26,7 +26,7 @@ Item {
     readonly property real shade: station.part * station.near
     readonly property bool lit: station.current && (hover.hovered || drag.active)
     // In the hand it belongs to the place in front of the camera, whichever workspace is there.
-    readonly property matrix4x4 stand: drag.carried ? overview.stand(0) : station.stand
+    readonly property matrix4x4 stand: drag.carried ? overview.stand(0, 0) : station.stand
     readonly property real shrink: 1 - 0.07 * Math.min(1, station.part) - 0.25 * grab.value
     readonly property matrix4x4 place: stand.times(overview.shift(across.value + pivot.x * (1 - shrink), down.value + pivot.y * (1 - shrink), -up.value)).times(Qt.matrix4x4(shrink, 0, 0, 0, 0, shrink, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1))
     // The point that stays where it is while the window shrinks.
@@ -309,7 +309,7 @@ Item {
             readonly property point at: {
                 if (!carried)
                     return Qt.point(root.homeX, root.homeY);
-                const below = root.overview.under(root.overview.stand(0), hand, -up.value);
+                const below = root.overview.under(root.overview.stand(0, 0), hand, -up.value);
                 return Qt.point(below.x - grip.x, below.y - grip.y);
             }
             // The speed is gone by the time of the release.

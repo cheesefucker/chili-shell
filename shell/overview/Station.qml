@@ -18,10 +18,11 @@ Item {
     readonly property int filled: windows.length
     readonly property bool current: workspace === overview.current
     readonly property bool target: overview.hovered === workspace
-    // Places from the middle.
-    readonly property real far: workspace - overview.place
-    readonly property real near: Math.max(0, 1 - Math.abs(far))
-    readonly property matrix4x4 stand: overview.stand(far)
+    // Places from the middle, to the side and up or down, and how far that is.
+    readonly property point offset: overview.offsetOf(workspace)
+    readonly property real far: Math.hypot(offset.x, offset.y)
+    readonly property real near: Math.max(0, 1 - far)
+    readonly property matrix4x4 stand: overview.stand(offset.x, offset.y)
     readonly property real wide: overview.wide
     readonly property real high: overview.high
     readonly property real part: overview.part
