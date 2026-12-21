@@ -7,6 +7,7 @@ use chili_services::{config::Config, server::Services};
 use crate::{
     system::{
         hyprland::Hypr,
+        status::System,
         time::{self, Local},
     },
     ui::{theme::Theme, tube::Look},
@@ -16,6 +17,7 @@ use crate::{
 pub enum Message {
     Event(Box<Event<Config>>),
     Hypr(Box<Hypr>),
+    System(Box<System>),
 }
 
 /// The state every part of the screen reads.
@@ -28,10 +30,17 @@ pub struct Shell {
     pub look: Look,
     pub hypr: Hypr,
     pub now: Local,
+    pub system: System,
+    /// The runtime of the services of the shell itself.
+    pub runtime: tokio::runtime::Handle,
 }
 
 impl Shell {
-    pub fn new(services: Arc<Services>, sender: Sender<Message>) -> Self {
+    pub fn new(
+        services: Arc<Services>,
+        sender: Sender<Message>,
+        runtime: tokio::runtime::Handle,
+    ) -> Self {
         let config = services.hub.config();
         let state = services.hub.state();
         let mut theme = Theme::load();
@@ -45,6 +54,8 @@ impl Shell {
             look: Look::new(rand_seconds()),
             hypr: Hypr::default(),
             now: time::now(),
+            system: System::default(),
+            runtime,
         }
     }
 
@@ -60,6 +71,16 @@ impl Shell {
 
     pub fn sender(&self) -> Arc<Mutex<Sender<Message>>> {
         self.sender.clone()
+    }
+
+    /// A function that sends a message to the UI thread from anywhere.
+    pub fn post(&self) -> impl Fn(Message) + Send + Sync + Clone + 'static {
+        let sender = self.sender.clone();
+        move |message| {
+            if let Ok(sender) = sender.lock() {
+                let _ = sender.send(message);
+            }
+        }
     }
 
     pub fn tablet(&self) -> bool {

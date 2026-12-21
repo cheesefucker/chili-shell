@@ -1,0 +1,408 @@
+use std::{collections::HashMap, future::Future, sync::Arc};
+
+use anyhow::Result;
+use zbus::{Connection, zvariant::OwnedValue};
+
+use super::dbus::{Changes, Properties, all, get, path, text};
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Battery {
+    pub percent: u32,
+    pub charging: bool,
+    /// Seconds, 0 if not known.
+    pub to_empty: i64,
+    pub to_full: i64,
+    /// Watts going in or out.
+    pub rate: f64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Wifi {
+    pub ssid: String,
+    /// Percent.
+    pub strength: u8,
+    pub secure: bool,
+    pub path: String,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Network {
+    pub wired: bool,
+    pub wifi_enabled: bool,
+    pub wifi: Option<Wifi>,
+    /// What the wireless card sees.
+    pub around: Vec<Wifi>,
+    pub has_wifi: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Device {
+    pub path: String,
+    pub name: String,
+    pub icon: String,
+    pub connected: bool,
+    pub paired: bool,
+    pub battery: Option<u8>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Bluetooth {
+    pub adapter: String,
+    pub enabled: bool,
+    pub discovering: bool,
+    pub devices: Vec<Device>,
+}
+
+/// The state of the machine that the bar, the status line and the panels show.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct System {
+    pub battery: Option<Battery>,
+    pub on_battery: bool,
+    pub profile: String,
+    pub profiles: Vec<String>,
+    pub network: Network,
+    pub bluetooth: Option<Bluetooth>,
+}
+
+impl System {
+    pub fn charging(&self) -> bool {
+        self.battery.is_some() && !self.on_battery
+    }
+
+    pub fn battery_low(&self) -> bool {
+        self.battery
+            .as_ref()
+            .is_some_and(|b| !self.charging() && b.percent <= 15)
+    }
+
+    pub fn battery_icon(&self) -> String {
+        let percent = self.battery.as_ref().map_or(0, |b| b.percent);
+        if self.charging() {
+            return "battery_charging_full".into();
+        }
+        let level = (percent as f32 / 100.0 * 7.99).floor() as u32;
+        if level >= 7 {
+            "battery_full".into()
+        } else {
+            format!("battery_{level}_bar")
+        }
+    }
+
+    pub fn network_icon(&self) -> &'static str {
+        let n = &self.network;
+        if n.wired {
+            return "lan";
+        }
+        match &n.wifi {
+            None if n.wifi_enabled => "signal_wifi_off",
+            None => "wifi_off",
+            Some(w) if w.strength > 66 => "wifi",
+            Some(w) if w.strength > 33 => "wifi_2_bar",
+            Some(_) => "wifi_1_bar",
+        }
+    }
+
+    pub fn network_name(&self) -> String {
+        if self.network.wired {
+            return "Wired".into();
+        }
+        self.network
+            .wifi
+            .as_ref()
+            .map(|w| w.ssid.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn bluetooth_icon(&self) -> &'static str {
+        match &self.bluetooth {
+            Some(b) if !b.enabled => "bluetooth_disabled",
+            Some(b) if b.devices.iter().any(|d| d.connected) => "bluetooth_connected",
+            Some(_) => "bluetooth",
+            None => "bluetooth_disabled",
+        }
+    }
+}
+
+const UPOWER: &str = "org.freedesktop.UPower";
+const PROFILES: &str = "net.hadess.PowerProfiles";
+const NM: &str = "org.freedesktop.NetworkManager";
+const BLUEZ: &str = "org.bluez";
+
+async fn battery(conn: &Connection) -> (Option<Battery>, bool) {
+    let on_battery = all(conn, UPOWER, "/org/freedesktop/UPower", UPOWER)
+        .await
+        .ok()
+        .and_then(|p| get::<bool>(&p, "OnBattery"))
+        .unwrap_or(false);
+    let Ok(p) = all(
+        conn,
+        UPOWER,
+        "/org/freedesktop/UPower/devices/DisplayDevice",
+        "org.freedesktop.UPower.Device",
+    )
+    .await
+    else {
+        return (None, false);
+    };
+    // Type 2 is a battery of the laptop.
+    let laptop = get::<u32>(&p, "Type") == Some(2) && get::<bool>(&p, "IsPresent").unwrap_or(false);
+    if !laptop {
+        return (None, false);
+    }
+    let state = get::<u32>(&p, "State").unwrap_or(0);
+    (
+        Some(Battery {
+            percent: get::<f64>(&p, "Percentage").unwrap_or(0.0).round() as u32,
+            charging: matches!(state, 1 | 4),
+            to_empty: get::<i64>(&p, "TimeToEmpty").unwrap_or(0),
+            to_full: get::<i64>(&p, "TimeToFull").unwrap_or(0),
+            rate: get::<f64>(&p, "EnergyRate").unwrap_or(0.0),
+        }),
+        on_battery,
+    )
+}
+
+async fn profiles(conn: &Connection) -> (String, Vec<String>) {
+    let Ok(p) = all(conn, PROFILES, "/net/hadess/PowerProfiles", PROFILES).await else {
+        return (String::new(), Vec::new());
+    };
+    let names = p
+        .get("Profiles")
+        .and_then(|v| v.try_clone().ok())
+        .and_then(|v| Vec::<HashMap<String, OwnedValue>>::try_from(v).ok())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|m| get::<String>(m, "Profile"))
+        .collect();
+    (text(&p, "ActiveProfile"), names)
+}
+
+async fn access_point(conn: &Connection, path: &str, active: Option<&str>) -> Option<Wifi> {
+    let p = all(conn, NM, path, "org.freedesktop.NetworkManager.AccessPoint")
+        .await
+        .ok()?;
+    let ssid = get::<Vec<u8>>(&p, "Ssid").unwrap_or_default();
+    Some(Wifi {
+        ssid: String::from_utf8_lossy(&ssid).into_owned(),
+        strength: get::<u8>(&p, "Strength").unwrap_or(0),
+        secure: get::<u32>(&p, "WpaFlags").unwrap_or(0) != 0
+            || get::<u32>(&p, "RsnFlags").unwrap_or(0) != 0,
+        path: path.to_owned(),
+        active: active == Some(path),
+    })
+}
+
+async fn network(conn: &Connection) -> Network {
+    let mut network = Network::default();
+    let Ok(root) = all(conn, NM, "/org/freedesktop/NetworkManager", NM).await else {
+        return network;
+    };
+    network.wifi_enabled = get::<bool>(&root, "WirelessEnabled").unwrap_or(false);
+    let devices: Vec<zbus::zvariant::OwnedObjectPath> = conn
+        .call_method(
+            Some(NM),
+            "/org/freedesktop/NetworkManager",
+            Some(NM),
+            "GetDevices",
+            &(),
+        )
+        .await
+        .ok()
+        .and_then(|r| r.body().deserialize().ok())
+        .unwrap_or_default();
+    for device in devices {
+        let Ok(d) = all(conn, NM, device.as_str(), "org.freedesktop.NetworkManager.Device").await
+        else {
+            continue;
+        };
+        // 100 is activated.
+        let up = get::<u32>(&d, "State") == Some(100);
+        match get::<u32>(&d, "DeviceType") {
+            Some(1) if up => network.wired = true,
+            Some(2) => {
+                network.has_wifi = true;
+                let Ok(w) = all(
+                    conn,
+                    NM,
+                    device.as_str(),
+                    "org.freedesktop.NetworkManager.Device.Wireless",
+                )
+                .await
+                else {
+                    continue;
+                };
+                let active = path(&w, "ActiveAccessPoint");
+                let points: Vec<zbus::zvariant::OwnedObjectPath> =
+                    get(&w, "AccessPoints").unwrap_or_default();
+                for point in points {
+                    if let Some(wifi) = access_point(conn, point.as_str(), active.as_deref()).await
+                    {
+                        if wifi.active && up {
+                            network.wifi = Some(wifi.clone());
+                        }
+                        if !wifi.ssid.is_empty()
+                            && !network.around.iter().any(|w| w.ssid == wifi.ssid)
+                        {
+                            network.around.push(wifi);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    network
+        .around
+        .sort_by(|a, b| b.active.cmp(&a.active).then(b.strength.cmp(&a.strength)));
+    network
+}
+
+async fn bluetooth(conn: &Connection) -> Option<Bluetooth> {
+    let reply = conn
+        .call_method(
+            Some(BLUEZ),
+            "/",
+            Some("org.freedesktop.DBus.ObjectManager"),
+            "GetManagedObjects",
+            &(),
+        )
+        .await
+        .ok()?;
+    let objects: HashMap<zbus::zvariant::OwnedObjectPath, HashMap<String, Properties>> =
+        reply.body().deserialize().ok()?;
+    let mut paths: Vec<_> = objects.keys().cloned().collect();
+    paths.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    let mut result: Option<Bluetooth> = None;
+    for path in &paths {
+        let interfaces = &objects[path];
+        if let Some(a) = interfaces.get("org.bluez.Adapter1")
+            && result.is_none()
+        {
+            result = Some(Bluetooth {
+                adapter: path.to_string(),
+                enabled: get::<bool>(a, "Powered").unwrap_or(false),
+                discovering: get::<bool>(a, "Discovering").unwrap_or(false),
+                devices: Vec::new(),
+            });
+        }
+    }
+    let bluetooth = result.as_mut()?;
+    for path in &paths {
+        let interfaces = &objects[path];
+        let Some(d) = interfaces.get("org.bluez.Device1") else {
+            continue;
+        };
+        let name = get::<String>(d, "Alias")
+            .or_else(|| get::<String>(d, "Name"))
+            .unwrap_or_default();
+        let paired = get::<bool>(d, "Paired").unwrap_or(false);
+        let connected = get::<bool>(d, "Connected").unwrap_or(false);
+        // Nameless strangers are not worth a row.
+        if name.is_empty() || (!paired && !connected && get::<i16>(d, "RSSI").is_none()) {
+            continue;
+        }
+        bluetooth.devices.push(Device {
+            path: path.to_string(),
+            name,
+            icon: text(d, "Icon"),
+            connected,
+            paired,
+            battery: interfaces
+                .get("org.bluez.Battery1")
+                .and_then(|b| get::<u8>(b, "Percentage")),
+        });
+    }
+    bluetooth
+        .devices
+        .sort_by(|a, b| b.connected.cmp(&a.connected).then(b.paired.cmp(&a.paired)));
+    result
+}
+
+/// Refreshes one part whenever its service says something; `merge` puts it into the whole.
+async fn follow<T, F, Fut>(
+    conn: &Connection,
+    sender: &str,
+    read: F,
+    merge: impl Fn(T) + Send,
+) where
+    F: Fn() -> Fut,
+    Fut: Future<Output = T>,
+{
+    merge(read().await);
+    let Ok(mut changes) = Changes::of(conn, sender).await else {
+        return;
+    };
+    while changes.next().await {
+        merge(read().await);
+    }
+}
+
+/// Watches the system bus and sends the whole state after every change.
+pub fn spawn(runtime: &tokio::runtime::Handle, send: impl Fn(System) + Send + Sync + 'static) {
+    let send = Arc::new(send);
+    runtime.spawn(async move {
+        let conn = match Connection::system().await {
+            Ok(conn) => conn,
+            Err(error) => {
+                log::warn!("no system bus: {error:#}");
+                return;
+            }
+        };
+        let state = Arc::new(std::sync::Mutex::new(System::default()));
+        let publish = {
+            let state = state.clone();
+            let send = send.clone();
+            move |change: &dyn Fn(&mut System)| {
+                let snapshot = {
+                    let mut s = state.lock().expect("not poisoned");
+                    let before = s.clone();
+                    change(&mut s);
+                    (*s != before).then(|| s.clone())
+                };
+                if let Some(snapshot) = snapshot {
+                    send(snapshot);
+                }
+            }
+        };
+        let p1 = publish.clone();
+        let p2 = publish.clone();
+        let p3 = publish.clone();
+        let p4 = publish;
+        tokio::join!(
+            follow(&conn, UPOWER, || battery(&conn), move |(b, on)| p1(&|s| {
+                s.battery = b.clone();
+                s.on_battery = on;
+            })),
+            follow(&conn, PROFILES, || profiles(&conn), move |(p, all)| p2(&|s| {
+                s.profile = p.clone();
+                s.profiles = all.clone();
+            })),
+            follow(&conn, NM, || network(&conn), move |n| p3(&|s| s.network = n.clone())),
+            follow(&conn, BLUEZ, || bluetooth(&conn), move |b| p4(&|s| s.bluetooth = b.clone())),
+        );
+    });
+}
+
+/// Asks the power daemon for another profile.
+pub fn set_profile(runtime: &tokio::runtime::Handle, profile: String) {
+    runtime.spawn(async move {
+        let result: Result<()> = async {
+            let conn = Connection::system().await?;
+            super::dbus::set(
+                &conn,
+                PROFILES,
+                "/net/hadess/PowerProfiles",
+                PROFILES,
+                "ActiveProfile",
+                zbus::zvariant::Value::from(profile.as_str()),
+            )
+            .await
+        }
+        .await;
+        if let Err(error) = result {
+            log::warn!("power profile: {error:#}");
+        }
+    });
+}
+

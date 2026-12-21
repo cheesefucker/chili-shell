@@ -163,6 +163,12 @@ impl App {
     pub fn message(&mut self, message: Message, qh: &QueueHandle<Self>) {
         match message {
             Message::Event(event) => self.event(*event),
+            Message::System(system) => {
+                self.shell.system = *system;
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
             Message::Hypr(hypr) => {
                 self.shell.hypr = *hypr;
                 for screen in &mut self.screens {

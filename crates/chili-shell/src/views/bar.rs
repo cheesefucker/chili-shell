@@ -16,11 +16,26 @@ const OPEN: f32 = 40.0;
 const MAP: f32 = 30.0;
 const GAP: f32 = 2.0;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum Hit {
     Overview,
     Workspace(i64),
     Clock,
+    Layout,
+    Network,
+    Bluetooth,
+    Battery,
+    Profile(&'static str),
+}
+
+/// A button of a column.
+struct Small {
+    icon: String,
+    note: String,
+    lit: bool,
+    tone: Color,
+    height: f32,
+    hit: Hit,
 }
 
 /// The left bar, made of islands: workspaces, the tray that unfolds, the state of the system and
@@ -170,7 +185,74 @@ impl Bar {
         self.digits(paint, &now.hours(), digits, 18.0 + lean, clock_y + 6.0, 40.0, theme.text);
         self.digits(paint, &now.minutes(), digits, 18.0 + lean, clock_y + 46.0, 40.0, theme.accent);
         self.hits.push((Hit::Clock, clock_rect));
-        let lower_top = clock_y;
+
+        let system = &shell.system;
+        let mut items = Vec::new();
+        if shell.hypr.several {
+            items.push(Small {
+                icon: String::new(),
+                note: shell.hypr.layout.clone(),
+                lit: false,
+                tone: theme.dull(),
+                height: 36.0,
+                hit: Hit::Layout,
+            });
+        }
+        items.push(Small {
+            icon: system.network_icon().into(),
+            note: String::new(),
+            lit: false,
+            tone: theme.dull(),
+            height: 36.0,
+            hit: Hit::Network,
+        });
+        if system.bluetooth.is_some() {
+            items.push(Small {
+                icon: system.bluetooth_icon().into(),
+                note: String::new(),
+                lit: false,
+                tone: theme.dull(),
+                height: 36.0,
+                hit: Hit::Bluetooth,
+            });
+        }
+        if let Some(battery) = &system.battery {
+            items.push(Small {
+                icon: system.battery_icon(),
+                note: battery.percent.to_string(),
+                lit: false,
+                tone: if system.battery_low() {
+                    theme.error
+                } else {
+                    theme.dull()
+                },
+                height: 48.0,
+                hit: Hit::Battery,
+            });
+        }
+        let system_top = self.column(shell, paint, &items, clock_y - 12.0);
+
+        let mut lower_top = system_top;
+        if !system.profiles.is_empty() {
+            let mut profiles = Vec::new();
+            for (name, icon) in [
+                ("power-saver", "energy_savings_leaf"),
+                ("balanced", "speed"),
+                ("performance", "bolt"),
+            ] {
+                if system.profiles.iter().any(|p| p == name) {
+                    profiles.push(Small {
+                        icon: icon.into(),
+                        note: String::new(),
+                        lit: system.profile == name,
+                        tone: theme.dull(),
+                        height: 36.0,
+                        hit: Hit::Profile(name),
+                    });
+                }
+            }
+            lower_top = self.column(shell, paint, &profiles, system_top - 12.0);
+        }
 
         // A quiet island takes the rest of the room: it lies low, with a thin dim edge.
         let from = upper_bottom + 12.0;
@@ -183,6 +265,25 @@ impl Bar {
             }
             .draw(paint, theme, drift, [10.0, filler_y, 52.0, filler_h]);
         }
+    }
+
+    /// A quiet island of buttons that ends at `bottom`; returns its top.
+    fn column(&mut self, shell: &Shell, paint: &mut Paint, items: &[Small], bottom: f32) -> f32 {
+        let height: f32 = items.iter().map(|i| i.height).sum::<f32>() + 8.0;
+        let top = bottom - height;
+        Plate::quiet().draw(paint, &shell.theme, shell.look.drift, [10.0, top, 52.0, height]);
+        let mut y = top + 4.0;
+        for item in items {
+            let rect = [0.0, y, BAR_WIDTH, item.height];
+            let hovered = self.pointer.over(rect);
+            let lean = if self.pointer.pressed(rect) { -2.0 } else { 0.0 };
+            self.small(
+                shell, paint, rect, &item.icon, &item.note, item.lit, hovered, lean, item.tone,
+            );
+            self.hits.push((item.hit.clone(), rect));
+            y += item.height;
+        }
+        top
     }
 
     fn draw_workspaces(&mut self, shell: &Shell, paint: &mut Paint, top: f32, screen: &str) {
@@ -349,7 +450,7 @@ impl Bar {
             .pointer
             .at
             .and_then(|p| self.hits.iter().find(|(_, r)| crate::ui::input::inside(*r, p)))
-            .map(|(hit, _)| *hit);
+            .map(|(hit, _)| hit.clone());
         match input {
             Input::Press(_) => {
                 match hit {
@@ -364,10 +465,15 @@ impl Bar {
                 for lean in &mut self.leans {
                     lean.press(false);
                 }
-                if button == LEFT
-                    && let Some(Hit::Workspace(id)) = hit
-                {
-                    hyprland::dispatch(format!("workspace {id}"));
+                if button == LEFT {
+                    match hit {
+                        Some(Hit::Workspace(id)) => hyprland::dispatch(format!("workspace {id}")),
+                        Some(Hit::Layout) => hyprland::next_layout(&shell.hypr.keyboard),
+                        Some(Hit::Profile(name)) => {
+                            crate::system::status::set_profile(&shell.runtime, name.to_owned());
+                        }
+                        _ => {}
+                    }
                 }
             }
             Input::Scroll { dy, fingers } => {

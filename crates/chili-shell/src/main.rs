@@ -74,7 +74,18 @@ fn main() -> Result<()> {
     });
     log::info!("listening on {}", socket.display());
 
-    let shell = Shell::new(services, sender.clone());
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_name("chili-system")
+        .enable_all()
+        .build()?;
+    let shell = Shell::new(services, sender.clone(), runtime.handle().clone());
+    {
+        let post = shell.post();
+        system::status::spawn(&shell.runtime, move |system| {
+            post(Message::System(Box::new(system)))
+        });
+    }
     {
         let sender = std::sync::Mutex::new(sender.clone());
         system::hyprland::spawn(move |hypr| {

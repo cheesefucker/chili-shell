@@ -58,9 +58,12 @@ pub struct Hypr {
     pub workspaces: Vec<Workspace>,
     pub clients: Vec<Client>,
     pub active_window: String,
-    /// The keyboard layout as Hyprland names it, and whether there are several.
+    /// The physical keyboard, the code of its layout in capitals and its name.
+    pub keyboard: String,
     pub layout: String,
-    pub layouts: Vec<String>,
+    pub layout_title: String,
+    /// There is something to switch to.
+    pub several: bool,
 }
 
 impl Hypr {
@@ -193,25 +196,52 @@ fn clients() -> Result<Vec<Client>> {
         .collect())
 }
 
-fn keyboard() -> (String, Vec<String>) {
+/// The on-screen keyboard is a device too, but its layout is its own business.
+fn keyboard() -> (String, String, String, bool) {
     let Ok(devices) = json("devices") else {
-        return (String::new(), Vec::new());
+        return Default::default();
     };
-    let main = devices["keyboards"]
+    let physical: Vec<&Value> = devices["keyboards"]
         .as_array()
-        .and_then(|k| {
+        .map(|k| {
             k.iter()
-                .find(|k| k["main"].as_bool().unwrap_or(false))
-                .or(k.first())
+                .filter(|k| !text(k, "name").starts_with("hl-virtual-keyboard"))
+                .collect()
         })
-        .cloned()
-        .unwrap_or(Value::Null);
-    let layouts = text(&main, "layout")
-        .split(',')
-        .filter(|l| !l.is_empty())
-        .map(str::to_owned)
-        .collect();
-    (text(&main, "active_keymap"), layouts)
+        .unwrap_or_default();
+    let Some(current) = physical
+        .iter()
+        .find(|k| k["main"].as_bool().unwrap_or(false))
+        .or_else(|| physical.iter().find(|k| text(k, "layout").contains(',')))
+    else {
+        return Default::default();
+    };
+    let layout = text(current, "layout");
+    let index = int(current, "active_layout_index").max(0) as usize;
+    let code = layout.split(',').nth(index).unwrap_or("").trim().to_owned();
+    let title = match code.as_str() {
+        "us" | "gb" => "English".to_owned(),
+        "ru" => "Russian".to_owned(),
+        "ua" => "Ukrainian".to_owned(),
+        "de" => "German".to_owned(),
+        "fr" => "French".to_owned(),
+        "es" => "Spanish".to_owned(),
+        _ => text(current, "active_keymap"),
+    };
+    (text(current, "name"), code.to_uppercase(), title, layout.contains(','))
+}
+
+/// Switches the physical keyboard to its next layout.
+pub fn next_layout(keyboard: &str) {
+    dispatch_raw(format!("switchxkblayout {keyboard} next"));
+}
+
+fn dispatch_raw(command: String) {
+    thread::spawn(move || {
+        if let Err(error) = request(&command) {
+            log::warn!("hyprland: {error:#}");
+        }
+    });
 }
 
 /// Follows Hyprland and sends a new picture of it after every change that matters.
@@ -270,7 +300,7 @@ pub fn spawn(send: impl Fn(Hypr) + Send + 'static) {
             }
             if layout_due {
                 layout_due = false;
-                (hypr.layout, hypr.layouts) = keyboard();
+                (hypr.keyboard, hypr.layout, hypr.layout_title, hypr.several) = keyboard();
             }
             if changed {
                 send(hypr.clone());

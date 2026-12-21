@@ -281,14 +281,17 @@ dependencies = [
  "chili-services",
  "cosmic-text",
  "env_logger",
+ "futures-util",
  "libc",
  "log",
  "serde",
  "serde_json",
  "smithay-client-toolkit",
+ "tokio",
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
+ "zbus",
 ]
 
 [[package]]
