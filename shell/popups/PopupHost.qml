@@ -55,7 +55,23 @@ Scope {
             // The dashboard is open: it takes the whole screen, with its grid, and sees the pointer
             // everywhere.
             readonly property bool board: root.here && Panels.partOpen("topics")
-            readonly property var hand: board && sight.hovered ? sight.point.position : null
+            // The drawer of the right edge is open: it takes the whole screen too, as the dashboard.
+            readonly property bool drawer: root.here && Panels.drawerOpen
+            readonly property var hand: (board || drawer) && sight.hovered ? sight.point.position : null
+            // Where the island of the levels stands, on this screen, while the drawer is out.
+            readonly property var island: drawer && root.levels.isle.width > 0 ? root.levels.isle : null
+            // The middle of the news and the modes, where they jump out of.
+            readonly property point dock: {
+                const names = ["news", "modes"].filter(name => homes[name] && sizes[name]);
+                let left = width, top = height, right = 0, bottom = 0;
+                for (const name of names) {
+                    left = Math.min(left, homes[name].x);
+                    top = Math.min(top, homes[name].y);
+                    right = Math.max(right, homes[name].x + sizes[name].width);
+                    bottom = Math.max(bottom, homes[name].y + sizes[name].height);
+                }
+                return right > left ? Qt.point((left + right) / 2, (top + bottom) / 2) : Qt.point(width / 2, height / 2);
+            }
             // The middle of the blocks of the theme that is shown, where they jump out of.
             readonly property point hub: {
                 const theme = Panels.themes.find(other => other.name === Panels.theme) ?? Panels.themes[0];
@@ -243,9 +259,20 @@ Scope {
 
             // Everything around the popups belongs to the windows.
             mask: Region {
-                width: window.board || window.dragging || reel.going || leaf.going || shove.going ? window.width : 0
+                width: window.board || window.drawer || window.dragging || reel.going || leaf.going || shove.going ? window.width : 0
                 height: window.height
-                regions: [...popups.regions, between]
+                regions: [...popups.regions, between, hole]
+            }
+
+            // The island of the levels stays in its own window, over the drawer or not.
+            Region {
+                id: hole
+
+                intersection: Intersection.Subtract
+                x: window.drawer && window.island !== null ? window.island.x - 4 : 0
+                y: window.drawer && window.island !== null ? window.island.y : 0
+                width: window.drawer && window.island !== null ? window.island.width + 8 : 0
+                height: window.drawer && window.island !== null ? window.island.height : 0
             }
 
             Region {
@@ -263,6 +290,10 @@ Scope {
                 if (board)
                     stir.restart();
             }
+            onDrawerChanged: {
+                if (drawer)
+                    stir.restart();
+            }
 
             Timer {
                 id: stir
@@ -273,7 +304,7 @@ Scope {
 
             // A click outside closes what was not dragged to a place.
             HyprlandFocusGrab {
-                active: root.here && !Panels.hovering && Panels.parts.length > 0 && !window.board
+                active: root.here && !Panels.hovering && Panels.parts.length > 0 && !window.board && !window.drawer
                 windows: root.here ? [window, root.shell, root.levels.window] : []
                 onCleared: Panels.close()
             }
@@ -311,7 +342,7 @@ Scope {
                     readonly property real gain: leaf.pitch / window.page
 
                     anchors.fill: parent
-                    enabled: window.board
+                    enabled: window.board || window.drawer
                     onPressed: mouse => {
                         from = mouse.x;
                         past = mouse.x;
@@ -325,7 +356,7 @@ Scope {
                             speed = (mouse.x - past) / (now - stamp) * 1000;
                         past = mouse.x;
                         stamp = now;
-                        if (!swiping && Math.abs(mouse.x - from) > 12) {
+                        if (!swiping && window.board && Math.abs(mouse.x - from) > 12) {
                             swiping = true;
                             leaf.take();
                         }
@@ -470,7 +501,7 @@ Scope {
 
                     anchors.fill: parent
                     visible: opacity > 0
-                    opacity: window.dragging ? 1 : window.board ? 0.9 : 0
+                    opacity: window.dragging ? 1 : window.board || window.drawer ? 0.9 : 0
                     fragmentShader: Qt.resolvedUrl("../shaders/grid.frag.qsb")
 
                     Behavior on opacity {
@@ -536,7 +567,7 @@ Scope {
 
                 // The traces of the blocks of the dashboard on the grid.
                 Repeater {
-                    model: Panels.themed
+                    model: [...Panels.themed, "news", "modes"]
 
                     Trace {
                         required property string modelData
@@ -552,8 +583,69 @@ Scope {
                         required property var modelData
 
                         z: 100000
+                        spread: true
+                        neat: true
                         from: popups.find(modelData[0])
                         to: popups.find(modelData[1])
+                        light: window.hand
+                        cut: backing.value > 0
+                    }
+                }
+
+                // The hand that pushes the drawer back shrinks its blocks where they stand.
+                Spring {
+                    id: backing
+
+                    readonly property bool here: Panels.pulled === "control" && Panels.pulledScreen === root.screen.name && Panels.drawerOpen
+
+                    target: here ? 0.6 * Math.max(0, Math.min(1, 1 - Panels.pull)) : 0
+                    stiffness: 900
+                    damping: 45
+                    precision: 0.002
+                }
+
+                // The island of the levels, as an end of the wires that tie the drawer to it.
+                Item {
+                    id: stake
+
+                    readonly property bool seen: window.drawer && window.island !== null
+                    readonly property bool started: seen
+                    readonly property bool settled: seen && root.levels.still
+                    readonly property real lit: 1
+                    readonly property var pose: window.island
+
+function socket(side: string, now: var): point {
+                        const at = window.island ?? Qt.rect(0, 0, 0, 0);
+                        return socketAt(side, now, side === "left" || side === "right" ? at.height / 2 : at.width / 2);
+                    }
+
+                    function socketAt(side: string, now: var, along: real): point {
+                        const at = window.island ?? Qt.rect(0, 0, 0, 0);
+                        return side === "left" ? Qt.point(at.x, at.y + along) : side === "right" ? Qt.point(at.x + at.width, at.y + along) : side === "top" ? Qt.point(at.x + along, at.y) : Qt.point(at.x + along, at.y + at.height);
+                    }
+
+                    x: window.island?.x ?? 0
+                    y: window.island?.y ?? 0
+                    width: window.island?.width ?? 0
+                    height: window.island?.height ?? 0
+                }
+
+                // From the island to the news, and on to the modes.
+                Repeater {
+                    model: [["", "news"], ["news", "modes"]]
+
+                    Wire {
+                        required property var modelData
+
+                        z: 100000
+                        spread: true
+                        neat: true
+                        // Made before the popups: it looks again whenever one of them is added.
+                        from: modelData[0] === "" ? stake : popups.regions.length > 0 ? popups.find(modelData[0]) : null
+                        to: popups.regions.length > 0 ? popups.find(modelData[1]) : null
+                        bright: to !== null && to.hovered
+                        light: window.hand
+                        cut: backing.value > 0 || Panels.beside.news !== undefined || Panels.beside.modes !== undefined
                     }
                 }
 
@@ -663,10 +755,10 @@ Scope {
                         size: Qt.size(window.sizes[modelData].width, tall)
                         bounds: window.room
                         movable: Panels.themed.includes(modelData) && near === undefined
-                        closable: Panels.groupOf(modelData) !== "dashboard" || near !== undefined
+                        closable: Panels.groupOf(modelData) !== "dashboard" && !["news", "modes"].includes(modelData) || near !== undefined
                         // The themes come from behind the top edge, and the blocks jump out of
                         // their common middle.
-                        source: modelData === "topics" || near !== undefined || Panels.groupOf(modelData) !== "dashboard" ? undefined : window.hub
+                        source: modelData === "topics" || near !== undefined ? undefined : Panels.groupOf(modelData) === "dashboard" ? window.hub : ["news", "modes"].includes(modelData) ? window.dock : undefined
                         hand: window.hand
                         area: Qt.size(window.width, window.height)
                         // What does not fit on a low screen is left out.
@@ -686,11 +778,12 @@ Scope {
                         readonly property bool inHand: window.ready && root.pulling && Panels.groups[Panels.pulled].includes(modelData) && Panels.exists(modelData)
                         readonly property bool slab: Panels.groupOf(modelData) === "dashboard" && near === undefined && modelData !== "topics"
 
-                        pulled: inHand && (Panels.pulled !== "dashboard" || modelData === "topics") ? Panels.pull : -1
+                        // The drawer waits as well, while only the island follows the hand.
+                        pulled: inHand && modelData === "topics" ? Panels.pull : -1
                         primed: (pulled >= 0 || slab && Panels.taking) && Panels.armed
                         knock: Panels.swipeTakes ? 1 : 1.025
                         retreats: modelData === "topics"
-                        gather: slab ? gathering.value : 0
+                        gather: slab ? gathering.value : ["news", "modes"].includes(modelData) && near === undefined ? backing.value : 0
                         sag: slab || modelData === "topics" ? tugged.value : 0
                         onPlaced: at => Panels.place(root.screen.name, modelData, window.landing(modelData, at))
                         onTakenChanged: {

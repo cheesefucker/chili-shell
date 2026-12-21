@@ -20,6 +20,10 @@ Scope {
     required property bool gripped
 
     readonly property alias window: loader.item
+    // Where the island is on the screen, for the wires that tie the drawer to it, and whether it
+    // has come to rest. Kept here, as the window is made in the background.
+    property rect isle: Qt.rect(0, 0, 0, 0)
+    property bool still: false
     // The pointer came to the edge.
     property bool hovered: false
     property bool flashed: false
@@ -108,6 +112,17 @@ Scope {
             readonly property real margin: Daemon.frameThickness + 14
             // Where the island stands when the drawer is open.
             readonly property real far: Theme.drawerWidth(screen) + 24 + 10
+            Binding {
+                target: root
+                property: "isle"
+                value: Qt.rect(window.screen.width - window.width + island.x, island.y, island.width, island.height)
+            }
+
+            Binding {
+                target: root
+                property: "still"
+                value: window.ready && !out.running && !shift.running && out.value === 1
+            }
 
             screen: root.screen
             anchors {

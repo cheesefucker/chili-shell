@@ -57,9 +57,32 @@ Item {
     readonly property point way: leash ? Qt.point(1, 0) : b.x >= a.right ? Qt.point(1, 0) : a.x >= b.right ? Qt.point(-1, 0) : b.y >= a.y ? Qt.point(0, 1) : Qt.point(0, -1)
     readonly property string out: way.x > 0 ? "right" : way.x < 0 ? "left" : way.y > 0 ? "bottom" : "top"
     readonly property string back: way.x > 0 ? "left" : way.x < 0 ? "right" : way.y > 0 ? "top" : "bottom"
-    readonly property point start: spread && shown ? from.socket(out, from.pose) : leash ? Qt.point(a.x, a.y) : way.x !== 0 ? Qt.point(way.x > 0 ? a.right : a.x, a.y + 13) : Qt.point(a.x + 24, way.y > 0 ? a.bottom : a.y)
-    readonly property point end: spread && shown ? to.socket(back, to.pose) : leash ? Qt.point(b.x, Math.max(b.y + 24, Math.min(a.y - 24, b.bottom - 24))) : way.x !== 0 ? Qt.point(way.x > 0 ? b.x : b.right, b.y + 13) : Qt.point(b.x + 24, way.y > 0 ? b.y : b.bottom)
-    readonly property real bend: Math.max(8, Math.min(160, Math.hypot(end.x - start.x, end.y - start.y) * 0.45))
+    // Neat: the ends stand on what the two sides share, a little apart towards the middles of their
+    // popups, so that the wire swings softly across the gap, and it bends no further than the gap
+    // is wide.
+    property bool neat: false
+    readonly property real gap: way.x > 0 ? b.x - a.right : way.x < 0 ? a.x - b.right : way.y > 0 ? b.y - a.bottom : a.y - b.bottom
+    readonly property real shared: {
+        if (!neat || !shown)
+            return NaN;
+        const low = way.x !== 0 ? Math.max(a.y, b.y) : Math.max(a.x, b.x);
+        const high = way.x !== 0 ? Math.min(a.bottom, b.bottom) : Math.min(a.right, b.right);
+        return high - low >= 24 ? (low + high) / 2 : NaN;
+    }
+    readonly property real span: {
+        const low = way.x !== 0 ? Math.max(a.y, b.y) : Math.max(a.x, b.x);
+        const high = way.x !== 0 ? Math.min(a.bottom, b.bottom) : Math.min(a.right, b.right);
+        return high - low;
+    }
+    // How far apart the ends are along the sides.
+    readonly property real skew: {
+        const away = way.x !== 0 ? b.y + b.height / 2 - a.y - a.height / 2 : b.x + b.width / 2 - a.x - a.width / 2;
+        return (away < 0 ? -1 : 1) * Math.min(span / 3, Math.max(40, Math.abs(away) * 0.35));
+    }
+    readonly property bool facing: !isNaN(shared)
+    readonly property point start: spread && shown && facing ? from.socketAt(out, from.pose, shared - skew / 2 - (way.x !== 0 ? a.y : a.x)) : spread && shown ? from.socket(out, from.pose) : leash ? Qt.point(a.x, a.y) : way.x !== 0 ? Qt.point(way.x > 0 ? a.right : a.x, a.y + 13) : Qt.point(a.x + 24, way.y > 0 ? a.bottom : a.y)
+    readonly property point end: spread && shown && facing ? to.socketAt(back, to.pose, shared + skew / 2 - (way.x !== 0 ? b.y : b.x)) : spread && shown ? to.socket(back, to.pose) : leash ? Qt.point(b.x, Math.max(b.y + 24, Math.min(a.y - 24, b.bottom - 24))) : way.x !== 0 ? Qt.point(way.x > 0 ? b.x : b.right, b.y + 13) : Qt.point(b.x + 24, way.y > 0 ? b.y : b.bottom)
+    readonly property real bend: Math.max(8, Math.min(neat ? Math.max(8, gap * 0.9) : 160, Math.hypot(end.x - start.x, end.y - start.y) * 0.45))
 
     visible: share > 0 && come > 0 && !cut
     opacity: share * come

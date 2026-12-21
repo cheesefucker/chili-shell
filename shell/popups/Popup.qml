@@ -118,6 +118,11 @@ Item {
         const at = side === "left" ? Qt.point(0, height / 2) : side === "right" ? Qt.point(width, height / 2) : side === "top" ? Qt.point(width / 2, 0) : Qt.point(width / 2, height);
         return parent ? stage.mapToItem(parent, halo + at.x, halo + at.y) : Qt.point(x + at.x, y + at.y);
     }
+    // A point of a side, so far along it from its upper or left end, as it is seen.
+    function socketAt(side: string, now: var, along: real): point {
+        const at = side === "left" ? Qt.point(0, along) : side === "right" ? Qt.point(width, along) : side === "top" ? Qt.point(along, 0) : Qt.point(along, height);
+        return parent ? stage.mapToItem(parent, halo + at.x, halo + at.y) : Qt.point(x + at.x, y + at.y);
+    }
     // A corner, 0 to 3 from the upper left by rows, in the place of the popups, as it is seen.
     function corner(index: int, now: var): point {
         const at = Qt.point(index % 2 * width, index > 1 ? height : 0);
