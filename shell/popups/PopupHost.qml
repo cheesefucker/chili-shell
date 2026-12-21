@@ -294,7 +294,7 @@ Scope {
                     property bool swiping: false
 
                     // What the hand must move the leaf by, so that the blocks keep up with it.
-                    readonly real gain: leaf.pitch / window.page
+                    readonly property real gain: leaf.pitch / window.page
 
                     anchors.fill: parent
                     enabled: window.board
