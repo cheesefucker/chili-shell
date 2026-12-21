@@ -51,6 +51,7 @@ enum Command {
         amount: f64,
     },
     /// Let a pulled panel go: it opens if it was pulled far enough
+    #[command(allow_negative_numbers = true)]
     Drop {
         panel: PanelArg,
         /// Speed of the finger when it left, in pixels per second along the swipe

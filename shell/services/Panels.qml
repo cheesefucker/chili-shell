@@ -182,6 +182,17 @@ Singleton {
         interval: 500
     }
 
+    // The end of a swipe is not always told: a drop may be lost, mismatched, or arrive out of
+    // order, for the commands of the gesture run as separate processes. When no pull follows for
+    // a moment, the hand is let go of, so that a panel is not left held halfway.
+    Timer {
+        id: idle
+
+        interval: 400
+
+        onTriggered: root.settle(0)
+    }
+
     function focusedScreen(): string {
         return Hyprland.focusedMonitor?.name ?? Quickshell.screens[0].name;
     }
@@ -349,11 +360,31 @@ Singleton {
             }
         }
         pulled = "";
+        pull = 0;
     }
 
     // Lets the panel go where it was before.
     function release(): void {
         pulled = "";
+        pull = 0;
+    }
+
+    // Lets go of whatever the hand was holding. The drop of a swipe calls this with the speed of
+    // the throw; the watchdog calls it with 0 when the end of the swipe was never told. Without
+    // it, a lost or reordered drop leaves the panel held halfway between its edge and its place.
+    function settle(speed: real): void {
+        if (dragging === "closing") {
+            dragging = "";
+            if (pull < 0.5 || speed > 500)
+                close();
+            pulled = "";
+            pull = 0;
+            return;
+        }
+        if (pulled === "")
+            return;
+        dragging = "";
+        drop(pull > 0.4 || speed > 500);
     }
 
     // The finger that pulled the apps has stopped: the workspaces come instead.
@@ -479,6 +510,7 @@ Singleton {
         // A finger over the touchpad pulls a panel out with it. When something else is open,
         // the swipe closes it instead, and only the next swipe opens the panel it belongs to.
         function onPullRequested(panel: string, amount: real): void {
+            idle.restart();
             if (root.busy) {
                 root.dragging = "closing";
                 const held = root.open !== "" ? root.open : root.groupOf(root.parts[0]);
@@ -491,16 +523,14 @@ Singleton {
 
         function onDropRequested(panel: string, speed: real): void {
             if (root.dragging === "closing") {
-                root.dragging = "";
-                if (root.pull < 0.5 || speed > 500)
-                    root.close();
-                root.pulled = "";
+                idle.stop();
+                root.settle(speed);
                 return;
             }
             if (root.pulled !== panel)
                 return;
-            root.dragging = "";
-            root.drop(root.pull > 0.4 || speed > 500);
+            idle.stop();
+            root.settle(speed);
         }
     }
 }
