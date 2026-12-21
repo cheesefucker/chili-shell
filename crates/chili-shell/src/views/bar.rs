@@ -71,6 +71,10 @@ impl Bar {
         }
     }
 
+    pub fn pointer_at(&self) -> Option<[f32; 2]> {
+        self.pointer.at
+    }
+
     pub fn hovered(&self) -> bool {
         self.pointer.at.is_some()
     }

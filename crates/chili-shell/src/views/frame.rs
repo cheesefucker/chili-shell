@@ -24,6 +24,18 @@ pub struct Frame {
     bar_tube: Tube,
     /// The pointer is over the edge or the bar.
     hovered: bool,
+    /// The hidden bar came out under the pointer.
+    revealed: bool,
+    /// When the revealed bar goes away again.
+    hide_at: Option<std::time::Instant>,
+    /// The bar goes with the hand: to the right it is pinned, and to the left it hides.
+    taken: bool,
+    from: f32,
+    pulled: f32,
+    press: Option<[f32; 2]>,
+    far: f32,
+    speed: f32,
+    last_move: Option<(std::time::Instant, f32)>,
 }
 
 impl Frame {
@@ -35,6 +47,15 @@ impl Frame {
             bar: Bar::new(screen),
             bar_tube: Tube::new(),
             hovered: false,
+            revealed: false,
+            hide_at: None,
+            taken: false,
+            from: 0.0,
+            pulled: 0.0,
+            press: None,
+            far: 0.0,
+            speed: 0.0,
+            last_move: None,
         };
         frame.retarget(shell);
         frame.left.jump(frame.left.target);
@@ -44,7 +65,24 @@ impl Frame {
     }
 
     pub fn bar_open(&self, shell: &Shell) -> bool {
-        !shell.tablet() && shell.state.bar_visible
+        !shell.tablet() && (shell.state.bar_visible || self.revealed)
+    }
+
+    /// When something has to happen without any event.
+    pub fn deadline(&self) -> Option<std::time::Instant> {
+        self.hide_at
+    }
+
+    /// Time passed: the revealed bar hides if nobody is on it.
+    pub fn wake(&mut self, now: std::time::Instant) -> bool {
+        if self.hide_at.is_some_and(|at| at <= now) {
+            self.hide_at = None;
+            if !self.hovered && !self.taken {
+                self.revealed = false;
+                return true;
+            }
+        }
+        false
     }
 
     fn retarget(&mut self, shell: &Shell) {
@@ -52,7 +90,14 @@ impl Frame {
         // It swings when it comes. On its way out it would look in again.
         self.left.stiffness = if open { 210.0 } else { 260.0 };
         self.left.damping = if open { 19.0 } else { 33.0 };
-        self.left.set(if open { BAR_WIDTH } else { BAR_AWAY });
+        self.left.hold(self.taken);
+        self.left.set(if self.taken {
+            self.from + self.pulled
+        } else if open {
+            BAR_WIDTH
+        } else {
+            BAR_AWAY
+        });
         self.top.set(if shell.tablet() {
             STATUS_HEIGHT
         } else {
@@ -81,14 +126,95 @@ impl Frame {
         self.left.value - BAR_WIDTH
     }
 
+    fn edge_width(&self, shell: &Shell) -> f32 {
+        // It does not slip away from under the pointer while it is pulled.
+        shell
+            .thickness()
+            .max(2.0)
+            .max(self.left_inset(shell))
+            .max(if self.taken { BAR_WIDTH } else { 0.0 })
+    }
+
+    fn pull(&mut self, far: f32) {
+        self.pulled = if far < 0.0 {
+            far
+        } else {
+            18.0 * (1.0 - (-far / 50.0).exp())
+        };
+    }
+
+    fn pin(&mut self, shell: &Shell, on: bool) {
+        if !on {
+            self.revealed = false;
+        }
+        if on != shell.state.bar_visible {
+            shell.ask(chili_ipc::Request::Bar {
+                bar: if on {
+                    chili_ipc::Visibility::Show
+                } else {
+                    chili_ipc::Visibility::Hide
+                },
+            });
+        }
+    }
+
     pub fn input(&mut self, shell: &Shell, input: Input) -> bool {
-        if let Input::Move(p) = input {
-            self.hovered = p[0] < self.left_inset(shell).max(shell.thickness().max(2.0));
+        let was = self.hovered;
+        match input {
+            Input::Move(p) => {
+                self.hovered = self.taken || p[0] < self.edge_width(shell);
+                if let Some(from) = self.press {
+                    let far = p[0] - from[0];
+                    if !self.taken && far.abs() > 6.0 && !shell.tablet() {
+                        self.taken = true;
+                        self.from = self.left.value;
+                    }
+                    if self.taken {
+                        let now = std::time::Instant::now();
+                        if let Some((then, before)) = self.last_move {
+                            let dt = now.duration_since(then).as_secs_f32().max(0.001);
+                            self.speed += ((far - before) / dt - self.speed) * 0.5;
+                        }
+                        self.last_move = Some((now, far));
+                        self.far = far;
+                        self.pull(far);
+                    }
+                }
+            }
+            Input::Leave => self.hovered = self.taken,
+            Input::Press(_) => {
+                if self.hovered {
+                    self.press = self.bar.pointer_at().map(|p| [p[0] + self.bar_x(), p[1]]);
+                }
+            }
+            Input::Release(_) => {
+                self.press = None;
+                if self.taken {
+                    let thrown = self.far + self.speed * 0.1;
+                    if thrown > 40.0 {
+                        self.pin(shell, true);
+                    } else if thrown < -24.0 {
+                        self.pin(shell, false);
+                    }
+                    self.taken = false;
+                    self.speed = 0.0;
+                    self.last_move = None;
+                    return true;
+                }
+            }
+            Input::Scroll { .. } => {}
         }
-        if matches!(input, Input::Leave) {
-            self.hovered = false;
+        if self.hovered && !shell.tablet() {
+            self.revealed = true;
+            self.hide_at = None;
         }
-        self.bar.input(shell, offset(input, self.bar_x(), 0.0))
+        if was && !self.hovered && self.revealed {
+            self.hide_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(400));
+        }
+        if self.taken {
+            return true;
+        }
+        self.bar.input(shell, offset(input, self.bar_x(), 0.0)) || was != self.hovered
     }
 
     pub fn left_inset(&self, shell: &Shell) -> f32 {
@@ -158,7 +284,10 @@ impl Frame {
     /// The parts of the screen where the frame takes the pointer.
     pub fn input_region(&self, shell: &Shell, width: f32, height: f32) -> Vec<[i32; 4]> {
         let hot = shell.thickness().max(2.0);
-        let edge = hot.max(self.left_inset(shell));
+        let edge = self.edge_width(shell);
+        if self.taken || self.press.is_some() {
+            return vec![[0, 0, width as i32, height as i32]];
+        }
         vec![
             [0, 0, edge.ceil() as i32, height as i32],
             [((width - hot) as i32), 0, hot.ceil() as i32, height as i32],

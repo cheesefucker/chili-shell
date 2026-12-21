@@ -65,6 +65,10 @@ pub struct App {
     pub touch: Option<wl_touch::WlTouch>,
     pub started: Instant,
     pub exit: bool,
+    /// The one timer that wakes the views when they asked.
+    pub wake: Option<(Instant, calloop::RegistrationToken)>,
+    pub qh: Option<QueueHandle<App>>,
+    pub loop_handle: Option<calloop::LoopHandle<'static, App>>,
 }
 
 /// Remembers which surface a fractional scale belongs to.
@@ -105,6 +109,9 @@ impl App {
             touch: None,
             started: Instant::now(),
             exit: false,
+            wake: None,
+            loop_handle: None,
+            qh: Some(qh.clone()),
         })
     }
 
@@ -158,6 +165,38 @@ impl App {
             }
         }
         self.text.trim();
+        self.schedule();
+    }
+
+    /// Sets the timer to the nearest moment some view waits for.
+    fn schedule(&mut self) {
+        let next = self.screens.iter().filter_map(|s| s.deadline()).min();
+        if self.wake.as_ref().map(|w| w.0) == next {
+            return;
+        }
+        let Some(handle) = self.loop_handle.clone() else {
+            return;
+        };
+        if let Some((_, token)) = self.wake.take() {
+            handle.remove(token);
+        }
+        let Some(at) = next else {
+            return;
+        };
+        let token = handle.insert_source(calloop::timer::Timer::from_deadline(at), |_, _, app| {
+            app.wake = None;
+            let now = Instant::now();
+            for screen in &mut app.screens {
+                screen.wake(now);
+            }
+            if let Some(qh) = app.qh.clone() {
+                app.draw(&qh);
+            }
+            calloop::timer::TimeoutAction::Drop
+        });
+        if let Ok(token) = token {
+            self.wake = Some((at, token));
+        }
     }
 
     pub fn message(&mut self, message: Message, qh: &QueueHandle<Self>) {
@@ -317,8 +356,13 @@ impl SeatHandler for App {
         seat: wl_seat::WlSeat,
         capability: Capability,
     ) {
+        log::debug!("seat has {capability:?}");
         if capability == Capability::Pointer && self.pointer.is_none() {
-            self.pointer = self.seats.get_pointer(qh, &seat).ok();
+            self.pointer = self
+                .seats
+                .get_pointer(qh, &seat)
+                .inspect_err(|error| log::warn!("no pointer: {error}"))
+                .ok();
         }
         if capability == Capability::Touch && self.touch.is_none() {
             self.touch = self.seats.get_touch(qh, &seat).ok();

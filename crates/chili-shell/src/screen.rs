@@ -82,7 +82,13 @@ pub struct Screen {
 impl Screen {
     pub fn new(app: &App, qh: &QueueHandle<App>, output: WlOutput, name: String) -> Self {
         let name_of = name.clone();
-        let overlay = Drawn::new(app, qh, &output, Layer::Top, "chili-shell", Anchor::all());
+        // Over another shell while both run, to try this one.
+        let layer = if std::env::var_os("CHILI_ABOVE").is_some() {
+            Layer::Overlay
+        } else {
+            Layer::Top
+        };
+        let overlay = Drawn::new(app, qh, &output, layer, "chili-shell", Anchor::all());
         let layer = &overlay.surface.layer;
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.set_exclusive_zone(-1);
@@ -165,6 +171,7 @@ impl Screen {
             return;
         }
         let at = [event.position.0 as f32, event.position.1 as f32];
+        log::debug!("pointer {:?} at {at:?}", event.kind);
         let input = match event.kind {
             PointerEventKind::Leave { .. } => {
                 self.pointer = None;
@@ -269,6 +276,16 @@ impl Screen {
             drawn.last = None;
         }
         result
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.frame.deadline()
+    }
+
+    pub fn wake(&mut self, now: Instant) {
+        if self.frame.wake(now) {
+            self.overlay.surface.damage_all();
+        }
     }
 
     pub fn watching(&self) -> bool {

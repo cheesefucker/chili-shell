@@ -25,3 +25,6 @@ wayland-backend = { version = "0.3.17", features = ["client_system"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
 zbus = { version = "6.7", default-features = false, features = ["tokio"] }
+
+[dev-dependencies]
+wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }

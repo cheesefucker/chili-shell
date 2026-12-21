@@ -113,6 +113,7 @@ fn main() -> Result<()> {
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     let text = Text::new(FONTS);
     let mut app = App::new(&conn, &globals, &qh, shell, text)?;
+    app.loop_handle = Some(event_loop.handle());
     let quit_after = std::env::var("CHILI_QUIT_AFTER")
         .ok()
         .and_then(|s| s.parse::<f64>().ok());
