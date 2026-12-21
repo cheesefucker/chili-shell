@@ -1,3 +1,7 @@
+use crate::protocols::focus_grab::{
+    hyprland_focus_grab_manager_v1::HyprlandFocusGrabManagerV1,
+    hyprland_focus_grab_v1::{self, HyprlandFocusGrabV1},
+};
 use std::{ffi::c_void, sync::Arc, time::Instant};
 
 
@@ -52,6 +56,8 @@ pub struct App {
     pub layers: LayerShell,
     pub viewporter: Option<WpViewporter>,
     pub fractional: Option<WpFractionalScaleManagerV1>,
+    /// Hyprland: a click beside the popups closes them.
+    pub grabs: Option<HyprlandFocusGrabManagerV1>,
     pub display: *mut c_void,
     pub renderer: Renderer,
     pub shm: Shm,
@@ -102,6 +108,7 @@ impl App {
             layers: LayerShell::bind(globals, qh)?,
             viewporter: globals.bind(qh, 1..=1, Ignore).ok(),
             fractional: globals.bind(qh, 1..=1, Ignore).ok(),
+            grabs: globals.bind(qh, 1..=1, Ignore).ok(),
             display,
             renderer,
             screens: Vec::new(),
@@ -164,6 +171,7 @@ impl App {
                 &mut self.text,
                 &mut self.renderer,
                 &self.compositor,
+                self.grabs.as_ref(),
                 self.display,
                 qh,
             ) {
@@ -484,6 +492,25 @@ impl smithay_client_toolkit::dispatch2::Dispatch2<wp_fractional_scale_v1::WpFrac
 }
 
 /// For objects whose events nobody needs.
+/// The focus grab of a screen.
+pub struct Grab;
+
+impl smithay_client_toolkit::dispatch2::Dispatch2<HyprlandFocusGrabV1, App> for Grab {
+    fn event(
+        &self,
+        app: &mut App,
+        _: &HyprlandFocusGrabV1,
+        event: hyprland_focus_grab_v1::Event,
+        _: &Connection,
+        qh: &QueueHandle<App>,
+    ) {
+        if let hyprland_focus_grab_v1::Event::Cleared = event {
+            app.shell.panels.get_mut().close();
+            app.draw(qh);
+        }
+    }
+}
+
 pub struct Ignore;
 
 impl<I: Proxy> smithay_client_toolkit::dispatch2::Dispatch2<I, App> for Ignore {

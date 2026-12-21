@@ -204,6 +204,10 @@ impl Popups {
         !self.list.is_empty()
     }
 
+    pub fn open(&self) -> bool {
+        self.list.iter().any(|p| p.started)
+    }
+
     /// Takes the pointer if it is over a popup.
     pub fn input(&mut self, shell: &Shell, input: Input) -> bool {
         let mut changed = false;

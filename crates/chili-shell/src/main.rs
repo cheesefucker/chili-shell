@@ -3,6 +3,7 @@
 mod app;
 mod panels;
 mod parts;
+mod protocols;
 mod screen;
 mod shell;
 mod surface;

@@ -76,6 +76,8 @@ pub struct Screen {
     overlay: Drawn,
     frame: Frame,
     popups: crate::views::popups::Popups,
+    /// Clicks beside the popups close them.
+    grab: Option<crate::protocols::focus_grab::hyprland_focus_grab_v1::HyprlandFocusGrabV1>,
     reserves: Vec<Reserve>,
     pointer: Option<(f64, f64)>,
 }
@@ -125,6 +127,7 @@ impl Screen {
             overlay,
             frame: Frame::new(&app.shell, &name_of),
             popups: crate::views::popups::Popups::new(),
+            grab: None,
             reserves,
             pointer: None,
         }
@@ -241,6 +244,7 @@ impl Screen {
         text: &mut Text,
         renderer: &mut Renderer,
         compositor: &CompositorState,
+        grabs: Option<&crate::protocols::focus_grab::hyprland_focus_grab_manager_v1::HyprlandFocusGrabManagerV1>,
         display: *mut c_void,
         qh: &QueueHandle<App>,
     ) -> Result<()> {
@@ -259,6 +263,17 @@ impl Screen {
             bottom: self.frame.bottom_inset(),
         };
         moving |= self.popups.update(shell, &self.name, dt);
+        let grabbed = self.popups.open() && !shell.panels.borrow().hovering;
+        if grabbed && self.grab.is_none()
+            && let Some(grabs) = grabs
+        {
+            let grab = grabs.create_grab(qh, crate::app::Grab);
+            grab.add_surface(&drawn.surface.layer.wl_surface().clone());
+            grab.commit();
+            self.grab = Some(grab);
+        } else if !grabbed && let Some(grab) = self.grab.take() {
+            grab.destroy();
+        }
         drawn.scene.clear();
         let mut passes = Vec::new();
         {
@@ -320,6 +335,9 @@ impl Screen {
     }
 
     pub fn destroy(&mut self, renderer: &mut Renderer) {
+        if let Some(grab) = self.grab.take() {
+            grab.destroy();
+        }
         self.popups.free(renderer);
         self.overlay.surface.destroy(renderer);
     }
