@@ -25,12 +25,15 @@ pub struct Row {
     pub detail: String,
     pub active: bool,
     pub busy: bool,
+    /// Room under the row for more.
+    pub extra: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 enum Hit {
     Toggle,
     Row(String),
+    Extra(String),
 }
 
 /// What the hand did to the list.
@@ -38,6 +41,8 @@ enum Hit {
 pub enum Done {
     Toggled,
     Clicked(String),
+    /// The button under a row.
+    Extra(String),
 }
 
 /// A popup with a title, a switch and a list of devices under them.
@@ -105,6 +110,7 @@ impl ListPart {
                     (Some(a), Some(b)) if a == b => Some(match a {
                         Hit::Toggle => Done::Toggled,
                         Hit::Row(id) => Done::Clicked(id),
+                        Hit::Extra(id) => Done::Extra(id),
                     }),
                     _ => None,
                 };
@@ -124,7 +130,15 @@ impl ListPart {
         }
     }
 
-    pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, size: [f32; 2], checked: bool, rows: &[Row]) {
+    pub fn draw(
+        &mut self,
+        shell: &Shell,
+        paint: &mut Paint,
+        size: [f32; 2],
+        checked: bool,
+        rows: &[Row],
+        mut extra: impl FnMut(&mut Paint, &Row, [f32; 4]),
+    ) {
         let theme = &shell.theme;
         let [w, h] = size;
         self.hits.clear();
@@ -159,7 +173,7 @@ impl ListPart {
         self.hits.push((Hit::Toggle, [toggle[0] - 8.0, toggle[1] - 8.0, toggle[2] + 16.0, toggle[3] + 16.0]));
 
         let area = [6.0, 46.0, w - 12.0, h - 46.0 - 6.0];
-        self.more = rows.len() as f32 * ROW - area[3];
+        self.more = rows.iter().map(|r| ROW + r.extra).sum::<f32>() - area[3];
         if self.scroll.target > self.more.max(0.0) {
             self.scroll.set(self.more.max(0.0));
         }
@@ -177,8 +191,18 @@ impl ListPart {
             % 4) as usize;
         let at = self.pointer.at;
         paint.with_clip(area, |paint| {
-            for (i, row) in rows.iter().enumerate() {
-                let y = area[1] + i as f32 * ROW - self.scroll.value;
+            let mut y = area[1] - self.scroll.value;
+            for row in rows {
+                let top = y;
+                y += ROW + row.extra;
+                if row.extra > 0.0 {
+                    let under = [area[0], top + ROW, area[2], row.extra];
+                    extra(paint, row, under);
+                    // The button at the end of it.
+                    let button = [under[0] + under[2] - 12.0 - 40.0, under[1], 40.0, under[3] - 12.0];
+                    self.hits.push((Hit::Extra(row.id.clone()), button));
+                }
+                let y = top;
                 if y + ROW < area[1] || y > area[1] + area[3] {
                     continue;
                 }

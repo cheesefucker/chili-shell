@@ -9,7 +9,12 @@ use super::{
 use crate::{
     shell::Shell,
     system::status::{Action, act},
-    ui::{input::Input, paint::Paint},
+    ui::{
+        field::{Edit, Field},
+        input::{Input, Key},
+        paint::Paint,
+        text::Font,
+    },
 };
 
 /// The networks around, to join one.
@@ -17,6 +22,9 @@ pub struct Wifi {
     list: ListPart,
     /// Scans while it is open.
     scanned: Option<Instant>,
+    /// The network that asks for a password.
+    asking: Option<String>,
+    password: Field,
 }
 
 impl Wifi {
@@ -24,10 +32,12 @@ impl Wifi {
         Self {
             list: ListPart::new("Wi-Fi", "No networks nearby", shell.system.network.wifi_enabled),
             scanned: None,
+            asking: None,
+            password: Field::secret(),
         }
     }
 
-    fn rows(shell: &Shell) -> Vec<Row> {
+    fn rows(&self, shell: &Shell) -> Vec<Row> {
         let network = &shell.system.network;
         if !network.wifi_enabled {
             return Vec::new();
@@ -55,8 +65,27 @@ impl Wifi {
                 },
                 active: w.active,
                 busy: w.connecting,
+                extra: if self.asking.as_ref() == Some(&w.path) { 56.0 } else { 0.0 },
             })
             .collect()
+    }
+
+    /// Joins the network that asked, with what was typed.
+    fn join(&mut self, shell: &Shell) {
+        let Some(point) = self.asking.take() else {
+            return;
+        };
+        let password = std::mem::take(&mut self.password.text);
+        self.password.clear();
+        act(
+            &shell.runtime,
+            Action::Connect {
+                device: shell.system.network.device.clone(),
+                point,
+                password: Some(password),
+                known: false,
+            },
+        );
     }
 }
 
@@ -85,6 +114,7 @@ impl Part for Wifi {
             Some(Done::Toggled) => {
                 act(&shell.runtime, Action::WifiEnabled(!network.wifi_enabled));
             }
+            Some(Done::Extra(_)) => self.join(shell),
             Some(Done::Clicked(path)) => {
                 if let Some(wifi) = network.around.iter().find(|w| w.path == path) {
                     if wifi.active {
@@ -100,7 +130,12 @@ impl Part for Wifi {
                             },
                         );
                     } else {
-                        log::info!("a password is needed for {}", wifi.ssid);
+                        self.password.clear();
+                        self.asking = if self.asking.as_ref() == Some(&path) {
+                            None
+                        } else {
+                            Some(path)
+                        };
                     }
                 }
             }
@@ -109,9 +144,50 @@ impl Part for Wifi {
         changed
     }
 
+    fn key(&mut self, shell: &Shell, key: &Key) -> bool {
+        if self.asking.is_none() {
+            return false;
+        }
+        match self.password.key(key) {
+            Edit::Accepted => {
+                self.join(shell);
+                true
+            }
+            Edit::Nothing => false,
+            _ => true,
+        }
+    }
+
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, _: &mut Vec<Pass>, size: [f32; 2]) {
-        let rows = Self::rows(shell);
-        self.list
-            .draw(shell, paint, size, shell.system.network.wifi_enabled, &rows);
+        let rows = self.rows(shell);
+        let theme = &shell.theme;
+        let password = &mut self.password;
+        self.list.draw(
+            shell,
+            paint,
+            size,
+            shell.system.network.wifi_enabled,
+            &rows,
+            |paint, _, rect| {
+                let inner = [rect[0] + 12.0, rect[1], rect[2] - 24.0, rect[3] - 12.0];
+                let button = [inner[0] + inner[2] - 40.0, inner[1], 40.0, inner[3]];
+                password.draw(
+                    paint,
+                    theme,
+                    [inner[0], inner[1], inner[2] - 48.0, inner[3]],
+                    1.0,
+                    "Password",
+                    true,
+                );
+                paint.rect(button, theme.text, crate::ui::theme::RADIUS);
+                let arrow = paint.layout("arrow_forward", Font::icons(20.0), None);
+                paint.draw_layout(
+                    &arrow,
+                    button[0] + (button[2] - arrow.width) / 2.0,
+                    button[1] + (button[3] - arrow.height) / 2.0,
+                    theme.surface,
+                );
+            },
+        );
     }
 }

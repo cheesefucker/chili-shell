@@ -56,6 +56,7 @@ impl Bluetooth {
                 },
                 active: d.connected,
                 busy: false,
+                extra: 0.0,
             })
             .collect()
     }
@@ -92,6 +93,7 @@ impl Part for Bluetooth {
                     Action::Powered(bluetooth.adapter.clone(), !bluetooth.enabled),
                 );
             }
+            Some(Done::Extra(_)) => {}
             Some(Done::Clicked(path)) => {
                 if let Some(device) = bluetooth.devices.iter().find(|d| d.path == path) {
                     act(&shell.runtime, Action::Device(path, !device.connected));
@@ -105,7 +107,7 @@ impl Part for Bluetooth {
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, _: &mut Vec<Pass>, size: [f32; 2]) {
         let rows = Self::rows(shell);
         let on = shell.system.bluetooth.as_ref().is_some_and(|b| b.enabled);
-        self.list.draw(shell, paint, size, on, &rows);
+        self.list.draw(shell, paint, size, on, &rows, |_, _, _| {});
     }
 
     fn close(&mut self, shell: &Shell) {
