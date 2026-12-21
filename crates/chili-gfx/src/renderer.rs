@@ -36,6 +36,15 @@ pub(crate) struct Upload {
 
 pub(crate) struct Effect {
     pub pipeline: vk::Pipeline,
+    /// Drawn as a grid of rows with its own vertex shader.
+    pub mesh: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Input {
+    Quads,
+    Nothing,
+    Mesh,
 }
 
 /// Pipelines, textures and the clock of submissions, shared by the surfaces.
@@ -102,7 +111,7 @@ impl Renderer {
 
         let quad_vert = gpu.shader(shaders::QUAD_VERT)?;
         let quad_frag = gpu.shader(shaders::QUAD_FRAG)?;
-        let quad_pipeline = pipeline(device, quad_layout, quad_vert, quad_frag, true)?;
+        let quad_pipeline = pipeline(device, quad_layout, quad_vert, quad_frag, Input::Quads)?;
         unsafe {
             device.destroy_shader_module(quad_vert, None);
             device.destroy_shader_module(quad_frag, None);
@@ -152,12 +161,34 @@ impl Renderer {
             self.effect_layout,
             self.effect_vert,
             frag,
-            false,
+            Input::Nothing,
         );
         unsafe { self.gpu.device.destroy_shader_module(frag, None) };
         let id = EffectId(self.effects.len() as u32);
         self.effects.push(Effect {
             pipeline: pipeline.with_context(|| format!("effect {name}"))?,
+            mesh: false,
+        });
+        self.effect_names.insert(name, id);
+        Ok(id)
+    }
+
+    /// An effect with its own vertex shader, drawn over a grid as Qt's `GridMesh`.
+    pub fn mesh_effect(&mut self, name: &'static str, vert: &[u8], frag: &[u8]) -> Result<EffectId> {
+        if let Some(id) = self.effect_names.get(name) {
+            return Ok(*id);
+        }
+        let vert = self.gpu.shader(vert)?;
+        let frag = self.gpu.shader(frag)?;
+        let pipeline = pipeline(&self.gpu.device, self.effect_layout, vert, frag, Input::Mesh);
+        unsafe {
+            self.gpu.device.destroy_shader_module(vert, None);
+            self.gpu.device.destroy_shader_module(frag, None);
+        }
+        let id = EffectId(self.effects.len() as u32);
+        self.effects.push(Effect {
+            pipeline: pipeline.with_context(|| format!("effect {name}"))?,
+            mesh: true,
         });
         self.effect_names.insert(name, id);
         Ok(id)
@@ -473,7 +504,7 @@ fn pipeline(
     layout: vk::PipelineLayout,
     vert: vk::ShaderModule,
     frag: vk::ShaderModule,
-    instanced: bool,
+    input: Input,
 ) -> Result<vk::Pipeline> {
     let stages = [
         vk::PipelineShaderStageCreateInfo::default()
@@ -498,15 +529,38 @@ fn pipeline(
                 .offset(i * 16)
         })
         .collect();
-    let vertex = if instanced {
-        vk::PipelineVertexInputStateCreateInfo::default()
+    let mesh_bindings = [vk::VertexInputBindingDescription::default()
+        .binding(0)
+        .stride(24)
+        .input_rate(vk::VertexInputRate::VERTEX)];
+    let mesh_attributes = [
+        vk::VertexInputAttributeDescription::default()
+            .location(0)
+            .binding(0)
+            .format(vk::Format::R32G32B32A32_SFLOAT)
+            .offset(0),
+        vk::VertexInputAttributeDescription::default()
+            .location(1)
+            .binding(0)
+            .format(vk::Format::R32G32_SFLOAT)
+            .offset(16),
+    ];
+    let vertex = match input {
+        Input::Quads => vk::PipelineVertexInputStateCreateInfo::default()
             .vertex_binding_descriptions(&bindings)
-            .vertex_attribute_descriptions(&attributes)
-    } else {
-        vk::PipelineVertexInputStateCreateInfo::default()
+            .vertex_attribute_descriptions(&attributes),
+        Input::Mesh => vk::PipelineVertexInputStateCreateInfo::default()
+            .vertex_binding_descriptions(&mesh_bindings)
+            .vertex_attribute_descriptions(&mesh_attributes),
+        Input::Nothing => vk::PipelineVertexInputStateCreateInfo::default(),
     };
-    let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
-        .topology(vk::PrimitiveTopology::TRIANGLE_STRIP);
+    let assembly = vk::PipelineInputAssemblyStateCreateInfo::default().topology(
+        if input == Input::Mesh {
+            vk::PrimitiveTopology::TRIANGLE_LIST
+        } else {
+            vk::PrimitiveTopology::TRIANGLE_STRIP
+        },
+    );
     let viewport = vk::PipelineViewportStateCreateInfo::default()
         .viewport_count(1)
         .scissor_count(1);

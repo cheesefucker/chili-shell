@@ -236,15 +236,53 @@ impl Target {
             Err(error) => return Err(error.into()),
         };
 
+        // This image misses the changes of the frames drawn on the others since it was drawn.
+        let owed: Damage = match (self.owed[image].take(), damage) {
+            (Some(mut old), Some(new)) => {
+                old.extend_from_slice(new);
+                Some(old)
+            }
+            _ => None,
+        };
+        for (other, debt) in self.owed.iter_mut().enumerate() {
+            if other == image {
+                continue;
+            }
+            match (debt.as_mut(), damage) {
+                (Some(rects), Some(new)) => rects.extend_from_slice(new),
+                _ => *debt = None,
+            }
+        }
+        // Many small changes are drawn as their bounding box.
+        let damage: Damage = owed.as_ref().map(|rects| {
+            if rects.len() <= 6 {
+                return rects.clone();
+            }
+            let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+            for r in rects {
+                b = [b[0].min(r[0]), b[1].min(r[1]), b[2].max(r[0] + r[2]), b[3].max(r[1] + r[3])];
+            }
+            vec![[b[0], b[1], b[2] - b[0], b[3] - b[1]]]
+        });
+        let damage = &damage;
+        let times = damage.as_ref().map_or(1, |r| r.len().max(1));
         // Everything the passes need goes into the buffers of this slot.
         let mut trash = Vec::<Mapped>::new();
-        let quad_bytes: usize = passes.iter().map(|p| p.scene.quads.len() * 96).sum();
+        let effects: usize = passes
+            .iter()
+            .flat_map(|p| p.scene.commands.iter())
+            .filter(|c| matches!(c, Command::Effect { .. }))
+            .count();
+        let quad_bytes: usize = passes.iter().map(|p| p.scene.quads.len() * 96 + 16).sum::<usize>()
+            + effects * (24 * 6 * 24 + 16) * times;
         let align = gpu.limits.min_uniform_buffer_offset_alignment.max(16);
         let uniform_bytes: u64 = passes
             .iter()
             .flat_map(|p| p.scene.commands.iter())
             .map(|c| match c {
-                Command::Effect { uniforms, .. } => (uniforms.end - uniforms.start) as u64 + align,
+                Command::Effect { uniforms, .. } => {
+                    ((uniforms.end - uniforms.start) as u64 + align) * times as u64
+                }
                 Command::Quads { .. } => 0,
             })
             .sum();
@@ -270,24 +308,6 @@ impl Target {
         }
         renderer.record_uploads(cmd);
 
-        // This image misses the changes of the frames drawn on the others since it was drawn.
-        let owed: Damage = match (self.owed[image].take(), damage) {
-            (Some(mut old), Some(new)) => {
-                old.extend_from_slice(new);
-                Some(old)
-            }
-            _ => None,
-        };
-        for (other, debt) in self.owed.iter_mut().enumerate() {
-            if other == image {
-                continue;
-            }
-            match (debt.as_mut(), damage) {
-                (Some(rects), Some(new)) => rects.extend_from_slice(new),
-                _ => *debt = None,
-            }
-        }
-        let damage = &owed;
         let partial = damage.is_some();
         let mut regions = Vec::new();
         for pass in passes.iter_mut() {
@@ -366,6 +386,9 @@ impl Target {
                     }],
                 );
             }
+            let quad_base = self.slots[index]
+                .quads
+                .push(cast_slice(&pass.scene.quads), 16);
             for scissor in &scissors {
                 // A damaged region of the screen starts clear when the pass clears.
                 if on_screen && partial && let Some(color) = pass.clear {
@@ -387,7 +410,7 @@ impl Target {
                         );
                     }
                 }
-                self.draw(renderer, cmd, index, pass, *scissor, pass_scale, extent, align)?;
+                self.draw(renderer, cmd, index, pass, quad_base, *scissor, pass_scale, extent, align)?;
             }
             unsafe { device.cmd_end_rendering(cmd) };
             match pass.output {
@@ -469,6 +492,7 @@ impl Target {
         cmd: vk::CommandBuffer,
         index: usize,
         pass: &Pass,
+        quad_base: u64,
         scissor: vk::Rect2D,
         scale: f32,
         extent: vk::Extent2D,
@@ -478,7 +502,6 @@ impl Target {
         let push_fn = &renderer.gpu.push_fn;
         let slot = &mut self.slots[index];
         let scene = &pass.scene;
-        let quad_base = slot.quads.push(cast_slice(&scene.quads), 16);
         let push: [f32; 4] = [pass.size[0], pass.size[1], pass.origin[0], pass.origin[1]];
         let mut bound = None;
         for command in &scene.commands {
@@ -569,6 +592,16 @@ impl Target {
                         );
                     }
                     let size: [f32; 2] = [rect[2], rect[3]];
+                    let mesh = renderer.effects[effect.0 as usize].mesh;
+                    let mut count = 4;
+                    if mesh {
+                        let vertices = grid(rect[2], rect[3], 24);
+                        count = vertices.len() as u32 / 6;
+                        let at = slot.quads.push(cast_slice(&vertices), 16);
+                        unsafe {
+                            device.cmd_bind_vertex_buffers(cmd, 0, &[slot.quads.buffer()], &[at]);
+                        }
+                    }
                     unsafe {
                         device.cmd_set_scissor(cmd, 0, &[area]);
                         device.cmd_bind_pipeline(
@@ -590,7 +623,7 @@ impl Target {
                             0,
                             &writes,
                         );
-                        device.cmd_draw(cmd, 4, 1, 0, 0);
+                        device.cmd_draw(cmd, count, 1, 0, 0);
                     }
                     bound = None;
                 }
@@ -647,6 +680,25 @@ fn pixel_rect(r: &[f32; 4], origin: [f32; 2], scale: f32, extent: vk::Extent2D) 
             height: y1 - y0,
         },
     })
+}
+
+/// Qt's `GridMesh` with one column: `qt_Vertex` in item pixels and `qt_MultiTexCoord0`.
+fn grid(width: f32, height: f32, rows: u32) -> Vec<f32> {
+    let mut out = Vec::with_capacity(rows as usize * 36);
+    let point = |out: &mut Vec<f32>, u: f32, v: f32| {
+        out.extend_from_slice(&[u * width, v * height, 0.0, 1.0, u, v]);
+    };
+    for row in 0..rows {
+        let v0 = row as f32 / rows as f32;
+        let v1 = (row + 1) as f32 / rows as f32;
+        point(&mut out, 0.0, v0);
+        point(&mut out, 1.0, v0);
+        point(&mut out, 0.0, v1);
+        point(&mut out, 1.0, v0);
+        point(&mut out, 1.0, v1);
+        point(&mut out, 0.0, v1);
+    }
+    out
 }
 
 /// Qt's `qt_Matrix`: from the coordinates of the item to clip space.
