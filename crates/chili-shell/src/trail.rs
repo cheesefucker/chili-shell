@@ -1,4 +1,4 @@
-//! The trail of the pen: a light line that follows the dot and melts away at once. It has a
+//! The trail of the pen: the dot itself, stretched along its way, which melts away at once. It has a
 //! surface of its own over everything, which is there only while the pen is, and only the strip
 //! around the line is drawn again.
 
@@ -19,7 +19,6 @@ use smithay_client_toolkit::{
 
 use crate::{
     app::App,
-    shell::Shell,
     surface::Surface,
     ui::{paint::Paint, text::Text, theme::alpha},
 };
@@ -28,10 +27,19 @@ use crate::{
 const LIFE: Duration = Duration::from_millis(190);
 /// The surface waits for the pen this long before it goes.
 const WAITS: Duration = Duration::from_secs(4);
-/// The line at the dot, and at its end.
-const WIDE: f32 = 5.0;
-const THIN: f32 = 1.0;
-const STRONG: f32 = 0.8;
+/// The line at the dot, as wide as the dot is, and at its end.
+const WIDE: f32 = 6.0;
+const THIN: f32 = 1.5;
+const STRONG: f32 = 0.65;
+/// White as the dot, with a faint shade around it that shows it on white.
+const LIGHT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+const SHADE: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+const RIM: f32 = 1.0;
+const FAINT: f32 = 0.2;
+/// A frame is seen so long after it is drawn, and the dot does not wait for it.
+const AHEAD: Duration = Duration::from_millis(14);
+/// The speed of the pen is taken from so much of its way.
+const PACE: Duration = Duration::from_millis(35);
 /// While the pen was told of so lately, its newest place is asked for right before drawing.
 const GOES: Duration = Duration::from_millis(40);
 /// The line is made of round touches this far from each other, but not of more than so many.
@@ -160,6 +168,22 @@ impl Trail {
         app.trail.surface = Some(surface);
     }
 
+    /// Where the dot will be when the frame is seen, while it moves.
+    fn ahead(&self, now: Instant) -> Option<Point> {
+        let last = self.points.back()?;
+        let since = |p: &Point| now.saturating_duration_since(p.since);
+        if since(last) > AHEAD {
+            return None;
+        }
+        let first = self.points.iter().find(|p| since(p) <= PACE)?;
+        let took = last.since.saturating_duration_since(first.since).as_secs_f32();
+        if took < 0.004 {
+            return None;
+        }
+        let part = AHEAD.as_secs_f32() / took;
+        Some(Point { at: std::array::from_fn(|i| last.at[i] + (last.at[i] - first.at[i]) * part), since: now })
+    }
+
     /// The touches of the line from the dot on: where, how wide and how strong.
     fn touches(&self, now: Instant) -> Vec<([f32; 2], f32, f32)> {
         let points: Vec<Point> = self.points.iter().rev().copied().collect();
@@ -184,7 +208,7 @@ impl Trail {
         touches
     }
 
-    pub fn draw(&mut self, shell: &Shell, text: &mut Text, renderer: &mut Renderer, display: *mut c_void, qh: &QueueHandle<App>) {
+    pub fn draw(&mut self, text: &mut Text, renderer: &mut Renderer, display: *mut c_void, qh: &QueueHandle<App>) {
         let now = Instant::now();
         while self.points.front().is_some_and(|p| now.saturating_duration_since(p.since) >= LIFE) {
             self.points.pop_front();
@@ -196,7 +220,12 @@ impl Trail {
         if goes && shows && let Some(at) = crate::system::hyprland::pointer() {
             self.add([at[0] - self.origin[0], at[1] - self.origin[1]], now);
         }
+        let ahead = self.ahead(now);
+        self.points.extend(ahead);
         let touches = self.touches(now);
+        if ahead.is_some() {
+            self.points.pop_back();
+        }
         if !touches.is_empty() || self.drawn.is_some() {
             surface.dirty = true;
         }
@@ -208,8 +237,11 @@ impl Trail {
             self.drawn = drawn;
             self.scene.clear();
             let mut paint = Paint { scene: &mut self.scene, text, renderer, scale: surface.scale as f32, clip: None, origin: [0.0, 0.0] };
-            for ([x, y], wide, strong) in touches {
-                paint.rect([x - wide / 2.0, y - wide / 2.0, wide, wide], alpha(shell.theme.accent, strong), wide / 2.0);
+            for (color, more, part) in [(SHADE, 2.0 * RIM, FAINT), (LIGHT, 0.0, 1.0)] {
+                for ([x, y], wide, strong) in &touches {
+                    let wide = wide + more;
+                    paint.rect([x - wide / 2.0, y - wide / 2.0, wide, wide], alpha(color, strong * part), wide / 2.0);
+                }
             }
             let size = [surface.width as f32, surface.height as f32];
             let mut passes = vec![Pass { output: Output::Screen, size, origin: [0.0, 0.0], clear: Some([0.0; 4]), scene: std::mem::take(&mut self.scene) }];
@@ -233,6 +265,18 @@ mod tests {
         let curve = [[0.0, 0.0], [10.0, 0.0], [20.0, 10.0], [20.0, 20.0]];
         assert_eq!(between(curve, 0.0), [10.0, 0.0]);
         assert_eq!(between(curve, 1.0), [20.0, 10.0]);
+    }
+
+    #[test]
+    fn it_goes_ahead_only_while_the_pen_moves() {
+        let now = Instant::now();
+        let mut trail = Trail::new();
+        for i in 0..3u32 {
+            trail.points.push_back(Point { at: [i as f32 * 14.0, 5.0], since: now - AHEAD * (2 - i) });
+        }
+        let ahead = trail.ahead(now).unwrap().at;
+        assert!((ahead[0] - 42.0).abs() < 0.1 && ahead[1] == 5.0, "{ahead:?}");
+        assert!(trail.ahead(now + AHEAD * 2).is_none());
     }
 
     #[test]

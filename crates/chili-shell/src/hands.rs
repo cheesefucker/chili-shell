@@ -157,7 +157,7 @@ impl App {
         if let Some((name, origin, p)) = place {
             self.trail.go(&name, origin, moves.then_some(p));
             crate::trail::Trail::sync(self, qh);
-            self.trail.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
+            self.trail.draw(&mut self.text, &mut self.renderer, self.display, qh);
         }
     }
 

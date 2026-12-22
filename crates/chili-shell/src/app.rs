@@ -360,7 +360,7 @@ impl App {
         crate::keyboard::Keyboard::sync(self, qh);
         crate::idle::Idle::sync(self, qh);
         crate::trail::Trail::sync(self, qh);
-        self.trail.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
+        self.trail.draw(&mut self.text, &mut self.renderer, self.display, qh);
         self.board.draw(&self.shell, &mut self.text, &mut self.renderer, &self.compositor, self.display, qh);
         self.text.trim();
         self.inhibit(qh);
