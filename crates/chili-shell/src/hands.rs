@@ -18,7 +18,7 @@ use smithay_client_toolkit::{
 use crate::{
     app::{App, Ignore},
     shell::Shell,
-    system::hyprland::{self, Do, Hypr, Monitor},
+    system::hyprland::{Hypr, Monitor},
     ui::input::LEFT,
     views::radial::Under,
 };
@@ -152,13 +152,20 @@ impl App {
                     self.draw(qh);
                 }
             }
-            Told::Swipe { from, to } => {
-                if let (Some((name, a)), Some((_, b))) = (self.glass(from), self.glass(to)) {
-                    let [x, y] = [b[0] - a[0], b[1] - a[1]];
-                    if x.abs() > 1.3 * y.abs() {
-                        self.go_beside(qh, &name, x < 0.0);
-                    }
+            Told::Swipe { phase, from, to } => {
+                let (Some((name, a)), Some((_, b))) = (self.glass(from), self.glass(to)) else { return };
+                if phase == Phase::Down {
+                    let sideways = (b[0] - a[0]).abs() > 1.3 * (b[1] - a[1]).abs();
+                    self.swiping = (sideways && self.begin_swipe(&name)).then_some((name, b[0]));
                 }
+                let Some((name, start)) = &self.swiping else { return };
+                if let Some(screen) = self.screens.iter_mut().find(|s| s.name == *name) {
+                    screen.swipe(phase, b[0] - start);
+                }
+                if phase == Phase::Up {
+                    self.swiping = None;
+                }
+                self.draw(qh);
             }
             Told::Finger { id, phase, at } => {
                 let Some((name, p)) = self.glass(at) else { return };
@@ -288,11 +295,11 @@ impl App {
         }
     }
 
-    /// Goes to the desk at the side. What lies over the windows goes away first.
-    fn go_beside(&mut self, qh: &QueueHandle<Self>, screen: &str, forward: bool) {
-        // The overview has swipes of its own.
+    /// Three fingers take the desks. What lies over the windows goes away first.
+    fn begin_swipe(&mut self, screen: &str) -> bool {
+        // The open overview has swipes of its own.
         if self.locker.active || self.asker.on(screen).is_some() || self.shell.panels.borrow().open == "overview" {
-            return;
+            return false;
         }
         for one in &mut self.screens {
             one.forget(&self.shell);
@@ -300,15 +307,7 @@ impl App {
         }
         self.let_finger_go();
         self.beside();
-        if let Some(monitor) = self.shell.hypr.monitor(screen) {
-            if let Some(name) = &monitor.special {
-                hyprland::run(Do::Special(name.clone()));
-            }
-            if let Some(next) = self.shell.hypr.beside(monitor, forward) {
-                hyprland::run(Do::Workspace(next));
-            }
-        }
-        self.draw(qh);
+        true
     }
 
     /// Opens the menu around this point, with the program that is there.

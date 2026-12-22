@@ -380,6 +380,12 @@ impl Screen {
         self.overlay.surface.damage_all();
     }
 
+    /// Three fingers have gone so far to the side, and the desks go with them.
+    pub fn swipe(&mut self, phase: chili_services::hand::Phase, far: f32) {
+        self.overview.swipe(phase, far);
+        self.overlay.surface.damage_all();
+    }
+
     /// The fingers that called the menu go on.
     pub fn menu_drag(&mut self, shell: &Shell, at: [f32; 2]) {
         if self.radial.open() {

@@ -10,6 +10,8 @@ use std::{
 
 use chili_gfx::{Output, Pass, Scene, TextureId, renderer::Renderer, shaders};
 
+use chili_services::hand::Phase;
+
 use crate::{
     shell::Shell,
     system::hyprland::{self, Client, Do},
@@ -38,6 +40,13 @@ const ECHO: Duration = Duration::from_millis(500);
 
 /// So long after it closed Hyprland may still go back to the window that had the keys before.
 const BOUNCE: Duration = Duration::from_millis(700);
+
+/// What the fingers did in this time before they let go is how fast they went.
+const LATE: Duration = Duration::from_millis(100);
+/// Fingers that go faster than this swipe quickly, in desks a second.
+const QUICK: f32 = 0.7;
+/// The desks catch up with the fingers in about this many seconds.
+const CATCH: f32 = 0.07;
 
 /// A matrix of four rows, as Qt writes them.
 type M = [[f32; 4]; 4];
@@ -356,8 +365,53 @@ struct Turn {
     from: f32,
 }
 
+/// The desk where the fingers let go, which came from one place in the row to another, at a speed
+/// in desks a second. A quick swipe goes at least one further, however short it is.
+fn chosen(column: i64, from: f32, to: f32, speed: f32) -> i64 {
+    if speed.abs() < QUICK {
+        return to.round() as i64;
+    }
+    let way = speed.signum();
+    let next = (to * way).ceil() as i64;
+    let beside = if (to - from) * way > 0.0 { column * way as i64 + 1 } else { i64::MIN };
+    next.max(beside) * way as i64
+}
+
+/// Three fingers take the desks along: the camera goes back under them, and comes down again over
+/// the desk where they let go.
+#[derive(Clone)]
+struct Flight {
+    /// How far the fingers have gone, and the farthest that they were.
+    far: f32,
+    reach: f32,
+    /// How far away the camera was when they came.
+    base: f32,
+    /// How much of the way is not shown yet: the pictures of the windows came later than the fingers.
+    lag: f32,
+    /// Where the fingers were of late.
+    steps: Vec<(Instant, f32)>,
+    held: bool,
+    /// The desk is chosen, and the camera is on its way there.
+    landing: bool,
+}
+
+impl Flight {
+    /// How fast the fingers go, in pixels a second. Those that have stopped do not go.
+    fn pace(&self, now: Instant) -> f32 {
+        let mut late = self.steps.iter().filter(|(at, _)| now.saturating_duration_since(*at) < LATE);
+        let Some(first) = late.next() else { return 0.0 };
+        let last = late.next_back().unwrap_or(first);
+        (last.1 - first.1) / (last.0 - first.0).as_secs_f32().max(0.03)
+    }
+}
+
 pub struct Overview {
     open: bool,
+    flight: Option<Flight>,
+    /// It was opened by a flight, and is still seen.
+    flown: bool,
+    /// How far away the camera was when it began to come down.
+    top: f32,
     /// What it is drawn into while it melts.
     melting: Canvas,
     /// Open, or on its way with the fingers.
@@ -411,6 +465,9 @@ impl Overview {
     pub fn new() -> Self {
         Self {
             open: false,
+            flight: None,
+            flown: false,
+            top: 1.0,
             melting: Canvas::default(),
             shown: false,
             away: Spring::new(0.0, 210.0, 21.0).precision(0.001),
@@ -454,7 +511,7 @@ impl Overview {
 
     pub fn seen(&self) -> bool {
         // On the way back the desktop is there as soon as the camera is, without the rest of the spring.
-        self.open || self.shown || self.away.value > 0.002
+        self.open || self.shown || self.flight.is_some() || self.away.value > 0.002
     }
 
     fn part(&self) -> f32 {
@@ -468,6 +525,73 @@ impl Overview {
 
     fn calm(&self) -> bool {
         self.open && (self.away.value - 1.0).abs() < 0.001 && !self.away.moving() && !self.slide.moving() && !self.rise.moving()
+    }
+
+    /// Three fingers, so many pixels to the side of where they took the desks.
+    pub fn swipe(&mut self, phase: Phase, far: f32) {
+        if phase == Phase::Down {
+            if self.seen() {
+                // They catch the desks as they are now.
+                self.slide.jump(self.along());
+            }
+            self.turn = None;
+            self.flight = Some(Flight { far, reach: 0.0, base: self.part().min(1.0), lag: 0.0, steps: vec![(Instant::now(), far)], held: true, landing: false });
+        } else if let Some(flight) = &mut self.flight {
+            flight.far = far;
+            flight.reach = flight.reach.max(far.abs());
+            flight.held = phase != Phase::Up;
+            let now = Instant::now();
+            if flight.held {
+                flight.steps.retain(|(at, _)| now.saturating_duration_since(*at) < LATE);
+                flight.steps.push((now, far));
+            }
+        }
+    }
+
+    /// How far away the camera is wanted during a flight. Even a short one is seen.
+    fn height(&self, flight: &Flight) -> f32 {
+        let t = (flight.reach / (self.size[0] * 0.3)).min(1.0);
+        let least = if flight.held { 0.0 } else { 0.4 };
+        (t * (2.0 - t)).max(flight.base).max(least)
+    }
+
+    /// The desks go with the fingers, and to the nearest one when these let go.
+    fn fly(&mut self, room: &Room, dt: f32) {
+        let Some(mut flight) = self.flight.take_if(|f| !f.landing) else { return };
+        if self.turn.is_none() {
+            self.begin_turn(false);
+        }
+        flight.lag = if self.waiting.is_some() { flight.far } else { flight.lag * (-dt / CATCH).exp() };
+        self.move_turn(room, flight.far - flight.lag);
+        if flight.held {
+            self.flight = Some(flight);
+            return;
+        }
+        let from = self.turn.take().map_or(self.slide.value, |t| t.from);
+        let desk = self.size[0] * 0.45;
+        let speed = -flight.pace(Instant::now()) / desk;
+        let id = chosen(self.column, from, from - flight.far / desk, speed).clamp(1, room.count);
+        self.slide.hold(false);
+        self.slide.velocity = speed.clamp(-6.0, 6.0);
+        // One on another screen stays there, and a special one stays if nothing else was chosen.
+        if id != self.column && !room.elsewhere.contains(&id) {
+            self.set_current(id);
+        }
+        flight.landing = true;
+        self.flight = Some(flight);
+    }
+
+    /// The desk is near enough for the camera to come down.
+    fn landed(&self) -> bool {
+        self.flight.as_ref().is_some_and(|f| {
+            f.landing && self.waiting.is_none() && self.part() > 0.8 * self.height(f) && (self.slide.value - self.column as f32).abs() < 0.2
+        })
+    }
+
+    /// Where in the row the camera stands. Close to the desktop it is exactly over a desk.
+    fn along(&self) -> f32 {
+        let part = if self.flight.is_some() { 1.0 } else { (self.part() / self.top).min(1.0) };
+        self.column as f32 + (self.slide.value - self.column as f32) * part
     }
 
     fn begin_turn(&mut self, upright: bool) {
@@ -639,7 +763,7 @@ impl Overview {
 
     fn offset_of(&self, id: i64) -> [f32; 2] {
         let part = self.part().min(1.0);
-        let place_x = self.column as f32 + (self.slide.value - self.column as f32) * part;
+        let place_x = self.along();
         let place_y = self.level() as f32 + (self.rise.value - self.level() as f32) * part;
         if id >= 1 { [id as f32 - place_x, -place_y] } else { [0.0, row_of(id) as f32 - place_y] }
     }
@@ -681,7 +805,15 @@ impl Overview {
                 panels.pulled("overview", screen),
             )
         };
-        let shown = open || pulled.is_some();
+        // Opened for good, it is not a flight any more.
+        if self.landed() || open {
+            if self.flight.take().is_some() {
+                self.turn = None;
+                self.slide.hold(false);
+                self.top = if open { 1.0 } else { self.part().clamp(0.01, 1.0) };
+            }
+        }
+        let shown = open || pulled.is_some() || self.flight.is_some();
         // It catches up with the fingers while the pictures of the windows come.
         (self.away.stiffness, self.away.damping) = if pulled.is_some() {
             (900.0, 60.0)
@@ -690,7 +822,13 @@ impl Overview {
         } else {
             (320.0, 36.0)
         };
-        if shown && !self.shown {
+        if shown && !self.shown && self.flight.is_some() && self.away.value > 0.002 {
+            // The next swipe came before the last one was over.
+            let room = Room::read(shell, screen);
+            self.look(shell, &room, true);
+        } else if shown && !self.shown {
+            self.flown = self.flight.is_some();
+            self.top = 1.0;
             self.settle(&Room::read(shell, screen));
             self.away.jump(0.0);
             self.wins.clear();
@@ -704,7 +842,11 @@ impl Overview {
             self.chosen = None;
             self.waiting = Some(Instant::now() + Duration::from_millis(220));
             // Where the pointer is when it opens, before it has moved.
-            if let Ok(answer) = hyprland::request("cursorpos")
+            if self.flown {
+                self.pointer = None;
+                self.over_window = None;
+                self.at = [size[0] / 2.0, size[1] / 2.0];
+            } else if let Ok(answer) = hyprland::request("cursorpos")
                 && let Some((x, y)) = answer.trim().split_once(',')
                 && let (Ok(x), Ok(y)) = (x.trim().parse::<f32>(), y.trim().parse::<f32>())
             {
@@ -730,7 +872,8 @@ impl Overview {
             if self.current != self.stands {
                 self.tell(&Room::read(shell, screen), self.current);
             }
-            if self.focus.is_none() && self.current >= 1 {
+            // A flight does not take the keys, so nothing goes back.
+            if self.focus.is_none() && self.current >= 1 && !self.flown {
                 self.chosen = Some(Chosen { id: self.current, at: Instant::now(), reached: false });
             }
         }
@@ -748,7 +891,8 @@ impl Overview {
                 }
             }
             if self.waiting.is_none() {
-                self.away.set(pulled.unwrap_or(1.0));
+                let height = self.flight.as_ref().map(|f| self.height(f));
+                self.away.set(pulled.or(height).unwrap_or(1.0));
             }
             if self.calm() && self.drag.is_none() && self.looked.elapsed() >= Self::interval(shell) {
                 self.look(shell, &room, false);
@@ -763,6 +907,7 @@ impl Overview {
         if let Some(stroke) = self.fingers.rest() {
             self.stroke(&room, stroke);
         }
+        self.fly(&room, dt);
         if self.shown {
             self.follow(&room);
         }
@@ -808,7 +953,7 @@ impl Overview {
         if !self.seen() && self.focus.is_some() {
             self.arrive();
         }
-        busy || self.waiting.is_some()
+        busy || self.waiting.is_some() || self.landed()
     }
 
     /// The workspace under a point.
@@ -1175,7 +1320,7 @@ impl Overview {
             self.plates.push((id, stand, far));
             let current = id == self.current;
             let target = self.hovered == Some(id);
-            let fade = if current && part < 1.0 { 1.0 } else { (part * 1.5).min(1.0) * (2.6 - far).clamp(0.0, 1.0) };
+            let fade = if current && part < 1.0 { 1.0 } else { (part * if self.flown { 6.0 } else { 1.5 }).min(1.0) * (2.6 - far).clamp(0.0, 1.0) };
             let held = self.held.get(&id).map_or(0.0, |s| s.value);
             let plate = mul(&stand, &shift(-w / 2.0, -h / 2.0, -120.0 * held));
             let tone = if target { theme.accent } else if near > 0.5 { theme.text } else { theme.text_dim };
@@ -1459,6 +1604,25 @@ fn thread(paint: &mut Paint, a: [f32; 2], b: [f32; 2], width: f32, color: Color)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quick_swipe_goes_on_to_the_next_desk() {
+        assert_eq!(chosen(2, 2.0, 2.3, 0.1), 2);
+        assert_eq!(chosen(2, 2.0, 2.6, 0.1), 3);
+        assert_eq!(chosen(2, 2.0, 2.1, 1.5), 3);
+        assert_eq!(chosen(2, 2.0, 1.9, -1.5), 1);
+        assert_eq!(chosen(3, 2.7, 2.8, 1.5), 4, "the last swipe is still on its way");
+        assert_eq!(chosen(2, 2.0, 2.6, -1.5), 2, "it was taken back");
+    }
+
+    #[test]
+    fn fingers_that_have_stopped_have_no_pace() {
+        let begin = Instant::now();
+        let at = |ms: u64| begin + Duration::from_millis(ms);
+        let flight = Flight { far: 80.0, reach: 80.0, base: 0.0, lag: 0.0, steps: vec![(at(0), 0.0), (at(40), 40.0), (at(80), 80.0)], held: false, landing: false };
+        assert!((flight.pace(at(85)) - 1000.0).abs() < 1.0);
+        assert_eq!(flight.pace(at(300)), 0.0);
+    }
 
     #[test]
     fn at_the_desktop_the_camera_sees_the_screen_as_it_is() {

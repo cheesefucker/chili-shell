@@ -130,7 +130,7 @@ Swipes start at the edge of the screen:
 
 Drag the keyboard by the bar above its keys, and pull its upper corners to make it larger or smaller. At the lower edge the windows make room for it; lifted higher, it lies over them. A narrow one has the keys of a phone. The key at the right of the bar gives it the whole width and brings your shape back; it is kept for each orientation. Hold a letter of the first row for a digit, and slide over the space to move the caret. `keyboard.sound` is how loud the keys click.
 
-Three fingers that go to the side anywhere on the screen bring the next workspace with windows, and an empty one after the last. It works in laptop mode as well, needs the group `input`, and `tablet.desks` turns it off.
+Three fingers that go to the side anywhere on the screen take the workspaces along: the overview opens under them, and closes over the workspace where they let go. A short quick swipe goes to the next one. It works in laptop mode as well, needs the group `input`, and `tablet.desks` turns it off.
 
 On an empty workspace the swipes up and from the status work anywhere. The keyboard goes away when you change the program. In the overview a swipe goes to the next workspace, also over a window. Hold a window to take it, and drag it to a workspace at the side, to the edge or to a number; drop it on the marked place at the bottom to close it.
 

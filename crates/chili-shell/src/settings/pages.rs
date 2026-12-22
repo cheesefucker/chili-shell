@@ -424,7 +424,7 @@ pub fn pages() -> Vec<Page> {
                 Row::new(Kind::Choice(&[("left", "Left"), ("right", "Right")]), "Status")
                     .key("tablet.side")
                     .detail("Its side while the screen is wide. On a tall one it is at the top"),
-                switch("tablet.desks", "Three fingers", "A swipe to the side goes to the next desk").words("workspace desktop gesture"),
+                switch("tablet.desks", "Three fingers", "A swipe to the side takes the desks along").words("workspace desktop gesture"),
                 switch("tablet.swipe", "Swipe for programs", "Up from the bottom. Two resting fingers bring them without it").words("launcher menu"),
             ]),
             section("On-screen keyboard", vec![

@@ -96,6 +96,8 @@ pub struct App {
     pub trail: crate::trail::Trail,
     /// The fingers that called the menu are still on the screen.
     pub fingers_hold: bool,
+    /// The screen whose desks three fingers hold, and where they took them.
+    pub swiping: Option<(String, f32)>,
     /// The finger that acts as the pointer: its number, surface and place.
     pub finger: Option<(i32, wl_surface::WlSurface, (f64, f64))>,
     pub started: Instant,
@@ -260,6 +262,7 @@ impl App {
             pen_near: false,
             trail: crate::trail::Trail::new(),
             fingers_hold: false,
+            swiping: None,
             presence: Default::default(),
             finger: None,
             started: Instant::now(),

@@ -25,8 +25,8 @@ use crate::hub::Hub;
 const HOLD: Duration = Duration::from_millis(450);
 /// The second finger comes not later than this after the first.
 const TOGETHER: Duration = Duration::from_millis(250);
-/// Three fingers swipe when each of them has gone this far, in millimetres.
-const SWEPT: f32 = 12.0;
+/// Three fingers begin to swipe when each of them has gone this far, in millimetres.
+const SWEPT: f32 = 6.0;
 /// How far a finger that rests may slip, in millimetres.
 const SLIP: f32 = 3.0;
 /// How far apart the two fingers are, in millimetres. A palm is closer or wider.
@@ -69,8 +69,8 @@ pub enum Told {
     Drag([f32; 2]),
     /// One of them has left it.
     Lift,
-    /// Three fingers went together, from here to there between them. Told once.
-    Swipe { from: [f32; 2], to: [f32; 2] },
+    /// Three fingers go together, and are now there between them. They came down around `from`.
+    Swipe { phase: Phase, from: [f32; 2], to: [f32; 2] },
 }
 
 /// What the shell wants of the hands.
@@ -176,6 +176,13 @@ struct Panel {
     fingers: Fingers,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Swept {
+    ids: [i32; 3],
+    from: [f32; 2],
+    to: [f32; 2],
+}
+
 /// The fingers on one touchscreen.
 struct Fingers {
     /// Its size in millimetres.
@@ -191,13 +198,13 @@ struct Fingers {
     done: bool,
     /// The finger that is followed after the rest, and how far from it the told point is.
     held: Option<(i32, [f32; 2])>,
-    /// The three that lie there have swiped.
-    swept: bool,
+    /// The three that swipe.
+    swept: Option<Swept>,
 }
 
 impl Fingers {
     fn new(size: [f32; 2]) -> Self {
-        Self { size, slot: 0, slots: BTreeMap::new(), places: BTreeMap::new(), touched: false, done: false, held: None, swept: false }
+        Self { size, slot: 0, slots: BTreeMap::new(), places: BTreeMap::new(), touched: false, done: false, held: None, swept: None }
     }
 
     fn idle(&self) -> bool {
@@ -220,7 +227,6 @@ impl Fingers {
         }
         if id < 0 {
             self.done = !self.slots.is_empty();
-            self.swept &= self.done;
         } else {
             let at = self.places.get(&self.slot).copied().unwrap_or_default();
             let contact = Contact { id, at, from: [f32::NAN; 2], since: now, told: false, dead, moved: true };
@@ -279,9 +285,20 @@ impl Fingers {
         Some(Told::Rest { at, fingers: self.slots.len() })
     }
 
-    /// Three fingers that came together have gone the same way.
-    fn swiped(&mut self) -> Option<Told> {
-        if self.swept || self.slots.len() != 3 {
+    /// Three fingers that came together have gone the same way, and go on until one of them leaves
+    /// the screen, or nobody wants them.
+    fn swiped(&mut self, wanted: bool) -> Option<Told> {
+        if let Some(mut swipe) = self.swept {
+            let to = self.middle(swipe.ids, |c| c.at).filter(|_| wanted);
+            let phase = if to.is_some() { Phase::Move } else { Phase::Up };
+            if to == Some(swipe.to) {
+                return None;
+            }
+            swipe.to = to.unwrap_or(swipe.to);
+            self.swept = to.map(|_| swipe);
+            return Some(Told::Swipe { phase, from: swipe.from, to: swipe.to });
+        }
+        if !wanted || self.done || self.slots.len() != 3 {
             return None;
         }
         let all: Vec<Contact> = self.slots.values().copied().collect();
@@ -298,10 +315,21 @@ impl Fingers {
         if !fits {
             return None;
         }
-        self.swept = true;
+        let ids = [all[0].id, all[1].id, all[2].id];
+        let (from, to) = (self.middle(ids, |c| c.from)?, self.middle(ids, |c| c.at)?);
+        self.swept = Some(Swept { ids, from, to });
         self.done = true;
-        let middle = |of: fn(&Contact) -> [f32; 2]| std::array::from_fn(|i| all.iter().map(|c| of(c)[i]).sum::<f32>() / 3.0);
-        Some(Told::Swipe { from: middle(|c| c.from), to: middle(|c| c.at) })
+        Some(Told::Swipe { phase: Phase::Down, from, to })
+    }
+
+    /// The point between three fingers, while all of them are there.
+    fn middle(&self, ids: [i32; 3], of: fn(&Contact) -> [f32; 2]) -> Option<[f32; 2]> {
+        let mut sum = [0.0; 2];
+        for id in ids {
+            let at = of(self.slots.values().find(|c| c.id == id)?);
+            sum = [sum[0] + at[0], sum[1] + at[1]];
+        }
+        Some(sum.map(|v| v / 3.0))
     }
 
     /// Nothing is on the screen, whatever was known before.
@@ -310,7 +338,6 @@ impl Fingers {
             tell(Told::Finger { id: contact.id, phase: Phase::Up, at: contact.at });
         }
         self.done = false;
-        self.swept = false;
         if self.held.take().is_some() {
             tell(Told::Lift);
         }
@@ -508,10 +535,7 @@ fn follow(near: &Sender<bool>) -> Result<()> {
                 panel.fingers.clear(&mut tell);
                 lost.push(path.clone());
             }
-            if want.swipe
-                && !palm
-                && let Some(told) = panel.fingers.swiped()
-            {
+            if let Some(told) = panel.fingers.swiped(want.swipe && !palm) {
                 tell(told);
             }
             if want.rest
@@ -622,7 +646,7 @@ mod tests {
     }
 
     #[test]
-    fn three_fingers_that_go_together_swipe_once() {
+    fn three_fingers_that_go_together_swipe_until_one_leaves() {
         let mut fingers = Fingers::new([300.0, 170.0]);
         let (now, mut told) = (Instant::now(), Vec::new());
         for slot in 0..3 {
@@ -635,15 +659,24 @@ mod tests {
             }
         };
         go(&mut fingers, [0.02; 3]);
-        assert_eq!(fingers.swiped(), None, "too near");
+        assert_eq!(fingers.swiped(true), None, "too near");
         go(&mut fingers, [-0.06, 0.06, 0.06]);
-        assert_eq!(fingers.swiped(), None, "a spread");
+        assert_eq!(fingers.swiped(true), None, "a spread");
         go(&mut fingers, [-0.06; 3]);
-        assert!(matches!(fingers.swiped(), Some(Told::Swipe { from, to }) if (to[0] - from[0] + 0.06).abs() < 1e-3));
+        assert_eq!(fingers.swiped(false), None, "nobody wants it");
+        let way = |told: Option<Told>| match told {
+            Some(Told::Swipe { phase, from, to }) => Some((phase, ((to[0] - from[0]) * 100.0).round())),
+            _ => None,
+        };
+        assert_eq!(way(fingers.swiped(true)), Some((Phase::Down, -6.0)));
+        assert_eq!(fingers.swiped(true), None, "it stands");
         go(&mut fingers, [-0.2; 3]);
-        assert_eq!(fingers.swiped(), None, "told once");
-        fingers.clear(&mut |t| told.push(t));
-        assert!(!fingers.swept);
+        assert_eq!(way(fingers.swiped(true)), Some((Phase::Move, -20.0)));
+        fingers.slot = 1;
+        fingers.track(-1, now, false, &mut |t| told.push(t));
+        assert_eq!(way(fingers.swiped(true)), Some((Phase::Up, -20.0)), "one has left");
+        down(&mut fingers, 1, 9, [0.5, 0.5], now, &mut told);
+        assert_eq!(fingers.swiped(true), None, "the others have to leave first");
     }
 
     #[test]
