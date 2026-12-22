@@ -156,7 +156,7 @@ pub struct Launcher {
     hits: Vec<(Hit, [f32; 4])>,
     at: Option<[f32; 2]>,
     pressed: Option<Hit>,
-    /// Opened in tablet mode: the menu of apps over the whole screen.
+    /// Opened in tablet mode: the search over the whole screen.
     tablet: bool,
     pad: tablet::Pad,
 }
@@ -402,6 +402,9 @@ impl Launcher {
             self.tablet = shell.tablet();
             self.pad.reset(screen);
             self.field.clear();
+            if open && let Some(typed) = shell.panels.borrow_mut().typed.take() {
+                self.field.set(&typed);
+            }
             self.current = 0;
             self.first = 0;
             self.asked = (String::new(), String::new());
@@ -633,7 +636,7 @@ impl Launcher {
         true
     }
 
-    fn emblem(shell: &Shell, paint: &mut Paint, rect: [f32; 4], found: &Found, ink: Color) {
+    pub fn emblem(shell: &Shell, paint: &mut Paint, rect: [f32; 4], found: &Found, ink: Color) {
         Self::emblem_as(shell, paint, rect, rect[2], found, ink);
     }
 
@@ -672,17 +675,17 @@ impl Launcher {
         paint.centered(text, font, rect, ink);
     }
 
-    /// It is the page of programs of a tablet, which lies under everything else of the shell.
+    /// It is the search of a tablet, which lies under everything else of the shell.
     pub fn tablet(&self) -> bool {
         self.tablet
     }
 
-    /// The programs of a tablet cover the screen, or are on their way.
+    /// The search of a tablet, or a program that starts, covers the screen, or are on their way.
     pub fn covers(&self) -> bool {
         self.tablet && self.pad.seen()
     }
 
-    /// The picture behind the programs of a tablet.
+    /// The picture behind the search of a tablet.
     pub fn behind(&mut self, wallpaper: Option<TextureId>, screen: [f32; 2], insets: [f32; 3]) {
         self.pad.wallpaper = wallpaper;
         self.pad.whole = screen;

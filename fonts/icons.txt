@@ -44,6 +44,7 @@ content_paste
 crt: tv
 delete
 deployed_code
+description
 dialpad
 download
 drag_pan
@@ -86,6 +87,7 @@ media_output
 memory
 mic
 mic_off
+more_horiz
 mouse
 music_note
 neurology

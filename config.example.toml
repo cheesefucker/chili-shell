@@ -35,7 +35,7 @@ workspaces = 5
 special = []
 
 [dock]
-# Apps that come first in the menu of apps in tablet mode.
+# Apps that come first in the menu of programs in tablet mode, before the ones used most.
 # Desktop entry ids, for example ["firefox", "kitty"].
 apps = []
 
@@ -120,8 +120,8 @@ server = "http://127.0.0.1:8765"
 
 # The menu around the pen has items for some programs already. This replaces them, up to eight:
 # "programs" are parts of the names of the windows, "shell" is the shell itself, "*" is any other
-# program. An item has "keys", a command in "run", or one of these in "shell": launcher, overview,
-# control, keyboard, clipboard, settings, pen, power, note, draw, region, only, lock, back, close.
+# program. An item has "keys", a command in "run", or one of these in "shell": launcher, search,
+# overview, control, keyboard, clipboard, settings, pen, power, note, draw, region, only, lock, back, close.
 # The names of the icons are in fonts/icons.txt.
 #
 # [[menu]]

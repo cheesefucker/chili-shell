@@ -11,6 +11,55 @@ use serde::{Deserialize, Serialize};
 
 use crate::ui::theme::{read_state, write_state};
 
+/// What a program is for. Each has its own direction in the menu around the hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Internet,
+    Media,
+    Graphics,
+    Games,
+    Code,
+    Office,
+    Tools,
+    System,
+}
+
+impl Kind {
+    pub const ALL: [Self; 8] = [Self::Internet, Self::Media, Self::Graphics, Self::Games, Self::Code, Self::Office, Self::Tools, Self::System];
+
+    /// The icon and the title.
+    pub fn look(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Internet => ("public", "Internet"),
+            Self::Media => ("music_note", "Media"),
+            Self::Graphics => ("palette", "Graphics"),
+            Self::Games => ("sports_esports", "Games"),
+            Self::Code => ("code", "Code"),
+            Self::Office => ("description", "Office"),
+            Self::Tools => ("calculate", "Tools"),
+            Self::System => ("settings", "System"),
+        }
+    }
+}
+
+/// The categories of the files, the ones that say most first.
+const KINDS: &[(&str, Kind)] = &[
+    ("Game", Kind::Games),
+    ("FileManager", Kind::Tools),
+    ("TerminalEmulator", Kind::Tools),
+    ("Development", Kind::Code),
+    ("Graphics", Kind::Graphics),
+    ("Office", Kind::Office),
+    ("AudioVideo", Kind::Media),
+    ("Audio", Kind::Media),
+    ("Video", Kind::Media),
+    ("Education", Kind::Office),
+    ("Science", Kind::Office),
+    ("Settings", Kind::System),
+    ("Network", Kind::Internet),
+    ("System", Kind::System),
+];
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Entry {
     /// Name of its file, with the folders under `applications` joined by dashes.
@@ -19,6 +68,7 @@ pub struct Entry {
     pub generic: String,
     pub comment: String,
     pub keywords: Vec<String>,
+    pub categories: Vec<String>,
     pub icon: String,
     pub command: Vec<String>,
     /// The class that its windows say they have.
@@ -49,6 +99,10 @@ fn desktops() -> Vec<String> {
 }
 
 impl Entry {
+    pub fn kind(&self) -> Kind {
+        KINDS.iter().find(|(name, _)| self.categories.iter().any(|c| c == name)).map_or(Kind::Tools, |(_, kind)| *kind)
+    }
+
     /// Whether a window with this class is one of its own.
     pub fn owns(&self, class: &str) -> bool {
         let class = class.to_lowercase();
@@ -141,6 +195,7 @@ pub fn parse(id: &str, text: &str, desktops: &[String]) -> Option<Entry> {
             "GenericName" => entry.generic = value.to_owned(),
             "Comment" => entry.comment = value.to_owned(),
             "Keywords" => entry.keywords = list(),
+            "Categories" => entry.categories = list(),
             "Icon" => entry.icon = value.to_owned(),
             "Exec" => exec = value.to_owned(),
             "StartupWMClass" => entry.class = value.to_owned(),
@@ -386,6 +441,18 @@ mod tests {
         assert_eq!(score("Telegram", "tgm"), 15.0);
         assert_eq!(best("Firefox", "zq"), 0.0);
         assert_eq!(best("Firefox", "аш"), 0.9 * 80.0);
+    }
+
+    #[test]
+    fn a_program_has_one_kind() {
+        let kind = |categories: &str| {
+            parse("x", &format!("[Desktop Entry]\nType=Application\nName=X\nExec=x\nCategories={categories}\n"), &[]).unwrap().kind()
+        };
+        assert_eq!(kind("Network;WebBrowser;"), Kind::Internet);
+        assert_eq!(kind("System;Utility;Core;FileTools;FileManager;"), Kind::Tools);
+        assert_eq!(kind("Settings;HardwareSettings;Network;"), Kind::System);
+        assert_eq!(kind("Office;Graphics;Viewer;"), Kind::Graphics);
+        assert_eq!(kind(""), Kind::Tools);
     }
 
     #[test]

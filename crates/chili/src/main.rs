@@ -128,6 +128,8 @@ enum AreaArg {
 #[derive(Clone, Copy, ValueEnum)]
 enum PanelArg {
     Launcher,
+    /// The launcher, and in tablet mode the search without the menu of programs
+    Search,
     /// Clipboard history in the launcher
     Clipboard,
     /// Emoji in the launcher
@@ -301,6 +303,7 @@ fn main() -> Result<()> {
 fn as_panel(arg: PanelArg) -> Panel {
     match arg {
         PanelArg::Launcher => Panel::Launcher,
+        PanelArg::Search => Panel::Search,
         PanelArg::Clipboard => Panel::Clipboard,
         PanelArg::Emoji => Panel::Emoji,
         PanelArg::Control => Panel::Control,

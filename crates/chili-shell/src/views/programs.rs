@@ -1,5 +1,5 @@
-//! The programs of a tablet: which come first, how one is started, and the menu of a program held
-//! by a finger.
+//! The programs of a tablet: which come first, what stands on each ring of the menu around the
+//! hand, how one is started, and the menu of a program held by a finger.
 
 use std::time::{Duration, Instant};
 
@@ -7,7 +7,7 @@ use super::{found, found::{Act, Found}};
 use crate::{
     settings::prefs::Prefs,
     shell::Shell,
-    system::hyprland::{self, Do},
+    system::{apps::{Entry, Kind}, hyprland::{self, Do}, menus::{Item, MOST}},
     ui::{
         input::inside,
         marks::Plate,
@@ -21,8 +21,9 @@ use crate::{
 const CHOICE: f32 = 56.0;
 /// A finger that rests on a program this long calls its menu.
 pub const HOLD: Duration = Duration::from_millis(450);
-/// So many programs come first until some are chosen, the common ones if few were started yet.
-const DOCK_SIZE: usize = 5;
+/// So many programs come first. The chosen ones are filled up with those used most, and with the
+/// common ones if few were started yet.
+const DOCK_SIZE: usize = 6;
 const COMMON: &[&str] = &[
     "firefox",
     "google-chrome",
@@ -37,20 +38,92 @@ const COMMON: &[&str] = &[
     "org.gnome.Settings",
 ];
 
-/// The programs that come first: those that were chosen, or those used most until some are.
-pub fn docked(shell: &Shell) -> Vec<String> {
+/// The programs that were chosen to come first.
+fn chosen(shell: &Shell) -> Vec<String> {
     let apps = shell.apps.borrow();
-    let chosen: Vec<String> = shell.config.dock.apps.iter().filter_map(|id| apps.entry(id)).map(|e| e.id.clone()).collect();
-    if !chosen.is_empty() {
-        return chosen;
-    }
-    let mut all: Vec<String> = apps.usual().into_iter().take(DOCK_SIZE).map(|e| e.id.clone()).collect();
-    for id in COMMON.iter().filter_map(|id| apps.entry(id)).map(|e| e.id.clone()) {
-        if all.len() < DOCK_SIZE && !all.contains(&id) {
-            all.push(id);
+    shell.config.dock.apps.iter().filter_map(|id| apps.entry(id)).map(|e| e.id.clone()).collect()
+}
+
+/// The programs that come first: the chosen ones in their order, then others by name, so that they
+/// change their places as seldom as can be.
+fn docked(shell: &Shell) -> Vec<String> {
+    let mut all = chosen(shell);
+    let apps = shell.apps.borrow();
+    let mut others: Vec<&Entry> = Vec::new();
+    for entry in apps.usual().into_iter().chain(COMMON.iter().filter_map(|id| apps.entry(id))) {
+        if all.len() + others.len() < DOCK_SIZE && !all.contains(&entry.id) && !others.iter().any(|e| e.id == entry.id) {
+            others.push(entry);
         }
     }
+    others.sort_by_key(|e| e.name.to_lowercase());
+    all.extend(others.into_iter().map(|e| e.id.clone()));
     all
+}
+
+/// The rings with programs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Ring {
+    /// Those that come first, with the ways to all of them and to the search.
+    First(usize),
+    Kinds,
+    Kind(Kind, usize),
+}
+
+/// What stands at a place of a ring.
+pub enum Spot {
+    /// Of the menu of a program or of the shell.
+    Item(Item),
+    /// With whether it has a window.
+    App(Found, bool),
+    Way { icon: &'static str, title: &'static str, to: Ring },
+    Search,
+}
+
+/// The part of a list that a ring with this room shows, and whether more of it follows: then one
+/// place is left for the way there.
+fn page<T>(all: &[T], room: usize, page: usize) -> (&[T], bool) {
+    let rest = &all[(page * (room - 1)).min(all.len())..];
+    if rest.len() <= room { (rest, false) } else { (&rest[..room - 1], true) }
+}
+
+pub fn ring(shell: &Shell, ring: Ring) -> Vec<Spot> {
+    let runs: Vec<String> = {
+        let apps = shell.apps.borrow();
+        shell.hypr.clients.iter().filter_map(|c| apps.owner(&c.class)).map(|e| e.id.clone()).collect()
+    };
+    let shown = |ids: &[String]| -> Vec<Spot> { ids.iter().filter_map(|id| Some(Spot::App(found_app(shell, id)?, runs.contains(id)))).collect() };
+    let more = |to| Spot::Way { icon: "more_horiz", title: "More", to };
+    match ring {
+        Ring::First(at) => {
+            let all = docked(shell);
+            let (ids, follows) = page(&all, MOST - 2, at);
+            let mut spots = vec![Spot::Way { icon: "apps", title: "All", to: Ring::Kinds }];
+            spots.extend(shown(ids));
+            if follows {
+                spots.push(more(Ring::First(at + 1)));
+            }
+            spots.push(Spot::Search);
+            spots
+        }
+        Ring::Kinds => {
+            let apps = shell.apps.borrow();
+            Kind::ALL
+                .into_iter()
+                .filter(|kind| apps.list.iter().any(|e| e.kind() == *kind))
+                .map(|kind| Spot::Way { icon: kind.look().0, title: kind.look().1, to: Ring::Kind(kind, 0) })
+                .collect()
+        }
+        Ring::Kind(kind, at) => {
+            // The list is by name already.
+            let all: Vec<String> = shell.apps.borrow().list.iter().filter(|e| e.kind() == kind).map(|e| e.id.clone()).collect();
+            let (ids, follows) = page(&all, MOST, at);
+            let mut spots = shown(ids);
+            if follows {
+                spots.push(more(Ring::Kind(kind, at + 1)));
+            }
+            spots
+        }
+    }
 }
 
 pub fn found_app(shell: &Shell, id: &str) -> Option<Found> {
@@ -141,8 +214,8 @@ impl AppMenu {
             if !shell.deserted(screen) {
                 choices.push((Choice::Beside, "splitscreen_left", "Open beside"));
             }
-            let pinned = docked(shell).contains(&id);
-            choices.push((Choice::Pin(!pinned), "apps", if pinned { "Unpin" } else { "Pin to the top" }));
+            let pinned = chosen(shell).contains(&id);
+            choices.push((Choice::Pin(!pinned), "apps", if pinned { "Unpin" } else { "Pin to the menu" }));
             if runs {
                 choices.push((Choice::Quit, "close", "Close"));
             }
@@ -244,7 +317,7 @@ fn choose(shell: &Shell, screen: &str, id: &str, choice: Choice) {
             }
         }
         Choice::Pin(on) => {
-            let mut all = docked(shell);
+            let mut all = chosen(shell);
             all.retain(|one| one != id);
             if on {
                 all.push(id.to_owned());
@@ -257,6 +330,29 @@ fn choose(shell: &Shell, screen: &str, id: &str, choice: Choice) {
             for window in shell.hypr.clients.iter().filter(|c| entry.owns(&c.class)) {
                 hyprland::run(Do::Close(format!("address:{}", window.address)));
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::page;
+
+    #[test]
+    fn every_program_is_on_one_page() {
+        for count in 0..40 {
+            let all: Vec<usize> = (0..count).collect();
+            let mut seen = Vec::new();
+            for at in 0.. {
+                let (part, more) = page(&all, 8, at);
+                assert!(part.len() + more as usize <= 8);
+                seen.extend_from_slice(part);
+                if !more {
+                    break;
+                }
+                assert!(!part.is_empty());
+            }
+            assert_eq!(seen, all);
         }
     }
 }

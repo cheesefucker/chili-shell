@@ -650,7 +650,7 @@ impl App {
                 if self.shell.tablet() != tablet {
                     let panels = self.shell.panels.get_mut();
                     panels.release();
-                    if matches!(panels.open.as_str(), "shade" | "notes" | "board" | "launcher") || !panels.parts.is_empty() {
+                    if matches!(panels.open.as_str(), "shade" | "notes" | "board" | "launcher" | "ring") || !panels.parts.is_empty() {
                         panels.clear();
                     }
                 }

@@ -1,6 +1,6 @@
-//! The programs of a tablet, as on a phone: the search, the programs that come first and all the
-//! others over the wallpaper. A swipe up brings the page, and a pull down from its beginning takes
-//! it away. It shares the search with the launcher.
+//! The search of a tablet, over the wallpaper: the field and what was found. The programs
+//! themselves stand around the hand, see `radial.rs`, and the search is one of the ways from there.
+//! A pull down from its beginning takes it away. It shares what it finds with the launcher.
 
 use std::time::{Duration, Instant};
 
@@ -8,7 +8,7 @@ use chili_gfx::TextureId;
 use chili_ipc::{Request, Visibility};
 
 use super::{Found, Launcher, found};
-use crate::views::programs::{self, found_app};
+use crate::views::programs;
 use crate::{
     shell::Shell,
     ui::{
@@ -25,8 +25,6 @@ use crate::{
 /// The search, and the tabs under it where they do not fit beside it.
 const FIELD: f32 = 64.0;
 const TABS: f32 = 56.0;
-const CARD: f32 = 72.0;
-const CELL_HIGH: f32 = 132.0;
 const EMOJI: f32 = 84.0;
 const ROW: f32 = 64.0;
 /// What was started has this long to show its window, and the picture of it stays at least so long.
@@ -82,9 +80,11 @@ pub(super) struct Pad {
     press: Option<Press>,
     pressed_item: Option<String>,
     starting: Option<(Found, Instant)>,
+    /// Its window is there: the picture only fades.
+    arrived: bool,
 }
 
-/// The tabs of a tablet: no apps and commands, they are on the page.
+/// The tabs of a tablet: no apps and commands, they are among all.
 fn tabs(_shell: &Shell) -> Vec<(&'static str, &'static str)> {
     let mut all = vec![("all", "All"), ("projects", "Projects")];
     if found::tabs().iter().any(|t| t.0 == "music") {
@@ -110,7 +110,7 @@ impl Pad {
         self.screen = screen.to_owned();
         self.scroll = 0.0;
         self.thrown = 0.0;
-        self.focused = false;
+        self.focused = true;
         self.press = None;
     }
 
@@ -126,13 +126,14 @@ impl Pad {
             && let Some(begun) = shell.panels.borrow_mut().begun.take()
         {
             self.starting = Some(begun);
+            self.arrived = false;
         }
         if let Some((_, at)) = &self.starting
             && (at.elapsed() > STARTS || !shell.deserted(screen) && at.elapsed() > SHOWS)
         {
-            self.starting = None;
+            self.arrived = true;
         }
-        self.starting.is_some()
+        self.starting.is_some() && !self.arrived
     }
 
     /// `shown` tells that it is at its place, and `pulled` how far a hand has brought it.
@@ -150,6 +151,9 @@ impl Pad {
         // The rooms are not seen through the programs for long.
         (fade.stiffness, fade.damping) = if rooms { (1100.0, 66.0) } else { (420.0, 40.0) };
         let mut busy = fade.step(dt);
+        if self.arrived && !shown && !self.seen() {
+            self.starting = None;
+        }
         // A finger that rests on a program.
         if self.hold_at().is_some_and(|at| at <= Instant::now()) {
             self.call(shell);
@@ -185,7 +189,7 @@ impl Pad {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        let started = self.starting.as_ref().map(|(_, at)| if at.elapsed() < SHOWS { *at + SHOWS } else { *at + STARTS });
+        let started = self.starting.as_ref().filter(|_| !self.arrived).map(|(_, at)| if at.elapsed() < SHOWS { *at + SHOWS } else { *at + STARTS });
         [self.hold_at(), started].into_iter().flatten().min()
     }
 
@@ -205,10 +209,6 @@ impl Pad {
 }
 
 impl Launcher {
-    fn searching(&self, shell: &Shell) -> bool {
-        !self.field.text.trim().is_empty() || Self::tab(shell) != "all"
-    }
-
     /// It leaves for the program, or shows what is on its way.
     fn pick(&mut self, shell: &Shell, item: &Found) {
         self.field.clear();
@@ -392,75 +392,17 @@ impl Launcher {
         }
         y += tall + 16.0;
         self.pad.top = y - rise;
-        let searching = self.searching(shell);
         let pressed = self.pad.pressed_item.clone();
-        // The page: the projects and all apps, or what was found. The last row can be pulled up
-        // over the end of the page.
+        // The last row can be pulled up over the end of the page.
         let page = [left, y, wide, (h - y + rise).max(80.0)];
         self.pad.page = page;
         hits.push((Hit::Page, page));
-        let columns = (wide / 160.0).floor().max(3.0) as usize;
-        let cell_w = wide / columns as f32;
         let scroll = self.pad.scroll;
         let tail = 24.0;
         let mut content = 0.0;
         let mut item_hits = Vec::new();
-        let runs: Vec<String> = {
-            let apps = shell.apps.borrow();
-            shell.hypr.clients.iter().filter_map(|c| apps.owner(&c.class)).map(|e| e.id.clone()).collect()
-        };
         paint.with_clip(page, |paint| {
-            if !searching {
-                // Those that come first.
-                let first: Vec<Found> = programs::docked(shell).iter().filter_map(|id| found_app(shell, id)).collect();
-                let mut over = 0.0;
-                for (i, item) in first.iter().enumerate() {
-                    let cell = [left + (i % columns) as f32 * cell_w, page[1] + (i / columns) as f32 * CELL_HIGH - scroll, cell_w, CELL_HIGH];
-                    let on = app_of(item).is_some_and(|id| runs.iter().any(|r| r == id));
-                    self.draw_app(shell, paint, cell, item, pressed.as_deref() == Some(&item.title), on, fade);
-                    item_hits.push((Hit::Item(Box::new(item.clone())), cell));
-                }
-                if !first.is_empty() {
-                    over = first.len().div_ceil(columns) as f32 * CELL_HIGH + 8.0;
-                    paint.rect([left, page[1] + over - scroll, wide, 1.0], alpha(theme.edge(), fade), 0.0);
-                    over += 16.0;
-                }
-                let across = if portrait { 2 } else { 3 };
-                let projects: Vec<Found> = found::projects(shell, "").into_iter().take(if portrait { 4 } else { 3 }).collect();
-                let card_w = ((wide - (across - 1) as f32 * 16.0) / across as f32 / 2.0).floor() * 2.0;
-                for (i, item) in projects.iter().enumerate() {
-                    let rect = [
-                        left + (i % across) as f32 * (card_w + 16.0),
-                        page[1] + over + (i / across) as f32 * (CARD + 16.0) - scroll,
-                        card_w,
-                        CARD,
-                    ];
-                    let down = pressed.as_deref() == Some(&item.title);
-                    Plate { bright: down, opacity: fade, raised: false, ..Plate::default() }.draw(paint, theme, shell.look.drift, rect);
-                    let sunk = if down { 2.0 } else { 0.0 };
-                    let icon = [rect[0] + 14.0 + sunk, rect[1] + 14.0 + sunk, 44.0, 44.0];
-                    paint.rect(icon, text, RADIUS);
-                    paint.centered(&item.icon, Font::icons(24.0), icon, alpha(theme.surface, fade));
-                    let line = paint.measure("A", Font::mono(LETTERS))[1];
-                    let top = rect[1] + (CARD - 2.0 * line) / 2.0;
-                    let room = rect[2] - 86.0;
-                    let (title, detail) = (paint.elided(&item.title, Font::mono(LETTERS), room), paint.elided(&item.detail, Font::mono(LETTERS), room));
-                    paint.label(&title, Font::mono(LETTERS), rect[0] + 72.0 + sunk, top, text);
-                    paint.label(&detail, Font::mono(LETTERS), rect[0] + 72.0 + sunk, top + line, alpha(theme.text_dim, fade));
-                    item_hits.push((Hit::Item(Box::new(item.clone())), rect));
-                }
-                let over = over + projects.len().div_ceil(across) as f32 * (CARD + 16.0);
-                let apps = found::apps(shell, "", usize::MAX);
-                for (i, item) in apps.iter().enumerate() {
-                    let cell = [left + (i % columns) as f32 * cell_w, page[1] + over + (i / columns) as f32 * CELL_HIGH - scroll, cell_w, CELL_HIGH];
-                    if cell[1] + cell[3] >= page[1] && cell[1] <= page[1] + page[3] {
-                        let on = app_of(item).is_some_and(|id| runs.iter().any(|r| r == id));
-                        self.draw_app(shell, paint, cell, item, pressed.as_deref() == Some(&item.title), on, fade);
-                        item_hits.push((Hit::Item(Box::new(item.clone())), cell));
-                    }
-                }
-                content = over + apps.len().div_ceil(columns) as f32 * CELL_HIGH + tail;
-            } else if tab == "emoji" {
+            if tab == "emoji" {
                 let per = ((page[2] / EMOJI).floor() as usize).max(1);
                 let size = page[2] / per as f32;
                 for (i, item) in self.list.iter().enumerate() {
@@ -506,23 +448,6 @@ impl Launcher {
         }));
         if fade > 0.9 {
             self.pad.hits.extend(hits);
-        }
-    }
-
-    /// `on` tells that it has a window.
-    #[allow(clippy::too_many_arguments)]
-    fn draw_app(&self, shell: &Shell, paint: &mut Paint, cell: [f32; 4], item: &Found, down: bool, on: bool, fade: f32) {
-        let theme = &shell.theme;
-        if down {
-            paint.rect([cell[0] + 4.0, cell[1] + 4.0, cell[2] - 8.0, cell[3] - 8.0], alpha(theme.low, fade), RADIUS);
-        }
-        let sunk = if down { 6.0 } else { 0.0 };
-        let ink = alpha(theme.text, fade);
-        Self::emblem(shell, paint, [cell[0] + ((cell[2] - 64.0) / 2.0).round(), cell[1] + 14.0 + sunk, 64.0, 64.0], item, ink);
-        let title = paint.elided(&item.title, Font::mono(LETTERS), cell[2] - 12.0);
-        paint.centered(&title, Font::mono(LETTERS), [cell[0] + 6.0, cell[1] + 92.0, cell[2] - 12.0, 24.0], ink);
-        if on {
-            paint.rect([cell[0] + ((cell[2] - 16.0) / 2.0).round(), cell[1] + 118.0, 16.0, 4.0], alpha(theme.accent, fade), 2.0);
         }
     }
 }

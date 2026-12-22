@@ -80,6 +80,7 @@ pub struct Key {
 #[serde(rename_all = "lowercase")]
 pub enum Panel {
     Launcher,
+    Search,
     Clipboard,
     Emoji,
     Control,

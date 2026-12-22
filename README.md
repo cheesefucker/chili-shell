@@ -52,7 +52,7 @@ chili mode auto|laptop|tablet|toggle     # auto follows the tablet switch
 chili bar show|hide|toggle               # show pins the bar
 chili keyboard show|hide|toggle          # opens by itself for text fields in tablet mode
 chili rotate auto|lock|normal|left|inverted|right
-chili toggle launcher|clipboard|emoji|power|overview|pen|settings
+chili toggle launcher|search|clipboard|emoji|power|overview|pen|settings
 chili toggle control|dashboard           # groups of popups
 chili toggle sound|light|modes|news|wifi|bluetooth|models|wallpapers
 chili toggle clock|calendar|player|hardware|model
@@ -97,9 +97,11 @@ Drag a popup away and it stays where it was dropped. Throw it over an edge of th
 
 ### Touch
 
-In tablet mode a program takes the whole screen, without gaps and borders, and has a workspace of its own. There is nothing at the bottom of the screen: the menu of apps and the workspaces come by swipes.
+In tablet mode a program takes the whole screen, without gaps and borders, and has a workspace of its own. There is nothing at the bottom of the screen: the programs and the workspaces come by swipes.
 
-The menu of apps has the programs of `dock.apps` in its first row, or the ones used most, and then all of them; a line under a program tells that it runs. A tap goes to its window or starts it. Hold a program for its menu: a new window, a place beside the current program, pinning it to the first row, and closing. Pull the list down from its beginning to close the menu.
+The programs stand around the finger. The first ring has those of `dock.apps`, filled up to six with the ones used most, and the ways to all programs and to the search. All programs are in rings by what they are for, each kind in its own direction; what does not fit is behind "More". The middle goes a ring back, and closes the first one. A line under a program tells that it runs. A tap goes to its window or starts it. Hold a program for its menu: a new window, a place beside the current program, pinning it to the first ring, and closing.
+
+The search takes the whole screen and brings the keyboard, unless `keyboard.auto` is off. It has the projects, the music, the clipboard and the emoji as well. Letters of a real keyboard typed over the ring begin a search at once. Pull the list down from its beginning to close it.
 
 While the screen is wide, the status stands at its right side, or at the left one with `tablet.side`, and takes nothing of the height. On a tall screen it is a line at the top. It has three parts. Tap one or pull it into the screen: the first one, with the time, brings the notifications, the middle one the dashboard, the last one the controls. The tabs of the dashboard turn with a swipe to the side. The icon of Wi-Fi or Bluetooth switches it, and its name opens the list. While a pen is in use there is a button for its tools. The key with a keyboard beside the icons shows the keyboard and puts it away. Tap beside a card to put it away, or push it back to where it came from; at a side take it by its head.
 
@@ -108,7 +110,7 @@ Swipes start at the edge of the screen:
 | Swipe | Does |
 |---|---|
 | from the status into the screen | opens the notifications, the dashboard or the controls |
-| up from the bottom | opens the menu of apps; over the menu or another panel it closes it |
+| up from the bottom | opens the programs around the finger; over the search or another panel it closes it |
 | up from a lower corner | pulls the keyboard out, or puts it away |
 | up from the bottom, and hold | opens the workspaces and their windows |
 | from a side without the status | goes back: closes a panel or the keyboard, or presses Back in the program |
@@ -125,7 +127,7 @@ The tip of the pen presses the panels of the shell, and its other button is the 
 
 With `pen.only` fingers do nothing in the programs, so the hand can lie on the screen while you draw. They still work on the panels, on the keyboard, at the edges and on the lock screen. The switch is on the page Pen, among the tools of the pen and in the menu around it. For this the shell takes the touchscreen from Hyprland, which needs the group `input`; if there is no pen, nothing is taken.
 
-A menu opens around the hand over any program: hold the first button of the pen, point at an item and let go. If you let go at once, the menu stays and waits for a tap. Two fingers that rest on the screen for half a second open it as well. It has items for browsers, terminals, Xournal++, GIMP and Krita, and common ones for the rest; the middle goes to the menu of the shell. `pen.button` and `pen.fingers` choose what opens it, and `[[menu]]` in the config replaces the items, by program:
+A menu opens around the hand over any program: hold the first button of the pen, point at an item and let go. If you let go at once, the menu stays and waits for a tap. Two fingers that rest on the screen for half a second open it as well. It has items for browsers, terminals, Xournal++, GIMP and Krita, and common ones for the rest; the middle goes to the menu of the shell, and in tablet mode the programs are the next ring there. With the button held, rest on such an item, or on the middle, and the next ring opens under the pen. `pen.button` and `pen.fingers` choose what opens it, and `[[menu]]` in the config replaces the items, by program:
 
 ```toml
 [[menu]]

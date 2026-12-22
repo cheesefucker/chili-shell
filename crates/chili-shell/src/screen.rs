@@ -370,7 +370,7 @@ impl Screen {
                 self.pointer(shell, &PointerEvent { surface: surface.clone(), position: (at[0] as f64, at[1] as f64), kind });
             }
         }
-        self.radial.call(shell, at, self.size(), under, held);
+        self.radial.call(shell, &self.name, at, self.size(), under, held);
         self.overlay.surface.damage_all();
     }
 
@@ -629,6 +629,8 @@ impl Screen {
         } else if key.sym == crate::ui::input::Keysym::Escape {
             shell.panels.borrow_mut().close();
             true
+        } else if self.radial.ringed() {
+            self.radial.key(shell, &self.name, key)
         } else {
             (self.power.open() && self.power.key(shell, key)) || (self.pen.open() && self.pen.key(shell, key)) || self.launcher.key(shell, key) || self.popups.key(shell, key)
         };
@@ -691,7 +693,7 @@ impl Screen {
         }
         // A window over the whole screen hides what is on the layer below, and what is hidden
         // gets no frames. The overview comes by such windows on its way.
-        let raised = self.radial.seen() || self.overview.seen() || {
+        let raised = self.radial.seen() || self.tablet.calling() || self.overview.seen() || {
             let panels = shell.panels.borrow();
             panels.open == "overview" && panels.screen == self.name || panels.pulled("overview", &self.name).is_some()
         };
@@ -749,9 +751,9 @@ impl Screen {
         moving |= self.splits.update(shell, &self.name, dt);
         moving |= self.briefs.update(shell, &self.name, dt);
         if shell.state.locked {
-            self.radial.close();
+            self.radial.leave(shell);
         }
-        moving |= self.radial.update(dt);
+        moving |= self.radial.update(shell, &self.name, [w, h], dt);
         moving |= self.levels.update(
             shell,
             &self.name,
@@ -761,7 +763,7 @@ impl Screen {
         );
         let grabbed = self.popups.open() && !shell.panels.borrow().hovering;
         // The keys come here only while something here may want them.
-        let keys = if self.launcher.open() || self.power.open() || self.pen.open() || self.settings.open() || self.overview.open() || self.toasts.typing() || self.shade.typing() {
+        let keys = if self.launcher.open() || self.power.open() || self.pen.open() || self.settings.open() || self.overview.open() || self.radial.ringed() || self.toasts.typing() || self.shade.typing() {
             KeyboardInteractivity::Exclusive
         } else if self.popups.open() {
             KeyboardInteractivity::OnDemand
@@ -875,6 +877,7 @@ impl Screen {
             self.overview.deadline(),
             self.tablet.deadline(),
             self.splits.deadline(),
+            self.radial.deadline(),
             self.settle_at,
             self.wallpaper.deadline(),
         ]
@@ -884,7 +887,7 @@ impl Screen {
     }
 
     pub fn wake(&mut self, now: Instant) {
-        let popups = [self.popups.deadline(), self.launcher.deadline(), self.toasts.deadline(), self.levels.deadline(), self.tray_menu.deadline(), self.shade.deadline(), self.overview.deadline(), self.tablet.deadline(), self.splits.deadline()]
+        let popups = [self.popups.deadline(), self.launcher.deadline(), self.toasts.deadline(), self.levels.deadline(), self.tray_menu.deadline(), self.shade.deadline(), self.overview.deadline(), self.tablet.deadline(), self.splits.deadline(), self.radial.deadline()]
             .into_iter()
             .flatten()
             .any(|at| at <= now);

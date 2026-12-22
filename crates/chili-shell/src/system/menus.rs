@@ -227,7 +227,7 @@ fn of_shell(shell: &Shell, screen: &str, name: &str, window: Option<&str>) {
             panels.page = "pen".into();
             panels.show("settings", screen, shell.tablet());
         }
-        "launcher" | "overview" | "control" | "settings" | "power" | "clipboard" | "emoji" | "dashboard" | "notes" => {
+        "launcher" | "search" | "overview" | "control" | "settings" | "power" | "clipboard" | "emoji" | "dashboard" | "notes" => {
             shell.panels.borrow_mut().toggle(name, screen, shell.tablet());
         }
         _ => {

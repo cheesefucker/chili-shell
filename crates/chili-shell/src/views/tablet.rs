@@ -90,6 +90,9 @@ impl Rail {
     }
 }
 
+/// The menu of programs is whole when the finger has gone this far up.
+const PULL: f32 = 180.0;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Side {
     Status(&'static str),
@@ -227,14 +230,16 @@ impl Tablet {
     /// The corners are for the keyboard where there is something to type into. Elsewhere the whole
     /// bottom closes what is open.
     fn corners(shell: &Shell) -> bool {
-        shell.state.keyboard_visible || matches!(shell.panels.borrow().open.as_str(), "" | "launcher")
+        shell.state.keyboard_visible || matches!(shell.panels.borrow().open.as_str(), "" | "launcher" | "ring")
     }
 
-    /// The way up brings the programs. What lies over a program, or they themselves, goes first.
-    fn up(shell: &Shell, screen: &str) {
+    /// The way up brings the programs around the finger. What lies over a program, or they
+    /// themselves, goes first.
+    fn up(shell: &Shell, screen: &str, at: [f32; 2]) {
         let mut panels = shell.panels.borrow_mut();
         if matches!(panels.open.as_str(), "" | "overview") {
             panels.show("launcher", screen, true);
+            panels.around = Some(at);
         } else {
             panels.close();
         }
@@ -244,11 +249,10 @@ impl Tablet {
     fn follow(&self, shell: &Shell, screen: &str) {
         let Some(swipe) = self.swipe.as_ref().filter(|s| s.gone) else { return };
         let far = swipe.pulled();
-        let high = self.size[1];
         let mut panels = shell.panels.borrow_mut();
         match swipe.side {
             Side::Status(name) => {
-                if !panels.open.is_empty() && !matches!(panels.open.as_str(), "launcher" | "overview") {
+                if !panels.open.is_empty() && !matches!(panels.open.as_str(), "launcher" | "ring" | "overview") {
                     return;
                 }
                 // The far edge of the card is under the finger, if it did not begin far off.
@@ -256,7 +260,10 @@ impl Tablet {
                 let from = swipe.rail.far(swipe.start, self.size[0]).max(0.0);
                 panels.drag(name, screen, (swipe.rail.far(swipe.at, self.size[0]) - from).max(0.0) / reach);
             }
-            Side::Bottom if panels.open.is_empty() => panels.drag("launcher", screen, far / (high * 0.45)),
+            Side::Bottom if panels.open.is_empty() => {
+                panels.around = Some(swipe.at);
+                panels.drag("ring", screen, far / PULL);
+            }
             Side::Corner if !shell.state.keyboard_visible => {
                 let part = (far / crate::keyboard::height(shell, self.size)).clamp(0.0, 1.0);
                 *shell.keyboard_pulled.borrow_mut() = Some((screen.to_owned(), part));
@@ -287,7 +294,7 @@ impl Tablet {
                     panels.show(name, screen, true);
                 }
             }
-            Side::Bottom if enough(100.0) => Self::up(shell, screen),
+            Side::Bottom if enough(100.0) => Self::up(shell, screen, swipe.at),
             Side::Corner if enough(100.0) => keys(shell),
             Side::Left | Side::Right if far > BACK => back(shell),
             _ => {}
@@ -372,6 +379,11 @@ impl Tablet {
     fn recents_at(&self) -> Option<Instant> {
         let swipe = self.swipe.as_ref()?;
         (swipe.side == Side::Bottom && swipe.gone && swipe.pulled() > 60.0).then(|| swipe.rest.1 + REST)
+    }
+
+    /// The menu of a program is open.
+    pub fn calling(&self) -> bool {
+        self.menu.open()
     }
 
     pub fn deadline(&self) -> Option<Instant> {

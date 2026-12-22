@@ -56,7 +56,7 @@ pub const LISTS: &[&str] = &["wifi", "bluetooth", "models", "wallpapers"];
 
 #[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
 /// Panels that take the screen, as opposed to popups.
-pub const PANELS: &[&str] = &["launcher", "overview", "power", "pen", "settings", "shade", "board"];
+pub const PANELS: &[&str] = &["ring", "launcher", "overview", "power", "pen", "settings", "shade", "board"];
 
 /// The cards a tablet has behind its status, from the left to the right or from the top down.
 pub const CARDS: [&str; 3] = ["notes", "board", "shade"];
@@ -154,6 +154,10 @@ pub struct Panels {
     pub beneath: bool,
     /// How far each of the `CARDS` comes out.
     pub reach: [f32; 3],
+    /// Where the menu of programs opens; without it in the middle.
+    pub around: Option<[f32; 2]>,
+    /// The first letter of a search that began on the menu of programs.
+    pub typed: Option<String>,
     /// A program was held by a finger here: its menu comes.
     pub menu: Option<(String, [f32; 2])>,
     /// A program of a tablet was started, and its window is not there yet.
@@ -190,6 +194,8 @@ impl Panels {
             leaf: 0.0,
             beneath: false,
             reach: [300.0; 3],
+            around: None,
+            typed: None,
             menu: None,
             begun: None,
             saved: read_state("dashboard.json").unwrap_or_default(),
@@ -420,6 +426,7 @@ impl Panels {
     pub fn show(&mut self, wanted: &str, screen: &str, tablet: bool) {
         let panel = known(wanted, tablet);
         self.pulled = None;
+        self.around = None;
         self.hovering = false;
         self.shade_page = None;
         if tablet && LISTS.contains(&panel) {
@@ -489,7 +496,7 @@ impl Panels {
         }
         let shown = if self.parts.iter().any(|p| p == "topics") {
             "dashboard".to_owned()
-        } else if self.open == "launcher" || self.open == "overview" && panel != "launcher" {
+        } else if matches!(self.open.as_str(), "launcher" | "ring") || self.open == "overview" && !matches!(panel, "launcher" | "ring") {
             self.open.clone()
         } else {
             String::new()
@@ -694,7 +701,7 @@ impl Panels {
             if self.parts.iter().any(|p| group.contains(&p.as_str())) {
                 self.close();
             } else {
-                self.show(panel, screen, tablet);
+                self.show(wanted, screen, tablet);
             }
             return;
         }
@@ -717,17 +724,20 @@ impl Panels {
         if same {
             self.close();
         } else {
-            self.show(panel, screen, tablet);
+            self.show(wanted, screen, tablet);
         }
     }
 }
 
-/// A tablet has cards of its own at the top.
+/// A tablet has cards of its own at the top, and its programs around the hand. The `launcher` that
+/// is open there is only the search.
 fn known(panel: &str, tablet: bool) -> &str {
     match panel {
         "control" | "modes" if tablet => "shade",
         "dashboard" if tablet => "board",
         "news" if tablet => "notes",
+        "launcher" if tablet => "ring",
+        "search" => "launcher",
         _ => panel,
     }
 }

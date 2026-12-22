@@ -141,11 +141,13 @@ impl Shell {
     /// Tells the services which panels are open, for the touchpad gestures.
     pub fn report_panels(&self) {
         let panels = self.panels.borrow();
-        let launcher = panels.open == "launcher";
+        let launcher = matches!(panels.open.as_str(), "launcher" | "ring");
         let dashboard = panels.open == "board" || panels.parts.iter().any(|p| p == "topics");
         let open = panels.open.clone();
+        // The search is there to type, unless there are keys already.
+        let types = open == "launcher" && panels.tab == "all" && panels.typed.is_none();
         drop(panels);
-        self.clear_keyboard(open);
+        self.clear_keyboard(open, types);
         let panels = &self.state.panels;
         if panels.panel_launcher != launcher || panels.panel_dashboard != dashboard {
             self.ask(chili_ipc::Request::Panels {
@@ -156,7 +158,7 @@ impl Shell {
     }
 
     /// On a tablet every panel puts the keyboard away. What only covers a program gives it back.
-    fn clear_keyboard(&self, open: String) {
+    fn clear_keyboard(&self, open: String, types: bool) {
         let before = self.panel_before.replace(open.clone());
         if !self.tablet() || before == open {
             return;
@@ -166,7 +168,7 @@ impl Shell {
         if covers(&open) {
             self.keyboard_before.set(returns || before.is_empty() && self.state.keyboard_visible);
         }
-        if open.is_empty() && returns {
+        if open.is_empty() && returns || types && self.config.keyboard.auto && !covers(&before) {
             self.ask(chili_ipc::Request::Keyboard { keyboard: chili_ipc::Visibility::Show });
         } else {
             self.services.hub.leave_field();
