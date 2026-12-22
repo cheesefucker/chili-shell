@@ -585,7 +585,7 @@ impl Screen {
     /// How much of the bottom the keys of the screen take here.
     fn board(name: &str, shell: &Shell, size: [f32; 2]) -> f32 {
         if shell.state.keyboard_visible && shell.focused_screen() == name {
-            crate::keyboard::height(shell, size)
+            crate::keyboard::room(shell, size)
         } else {
             0.0
         }

@@ -19,8 +19,8 @@ pub enum Action {
     Language,
     Hide,
     Split,
-    /// The small keys for one hand, or the whole width again.
-    Compact,
+    /// The whole width, or the shape it had before.
+    Fill,
 }
 
 /// One key: a character or a keysym it sends, or something it does.
@@ -283,15 +283,15 @@ pub fn split() -> Spec {
     Spec { kind: Kind::Tool, ..Spec::act(Action::Split, "", "splitscreen_left", 1.0) }
 }
 
-pub fn compact(on: bool) -> Spec {
-    Spec { kind: Kind::Tool, ..Spec::act(Action::Compact, "", if on { "keyboard" } else { "smartphone" }, 1.0) }
+pub fn fill(full: bool) -> Spec {
+    Spec { kind: Kind::Tool, ..Spec::act(Action::Fill, "", if full { "smartphone" } else { "fullscreen" }, 1.0) }
 }
 
 pub fn hide() -> Spec {
     Spec { kind: Kind::Tool, ..Spec::act(Action::Hide, "", "keyboard_hide", 1.0) }
 }
 
-/// The rows of the small keyboard, as on a phone. What does not fit is offered on a long press.
+/// The rows of a narrow keyboard, as on a phone. What does not fit is offered on a long press.
 pub fn small(layout: &str, page: Page, many: bool) -> Vec<Vec<Spec>> {
     if page == Page::Number {
         return rows(layout, page, many);
