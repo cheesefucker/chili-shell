@@ -1,6 +1,7 @@
-//! A dot under the pen in place of the arrow. It is a theme of cursors that the shell makes and
-//! Hyprland shows while the pen is near, so the dot goes with the pen as fast as the arrow does.
-//! What a program draws under the pen itself, like the size of a brush, stays.
+//! What is under the pen in place of the arrow: themes of cursors that the shell makes and Hyprland
+//! shows while the pen is near. One is a dot. The other has nothing in it, for the time when the
+//! shell draws the dot itself together with its tail, see `trail.rs`. What a program draws under the
+//! pen, like the size of a brush, stays.
 
 use std::{
     env, fs, io,
@@ -13,9 +14,10 @@ use std::{
 
 use super::hyprland;
 
-const THEME: &str = "chili-pen";
+const DOT: &str = "chili-pen";
+const CLEAR: &str = "chili-pen-clear";
 /// Changed together with the look of the dot, for the files are made only once.
-const LOOK: &str = "1";
+const LOOK: &str = "3";
 /// The arrow comes back so long after the pen has gone: a hand that writes lifts it often.
 const AWAY: Duration = Duration::from_millis(1500);
 /// The sizes of the pictures, for screens with other scales as well.
@@ -41,7 +43,10 @@ fn inside(far: f32, radius: f32) -> f32 {
 }
 
 /// The picture as Xcursor wants it: ARGB, with the colour multiplied by its alpha.
-fn picture(size: u32) -> Vec<u32> {
+fn picture(size: u32, clear: bool) -> Vec<u32> {
+    if clear {
+        return vec![0; (size * size) as usize];
+    }
     let side = size as f32;
     let middle = (size / 2) as f32;
     let whole = |x: u32| x as f32 - middle;
@@ -57,7 +62,7 @@ fn picture(size: u32) -> Vec<u32> {
 }
 
 /// The file of a cursor: a header, a table of the sizes, and the pictures.
-fn cursor() -> Vec<u8> {
+fn cursor(clear: bool) -> Vec<u8> {
     const IMAGE: u32 = 0xfffd_0002;
     let mut words = vec![16, 0x0001_0000, SIZES.len() as u32];
     let mut place = 16 + 12 * SIZES.len() as u32;
@@ -67,14 +72,14 @@ fn cursor() -> Vec<u8> {
     }
     for size in SIZES {
         words.extend([36, IMAGE, size, 1, size, size, size / 2, size / 2, 0]);
-        words.extend(picture(size));
+        words.extend(picture(size, clear));
     }
     let mut file = b"Xcur".to_vec();
     file.extend(words.into_iter().flat_map(u32::to_le_bytes));
     file
 }
 
-fn make(dir: &Path) -> io::Result<()> {
+fn make(dir: &Path, clear: bool) -> io::Result<()> {
     let mark = dir.join("look");
     if fs::read_to_string(&mark).is_ok_and(|look| look == LOOK) {
         return Ok(());
@@ -82,7 +87,7 @@ fn make(dir: &Path) -> io::Result<()> {
     let cursors = dir.join("cursors");
     fs::create_dir_all(&cursors)?;
     fs::write(dir.join("index.theme"), "[Icon Theme]\nName=Chili pen\nComment=The dot under the pen, made by chili-shell\n")?;
-    fs::write(cursors.join("default"), cursor())?;
+    fs::write(cursors.join("default"), cursor(clear))?;
     for shape in SHAPES {
         match symlink("default", cursors.join(shape)) {
             Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
@@ -92,9 +97,9 @@ fn make(dir: &Path) -> io::Result<()> {
     fs::write(mark, LOOK)
 }
 
-fn home() -> Option<PathBuf> {
+fn home(theme: &str) -> Option<PathBuf> {
     let data = env::var_os("XDG_DATA_HOME").map(PathBuf::from);
-    Some(data.or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".local/share")))?.join("icons").join(THEME))
+    Some(data.or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".local/share")))?.join("icons").join(theme))
 }
 
 /// Tells the next shell that this one fell with the dot on: there is the cursor to bring back.
@@ -110,25 +115,44 @@ fn usual() -> (String, u32) {
         Some(text.trim().trim_matches('\'').to_owned()).filter(|t| !t.is_empty())
     };
     let variable = |name: &str| env::var(name).ok().filter(|t| !t.is_empty());
-    let theme = setting("cursor-theme").filter(|t| t != THEME).or_else(|| variable("XCURSOR_THEME")).unwrap_or_else(|| "default".into());
+    let theme = setting("cursor-theme").filter(|t| t != DOT && t != CLEAR).or_else(|| variable("XCURSOR_THEME")).unwrap_or_else(|| "default".into());
     let size = variable("XCURSOR_SIZE").or_else(|| setting("cursor-size")).and_then(|s| s.parse().ok()).unwrap_or(24);
     (theme, size)
 }
 
+/// What is wanted under the pen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Under {
+    Arrow,
+    Dot,
+    Nothing,
+}
+
+impl Under {
+    fn theme(self) -> Option<&'static str> {
+        match self {
+            Self::Arrow => None,
+            Self::Dot => Some(DOT),
+            Self::Nothing => Some(CLEAR),
+        }
+    }
+}
+
 /// Waits for the pen, and changes the cursor with it.
-pub fn spawn() -> Sender<bool> {
+pub fn spawn() -> Sender<Under> {
     let (sender, pens) = mpsc::channel();
     chili_services::keep::thread("dot", move || {
-        // The arrow to bring back, while there is the dot.
+        // The arrow to bring back, while there is something else.
         let mut arrow = mark().and_then(|m| fs::read_to_string(m).ok()).and_then(|text| {
             let (size, theme) = text.split_once(' ')?;
             Some((theme.to_owned(), size.parse().ok()?))
         });
-        let mut near = false;
+        let mut shown = None;
+        let mut wanted = Under::Arrow;
         loop {
-            let told = if arrow.is_some() && !near { pens.recv_timeout(AWAY) } else { pens.recv().map_err(RecvTimeoutError::from) };
-            match told {
-                Ok(now) => near = now,
+            let waits = arrow.is_some() && wanted == Under::Arrow;
+            match if waits { pens.recv_timeout(AWAY) } else { pens.recv().map_err(RecvTimeoutError::from) } {
+                Ok(under) => wanted = under,
                 Err(RecvTimeoutError::Timeout) => {
                     if let Some((theme, size)) = arrow.take() {
                         hyprland::cursor(&theme, size);
@@ -136,23 +160,25 @@ pub fn spawn() -> Sender<bool> {
                             let _ = fs::remove_file(mark);
                         }
                     }
+                    shown = None;
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
-            if !near || arrow.is_some() {
-                continue;
-            }
-            let Some(dir) = home() else { continue };
-            if let Err(error) = make(&dir) {
+            let Some(theme) = wanted.theme().filter(|theme| shown != Some(*theme)) else { continue };
+            let Some(dir) = home(theme) else { continue };
+            if let Err(error) = make(&dir, theme == CLEAR) {
                 log::warn!("no dot for the pen: {error}");
                 continue;
             }
-            let (theme, size) = usual();
-            if let Some(mark) = mark() {
-                let _ = fs::write(mark, format!("{size} {theme}"));
-            }
-            hyprland::cursor(THEME, size);
-            arrow = Some((theme, size));
+            let (_, size) = arrow.get_or_insert_with(|| {
+                let (theme, size) = usual();
+                if let Some(mark) = mark() {
+                    let _ = fs::write(mark, format!("{size} {theme}"));
+                }
+                (theme, size)
+            });
+            hyprland::cursor(theme, *size);
+            shown = Some(theme);
         }
     });
     sender
@@ -165,12 +191,12 @@ mod tests {
     #[test]
     fn the_dot_is_in_the_middle() {
         for size in SIZES {
-            let picture = picture(size);
+            let picture = picture(size, false);
             let at = |x: u32, y: u32| picture[(y * size + x) as usize];
             assert_eq!(at(size / 2, size / 2), 0xffff_ffff);
             assert_eq!(at(0, 0), 0);
             assert_eq!(at(size / 2 + 2, size / 2), at(size / 2 - 2, size / 2));
         }
-        assert_eq!(cursor().len() as u32, 16 + SIZES.iter().map(|s| 12 + 36 + s * s * 4).sum::<u32>());
+        assert_eq!(cursor(false).len() as u32, 16 + SIZES.iter().map(|s| 12 + 36 + s * s * 4).sum::<u32>());
     }
 }

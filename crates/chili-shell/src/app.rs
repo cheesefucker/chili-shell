@@ -89,7 +89,10 @@ pub struct App {
     pub pointers: Option<ZwlrVirtualPointerManagerV1>,
     pub presence: crate::hands::Presence,
     /// Hears when a pen is near, for the dot under it.
-    pub dot: std::sync::mpsc::Sender<bool>,
+    pub dot: std::sync::mpsc::Sender<crate::system::dot::Under>,
+    /// What was asked for last.
+    pub dotted: crate::system::dot::Under,
+    pub pen_near: bool,
     pub trail: crate::trail::Trail,
     /// The fingers that called the menu are still on the screen.
     pub fingers_hold: bool,
@@ -253,6 +256,8 @@ impl App {
             pens: None,
             pointers: globals.bind(qh, 1..=2, Ignore).ok(),
             dot: crate::system::dot::spawn(),
+            dotted: crate::system::dot::Under::Arrow,
+            pen_near: false,
             trail: crate::trail::Trail::new(),
             fingers_hold: false,
             presence: Default::default(),
@@ -364,7 +369,8 @@ impl App {
         crate::keyboard::Keyboard::sync(self, qh);
         crate::idle::Idle::sync(self, qh);
         crate::trail::Trail::sync(self, qh);
-        self.trail.draw(&mut self.text, &mut self.renderer, self.display, qh);
+        self.trail.draw(&self.shell.theme, self.shell.config.pen.dot, &mut self.text, &mut self.renderer, self.display, qh);
+        self.point();
         self.board.draw(&self.shell, &mut self.text, &mut self.renderer, &self.compositor, self.display, qh);
         self.text.trim();
         self.inhibit(qh);

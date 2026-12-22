@@ -83,13 +83,20 @@ impl App {
     pub fn hand(&mut self, qh: &QueueHandle<Self>, told: Told, pointer: Option<[f32; 2]>) {
         match told {
             Told::Near(near) => {
-                let _ = self.dot.send(near && self.shell.config.pen.dot);
+                self.pen_near = near;
                 if near {
                     self.trailed(qh, pointer, false);
+                    self.point();
+                } else {
+                    self.trail.leave();
+                    self.draw(qh);
                 }
             }
             Told::Over => self.trailed(qh, pointer, true),
-            Told::Touch => self.trail.stop(),
+            Told::Touch => {
+                self.trail.stop();
+                self.draw(qh);
+            }
             Told::Button { button, down } => {
                 let menu = match self.shell.config.pen.button {
                     PenButton::First => button == Button::First,
@@ -169,6 +176,25 @@ impl App {
         }
     }
 
+    /// Chooses the cursor: the arrow for a mouse, and for a pen the dot, or nothing while the dot is
+    /// drawn with its drop.
+    pub fn point(&mut self) {
+        use crate::system::dot::Under;
+        let pen = &self.shell.config.pen;
+        let drawn = pen.trail && self.shell.theme.motion() > 0.0 && !self.locker.active;
+        let under = match self.pen_near && pen.dot {
+            false => Under::Arrow,
+            // A mouse needs its arrow while the pen lies there.
+            true if drawn && !self.trail.held() => Under::Arrow,
+            true if drawn && self.trail.draws() => Under::Nothing,
+            true => Under::Dot,
+        };
+        if under != self.dotted {
+            self.dotted = under;
+            let _ = self.dot.send(under);
+        }
+    }
+
     /// The pen goes over the screen without a touch, or has only come there.
     fn trailed(&mut self, qh: &QueueHandle<Self>, pointer: Option<[f32; 2]>, moves: bool) {
         let pen = &self.shell.config.pen;
@@ -179,9 +205,11 @@ impl App {
             (p[0] >= 0.0 && p[1] >= 0.0 && p[0] < size[0] && p[1] < size[1]).then(|| (m.name.clone(), [m.x as f32, m.y as f32], p))
         });
         if let Some((name, origin, p)) = place {
-            self.trail.go(&name, origin, moves.then_some(p));
+            // Whole pixels are told, and the middle of one is nearer to the truth.
+            self.trail.go(&name, origin, moves.then_some([p[0] + 0.5, p[1] + 0.5]));
             crate::trail::Trail::sync(self, qh);
-            self.trail.draw(&mut self.text, &mut self.renderer, self.display, qh);
+            self.trail.draw(&self.shell.theme, self.shell.config.pen.dot, &mut self.text, &mut self.renderer, self.display, qh);
+            self.point();
         }
     }
 
