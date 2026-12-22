@@ -331,6 +331,8 @@ pub struct Overview {
     fall: Spring,
     /// A dragged window is over the bin.
     binned: bool,
+    /// The hand turns the room to the next workspaces: where the camera stood when it began.
+    turn: Option<f32>,
     /// A window that was taken under the bin has to leave it first.
     bin_armed: bool,
 }
@@ -365,6 +367,7 @@ impl Overview {
             fall: Spring::new(0.0, 260.0, 22.0).precision(0.002),
             binned: false,
             bin_armed: false,
+            turn: None,
         }
     }
 
@@ -516,6 +519,8 @@ impl Overview {
             self.wins.clear();
             self.drag = None;
             self.press = None;
+            self.turn = None;
+            self.slide.hold(false);
             self.go = None;
             self.waiting = Some(Instant::now() + Duration::from_millis(220));
             // Where the pointer is when it opens, before it has moved.
@@ -653,6 +658,18 @@ impl Overview {
                     self.bin_armed = false;
                     self.binned = false;
                 }
+                // Away from the windows the hand turns the room.
+                if let Some((from, Hit::Plate(_) | Hit::Room)) = self.press.clone() {
+                    let (dx, dy) = (p[0] - from[0], p[1] - from[1]);
+                    if self.turn.is_none() && dx.abs() > 10.0 && dx.abs() > dy.abs() {
+                        self.slide.hold(true);
+                        self.turn = Some(self.slide.value);
+                    }
+                    if let Some(start) = self.turn {
+                        let at = (start - dx / (self.size[0] * 0.45)).clamp(0.6, room.count as f32 + 0.4);
+                        self.slide.set(at);
+                    }
+                }
                 let front = self.camera().stand(0.0, 0.0);
                 if let Some(drag) = &mut self.drag {
                     drag.trail.push((Instant::now(), p));
@@ -687,6 +704,12 @@ impl Overview {
             }
             Input::Release(LEFT) => {
                 let press = self.press.take();
+                if self.turn.take().is_some() {
+                    let at = self.slide.value + self.slide.velocity * 0.12;
+                    self.slide.hold(false);
+                    self.set_current((at.round() as i64).clamp(1, room.count));
+                    return true;
+                }
                 if let Some(drag) = self.drag.take() {
                     self.drop(shell, &room, drag);
                     return true;
