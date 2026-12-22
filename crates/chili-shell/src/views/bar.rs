@@ -2,7 +2,7 @@ use crate::{
     shell::Shell,
     system::hyprland,
     ui::{
-        input::{Input, LEFT, Lean, Pointer},
+        input::{Fingers, Input, LEFT, Lean, Pointer, Stroke},
         marks::{Plate, charge},
         motion::Spring,
         paint::Paint,
@@ -53,6 +53,12 @@ pub struct Bar {
     lengths: Vec<Spring>,
     leans: Vec<Lean>,
     turn: f32,
+    fingers: Fingers,
+    /// The island of the workspaces.
+    spaces: [f32; 4],
+    /// The light goes with two fingers: the workspace it began on, where it is, and the one
+    /// that was asked for last.
+    ride: Option<(i64, f32, i64)>,
     screen: String,
     /// The tray is out.
     unfolded: bool,
@@ -74,6 +80,9 @@ impl Bar {
             lengths: Vec::new(),
             leans: Vec::new(),
             turn: 0.0,
+            fingers: Fingers::default(),
+            spaces: [0.0; 4],
+            ride: None,
             screen: screen.to_owned(),
             unfolded: false,
             unfold: Spring::new(0.0, 260.0, 26.0),
@@ -83,7 +92,30 @@ impl Bar {
     }
 
     pub fn deadline(&self) -> Option<std::time::Instant> {
-        self.fold_at
+        [self.fold_at, self.fingers.rest_at()].into_iter().flatten().min()
+    }
+
+    /// The light goes with the fingers, and the workspaces with the light.
+    fn ride(&mut self, shell: &Shell, stroke: Stroke) {
+        if stroke.done || !stroke.upright {
+            self.ride = None;
+            return;
+        }
+        let first = Self::first(shell, &self.screen);
+        let last = first + Self::count(shell) as i64 - 1;
+        let active = Self::active(shell, &self.screen);
+        let (from, _, asked) = self.ride.unwrap_or((active, active as f32, active));
+        let at = (from as f32 + stroke.far / 45.0).clamp(first as f32, last as f32);
+        let next = at.round() as i64;
+        if next != asked {
+            hyprland::run(hyprland::Do::Workspace(next));
+        }
+        self.ride = Some((from, at, next));
+    }
+
+    /// It stands still, and the bar goes under it.
+    pub fn pointer_moved(&mut self, at: [f32; 2]) {
+        self.pointer.feed(Input::Move(at));
     }
 
     pub fn pointer_at(&self) -> Option<[f32; 2]> {
@@ -123,8 +155,12 @@ impl Bar {
             self.tail.stiffness = if down { 420.0 } else { 200.0 };
             self.tail.damping = if down { 30.0 } else { 20.0 };
         }
-        let start = (active - first) as f32 * (CELL + GAP);
+        if let Some(stroke) = self.fingers.rest() {
+            self.ride(shell, stroke);
+        }
+        let start = (self.ride.map_or(active as f32, |r| r.1) - first as f32) * (CELL + GAP);
         self.head.set(start);
+        self.head.hold(self.ride.is_some());
         self.tail.set(start + Self::length_of(shell, screen, active));
         if self.lengths.len() != n {
             self.lengths = (0..n)
@@ -189,6 +225,7 @@ impl Bar {
         let spaces_top = y;
         self.draw_workspaces(shell, paint, spaces_top, screen);
         let upper_bottom = spaces_top + self.workspaces_height();
+        self.spaces = [0.0, spaces_top, BAR_WIDTH, self.workspaces_height()];
 
         // The lower islands, from the bottom.
         let clock_h = 92.0;
@@ -602,7 +639,7 @@ impl Bar {
                 }
                 if button == LEFT {
                     match hit {
-                        Some(Hit::Workspace(id)) => hyprland::dispatch(format!("workspace {id}")),
+                        Some(Hit::Workspace(id)) => hyprland::run(hyprland::Do::Workspace(id)),
                         Some(Hit::Layout) => hyprland::next_layout(&shell.hypr.keyboard),
                         Some(Hit::Profile(name)) => {
                             crate::system::status::set_profile(&shell.runtime, name.to_owned());
@@ -621,6 +658,16 @@ impl Bar {
                     shell.panels.borrow_mut().tidy();
                 }
             }
+            Input::Fingers(delta) => {
+                // They keep the light while they go, also when it runs out from under them.
+                if self.ride.is_none() && !self.pointer.over(self.spaces) {
+                    self.fingers = Fingers::default();
+                    return false;
+                }
+                if let Some(stroke) = self.fingers.feed(delta) {
+                    self.ride(shell, stroke);
+                }
+            }
             Input::Scroll { dy, fingers } => {
                 // Two fingers are not a wheel.
                 if fingers {
@@ -632,7 +679,7 @@ impl Bar {
                         let next = Self::active(shell, &self.screen) + self.turn.signum() as i64;
                         self.turn = 0.0;
                         if next >= 1 {
-                            hyprland::dispatch(format!("workspace {next}"));
+                            hyprland::run(hyprland::Do::Workspace(next));
                         }
                     }
                 }

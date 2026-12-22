@@ -3,7 +3,11 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::UnixStream,
     path::PathBuf,
-    sync::mpsc,
+    sync::{
+        OnceLock,
+        atomic::{AtomicU32, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -68,6 +72,10 @@ pub struct Hypr {
     pub layout_title: String,
     /// There is something to switch to.
     pub several: bool,
+    /// The content goes against the fingers on the touchpad, not with them.
+    pub unnatural: bool,
+    /// How often its config was read again, which takes away what the shell has set.
+    pub reloads: u32,
 }
 
 impl Hypr {
@@ -106,12 +114,170 @@ pub fn request(command: &str) -> Result<String> {
     Ok(answer)
 }
 
-/// Runs a dispatcher without waiting for its answer.
-pub fn dispatch(command: impl Into<String>) {
-    let command = command.into();
-    thread::spawn(move || {
-        if let Err(error) = request(&format!("dispatch {command}")) {
-            log::warn!("hyprland: {error:#}");
+/// Whether natural scrolling of the touchpad is off. It is taken for on when nobody answers.
+fn unnatural() -> bool {
+    let Ok(answer) = request("j/getoption input:touchpad:natural_scroll") else {
+        return false;
+    };
+    let option: Value = serde_json::from_str(&answer).unwrap_or_default();
+    match (option["bool"].as_bool(), option["int"].as_i64()) {
+        (Some(on), _) => !on,
+        (_, Some(on)) => on == 0,
+        _ => false,
+    }
+}
+
+/// What Hyprland is told to do. It is written differently for a config in Lua and for the old one.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Do {
+    Workspace(i64),
+    /// Opens or closes a special workspace, by its name without the prefix.
+    Special(String),
+    /// Also goes to its workspace. A window is chosen as in the rules: `address:0x…`, `pid:…`.
+    Focus(String),
+    Close(String),
+    /// Takes a window to a workspace and stays here.
+    Move { window: String, workspace: String },
+    /// The key that browsers and file managers know.
+    Back,
+    Screens(bool),
+    Exit,
+    /// The compositor finds out what is under the pointer only when it moves. What has come
+    /// under a pointer that stands still gets it once it is moved to where it already is.
+    Stir,
+}
+
+/// A string of Lua. Names come from programs, and must not end the string.
+fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars().filter(|c| !c.is_control()) {
+        if matches!(c, '"' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('"');
+    out
+}
+
+impl Do {
+    fn lua(&self) -> String {
+        let inside = match self {
+            Self::Workspace(id) => format!("focus({{ workspace = \"{id}\" }})"),
+            Self::Special(name) => format!("workspace.toggle_special({})", quoted(name)),
+            Self::Focus(window) => format!("focus({{ window = {} }})", quoted(window)),
+            Self::Close(window) => format!("window.close({{ window = {} }})", quoted(window)),
+            Self::Move { window, workspace } => {
+                format!("window.move({{ window = {}, workspace = {}, follow = false }})", quoted(window), quoted(workspace))
+            }
+            Self::Back => "send_shortcut({ mods = \"\", key = \"XF86Back\", window = \"activewindow\" })".into(),
+            Self::Screens(on) => format!("dpms({{ action = \"{}\" }})", if *on { "enable" } else { "disable" }),
+            Self::Exit => "exit()".into(),
+            Self::Stir => "cursor.move({ x = hl.get_cursor_pos().x, y = hl.get_cursor_pos().y })".into(),
+        };
+        format!("hl.dsp.{inside}")
+    }
+
+    fn legacy(&self) -> String {
+        let line = match self {
+            Self::Workspace(id) => format!("workspace {id}"),
+            Self::Special(name) => format!("togglespecialworkspace {name}"),
+            Self::Focus(window) => format!("focuswindow {window}"),
+            Self::Close(window) => format!("closewindow {window}"),
+            Self::Move { window, workspace } => format!("movetoworkspacesilent {workspace},{window}"),
+            Self::Back => "sendshortcut ,XF86Back,activewindow".into(),
+            Self::Screens(on) => format!("dpms {}", if *on { "on" } else { "off" }),
+            Self::Exit => "exit".into(),
+            Self::Stir => match request("cursorpos").ok().as_deref().and_then(|a| a.trim().split_once(',')) {
+                Some((x, y)) => format!("movecursor {} {}", x.trim(), y.trim()),
+                None => String::new(),
+            },
+        };
+        line.chars().filter(|c| !c.is_control()).collect()
+    }
+}
+
+/// Whether the config of Hyprland is in Lua. An answer is remembered.
+fn lua() -> bool {
+    static LUA: OnceLock<bool> = OnceLock::new();
+    if let Some(known) = LUA.get() {
+        return *known;
+    }
+    match request("j/status") {
+        Ok(answer) => {
+            let status: Value = serde_json::from_str(&answer).unwrap_or_default();
+            *LUA.get_or_init(|| status["configProvider"] == "lua")
+        }
+        Err(_) => false,
+    }
+}
+
+/// Sends a command and tells when Hyprland did not like it.
+fn tell(command: &str) {
+    match request(command) {
+        Ok(answer) if answer.split_whitespace().all(|word| word == "ok") => {}
+        Ok(answer) => log::warn!("hyprland does not take {command:?}: {}", answer.trim()),
+        Err(error) => log::warn!("hyprland: {error:#}"),
+    }
+}
+
+/// Does it on a thread of its own, one after another as they were asked for.
+fn later(work: impl FnOnce() + Send + 'static) {
+    type Work = Box<dyn FnOnce() + Send>;
+    static LINE: OnceLock<mpsc::Sender<Work>> = OnceLock::new();
+    let line = LINE.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Work>();
+        thread::spawn(move || rx.into_iter().for_each(|work| work()));
+        tx
+    });
+    let _ = line.send(Box::new(work));
+}
+
+/// Tells Hyprland to do something, without waiting for it.
+pub fn run(what: Do) {
+    later(move || {
+        let line = if lua() { what.lua() } else { what.legacy() };
+        tell(&format!("dispatch {line}"));
+    });
+}
+
+/// The shell moves its own layers. Hyprland would fade and slide them on top of that.
+pub fn still() {
+    later(|| {
+        tell(if lua() {
+            "eval hl.layer_rule({ name = \"chili-still\", match = { namespace = \"^chili-.*$\" }, no_anim = true })"
+        } else {
+            "keyword layerrule noanim,^(chili-.*)$"
+        });
+    });
+}
+
+/// The edges that windows wear: those of the plates.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dress {
+    /// The edge of the active window and of the others, as `rrggbb`.
+    pub lit: String,
+    pub edge: String,
+    pub width: u32,
+    /// Hyprland draws the edge outside of the corner, so it is smaller by the width.
+    pub corner: u32,
+}
+
+/// Windows take these edges, or what the config of Hyprland says.
+pub fn dress(dress: Option<Dress>) {
+    later(move || {
+        let Some(Dress { lit, edge, width, corner }) = dress else {
+            tell("reload config-only");
+            return;
+        };
+        if lua() {
+            tell(&format!(
+                "eval hl.config({{ general = {{ border_size = {width}, col = {{ active_border = {{ colors = {{ \"rgba({lit}ff)\" }}, angle = 0 }}, inactive_border = {{ colors = {{ \"rgba({edge}ff)\" }}, angle = 0 }} }} }}, decoration = {{ rounding = {corner}, rounding_power = 2 }} }})"
+            ));
+        } else {
+            tell(&format!(
+                "[[BATCH]]keyword general:border_size {width}; keyword general:col.active_border rgba({lit}ff); keyword general:col.inactive_border rgba({edge}ff); keyword decoration:rounding {corner}; keyword decoration:rounding_power 2"
+            ));
         }
     });
 }
@@ -237,15 +403,8 @@ fn keyboard() -> (String, String, String, bool) {
 
 /// Switches the physical keyboard to its next layout.
 pub fn next_layout(keyboard: &str) {
-    dispatch_raw(format!("switchxkblayout {keyboard} next"));
-}
-
-fn dispatch_raw(command: String) {
-    thread::spawn(move || {
-        if let Err(error) = request(&command) {
-            log::warn!("hyprland: {error:#}");
-        }
-    });
+    let command = format!("switchxkblayout {keyboard} next");
+    later(move || tell(&command));
 }
 
 /// Follows Hyprland and sends a new picture of it after every change that matters.
@@ -283,6 +442,8 @@ pub fn spawn(send: impl Fn(Hypr) + Send + 'static) {
                         if windows {
                             clients_due
                                 .get_or_insert(Instant::now() + Duration::from_millis(250));
+                        } else {
+                            layout_due = true;
                         }
                     }
                 }
@@ -305,6 +466,8 @@ pub fn spawn(send: impl Fn(Hypr) + Send + 'static) {
             if layout_due {
                 layout_due = false;
                 (hypr.keyboard, hypr.layout, hypr.layout_title, hypr.several) = keyboard();
+                hypr.unnatural = unnatural();
+                hypr.reloads = RELOADS.load(Ordering::Relaxed);
             }
             if changed {
                 send(hypr.clone());
@@ -312,6 +475,8 @@ pub fn spawn(send: impl Fn(Hypr) + Send + 'static) {
         }
     });
 }
+
+static RELOADS: AtomicU32 = AtomicU32::new(0);
 
 /// Reads the event socket: `true` for changes of windows, `false` for the keyboard.
 fn listen(tx: &mpsc::Sender<bool>) -> Result<()> {
@@ -330,7 +495,11 @@ fn listen(tx: &mpsc::Sender<bool>) -> Result<()> {
                 | "activewindowv2"
                 | "windowtitlev2"
         );
-        let keyboard = name == "activelayout";
+        let reloaded = name == "configreloaded";
+        if reloaded {
+            RELOADS.fetch_add(1, Ordering::Relaxed);
+        }
+        let keyboard = name == "activelayout" || reloaded;
         if windows || keyboard || name.contains("workspace") || name.contains("mon") || name == "activespecial" {
             if tx.send(!keyboard).is_err() {
                 return Ok(());
@@ -338,4 +507,26 @@ fn listen(tx: &mpsc::Sender<bool>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_for_both_configs() {
+        let go = Do::Move { window: "address:0x5".into(), workspace: "special:chat".into() };
+        assert_eq!(
+            go.lua(),
+            "hl.dsp.window.move({ window = \"address:0x5\", workspace = \"special:chat\", follow = false })"
+        );
+        assert_eq!(go.legacy(), "movetoworkspacesilent special:chat,address:0x5");
+        assert_eq!(Do::Workspace(3).lua(), "hl.dsp.focus({ workspace = \"3\" })");
+    }
+
+    #[test]
+    fn names_do_not_leave_their_string() {
+        let name = "class:x\" }) os.execute(\"y\\\n";
+        assert_eq!(quoted(name), "\"class:x\\\" }) os.execute(\\\"y\\\\\"");
+    }
 }

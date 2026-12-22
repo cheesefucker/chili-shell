@@ -2,8 +2,11 @@ use crate::protocols::focus_grab::{
     hyprland_focus_grab_manager_v1::HyprlandFocusGrabManagerV1,
     hyprland_focus_grab_v1::{self, HyprlandFocusGrabV1},
 };
-use std::{ffi::c_void, sync::Arc, time::Instant};
-
+use std::{
+    ffi::c_void,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use chili_gfx::{Gpu, Renderer};
 use smithay_client_toolkit::{
@@ -46,6 +49,7 @@ use crate::{
     screen::Screen,
     shell::{LookChange, Message, Shell},
     surface::Surface,
+    system::hyprland::{self, Dress},
     ui::text::Text,
 };
 
@@ -94,6 +98,66 @@ pub struct App {
     pub degauss_at: Instant,
     /// The colours were told to the other programs this many times; a newer change waits.
     pub inks: u32,
+    pub dresser: Dresser,
+}
+
+/// Keeps the edges of the windows in Hyprland like those of the panels.
+#[derive(Default)]
+pub struct Dresser {
+    /// What the windows should wear, and after which reload of the config.
+    wanted: Option<(Option<Dress>, u32)>,
+    /// Colours change several at a time: they are told a little later.
+    due: Option<Instant>,
+    dressed: bool,
+    /// A panel took the screen when it was looked at last.
+    open: bool,
+}
+
+impl Dresser {
+    fn update(&mut self, shell: &Shell, now: Instant) {
+        let open = !shell.panels.borrow().open.is_empty();
+        if open && !self.open {
+            // It takes the pointer once the compositor has its new shape.
+            std::thread::spawn(|| {
+                std::thread::sleep(Duration::from_millis(80));
+                hyprland::run(hyprland::Do::Stir);
+            });
+        }
+        self.open = open;
+        if std::env::var_os("CHILI_KEEP_PROGRAMS").is_some() {
+            return;
+        }
+        let theme = &shell.theme;
+        let hex = |c: crate::ui::theme::Color| {
+            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            format!("{:02x}{:02x}{:02x}", byte(c[0]), byte(c[1]), byte(c[2]))
+        };
+        let width = 2;
+        let dress = shell.config.frame.windows.then(|| Dress {
+            lit: hex(theme.text),
+            edge: hex(crate::ui::theme::mix(theme.text_dim, theme.text, 0.25)),
+            width,
+            corner: crate::ui::theme::CORNER as u32 - width,
+        });
+        let wanted = Some((dress, shell.hypr.reloads));
+        if wanted != self.wanted {
+            let reloaded = self.wanted.as_ref().map(|w| w.1) != Some(shell.hypr.reloads);
+            if reloaded {
+                hyprland::still();
+            }
+            self.wanted = wanted;
+            self.due = Some(now + Duration::from_millis(300));
+        }
+        if self.due.is_some_and(|at| at <= now) {
+            self.due = None;
+            let dress = self.wanted.as_ref().and_then(|w| w.0.clone());
+            // Its own config comes back only if the shell has changed something.
+            if dress.is_some() || self.dressed {
+                self.dressed = dress.is_some();
+                hyprland::dress(dress);
+            }
+        }
+    }
 }
 
 /// Remembers which surface a fractional scale belongs to.
@@ -146,6 +210,7 @@ impl App {
             look_at: Instant::now(),
             degauss_at: Instant::now(),
             inks: 0,
+            dresser: Dresser::default(),
             exit: false,
             wake: None,
             loop_handle: None,
@@ -214,6 +279,7 @@ impl App {
             panels.has_gpu = has_gpu;
         }
         let now = Instant::now();
+        self.dresser.update(&self.shell, now);
         let dt = now.saturating_duration_since(self.degauss_at).as_secs_f32();
         self.degauss_at = now;
         if self.shell.look.degauss > 0.0 {
@@ -322,6 +388,7 @@ impl App {
             .chain(self.board.deadline())
             .chain(self.shell.briefs.borrow().deadline())
             .chain(self.shell.panels.borrow().silent_at())
+            .chain(self.dresser.due)
             .chain(look)
             .chain(degauss)
             .min();
@@ -517,7 +584,16 @@ impl App {
                 if state.scheme != self.shell.state.scheme {
                     self.shell.theme.read_scheme(state.scheme.as_deref());
                 }
+                let tablet = self.shell.tablet();
                 self.shell.state = state;
+                // The shade, the launcher and the popups belong to their own modes.
+                if self.shell.tablet() != tablet {
+                    let panels = self.shell.panels.get_mut();
+                    panels.release();
+                    if matches!(panels.open.as_str(), "shade" | "launcher") || !panels.parts.is_empty() {
+                        panels.close();
+                    }
+                }
             }
             Event::Config { config } => self.shell.config = config,
             Event::Error { message } => {

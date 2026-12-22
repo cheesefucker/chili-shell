@@ -1,7 +1,8 @@
 //! Moves a virtual pointer and types on a virtual keyboard, to try the shell without hands:
 //! `poke move X Y`, `poke click`, `poke press`, `poke release`, `poke drag X Y X2 Y2`,
 //! `poke rclick`, `poke scroll DY`, `poke key NAME` (esc, enter, backspace, tab, up, down, left, right),
-//! `poke type TEXT` (small letters, digits, space), `poke wait MS`, in any sequence.
+//! `poke type TEXT` (small letters, digits, space), `poke fingers DX DY MS` (two fingers over a touchpad go so far to the right and down),
+//! `poke wait MS`, in any sequence.
 
 use std::{thread, time::Duration};
 
@@ -174,6 +175,30 @@ fn main() {
                 pointer.axis_discrete(time, wl_pointer::Axis::VerticalScroll, num(&args[i + 1]) * 15.0, num(&args[i + 1]) as i32);
                 pointer.frame();
                 i += 2;
+            }
+            "fingers" => {
+                let steps = (num(&args[i + 3]) / 16.0).max(1.0) as u32;
+                let axes = [
+                    (wl_pointer::Axis::HorizontalScroll, num(&args[i + 1])),
+                    (wl_pointer::Axis::VerticalScroll, num(&args[i + 2])),
+                ];
+                for step in 0..=steps {
+                    time += 16;
+                    for (axis, far) in axes.into_iter().filter(|a| a.1 != 0.0) {
+                        // The content goes with the fingers, so the axis goes against them.
+                        if step < steps {
+                            pointer.axis(time, axis, -far / steps as f64);
+                        } else {
+                            pointer.axis_stop(time, axis);
+                        }
+                        // Hyprland forgets the source with every axis.
+                        pointer.axis_source(wl_pointer::AxisSource::Finger);
+                    }
+                    pointer.frame();
+                    flush(&mut queue);
+                    thread::sleep(Duration::from_millis(16));
+                }
+                i += 4;
             }
             "key" | "type" => {
                 let board = board.get_or_insert_with(|| {

@@ -117,7 +117,7 @@ impl smithay_client_toolkit::dispatch2::Dispatch2<ExtIdleNotificationV1, App> fo
             Kind::Screens => {
                 if idle != app.idle_watch.dark {
                     app.idle_watch.dark = idle;
-                    hyprland::dispatch(if idle { "dpms off" } else { "dpms on" });
+                    hyprland::run(hyprland::Do::Screens(!idle));
                 }
             }
             Kind::Sleep if idle => {

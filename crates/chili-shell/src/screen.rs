@@ -7,14 +7,14 @@ use smithay_client_toolkit::{
     reexports::{
         client::{
             QueueHandle,
-            protocol::{wl_buffer::WlBuffer, wl_output::WlOutput, wl_surface::WlSurface},
+            protocol::{wl_buffer::WlBuffer, wl_output::WlOutput, wl_pointer::AxisSource, wl_surface::WlSurface},
         },
         protocols::wp::{
             fractional_scale::v1::client::wp_fractional_scale_v1::WpFractionalScaleV1,
             viewporter::client::wp_viewport::WpViewport,
         },
     },
-    seat::pointer::{PointerEvent, PointerEventKind},
+    seat::pointer::{AxisScroll, PointerEvent, PointerEventKind},
     shell::{
         WaylandSurface,
         wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerSurface},
@@ -362,6 +362,9 @@ impl Screen {
         }
         let at = [event.position.0 as f32, event.position.1 as f32];
         log::debug!("pointer {:?} at {at:?}", event.kind);
+        let touchpad = |vertical: &AxisScroll, source: Option<AxisSource>| {
+            matches!(source, Some(AxisSource::Finger)) || vertical.discrete == 0 && vertical.value120 == 0
+        };
         let input = match event.kind {
             PointerEventKind::Leave { .. } => {
                 self.pointer = None;
@@ -373,7 +376,7 @@ impl Screen {
             }
             PointerEventKind::Press { button, .. } => Input::Press(button),
             PointerEventKind::Release { button, .. } => Input::Release(button),
-            PointerEventKind::Axis { vertical, .. } => Input::Scroll {
+            PointerEventKind::Axis { vertical, source, .. } => Input::Scroll {
                 dy: if vertical.discrete != 0 {
                     vertical.discrete as f32
                 } else if vertical.value120 != 0 {
@@ -381,9 +384,28 @@ impl Screen {
                 } else {
                     vertical.absolute as f32 / 15.0
                 },
-                fingers: vertical.discrete == 0 && vertical.value120 == 0,
+                fingers: touchpad(&vertical, source),
             },
         };
+        // Two fingers turn what is under them; the lists scroll as with a wheel.
+        if let PointerEventKind::Axis { horizontal, vertical, .. } = &event.kind
+            && matches!(input, Input::Scroll { fingers: true, .. })
+        {
+            let way = if shell.hypr.unnatural { 1.0 } else { -1.0 };
+            let delta = [horizontal.absolute as f32 * way, vertical.absolute as f32 * way];
+            let lifted = (horizontal.stop || vertical.stop) && delta == [0.0, 0.0];
+            let fingers = Input::Fingers((!lifted).then_some(delta));
+            if self.overview.open() {
+                if self.overview.input(shell, &self.name, fingers) {
+                    self.overlay.surface.damage_all();
+                }
+                return;
+            }
+            if self.frame.fingers(shell, fingers) {
+                self.overlay.surface.damage_all();
+                return;
+            }
+        }
         // Swipes from the edges of a tablet go over everything.
         if self.tablet.input(shell, &self.name, input) {
             self.overlay.surface.damage_all();

@@ -24,6 +24,8 @@ pub struct Frame {
     bar_tube: Tube,
     /// The pointer is over the edge or the bar.
     hovered: bool,
+    /// Where the pointer is, on the screen.
+    at: Option<[f32; 2]>,
     /// The hidden bar came out under the pointer.
     revealed: bool,
     /// When the revealed bar goes away again.
@@ -57,6 +59,7 @@ impl Frame {
             bar: Bar::new(screen),
             bar_tube: Tube::new(),
             hovered: false,
+            at: None,
             revealed: false,
             hide_at: None,
             taken: false,
@@ -133,6 +136,11 @@ impl Frame {
         let a = self.left.step(dt);
         let b = self.top.step(dt);
         let c = self.bottom.step(dt);
+        // The bar moves under a pointer that stands still.
+        if a && let Some([x, y]) = self.at {
+            self.bar.pointer_moved([x - self.bar_x(), y]);
+            self.hovered |= self.bar_open(shell) && x < self.edge_width(shell);
+        }
         let d = self.bar.step(shell, screen, dt);
         let e = self.bar_tube.step(dt, &shell.theme);
         a || b || c || d || e
@@ -207,8 +215,18 @@ impl Frame {
         }
     }
 
+    /// Two fingers over the bar; returns whether they are its own.
+    pub fn fingers(&mut self, shell: &Shell, input: Input) -> bool {
+        self.hovered && self.bar_open(shell) && self.bar.input(shell, input)
+    }
+
     pub fn input(&mut self, shell: &Shell, input: Input) -> bool {
         let was = self.hovered;
+        match input {
+            Input::Move(p) => self.at = Some(p),
+            Input::Leave => self.at = None,
+            _ => {}
+        }
         let edge = match input {
             Input::Move(p) => self.hot_edge(shell, p),
             Input::Leave => None,
@@ -266,7 +284,7 @@ impl Frame {
                     return true;
                 }
             }
-            Input::Scroll { .. } => {}
+            Input::Scroll { .. } | Input::Fingers(_) => {}
         }
         if self.hovered && !shell.tablet() {
             self.revealed = true;

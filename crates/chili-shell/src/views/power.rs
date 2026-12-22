@@ -141,7 +141,7 @@ impl Power {
         match action {
             "lock" => shell.ask(Request::Lock),
             "sleep" => systemctl("suspend"),
-            "logout" => hyprland::dispatch("exit"),
+            "logout" => hyprland::run(hyprland::Do::Exit),
             "reboot" => systemctl("reboot"),
             "poweroff" => systemctl("poweroff"),
             "note" => apps::start(&["sh".into(), "-c".into(), shell.config.pen.notes.clone()], None),

@@ -11,9 +11,9 @@ use chili_gfx::{Pass, TextureId, shaders};
 
 use crate::{
     shell::Shell,
-    system::hyprland::{self, Client},
+    system::hyprland::{self, Client, Do},
     ui::{
-        input::{Input, Key, Keysym, LEFT, inside},
+        input::{Fingers, Input, Key, Keysym, LEFT, Stroke, inside},
         motion::Spring,
         paint::{Paint, Uniforms},
         text::Font,
@@ -297,6 +297,14 @@ struct Drawn {
     lift: f32,
 }
 
+/// The hand turns everything, along the row or across the rows.
+#[derive(Clone, Copy)]
+struct Turn {
+    upright: bool,
+    /// Where the camera stood when it began.
+    from: f32,
+}
+
 pub struct Overview {
     open: bool,
     /// Open, or on its way with the fingers.
@@ -335,8 +343,9 @@ pub struct Overview {
     fall: Spring,
     /// A dragged window is over the bin.
     binned: bool,
-    /// The hand turns the room to the next workspaces: where the camera stood when it began.
-    turn: Option<f32>,
+    /// The hand turns the room to the next workspaces.
+    turn: Option<Turn>,
+    fingers: Fingers,
     /// A window that was taken under the bin has to leave it first.
     bin_armed: bool,
 }
@@ -374,6 +383,7 @@ impl Overview {
             binned: false,
             bin_armed: false,
             turn: None,
+            fingers: Fingers::default(),
         }
     }
 
@@ -398,7 +408,55 @@ impl Overview {
         self.open && (self.away.value - 1.0).abs() < 0.001 && !self.away.moving() && !self.slide.moving() && !self.rise.moving()
     }
 
+    fn begin_turn(&mut self, upright: bool) {
+        let spring = if upright { &mut self.rise } else { &mut self.slide };
+        let from = spring.value;
+        spring.jump(from);
+        spring.hold(true);
+        self.turn = Some(Turn { upright, from });
+    }
+
+    /// The hand is this far from where it began, in pixels along its way.
+    fn move_turn(&mut self, room: &Room, far: f32) {
+        let Some(Turn { upright, from }) = self.turn else { return };
+        if upright {
+            let at = from - far / (self.size[1] * 0.45);
+            self.rise.set(at.clamp(room.highest() as f32 - 0.4, room.lowest() as f32 + 0.4));
+        } else {
+            let at = from - far / (self.size[0] * 0.45);
+            self.slide.set(at.clamp(0.6, room.count as f32 + 0.4));
+        }
+    }
+
+    /// Let go, it stands before the nearest workspace on its way.
+    fn end_turn(&mut self, room: &Room) {
+        let Some(Turn { upright, .. }) = self.turn.take() else { return };
+        let spring = if upright { &mut self.rise } else { &mut self.slide };
+        let at = (spring.value + spring.velocity * 0.12).round() as i64;
+        spring.hold(false);
+        let id = if upright {
+            self.in_row(room, at.clamp(room.highest(), room.lowest()))
+        } else {
+            at.clamp(1, room.count)
+        };
+        self.set_current(id);
+    }
+
+    fn stroke(&mut self, room: &Room, stroke: Stroke) {
+        if stroke.done {
+            self.end_turn(room);
+            return;
+        }
+        if self.turn.is_none() {
+            self.begin_turn(stroke.upright);
+        }
+        self.move_turn(room, stroke.far * 2.6);
+    }
+
     pub fn deadline(&self) -> Option<Instant> {
+        if let Some(at) = self.fingers.rest_at() {
+            return Some(at);
+        }
         if let Some(until) = self.waiting {
             return Some(until);
         }
@@ -468,13 +526,13 @@ impl Overview {
         if room.special != wanted
             && let Some(name) = wanted.clone().or(room.special.clone())
         {
-            hyprland::dispatch(format!("togglespecialworkspace {name}"));
+            hyprland::run(Do::Special(name));
         }
         if wanted.is_none() && id >= 1 {
-            hyprland::dispatch(format!("workspace {id}"));
+            hyprland::run(Do::Workspace(id));
         }
         if let Some(address) = then {
-            hyprland::dispatch(format!("focuswindow address:{address}"));
+            hyprland::run(Do::Focus(format!("address:{address}")));
         }
     }
 
@@ -533,7 +591,9 @@ impl Overview {
             self.drag = None;
             self.press = None;
             self.turn = None;
+            self.fingers = Fingers::default();
             self.slide.hold(false);
+            self.rise.hold(false);
             self.go = None;
             self.waiting = Some(Instant::now() + Duration::from_millis(220));
             // Where the pointer is when it opens, before it has moved.
@@ -581,10 +641,15 @@ impl Overview {
         }
         self.fall.set(if shell.tablet() && self.drag.is_some() { 1.0 } else { 0.0 });
         let mut busy = self.away.step(dt) | self.fall.step(dt);
+        if let Some(stroke) = self.fingers.rest() {
+            self.stroke(&room, stroke);
+        }
         if !self.slide.held {
             self.slide.set(self.column as f32);
         }
-        self.rise.set(self.level() as f32);
+        if !self.rise.held {
+            self.rise.set(self.level() as f32);
+        }
         busy |= self.slide.step(dt) | self.rise.step(dt);
         // The windows follow their places.
         let monitor = room.monitor;
@@ -682,13 +747,11 @@ impl Overview {
                 // Away from the windows the hand turns the room.
                 if let Some((from, Hit::Plate(_) | Hit::Room)) = self.press.clone() {
                     let (dx, dy) = (p[0] - from[0], p[1] - from[1]);
-                    if self.turn.is_none() && dx.abs() > 10.0 && dx.abs() > dy.abs() {
-                        self.slide.hold(true);
-                        self.turn = Some(self.slide.value);
+                    if self.turn.is_none() && dx.abs().max(dy.abs()) > 10.0 {
+                        self.begin_turn(dy.abs() > dx.abs());
                     }
-                    if let Some(start) = self.turn {
-                        let at = (start - dx / (self.size[0] * 0.45)).clamp(0.6, room.count as f32 + 0.4);
-                        self.slide.set(at);
+                    if let Some(turn) = self.turn {
+                        self.move_turn(&room, if turn.upright { dy } else { dx });
                     }
                 }
                 let front = self.camera().stand(0.0, 0.0);
@@ -725,10 +788,8 @@ impl Overview {
             }
             Input::Release(LEFT) => {
                 let press = self.press.take();
-                if self.turn.take().is_some() {
-                    let at = self.slide.value + self.slide.velocity * 0.12;
-                    self.slide.hold(false);
-                    self.set_current((at.round() as i64).clamp(1, room.count));
+                if self.turn.is_some() {
+                    self.end_turn(&room);
                     return true;
                 }
                 if let Some(drag) = self.drag.take() {
@@ -758,8 +819,15 @@ impl Overview {
                     }
                 }
             }
-            Input::Scroll { dy, fingers } => {
-                self.turned += if fingers { dy / 4.0 } else { dy };
+            Input::Fingers(delta) => {
+                if self.drag.is_none()
+                    && let Some(stroke) = self.fingers.feed(delta)
+                {
+                    self.stroke(&room, stroke);
+                }
+            }
+            Input::Scroll { dy, fingers: false } => {
+                self.turned += dy;
                 if self.turned.abs() >= 1.0 {
                     self.step(&room, if self.turned > 0.0 { 1 } else { -1 });
                     self.turned = 0.0;
@@ -813,7 +881,7 @@ impl Overview {
     fn drop(&mut self, shell: &Shell, room: &Room, drag: Drag) {
         let target = self.hovered.take();
         if std::mem::take(&mut self.binned) {
-            hyprland::dispatch(format!("closewindow address:{}", drag.address));
+            hyprland::run(Do::Close(format!("address:{}", drag.address)));
             return;
         }
         let flick = drag.trail.first().zip(drag.trail.last()).is_some_and(|((t0, a), (t1, b))| {
@@ -821,13 +889,13 @@ impl Overview {
             (b[1] - a[1]) / dt < -1800.0 && b[1] - a[1] < -60.0
         });
         if flick && !shell.tablet() {
-            hyprland::dispatch(format!("closewindow address:{}", drag.address));
+            hyprland::run(Do::Close(format!("address:{}", drag.address)));
             return;
         }
         if let Some(id) = target
             && id != drag.from
         {
-            hyprland::dispatch(format!("movetoworkspacesilent {},address:{}", room.name_of(id), drag.address));
+            hyprland::run(Do::Move { window: format!("address:{}", drag.address), workspace: room.name_of(id) });
         }
     }
 

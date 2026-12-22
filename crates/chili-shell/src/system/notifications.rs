@@ -408,11 +408,11 @@ impl Notes {
             self.dismiss(id);
         }
         if let Some(pid) = note.pid {
-            super::hyprland::dispatch(format!("focuswindow pid:{pid}"));
+            super::hyprland::run(super::hyprland::Do::Focus(format!("pid:{pid}")));
         } else {
             let class = if note.desktop.is_empty() { &note.app } else { &note.desktop };
             if !class.is_empty() {
-                super::hyprland::dispatch(format!("focuswindow class:(?i){}", class.trim_end_matches(".desktop")));
+                super::hyprland::run(super::hyprland::Do::Focus(format!("class:(?i){}", class.trim_end_matches(".desktop"))));
             }
         }
     }

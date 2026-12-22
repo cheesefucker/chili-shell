@@ -94,7 +94,7 @@ impl Tablet {
         } else if shell.state.keyboard_visible {
             shell.ask(Request::Keyboard { keyboard: Visibility::Hide });
         } else {
-            hyprland::dispatch("sendshortcut ,XF86Back,activewindow");
+            hyprland::run(hyprland::Do::Back);
         }
     }
 
