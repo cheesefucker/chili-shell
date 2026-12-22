@@ -1,4 +1,5 @@
 pub mod host;
+pub mod dot;
 pub mod gpu;
 pub mod hyprland;
 pub mod llama;

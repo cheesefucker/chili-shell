@@ -82,6 +82,9 @@ pub fn follow(shell: &Shell) {
 impl App {
     pub fn hand(&mut self, qh: &QueueHandle<Self>, told: Told, pointer: Option<[f32; 2]>) {
         match told {
+            Told::Near(near) => {
+                let _ = self.dot.send(near && self.shell.config.pen.dot);
+            }
             Told::Button { button, down } => {
                 let menu = match self.shell.config.pen.button {
                     PenButton::First => button == Button::First,

@@ -88,6 +88,8 @@ pub struct App {
     pens: Option<ZwpTabletSeatV2>,
     pub pointers: Option<ZwlrVirtualPointerManagerV1>,
     pub presence: crate::hands::Presence,
+    /// Hears when a pen is near, for the dot under it.
+    pub dot: std::sync::mpsc::Sender<bool>,
     /// The finger that acts as the pointer: its number, surface and place.
     pub finger: Option<(i32, wl_surface::WlSurface, (f64, f64))>,
     pub started: Instant,
@@ -247,6 +249,7 @@ impl App {
             tablets: globals.bind(qh, 1..=1, Ignore).ok(),
             pens: None,
             pointers: globals.bind(qh, 1..=2, Ignore).ok(),
+            dot: crate::system::dot::spawn(),
             presence: Default::default(),
             finger: None,
             started: Instant::now(),

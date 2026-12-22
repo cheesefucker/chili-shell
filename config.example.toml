@@ -113,6 +113,8 @@ show = ["layout", "locks", "sound", "power", "connections", "modes"]
 notes = "xournalpp"
 # Fingers touch only the shell, and only the pen touches the programs. Needs the group input.
 only = false
+# A dot under the pen instead of the arrow.
+dot = true
 # What opens the menu around the pen: "first", "second", "eraser" or "none".
 button = "first"
 # Two fingers that rest on the screen open it as well.

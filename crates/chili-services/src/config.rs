@@ -230,6 +230,8 @@ pub struct Pen {
     pub notes: String,
     /// Fingers touch the shell, and only the pen touches the programs.
     pub only: bool,
+    /// A dot under the pen instead of the arrow.
+    pub dot: bool,
     /// The button that opens the menu.
     pub button: PenButton,
     /// Two resting fingers open the menu.
@@ -325,6 +327,7 @@ impl Default for Pen {
         Self {
             notes: "xournalpp".into(),
             only: false,
+            dot: true,
             button: PenButton::First,
             fingers: true,
             light: 0.0,

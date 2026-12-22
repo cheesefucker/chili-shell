@@ -51,6 +51,8 @@ pub enum Phase {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Told {
     Button { button: Button, down: bool },
+    /// A pen has come near the screen, or has gone.
+    Near(bool),
     /// A finger that the compositor does not see.
     Finger { id: i32, phase: Phase, at: [f32; 2] },
     /// Two fingers rest, with this point between them.
@@ -406,12 +408,14 @@ fn follow(near: &Sender<bool>) -> Result<()> {
             }
             match read_pen(&mut pen.device, near) {
                 Ok(Some(now)) => {
+                    tell(Told::Near(now));
                     left = (close && !now).then(Instant::now);
                     close = now;
                 }
                 Ok(None) => {}
                 Err(error) => {
                     log::info!("the pen {} is gone: {error}", pen.name);
+                    tell(Told::Near(false));
                     close = false;
                     lost.push(path.clone());
                 }

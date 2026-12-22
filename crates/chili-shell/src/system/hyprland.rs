@@ -276,6 +276,27 @@ pub fn pointer() -> Option<[f32; 2]> {
     Some([x.trim().parse().ok()?, y.trim().parse().ok()?])
 }
 
+/// Shows another theme of cursors, and waits until it is there. The settings of GTK stay as they
+/// are: this is not the choice of the user.
+pub fn cursor(theme: &str, size: u32) {
+    let synced = request("j/getoption cursor:sync_gsettings_theme")
+        .ok()
+        .and_then(|answer| serde_json::from_str::<Value>(&answer).ok())
+        .is_some_and(|option| option["bool"].as_bool().or_else(|| option["int"].as_i64().map(|i| i != 0)).unwrap_or(false));
+    let sync = |on: bool| {
+        if synced {
+            tell(&if lua() {
+                format!("eval hl.config({{ cursor = {{ sync_gsettings_theme = {on} }} }})")
+            } else {
+                format!("keyword cursor:sync_gsettings_theme {on}")
+            });
+        }
+    };
+    sync(false);
+    tell(&format!("setcursor {theme} {size}"));
+    sync(true);
+}
+
 /// The part of the pressure of a pen that the programs get, from the lightest to the full one.
 pub fn press(light: f64, hard: f64) {
     // What was not changed is left to the pen.
