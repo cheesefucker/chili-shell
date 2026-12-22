@@ -129,6 +129,8 @@ pub struct Tube {
     picture: Canvas,
     small: Canvas,
     pub scene: Scene,
+    /// The last fault of the whole picture it saw.
+    glitch: u32,
 }
 
 impl Default for Tube {
@@ -164,6 +166,7 @@ impl Tube {
             following: false,
             picture: Canvas::default(),
             small: Canvas::default(),
+            glitch: 0,
             scene: Scene::default(),
         }
     }
@@ -286,6 +289,14 @@ impl Tube {
         let [x, y, w, h] = rect;
         if self.warm <= 0.0 || w <= 0.0 || h <= 0.0 {
             return;
+        }
+        // Now and then some of the tubes jerk.
+        if look.glitch != self.glitch {
+            self.glitch = look.glitch;
+            let dice = ((look.time * 12.9898 + x * 0.071 + y * 0.013).sin() * 43758.547).fract().abs();
+            if self.fault > 0.0 && dice < 0.3 {
+                self.waves.tear(0.5, theme.glitches() && theme.crt());
+            }
         }
         let m = self.margin;
         let full = [w + 2.0 * m, h + 2.0 * m];
@@ -460,6 +471,9 @@ pub struct Look {
     ticks: u32,
     shake: f32,
     shake_from: f32,
+    /// Counts the faults of the whole picture, every 9 to 29 seconds of the clock.
+    pub glitch: u32,
+    glitch_in: f32,
 }
 
 impl Look {
@@ -471,6 +485,8 @@ impl Look {
             ticks: 0,
             shake: 1.0,
             shake_from: 0.0,
+            glitch: 0,
+            glitch_in: 9.0,
         }
     }
 
@@ -483,6 +499,12 @@ impl Look {
     /// One tick of the clock of moving things; `smooth` moves the slow waves every tick.
     pub fn tick(&mut self, seconds: f32, smooth: bool) {
         self.time = (self.time + seconds.clamp(0.0, 0.2)) % 3600.0;
+        self.glitch_in -= seconds.clamp(0.0, 0.2);
+        if self.glitch_in <= 0.0 {
+            self.glitch = self.glitch.wrapping_add(1);
+            let dice = ((self.time * 78.233).sin() * 43758.547).fract().abs();
+            self.glitch_in = 9.0 + dice * 20.0;
+        }
         self.ticks = (self.ticks + 1) % 3;
         if smooth || self.ticks == 0 {
             self.drift = self.time;

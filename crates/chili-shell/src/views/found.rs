@@ -14,6 +14,8 @@ pub enum Act {
     Run(Vec<String>, Option<String>),
     Start(Vec<String>),
     Clip(String),
+    /// A page of the settings.
+    Settings(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -355,6 +357,37 @@ impl<'a> Calc<'a> {
     }
 }
 
+/// Pages of the settings, and the settings themselves.
+fn settings(shell: &Shell, query: &str) -> Vec<Found> {
+    let wanted = query.trim().to_lowercase();
+    if wanted.chars().count() < 2 {
+        return Vec::new();
+    }
+    let pages = crate::settings::pages::pages();
+    let mut found = Vec::new();
+    if "settings".starts_with(&wanted) {
+        found.push(Found {
+            title: "Settings".into(),
+            detail: "Of the shell".into(),
+            icon: "settings".into(),
+            open: Some(Act::Settings(shell.panels.borrow().page.clone())),
+            ..Found::default()
+        });
+    }
+    for page in crate::settings::pages::order(&pages, shell) {
+        if best(page.title, &wanted) >= 15.0 {
+            found.push(Found {
+                title: page.title.into(),
+                detail: "Settings".into(),
+                icon: page.icon.into(),
+                open: Some(Act::Settings(page.name.into())),
+                ..Found::default()
+            });
+        }
+    }
+    found
+}
+
 /// What a tab shows for a query.
 pub fn list(shell: &Shell, tab: &str, query: &str) -> Vec<Found> {
     match tab {
@@ -374,6 +407,7 @@ pub fn list(shell: &Shell, tab: &str, query: &str) -> Vec<Found> {
     }
     let wanted = query.trim().to_lowercase();
     let mut found: Vec<Found> = apps(shell, query, LIMIT);
+    found.extend(settings(shell, query).into_iter().take(2));
     found.extend(projects(shell, query).into_iter().take(3));
     let mut rated: Vec<(Found, f32)> = found
         .into_iter()
@@ -415,6 +449,13 @@ pub fn open(shell: &Shell, act: &Act) {
             action: chili_ipc::ClipboardAction::Copy,
             id: id.clone(),
         }),
+        Act::Settings(page) => {
+            let screen = shell.focused_screen();
+            let tablet = shell.tablet();
+            let mut panels = shell.panels.borrow_mut();
+            panels.page = page.clone();
+            panels.show("settings", &screen, tablet);
+        }
     }
 }
 
