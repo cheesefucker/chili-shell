@@ -10,7 +10,13 @@ pub mod calendar;
 pub mod devices;
 pub mod host;
 pub mod passed;
+pub mod graphics;
+pub mod memory;
 pub mod mixer;
+pub mod network;
+pub mod processes;
+pub mod processor;
+pub mod storage;
 pub mod player;
 pub mod sound;
 pub mod topics;
@@ -72,6 +78,24 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
         "host" => Some((Box::new(host::Host::new()), [375.0, 110.0])),
         "battery" if shell.system.battery.is_some() => Some((Box::new(battery::Battery::new()), [929.0, 130.0])),
         "devices" => Some((Box::new(devices::Devices::new()), [929.0, 92.0 + devices::rows(shell) as f32 * 38.0])),
+        "processor" => {
+            let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+            Some((Box::new(processor::Processor::new()), [530.0, processor::height(cores)]))
+        }
+        "memory" => {
+            let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+            Some((Box::new(memory::Memory::new()), [375.0, processor::height(cores)]))
+        }
+        "network" => Some((Box::new(network::Network::new()), [530.0, 200.0])),
+        "graphics" if shell.load.borrow().stats.as_ref().is_none_or(|s| s.gpu.is_some()) => {
+            Some((Box::new(graphics::Graphics::new()), [375.0, 128.0]))
+        }
+        "storage" => {
+            let load = shell.load.borrow();
+            let (disks, gpu) = load.stats.as_ref().map_or((1, true), |s| (s.disks.len(), s.gpu.is_some()));
+            Some((Box::new(storage::Storage::new()), [375.0, storage::height(disks, gpu)]))
+        }
+        "processes" => Some((Box::new(processes::Processes::new()), [929.0, 238.0])),
         "sound" => Some((Box::new(sound::Sound::new()), [375.0, 148.0])),
         "mixer" => Some((Box::new(mixer::Mixer::new()), [375.0, 170.0])),
         "topics" => Some((Box::new(topics::Topics::new(shell)), [929.0, 52.0])),
@@ -205,4 +229,61 @@ impl Digits {
     pub fn free(&mut self, renderer: &mut Renderer) {
         self.canvas.free(renderer);
     }
+}
+
+/// A screen sunk into the block: dark, framed, with the content inset.
+pub fn screen(paint: &mut Paint, theme: &Theme, rect: [f32; 4]) -> [f32; 4] {
+    paint.outline(rect, crate::ui::theme::mix(theme.surface, [0.0, 0.0, 0.0, 1.0], 0.45), theme.edge(), 1.0, 9.0);
+    [rect[0] + 5.0, rect[1] + 5.0, rect[2] - 10.0, rect[3] - 10.0]
+}
+
+/// The scope of the `gauge` shader: a level for the look 2, else a history of up to 40 values.
+pub fn scope(paint: &mut Paint, theme: &Theme, rect: [f32; 4], time: f32, look: f32, part: f32, values: &[f32], fill: Color) {
+    const LENGTH: usize = 40;
+    let shown: Vec<f32> = values[values.len().saturating_sub(LENGTH)..].iter().map(|v| v.clamp(0.0, 1.0)).collect();
+    let mut row = vec![0.0; LENGTH - shown.len()];
+    row.extend(shown);
+    row.resize(48, 0.0);
+    // Qt fills its matrices by rows and the shader reads them by columns.
+    let mat = |at: usize| -> [f32; 16] { std::array::from_fn(|i| row[at + (i % 4) * 4 + i / 4]) };
+    crate::ui::marks::Marks::new(theme, "gauge").fill(fill).draw(paint, rect, |u| {
+        u.float(time).float(look).float(part).float(LENGTH as f32).mat4(mat(0)).mat4(mat(16)).mat4(mat(32));
+    });
+}
+
+/// A meter of the `code` shader.
+pub fn meter(paint: &mut Paint, theme: &Theme, rect: [f32; 4], time: f32, part: f32, fill: Color) {
+    crate::ui::marks::Marks::new(theme, "code").fill(fill).draw(paint, rect, |u| {
+        u.float(time).float(part.clamp(0.0, 1.0)).float(0.0).vec4(theme.accent);
+    });
+}
+
+/// Keeps the load measured while a part is open.
+#[derive(Default)]
+pub struct Watching {
+    on: bool,
+}
+
+impl Watching {
+    pub fn start(&mut self, shell: &Shell, tasks: bool) {
+        if !self.on {
+            self.on = true;
+            shell.watch(true, tasks);
+        }
+    }
+
+    pub fn stop(&mut self, shell: &Shell, tasks: bool) {
+        if self.on {
+            self.on = false;
+            shell.watch(false, tasks);
+        }
+    }
+}
+
+/// Text placed by its right edge, at most `room` wide.
+pub fn words_right(paint: &mut Paint, text: &str, size: f32, right: f32, y: f32, room: f32, color: Color) {
+    let width = words_width(paint, text, size).min(room);
+    paint.with_clip([right - width, y - 4.0, width, size * 2.0], |paint| {
+        words(paint, text, size, right - width, y, color);
+    });
 }

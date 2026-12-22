@@ -7,6 +7,7 @@ pub mod audio;
 pub mod auth;
 pub mod dbus;
 pub mod icons;
+pub mod monitor;
 pub mod mpris;
 pub mod notifications;
 pub mod pam;

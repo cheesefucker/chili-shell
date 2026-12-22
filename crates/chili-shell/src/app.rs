@@ -266,6 +266,10 @@ impl App {
                     screen.changed(&self.shell);
                 }
             }
+            Message::Measure => {
+                self.shell.load.get_mut().measure();
+                self.shell.ask(chili_ipc::Request::Stats);
+            }
             Message::Players(all) => {
                 self.shell.players.get_mut().set(all);
                 for screen in &mut self.screens {
@@ -325,6 +329,9 @@ impl App {
             }
             Event::Config { config } => self.shell.config = config,
             Event::Error { message } => log::warn!("{message}"),
+            Event::Stats(stats) => {
+                self.shell.load.get_mut().take(stats);
+            }
             Event::Results { kind, text, items } => {
                 self.shell.answers.insert(kind, (text, items));
             }

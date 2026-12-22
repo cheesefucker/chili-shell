@@ -27,6 +27,8 @@ pub enum Message {
     Auth(crate::system::pam::Outcome, bool),
     Tray(crate::system::tray::Told),
     Players(Vec<crate::system::mpris::Player>),
+    /// Time to measure the load again.
+    Measure,
     /// A cover was read, by its address.
     Art(String, Option<crate::system::icons::Picture>),
     /// The wallpaper of a screen was read.
@@ -53,6 +55,9 @@ pub struct Shell {
     pub players: std::cell::RefCell<crate::system::mpris::Players>,
     pub music: tokio::sync::mpsc::UnboundedSender<crate::system::mpris::Ask>,
     /// Covers of tracks by their address; `None` while they are read or when they cannot be.
+    pub load: std::cell::RefCell<crate::system::monitor::Load>,
+    /// Keeps the timer of the load going while it is above zero.
+    watching: std::sync::Arc<std::sync::atomic::AtomicU32>,
     /// How many want the peak of the output.
     pub listeners: std::cell::Cell<u32>,
     pub covers: std::cell::RefCell<std::collections::HashMap<String, Option<chili_gfx::TextureId>>>,
@@ -142,6 +147,8 @@ impl Shell {
             },
             covers: Default::default(),
             listeners: Default::default(),
+            load: Default::default(),
+            watching: Default::default(),
             trays: {
                 let post = post.clone();
                 crate::system::tray::spawn(&runtime, move |told| post(Message::Tray(told)))
@@ -164,6 +171,36 @@ impl Shell {
     }
 
     /// Sends a request to the services; what they answer comes back as a message.
+    /// A part begins or stops to look at the load, and at the programs if `tasks`.
+    pub fn watch(&self, on: bool, tasks: bool) {
+        use std::sync::atomic::Ordering;
+        let mut load = self.load.borrow_mut();
+        let step = |n: u32| if on { n + 1 } else { n.saturating_sub(1) };
+        load.watchers = step(load.watchers);
+        if tasks {
+            load.task_watchers = step(load.task_watchers);
+        }
+        if load.watchers == 0 {
+            load.rest();
+        }
+        let before = self.watching.swap(load.watchers, Ordering::SeqCst);
+        if before == 0 && load.watchers > 0 {
+            let watching = self.watching.clone();
+            let post = self.post();
+            std::thread::Builder::new()
+                .name("chili-measure".into())
+                .spawn(move || {
+                    let mut first = true;
+                    while watching.load(Ordering::SeqCst) > 0 {
+                        post(Message::Measure);
+                        std::thread::sleep(std::time::Duration::from_millis(if first { 250 } else { 1000 }));
+                        first = false;
+                    }
+                })
+                .ok();
+        }
+    }
+
     /// Somebody begins or stops to want the peak of the output.
     pub fn listen(&self, on: bool) {
         let before = self.listeners.get();

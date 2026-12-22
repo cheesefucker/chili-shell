@@ -84,6 +84,8 @@ fn main() -> Result<()> {
         .enable_all()
         .build()?;
     let shell = Shell::new(services, sender.clone(), runtime.handle().clone());
+    // The first measure, for the sizes of the blocks of the load.
+    shell.ask(chili_ipc::Request::Stats);
     {
         let post = shell.post();
         system::status::spawn(&shell.runtime, move |system| {
