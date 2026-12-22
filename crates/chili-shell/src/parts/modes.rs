@@ -142,7 +142,10 @@ fn tile(shell: &Shell, name: &'static str) -> Tile {
             let on = shell.tools.borrow_mut().recording().is_some();
             t(if on { "stop_circle" } else { "screen_record" }, "Record", on)
         }
-        "phosphor" => t("palette", shell.theme.tube().name, false),
+        "phosphor" => Tile {
+            page: shell.panels.borrow().wallpapers.then_some("wallpapers"),
+            ..t("palette", shell.theme.tube().name, false)
+        },
         "effects" => Tile {
             page: Some("effects"),
             ..t("crt", "Effects", shell.theme.saved.effects)

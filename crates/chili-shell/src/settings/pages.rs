@@ -267,6 +267,11 @@ pub fn pages() -> Vec<Page> {
             ]),
         ]),
         page("wallpaper", "Wallpaper", "image", vec![
+            Section {
+                title: "Pictures",
+                rows: vec![Row::new(Kind::Part("wallpapers", |_| 330.0), "Picture")],
+                shown: Some(|shell| shell.config.wallpaper.enabled),
+            },
             section("Source", vec![
                 switch("wallpaper.enabled", "Draw the wallpaper", "Turn off if another program does it"),
                 list("wallpaper.dirs", "Folders with pictures", "", "Add a folder, like ~/Pictures"),

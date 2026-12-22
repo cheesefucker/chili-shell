@@ -22,6 +22,7 @@ pub mod storage;
 pub mod player;
 pub mod sound;
 pub mod topics;
+pub mod wallpapers;
 pub mod wifi;
 
 use std::time::Instant;
@@ -113,6 +114,7 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
         )),
         "wifi" => Some((Box::new(wifi::Wifi::new(shell)), [drawer, 620.0_f32.min(tall)])),
         "effects" => Some((Box::new(effects::Effects::new()), [drawer, effects::height()])),
+        "wallpapers" => Some((Box::new(wallpapers::Wallpapers::new()), [drawer, 620.0_f32.min(tall)])),
         "bluetooth" => Some((
             Box::new(bluetooth::Bluetooth::new(shell)),
             [drawer, 620.0_f32.min(tall)],
