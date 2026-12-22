@@ -327,6 +327,12 @@ pub struct Overview {
     size: [f32; 2],
     /// How often the pictures of the windows are taken again.
     every: Duration,
+    /// In a tablet fingers close windows on the bin, which comes down when a window is taken.
+    fall: Spring,
+    /// A dragged window is over the bin.
+    binned: bool,
+    /// A window that was taken under the bin has to leave it first.
+    bin_armed: bool,
 }
 
 impl Overview {
@@ -356,6 +362,9 @@ impl Overview {
             turned: 0.0,
             size: [1.0; 2],
             every: Duration::from_millis(125),
+            fall: Spring::new(0.0, 260.0, 22.0).precision(0.002),
+            binned: false,
+            bin_armed: false,
         }
     }
 
@@ -544,7 +553,8 @@ impl Overview {
                 self.look(shell, &room, false);
             }
         }
-        let mut busy = self.away.step(dt);
+        self.fall.set(if shell.tablet() && self.drag.is_some() { 1.0 } else { 0.0 });
+        let mut busy = self.away.step(dt) | self.fall.step(dt);
         if !self.slide.held {
             self.slide.set(self.column as f32);
         }
@@ -640,6 +650,8 @@ impl Overview {
                 {
                     let grip = under(&d.place, from, 0.0);
                     self.drag = Some(Drag { address, from: station, grip, lift: d.lift, started: true, trail: Vec::new() });
+                    self.bin_armed = false;
+                    self.binned = false;
                 }
                 let front = self.camera().stand(0.0, 0.0);
                 if let Some(drag) = &mut self.drag {
@@ -653,7 +665,10 @@ impl Overview {
                         win.across.set(plane[0] - gx);
                         win.down.set(plane[1] - gy);
                     }
-                    self.hovered = self.workspace_at(p);
+                    let over_bin = shell.tablet() && inside(self.bin(), p);
+                    self.bin_armed |= !over_bin;
+                    self.binned = over_bin && self.bin_armed;
+                    self.hovered = if self.binned { None } else { self.workspace_at(p) };
                     // A window at the edge calls the next workspace.
                     let edge = p[0] < self.size[0] * 0.1 || p[0] > self.size[0] * 0.9;
                     if edge && self.looked.elapsed() > Duration::from_millis(480) {
@@ -711,9 +726,34 @@ impl Overview {
         true
     }
 
+    /// Where the bin is when it is down.
+    fn bin(&self) -> [f32; 4] {
+        [((self.size[0] - 260.0) / 2.0).round(), crate::ui::theme::STATUS_HEIGHT + 26.0, 260.0, 110.0]
+    }
+
+    fn draw_bin(&self, shell: &Shell, paint: &mut Paint) {
+        let fall = self.fall.value;
+        if fall <= 0.01 {
+            return;
+        }
+        let theme = &shell.theme;
+        let mut rect = self.bin();
+        rect[1] += (fall - 1.0) * (rect[3] + rect[1]);
+        let fade = fall.clamp(0.0, 1.0);
+        let fill = if self.binned { theme.error } else { theme.surface };
+        paint.outline(rect, alpha(fill, fade), alpha(theme.error, fade), 2.0, RADIUS);
+        let zoom = if self.binned { 3.0 } else { 2.0 };
+        let ink = if self.binned { theme.surface } else { theme.error };
+        paint.centered("delete", Font::icons(18.0 * zoom), rect, alpha(ink, fade));
+    }
+
     /// The window is put down: on another workspace, back home, or thrown away up.
     fn drop(&mut self, shell: &Shell, room: &Room, drag: Drag) {
         let target = self.hovered.take();
+        if std::mem::take(&mut self.binned) {
+            hyprland::dispatch(format!("closewindow address:{}", drag.address));
+            return;
+        }
         let flick = drag.trail.first().zip(drag.trail.last()).is_some_and(|((t0, a), (t1, b))| {
             let dt = t1.duration_since(*t0).as_secs_f32().max(0.016);
             (b[1] - a[1]) / dt < -1800.0 && b[1] - a[1] < -60.0
@@ -964,6 +1004,7 @@ impl Overview {
                 dx += 7.0;
             }
         }
+        self.draw_bin(shell, paint);
     }
 }
 
