@@ -648,11 +648,16 @@ impl Launcher {
         }
         if !found.image.is_empty() {
             if let Some(texture) = shell.icons.borrow_mut().get_or_any(&found.image, px) {
-                Marks::new(&shell.theme, "stamp")
+                // Its light needs room around it.
+                let room = (rect[2] / 8.0).round();
+                let crt = shell.theme.crt().min(1.5);
+                Marks::new(&shell.theme, "phosphor")
                     .dot(1.0)
-                    .ink(ink)
+                    .opacity(ink[3])
                     .texture(1, texture)
-                    .draw(paint, rect, |_| {});
+                    .draw(paint, [rect[0] - room, rect[1] - room, rect[2] + 2.0 * room, rect[3] + 2.0 * room], |u| {
+                        u.float(room).float(crt);
+                    });
             }
             return;
         }

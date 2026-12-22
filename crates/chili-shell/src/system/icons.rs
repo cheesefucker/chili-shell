@@ -136,6 +136,14 @@ impl Finder {
         {
             chain.push(theme);
         }
+        // The chosen theme may be not installed or not have everything: then any that is there.
+        for name in ["breeze-dark", "breeze", "Adwaita", "AdwaitaLegacy"] {
+            if !seen.iter().any(|n| n == name)
+                && let Some(theme) = read_theme(name, &bases)
+            {
+                chain.push(theme);
+            }
+        }
         Self { bases, chain }
     }
 
