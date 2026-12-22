@@ -7,6 +7,7 @@ pub mod modes;
 pub mod news;
 pub mod battery;
 pub mod calendar;
+pub mod devices;
 pub mod host;
 pub mod passed;
 pub mod mixer;
@@ -70,6 +71,7 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
         "passed" => Some((Box::new(passed::Passed::new()), [530.0, 210.0])),
         "host" => Some((Box::new(host::Host::new()), [375.0, 110.0])),
         "battery" if shell.system.battery.is_some() => Some((Box::new(battery::Battery::new()), [929.0, 130.0])),
+        "devices" => Some((Box::new(devices::Devices::new()), [929.0, 92.0 + devices::rows(shell) as f32 * 38.0])),
         "sound" => Some((Box::new(sound::Sound::new()), [375.0, 148.0])),
         "mixer" => Some((Box::new(mixer::Mixer::new()), [375.0, 170.0])),
         "topics" => Some((Box::new(topics::Topics::new(shell)), [929.0, 52.0])),
