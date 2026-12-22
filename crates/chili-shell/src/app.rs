@@ -521,6 +521,10 @@ impl App {
                 self.shell.openers = openers;
                 self.shell.programs = programs;
             }
+            Event::Screenshot { area } => {
+                self.shell.panels.get_mut().close();
+                crate::system::tools::screenshot(area, self.shell.focused_screen());
+            }
             Event::Lock { locked } => {
                 if let Some(qh) = self.qh.clone() {
                     if locked {

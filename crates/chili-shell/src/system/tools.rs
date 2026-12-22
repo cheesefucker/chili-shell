@@ -1,4 +1,4 @@
-//! Programs the shell runs for some modes: the night light and the recorder of the screen.
+//! Programs the shell runs for some modes: the night light, the recorder of the screen and screenshots.
 
 use std::{
     path::Path,
@@ -93,4 +93,36 @@ impl Drop for Tools {
     fn drop(&mut self) {
         self.set_night(false);
     }
+}
+
+/// Saves a screenshot and opens it for drawing, or only saves and copies it without an editor.
+const SHOT: &str = r#"
+dir="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots"
+file="$dir/$(date +%Y-%m-%d_%H-%M-%S).png"
+if [ "$1" = region ]; then
+    area="$(slurp)" || exit 0
+    set -- -g "$area"
+else
+    set -- -o "$2"
+fi
+mkdir -p "$dir"
+if command -v satty >/dev/null; then
+    grim "$@" - | satty --filename - --output-filename "$file" --copy-command wl-copy --early-exit
+elif command -v swappy >/dev/null; then
+    grim "$@" - | swappy -f - -o "$file"
+else
+    grim "$@" "$file" && wl-copy -t image/png < "$file"
+fi
+"#;
+
+/// Takes a screenshot of a part of the screen or of the whole output, after the panels have left.
+pub fn screenshot(area: chili_ipc::Area, output: String) {
+    let area = match area {
+        chili_ipc::Area::Region => "region",
+        chili_ipc::Area::Screen => "screen",
+    };
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(220));
+        super::apps::start(&["sh".into(), "-c".into(), SHOT.into(), "sh".into(), area.into(), output], None);
+    });
 }
