@@ -7,6 +7,8 @@ pub mod bar;
 pub mod block;
 pub mod popups;
 pub mod power;
+pub mod shade;
+pub mod tablet;
 pub mod toasts;
 pub mod traymenu;
 pub mod wallpaper;

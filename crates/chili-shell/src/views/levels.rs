@@ -78,7 +78,7 @@ pub struct Levels {
     margin: f32,
 }
 
-fn volume_icon(volume: f32, muted: bool) -> &'static str {
+pub fn volume_icon(volume: f32, muted: bool) -> &'static str {
     if muted {
         "volume_off"
     } else if volume < 0.01 {

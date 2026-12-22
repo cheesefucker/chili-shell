@@ -84,6 +84,8 @@ pub struct Screen {
     popups: crate::views::popups::Popups,
     launcher: crate::views::launcher::Launcher,
     toasts: crate::views::toasts::Toasts,
+    tablet: crate::views::tablet::Tablet,
+    shade: crate::views::shade::Shade,
     levels: crate::views::levels::Levels,
     power: crate::views::power::Power,
     tray_menu: crate::views::traymenu::TrayMenu,
@@ -153,6 +155,8 @@ impl Screen {
             popups: crate::views::popups::Popups::new(),
             launcher: crate::views::launcher::Launcher::new(),
             toasts: crate::views::toasts::Toasts::new(),
+            tablet: crate::views::tablet::Tablet::new(),
+            shade: crate::views::shade::Shade::new(),
             levels: crate::views::levels::Levels::new(),
             power: crate::views::power::Power::new(),
             tray_menu: crate::views::traymenu::TrayMenu::new(),
@@ -314,6 +318,17 @@ impl Screen {
                 fingers: vertical.discrete == 0 && vertical.value120 == 0,
             },
         };
+        // Swipes from the edges of a tablet go over everything.
+        if self.tablet.input(shell, &self.name, input) {
+            self.overlay.surface.damage_all();
+            return;
+        }
+        if self.shade.open() {
+            if self.shade.input(shell, input) {
+                self.overlay.surface.damage_all();
+            }
+            return;
+        }
         if self.power.open() {
             if self.power.input(shell, input) {
                 self.overlay.surface.damage_all();
@@ -443,6 +458,7 @@ impl Screen {
             dt,
         );
         moving |= self.toasts.update(shell, &self.name, [w, h], self.frame.top_inset(), dt);
+        moving |= self.shade.update(shell, &self.name, [w, h], dt);
         moving |= self.levels.update(
             shell,
             &self.name,
@@ -495,15 +511,18 @@ impl Screen {
             if self.power.seen() {
                 self.power.draw(shell, &mut paint, &mut passes);
             }
+            self.shade.draw(shell, &mut paint, &mut passes);
+            self.tablet.draw(shell, &mut paint, [w, h]);
         }
         let mut region = self.frame.input_region(shell, w, h);
         region.extend(self.popups.input_region());
         region.extend(self.toasts.input_region());
         region.extend(self.levels.input_region(shell, &self.name));
         region.extend(self.tray_menu.input_region());
-        if self.launcher.open() || self.power.open() {
+        if self.launcher.open() || self.power.open() || self.shade.open() {
             region = vec![[0, 0, w as i32, h as i32]];
         }
+        region.extend(self.tablet.input_region(shell));
         drawn.surface.set_input(compositor, Some(&region));
         passes.push(Pass {
             output: Output::Screen,
@@ -533,6 +552,7 @@ impl Screen {
             self.levels.deadline(),
             self.power.deadline(),
             self.tray_menu.deadline(),
+            self.shade.deadline(),
         ]
             .into_iter()
             .flatten()
@@ -540,7 +560,7 @@ impl Screen {
     }
 
     pub fn wake(&mut self, now: Instant) {
-        let popups = [self.popups.deadline(), self.launcher.deadline(), self.toasts.deadline(), self.levels.deadline(), self.tray_menu.deadline()]
+        let popups = [self.popups.deadline(), self.launcher.deadline(), self.toasts.deadline(), self.levels.deadline(), self.tray_menu.deadline(), self.shade.deadline()]
             .into_iter()
             .flatten()
             .any(|at| at <= now);
@@ -561,6 +581,7 @@ impl Screen {
             || self.launcher.open()
             || self.toasts.any()
             || self.power.open()
+            || self.shade.seen()
     }
 
     /// The clock of moving things ticked: what follows it draws again.
@@ -577,6 +598,7 @@ impl Screen {
         self.popups.free(renderer);
         self.launcher.free(renderer);
         self.toasts.free(renderer);
+        self.shade.free(renderer);
         self.levels.free(renderer);
         self.power.free(renderer);
         self.tray_menu.free(renderer);
