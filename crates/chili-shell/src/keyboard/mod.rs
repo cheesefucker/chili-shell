@@ -227,7 +227,7 @@ impl Keyboard {
         }
         let theme = &shell.theme;
         draw_zone(paint, theme, [0.0, self.panel[1], size[0], self.panel[3]]);
-        draw_ground(paint, theme, self.panel, shell.keys_form.get().shape(size).is_full(), self.grab.is_some(), self.handle);
+        draw_ground(paint, theme, self.panel, true, self.grab.is_some(), self.handle);
         let split = self.split.unwrap_or(shell.config.keyboard.split);
         for key in &self.keys {
             let value = self.springs.get(&key.id).map_or(0.0, |s| s.value);
@@ -704,8 +704,6 @@ impl Keyboard {
         let theme = &shell.theme;
         self.tube.warm = (1.2 - self.slide.value * 1.2).clamp(0.0, 1.0);
         self.tube.moving = self.slide.moving();
-        self.tube.place = [self.panel[0], top];
-        moving |= self.tube.step(dt, theme);
         let pressed = self.press.as_ref().filter(|p| !p.done || p.held).map(|p| p.id);
         for key in &self.keys {
             let spring = self.springs.entry(key.id).or_insert_with(|| Spring::new(0.0, 320.0, 15.0).precision(0.01));
@@ -721,6 +719,15 @@ impl Keyboard {
             None => room(shell, size),
         };
         let zone = [0.0, if self.grab.is_some() { size[1] - tall } else { top }, size[0], tall];
+        // One picture of the keys and of what is beside them.
+        let area = if tall > 0.0 {
+            let y = zone[1].min(top);
+            [0.0, y, size[0], (zone[1] + tall).max(top + self.panel[3]) - y]
+        } else {
+            self.panel
+        };
+        self.tube.place = [area[0], area[1]];
+        moving |= self.tube.step(dt, theme);
         self.scene.clear();
         let mut passes = Vec::new();
         {
@@ -728,13 +735,13 @@ impl Keyboard {
             let paint = &mut paint;
             let (keys, springs, mods, shift) = (&self.keys, &self.springs, &self.mods, self.shift);
             let split = self.split.unwrap_or(shell.config.keyboard.split);
-            let (panel, full, grabbed, handle) = (self.panel, shell.keys_form.get().shape(size).is_full(), self.grab.is_some(), self.handle);
-            if tall > 0.0 {
-                draw_zone(paint, theme, zone);
-            }
-            self.tube.draw(paint, &mut passes, theme, &shell.look, panel, |paint, _| {
-                paint.with_origin([-panel[0], -top], |paint| {
-                    draw_ground(paint, theme, panel, full, grabbed, handle);
+            let (panel, low, grabbed, handle) = (self.panel, shell.keys_form.get().shape(size).lift <= 0.0, self.grab.is_some(), self.handle);
+            self.tube.draw(paint, &mut passes, theme, &shell.look, area, |paint, _| {
+                paint.with_origin([-area[0], -area[1]], |paint| {
+                    if tall > 0.0 {
+                        draw_zone(paint, theme, zone);
+                    }
+                    draw_ground(paint, theme, panel, low, grabbed, handle);
                     for key in keys {
                         let value = springs.get(&key.id).map_or(0.0, |s| s.value);
                         let engaged = match key.spec.action {
@@ -830,14 +837,13 @@ fn draw_zone(paint: &mut Paint, theme: &Theme, zone: [f32; 4]) {
     paint.rect([zone[0], zone[1], zone[2], 2.0], theme.text, 0.0);
 }
 
-/// What the keys lie on, with the handle and the corners.
-fn draw_ground(paint: &mut Paint, theme: &Theme, panel: [f32; 4], full: bool, grabbed: bool, handle: f32) {
+/// What the keys lie on, with the handle and the corners. The line over it is that of the edge:
+/// one that lies over the windows has no frame.
+fn draw_ground(paint: &mut Paint, theme: &Theme, panel: [f32; 4], low: bool, grabbed: bool, handle: f32) {
     let [x, y, w, _] = panel;
-    if full {
-        paint.rect(panel, theme.surface, 0.0);
+    paint.rect(panel, theme.surface, 0.0);
+    if low {
         paint.rect([x, y, w, 2.0], theme.text, 0.0);
-    } else {
-        paint.outline(panel, theme.surface, theme.text, 2.0, 0.0);
     }
     let long = if grabbed { 88.0 } else { 64.0 };
     let tone = if grabbed { theme.text } else { theme.text_dim };
