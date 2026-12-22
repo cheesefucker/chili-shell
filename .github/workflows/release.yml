@@ -15,7 +15,7 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Install build dependencies
-        run: pacman -Syu --noconfirm --needed base-devel git github-cli dbus libpulse libxkbcommon pam rust shaderc wayland
+        run: pacman -Syu --noconfirm --needed base-devel git github-cli dbus libpulse libxkbcommon pam rsync rust shaderc wayland
       - uses: actions/checkout@v4
       - name: Check that the version matches the tag
         if: startsWith(github.ref, 'refs/tags/')
