@@ -53,6 +53,8 @@ pub struct Shell {
     pub players: std::cell::RefCell<crate::system::mpris::Players>,
     pub music: tokio::sync::mpsc::UnboundedSender<crate::system::mpris::Ask>,
     /// Covers of tracks by their address; `None` while they are read or when they cannot be.
+    /// How many want the peak of the output.
+    pub listeners: std::cell::Cell<u32>,
     pub covers: std::cell::RefCell<std::collections::HashMap<String, Option<chili_gfx::TextureId>>>,
     pub trays: tokio::sync::mpsc::UnboundedSender<crate::system::tray::Ask>,
     /// The menu of the tray that is wanted, and the one that came.
@@ -139,6 +141,7 @@ impl Shell {
                 crate::system::mpris::spawn(&runtime, move |all| post(Message::Players(all)))
             },
             covers: Default::default(),
+            listeners: Default::default(),
             trays: {
                 let post = post.clone();
                 crate::system::tray::spawn(&runtime, move |told| post(Message::Tray(told)))
@@ -161,6 +164,16 @@ impl Shell {
     }
 
     /// Sends a request to the services; what they answer comes back as a message.
+    /// Somebody begins or stops to want the peak of the output.
+    pub fn listen(&self, on: bool) {
+        let before = self.listeners.get();
+        let after = if on { before + 1 } else { before.saturating_sub(1) };
+        self.listeners.set(after);
+        if (before == 0) != (after == 0) {
+            let _ = self.sound.send(crate::system::audio::Ask::Listen(after > 0));
+        }
+    }
+
     /// The texture of a cover; it is read on a thread the first time.
     pub fn art(&self, address: &str) -> Option<chili_gfx::TextureId> {
         if address.is_empty() {

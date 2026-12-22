@@ -3,7 +3,7 @@
 use super::{
     paint::Paint,
     text::Font,
-    theme::{LETTERS, RADIUS, Theme},
+    theme::{Color, LETTERS, RADIUS, Theme},
 };
 
 pub struct Button<'a> {
@@ -13,6 +13,8 @@ pub struct Button<'a> {
     pub hovered: bool,
     pub pressed: bool,
     pub enabled: bool,
+    /// The colour when it is on, instead of the text's.
+    pub tone: Option<Color>,
 }
 
 impl<'a> Button<'a> {
@@ -24,6 +26,7 @@ impl<'a> Button<'a> {
             hovered: false,
             pressed: false,
             enabled: true,
+            tone: None,
         }
     }
 
@@ -48,7 +51,7 @@ impl<'a> Button<'a> {
         let fill = if pressed {
             theme.accent
         } else if self.active {
-            theme.text
+            self.tone.unwrap_or(theme.text)
         } else if hovered {
             theme.hover()
         } else {
@@ -56,7 +59,9 @@ impl<'a> Button<'a> {
         };
         let line = if pressed {
             theme.accent
-        } else if hovered || self.active {
+        } else if self.active {
+            self.tone.unwrap_or(theme.text)
+        } else if hovered {
             theme.text
         } else {
             theme.edge()

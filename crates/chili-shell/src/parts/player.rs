@@ -33,6 +33,8 @@ pub struct Player {
     hits: Vec<(Hit, [f32; 4])>,
     pressed: Option<Hit>,
     field: [f32; 4],
+    loud: Spring,
+    listening: bool,
 }
 
 fn time(seconds: f64) -> String {
@@ -59,6 +61,8 @@ impl Player {
             hits: Vec::new(),
             pressed: None,
             field: [0.0; 4],
+            loud: Spring::new(0.0, 420.0, 34.0).precision(0.01),
+            listening: false,
         }
     }
 
@@ -77,9 +81,22 @@ impl Part for Player {
         self.place.hold(self.sought.is_some());
         self.place.set(self.sought.unwrap_or(progress));
         self.grab.set(if self.sought.is_some() { 1.0 } else { 0.0 });
-        let moving = self.place.step(dt) | self.grab.step(dt);
+        if !self.listening {
+            self.listening = true;
+            shell.listen(true);
+        }
+        let playing = player.is_some_and(|p| p.playing);
+        self.loud.set(if playing { (crate::system::audio::peak().powf(0.6) * 1.2).min(1.2) } else { 0.0 });
+        let moving = self.place.step(dt) | self.grab.step(dt) | self.loud.step(dt);
         // The field and the time go on while it plays.
         moving || player.is_some_and(|p| p.playing)
+    }
+
+    fn close(&mut self, shell: &Shell) {
+        if self.listening {
+            self.listening = false;
+            shell.listen(false);
+        }
     }
 
     fn input(&mut self, shell: &Shell, input: Input) -> bool {
@@ -171,7 +188,7 @@ impl Part for Player {
         let texture = shell.art(&art);
         match texture {
             Some(texture) => Marks::new(theme, "melt").texture(1, texture).draw(paint, cover, |u| {
-                u.float(clock).float(0.0);
+                u.float(clock).float(self.loud.value.clamp(0.0, 1.0));
             }),
             None => Marks::new(theme, "gauge").draw(paint, cover, |u| {
                 u.float(clock * 0.6).float(1.0).float(0.1).float(40.0).mat4([0.0; 16]).mat4([0.0; 16]).mat4([0.0; 16]);
@@ -204,7 +221,7 @@ impl Part for Player {
             }
         });
         Marks::new(theme, "bands").draw(paint, [x, 105.0, 320.0_f32.min(width), 58.0], |u| {
-            u.float(clock).float(0.0).float(32.0);
+            u.float(clock).float(self.loud.value.max(0.0)).float(32.0);
         });
         rule(paint, theme, 0.0, 180.0, w, false);
         // The track, to seek along.
@@ -214,7 +231,7 @@ impl Part for Player {
         Marks::new(theme, "track")
             .opacity(if player.is_none() { 0.35 } else { 1.0 })
             .draw(paint, self.field, |u| {
-                u.float(clock).float(level).float(self.grab.value).float(0.0).float(seed);
+                u.float(clock).float(level).float(self.grab.value).float(self.loud.value.clamp(0.0, 1.0)).float(seed);
             });
         hits.push((Hit::Field, [0.0, self.field[1], w, self.field[3]]));
         if let Some(p) = player {

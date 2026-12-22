@@ -2,7 +2,10 @@
 //! volume and whether they are muted, followed by subscription.
 
 use std::{
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex, mpsc,
+        atomic::{AtomicU32, Ordering},
+    },
     time::Duration,
 };
 
@@ -13,6 +16,8 @@ use libpulse_binding::{
         subscribe::InterestMaskSet,
     },
     mainloop::threaded::Mainloop,
+    sample::{Format, Spec},
+    stream::{FlagSet as StreamFlags, PeekResult, Stream},
     volume::{ChannelVolumes, Volume},
 };
 
@@ -30,12 +35,31 @@ pub struct Node {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ChannelVolumesShape(pub u8);
 
+/// A program that plays.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Playing {
+    pub index: u32,
+    pub program: String,
+    pub media: String,
+    pub volume: f32,
+    pub muted: bool,
+    pub channels: u8,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Audio {
     pub sink: Option<Node>,
     pub source: Option<Node>,
     pub sinks: Vec<Node>,
     pub sources: Vec<Node>,
+    pub streams: Vec<Playing>,
+}
+
+/// How loud the default output is now, from 0 to 1, while somebody listens.
+pub static PEAK: AtomicU32 = AtomicU32::new(0);
+
+pub fn peak() -> f32 {
+    f32::from_bits(PEAK.load(Ordering::Relaxed))
 }
 
 /// What the shell asks of the sound server.
@@ -44,6 +68,10 @@ pub enum Ask {
     Volume { sink: bool, name: String, channels: u8, volume: f32 },
     Mute { sink: bool, name: String, muted: bool },
     Default { sink: bool, name: String },
+    StreamVolume { index: u32, channels: u8, volume: f32 },
+    StreamMute { index: u32, muted: bool },
+    /// Follow the peak of the default output, or stop.
+    Listen(bool),
 }
 
 #[derive(Default)]
@@ -52,6 +80,7 @@ struct Building {
     default_source: String,
     sinks: Vec<Node>,
     sources: Vec<Node>,
+    streams: Vec<Playing>,
 }
 
 /// The context, used only under the lock of its main loop.
@@ -100,6 +129,7 @@ fn refresh(shared: Arc<Shared>, publish: Arc<dyn Fn(Audio) + Send + Sync>) {
                 ));
             }
             ListResult::End | ListResult::Error => {
+                let shared4 = shared3.clone();
                 let context = unsafe { &*shared3.context };
                 let b = b.clone();
                 let publish = publish.clone();
@@ -116,14 +146,37 @@ fn refresh(shared: Arc<Shared>, publish: Arc<dyn Fn(Audio) + Send + Sync>) {
                         }
                     }
                     ListResult::End | ListResult::Error => {
-                        let b = std::mem::take(&mut *b.lock().expect("not poisoned"));
-                        let sink = b.sinks.iter().find(|n| n.name == b.default_sink).cloned();
-                        let source = b.sources.iter().find(|n| n.name == b.default_source).cloned();
-                        publish(Audio {
-                            sink,
-                            source,
-                            sinks: b.sinks,
-                            sources: b.sources,
+                        let context = unsafe { &*shared4.context };
+                        let b = b.clone();
+                        let publish = publish.clone();
+                        context.introspect().get_sink_input_info_list(move |item| match item {
+                            ListResult::Item(input) => {
+                                let props = &input.proplist;
+                                let program = props
+                                    .get_str("application.name")
+                                    .or_else(|| input.name.as_deref().map(str::to_owned))
+                                    .unwrap_or_default();
+                                b.lock().expect("not poisoned").streams.push(Playing {
+                                    index: input.index,
+                                    program,
+                                    media: props.get_str("media.name").unwrap_or_default(),
+                                    volume: input.volume.avg().0 as f32 / Volume::NORMAL.0 as f32,
+                                    muted: input.mute,
+                                    channels: input.volume.len(),
+                                });
+                            }
+                            ListResult::End | ListResult::Error => {
+                                let b = std::mem::take(&mut *b.lock().expect("not poisoned"));
+                                let sink = b.sinks.iter().find(|n| n.name == b.default_sink).cloned();
+                                let source = b.sources.iter().find(|n| n.name == b.default_source).cloned();
+                                publish(Audio {
+                                    sink,
+                                    source,
+                                    sinks: b.sinks,
+                                    sources: b.sources,
+                                    streams: b.streams,
+                                });
+                            }
                         });
                     }
                 });
@@ -192,12 +245,14 @@ fn run(publish: &Arc<dyn Fn(Audio) + Send + Sync>, asks: &mpsc::Receiver<Ask>) -
             refresh(s.clone(), p.clone());
         })));
         (*context).subscribe(
-            InterestMaskSet::SINK | InterestMaskSet::SOURCE | InterestMaskSet::SERVER,
+            InterestMaskSet::SINK | InterestMaskSet::SOURCE | InterestMaskSet::SERVER | InterestMaskSet::SINK_INPUT,
             |_| {},
         );
     }
     refresh(shared.clone(), publish.clone());
     mainloop.unlock();
+    let mut listening = false;
+    let mut peak: Option<Box<Stream>> = None;
     loop {
         let ask = match asks.recv_timeout(Duration::from_secs(5)) {
             Ok(ask) => Some(ask),
@@ -237,11 +292,33 @@ fn run(publish: &Arc<dyn Fn(Audio) + Send + Sync>, asks: &mpsc::Receiver<Ask>) -
                         context.set_default_source(&name, |_| {});
                     }
                 }
+                Ask::StreamVolume { index, channels, volume } => {
+                    let mut volumes = ChannelVolumes::default();
+                    volumes.set(channels.max(1), Volume((volume.max(0.0) * Volume::NORMAL.0 as f32) as u32));
+                    introspect.set_sink_input_volume(index, &volumes, None);
+                }
+                Ask::StreamMute { index, muted } => {
+                    introspect.set_sink_input_mute(index, muted, None);
+                }
+                Ask::Listen(on) => {
+                    listening = on;
+                    if !on && let Some(mut stream) = peak.take() {
+                        let _ = stream.disconnect();
+                        PEAK.store(0f32.to_bits(), Ordering::Relaxed);
+                    }
+                    if on && peak.is_none() {
+                        peak = listen(context);
+                    }
+                }
             }
         }
         mainloop.unlock();
     }
     mainloop.lock();
+    if let Some(mut stream) = peak.take() {
+        let _ = stream.disconnect();
+    }
+    let _ = listening;
     unsafe {
         (*context).set_subscribe_callback(None);
         (*context).disconnect();
@@ -250,4 +327,50 @@ fn run(publish: &Arc<dyn Fn(Audio) + Send + Sync>, asks: &mpsc::Receiver<Ask>) -
     mainloop.stop();
     unsafe { drop(Box::from_raw(context)) };
     Ok(())
+}
+
+/// A stream that records nothing but the peaks of the monitor of the default output.
+fn listen(context: &mut Context) -> Option<Box<Stream>> {
+    let spec = Spec {
+        format: Format::F32le,
+        channels: 1,
+        rate: 25,
+    };
+    let mut stream = Box::new(Stream::new(context, "chili peak", &spec, None)?);
+    let ptr = &mut *stream as *mut Stream;
+    stream.set_read_callback(Some(Box::new(move |_| {
+        // Runs on the thread of the loop, while the stream lives.
+        let stream = unsafe { &mut *ptr };
+        loop {
+            match stream.peek() {
+                Ok(PeekResult::Data(data)) => {
+                    if data.len() >= 4 {
+                        let at = data.len() - 4;
+                        let value = f32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
+                        PEAK.store(value.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+                    }
+                    let _ = stream.discard();
+                }
+                Ok(PeekResult::Hole(_)) => {
+                    let _ = stream.discard();
+                }
+                _ => break,
+            }
+        }
+    })));
+    let attr = libpulse_binding::def::BufferAttr {
+        maxlength: u32::MAX,
+        tlength: u32::MAX,
+        prebuf: u32::MAX,
+        minreq: u32::MAX,
+        fragsize: 4,
+    };
+    stream
+        .connect_record(
+            Some("@DEFAULT_MONITOR@"),
+            Some(&attr),
+            StreamFlags::PEAK_DETECT | StreamFlags::ADJUST_LATENCY,
+        )
+        .ok()?;
+    Some(stream)
 }

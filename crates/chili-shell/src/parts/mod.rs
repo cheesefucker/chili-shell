@@ -5,7 +5,10 @@ pub mod clock;
 pub mod list;
 pub mod modes;
 pub mod news;
+pub mod mixer;
 pub mod player;
+pub mod sound;
+pub mod topics;
 pub mod wifi;
 
 use std::time::Instant;
@@ -59,6 +62,9 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
     match name {
         "clock" => Some((Box::new(clock::Clock::new()), [530.0, 222.0])),
         "player" => Some((Box::new(player::Player::new()), [530.0, 342.0])),
+        "sound" => Some((Box::new(sound::Sound::new()), [375.0, 148.0])),
+        "mixer" => Some((Box::new(mixer::Mixer::new()), [375.0, 170.0])),
+        "topics" => Some((Box::new(topics::Topics::new(shell)), [929.0, 52.0])),
         "modes" => Some((Box::new(modes::Modes::new()), [drawer, modes::height(shell)])),
         "news" => Some((
             Box::new(news::News::new()),
