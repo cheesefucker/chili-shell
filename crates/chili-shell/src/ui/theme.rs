@@ -92,6 +92,18 @@ pub struct Scheme {
     pub tube: Option<Vec<String>>,
     #[serde(default)]
     pub colours: std::collections::HashMap<String, String>,
+    /// The wallpaper the scheme was made from, and the boxes of the things on it.
+    #[serde(default)]
+    pub picture: Option<PictureInfo>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct PictureInfo {
+    #[serde(default)]
+    pub size: [u32; 2],
+    /// Left, top, width and height, from 0 to 1, the most notable first.
+    #[serde(default)]
+    pub regions: Vec<[f64; 4]>,
 }
 
 /// The colours of the picture and the switches of its faults.

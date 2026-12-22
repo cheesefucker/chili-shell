@@ -26,6 +26,10 @@ pub struct Wallpaper {
     asked: Option<(String, [u32; 2])>,
     /// The colours it was drawn with.
     colors: [[f32; 4]; 2],
+    pub backdrop: super::backdrop::Backdrop,
+    /// Somebody may see what lives on it, and it may spend the power.
+    pub alive: bool,
+    size: [f32; 2],
 }
 
 impl Wallpaper {
@@ -43,6 +47,9 @@ impl Wallpaper {
             shown: None,
             asked: None,
             colors: [[0.0; 4]; 2],
+            backdrop: super::backdrop::Backdrop::new(),
+            alive: false,
+            size: [0.0; 2],
         }
     }
 
@@ -109,7 +116,14 @@ impl Wallpaper {
         self.front
     }
 
+    pub fn deadline(&self) -> Option<std::time::Instant> {
+        self.backdrop.due
+    }
+
     pub fn update(&mut self, shell: &Shell, dt: f32) -> bool {
+        if self.size[0] > 0.0 {
+            self.backdrop.update(shell, self.size, self.alive, dt);
+        }
         let busy = self.reveal.step(dt);
         self.tube.step(dt, &shell.theme) || busy
     }
@@ -125,6 +139,8 @@ impl Wallpaper {
         let old = self.old;
         let progress = self.reveal.value;
         let moving = self.reveal.moving();
+        self.size = size;
+        let backdrop = &self.backdrop;
         self.tube.draw(paint, passes, theme, &shell.look, [0.0, 0.0, size[0], size[1]], |paint, _| {
             let all = [0.0, 0.0, size[0], size[1]];
             paint.rect(all, theme.surface, 0.0);
@@ -139,6 +155,9 @@ impl Wallpaper {
                 }
             } else if let Some(front) = front {
                 paint.image(front, all, 0.0, 1.0);
+            }
+            if !moving {
+                backdrop.draw(theme, paint, front);
             }
         });
     }

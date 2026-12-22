@@ -64,6 +64,8 @@ impl LockScreen {
                 post(crate::shell::Message::Wallpaper(name, path, picture));
             });
         }
+        // It stands still while nobody is there, and does not drain the battery.
+        self.wallpaper.alive = !(shell.system.battery.is_some() && !shell.system.charging());
         let moving = self.view.update(shell, dt) | self.wallpaper.update(shell, dt);
         self.scene.clear();
         let mut passes = Vec::new();
@@ -165,7 +167,8 @@ impl Locker {
         let since = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default();
-        Some(Instant::now() + Duration::from_millis(1000 - since.subsec_millis() as u64 + 5))
+        let second = Instant::now() + Duration::from_millis(1000 - since.subsec_millis() as u64 + 5);
+        self.screens.iter().filter_map(|s| s.wallpaper.deadline()).fold(Some(second), |a, b| a.map(|a| a.min(b)))
     }
 
     pub fn wake(&mut self) {
@@ -198,6 +201,10 @@ impl Locker {
             PointerEventKind::Release { button, .. } => Input::Release(button),
             PointerEventKind::Axis { .. } => return,
         };
+        if matches!(input, Input::Move(_)) {
+            screen.wallpaper.backdrop.stir();
+            screen.surface.damage_all();
+        }
         if screen.view.input(shell, input) {
             for screen in &mut self.screens {
                 screen.surface.damage_all();

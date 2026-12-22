@@ -90,6 +90,11 @@ pub struct Screen {
     power: crate::views::power::Power,
     settings: crate::settings::Settings,
     overview: crate::views::overview::Overview,
+    /// The workspace shown, and when the wallpaper looks again after it changed.
+    workspace: i64,
+    settle_at: Option<Instant>,
+    /// The wallpaper takes the pointer: it is behind the windows.
+    back_input: bool,
     briefs: crate::views::briefs::BriefsView,
     tray_menu: crate::views::traymenu::TrayMenu,
     /// Clicks beside the popups close them.
@@ -164,6 +169,9 @@ impl Screen {
             power: crate::views::power::Power::new(),
             settings: crate::settings::Settings::new(),
             overview: crate::views::overview::Overview::new(),
+            workspace: 0,
+            settle_at: None,
+            back_input: false,
             briefs: crate::views::briefs::BriefsView::new(),
             tray_menu: crate::views::traymenu::TrayMenu::new(),
             grab: None,
@@ -201,15 +209,47 @@ impl Screen {
         self.back.surface.damage_all();
     }
 
+    /// Nothing covers the wallpaper.
+    fn empty(&self, shell: &Shell) -> bool {
+        let Some(monitor) = shell.hypr.monitor(&self.name) else {
+            return false;
+        };
+        monitor.special.is_none() && shell.hypr.windows_of(monitor.workspace).is_empty()
+    }
+
     /// Draws the wallpaper if it changed.
     fn draw_back(
         &mut self,
         shell: &Shell,
         text: &mut Text,
         renderer: &mut Renderer,
+        compositor: &CompositorState,
         display: *mut c_void,
         qh: &QueueHandle<App>,
     ) -> Result<()> {
+        self.wallpaper.alive = self.empty(shell) && !shell.state.locked && !(shell.system.battery.is_some() && !shell.system.charging());
+        // The windows of the new workspace are known a little later.
+        let workspace = shell.hypr.monitor(&self.name).map_or(0, |m| m.workspace);
+        if workspace != self.workspace {
+            if self.workspace != 0 {
+                self.settle_at = Some(Instant::now() + std::time::Duration::from_millis(60));
+            }
+            self.workspace = workspace;
+        }
+        if self.settle_at.is_some_and(|t| Instant::now() >= t) {
+            self.settle_at = None;
+            if self.empty(shell) {
+                self.wallpaper.backdrop.change();
+                if shell.theme.glitches() {
+                    self.wallpaper.backdrop.spill(2);
+                }
+            }
+        }
+        let takes = shell.config.wallpaper.enabled && std::env::var_os("CHILI_WALLPAPER_ABOVE").is_none();
+        if takes != self.back_input {
+            self.back_input = takes;
+            self.back.surface.set_input(compositor, if takes { None } else { Some(&[]) });
+        }
         let drawn = &mut self.back;
         let size = drawn.surface.buffer_size();
         if let Some((path, size)) = self.wallpaper.wanted(shell, [size.0, size.1]) {
@@ -297,6 +337,24 @@ impl Screen {
     }
 
     pub fn pointer(&mut self, shell: &Shell, event: &PointerEvent) {
+        if self.back.surface.is(&event.surface) {
+            let at = [event.position.0 as f32, event.position.1 as f32];
+            let empty = self.empty(shell);
+            let backdrop = &mut self.wallpaper.backdrop;
+            match event.kind {
+                PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } if empty => backdrop.pointer(Some(at)),
+                PointerEventKind::Leave { .. } | PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => backdrop.pointer(None),
+                PointerEventKind::Release { button: crate::ui::input::LEFT, .. } => {
+                    if shell.theme.glitches() {
+                        backdrop.touch(at);
+                    }
+                    backdrop.change();
+                }
+                _ => return,
+            }
+            self.back.surface.damage_all();
+            return;
+        }
         if !self.overlay.surface.is(&event.surface) {
             return;
         }
@@ -452,7 +510,7 @@ impl Screen {
         display: *mut c_void,
         qh: &QueueHandle<App>,
     ) -> Result<()> {
-        if let Err(error) = self.draw_back(shell, text, renderer, display, qh) {
+        if let Err(error) = self.draw_back(shell, text, renderer, compositor, display, qh) {
             log::error!("cannot draw the wallpaper: {error:#}");
         }
         let drawn = &mut self.overlay;
@@ -588,6 +646,8 @@ impl Screen {
             self.tray_menu.deadline(),
             self.shade.deadline(),
             self.overview.deadline(),
+            self.settle_at,
+            self.wallpaper.deadline(),
         ]
             .into_iter()
             .flatten()
@@ -601,6 +661,10 @@ impl Screen {
             .any(|at| at <= now);
         if self.frame.wake(now) || popups {
             self.overlay.surface.damage_all();
+        }
+        let back = [self.wallpaper.deadline(), self.settle_at].into_iter().flatten().any(|at| at <= now);
+        if back {
+            self.back.surface.damage_all();
         }
     }
 
