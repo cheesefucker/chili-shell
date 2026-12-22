@@ -72,6 +72,10 @@ impl Player {
 }
 
 impl Part for Player {
+    fn busy(&self) -> bool {
+        self.sought.is_some()
+    }
+
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
         let players = shell.players.borrow();
         let player = players.active();

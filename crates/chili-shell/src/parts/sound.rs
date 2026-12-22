@@ -56,6 +56,10 @@ pub fn set_volume(shell: &Shell, volume: f32) {
 }
 
 impl Part for Sound {
+    fn busy(&self) -> bool {
+        self.slider.held()
+    }
+
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
         if !self.listening {
             self.listening = true;

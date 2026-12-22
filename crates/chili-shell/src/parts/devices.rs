@@ -103,6 +103,10 @@ impl Devices {
 }
 
 impl Part for Devices {
+    fn busy(&self) -> bool {
+        self.sliders.iter().any(Slider::held)
+    }
+
     fn update(&mut self, _shell: &Shell, dt: f32) -> bool {
         let a = self.sliders[0].step(dt);
         let b = self.sliders[1].step(dt);

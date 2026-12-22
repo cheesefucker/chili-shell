@@ -56,6 +56,11 @@ pub trait Part {
         false
     }
 
+    /// The hand moves something inside, so a hand at rest does not take the block.
+    fn busy(&self) -> bool {
+        false
+    }
+
     /// A key; returns whether it was taken.
     fn key(&mut self, _shell: &Shell, _key: &crate::ui::input::Key) -> bool {
         false

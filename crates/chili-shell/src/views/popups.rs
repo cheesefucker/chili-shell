@@ -203,12 +203,16 @@ impl Popups {
             && !grab.armed
             && !grab.stirred
             && grab.since.elapsed() >= TAKE
-            && let Some(popup) = self.list.iter_mut().find(|p| p.name == grab.name)
+            && let Some(at) = self.list.iter().position(|p| p.name == grab.name)
         {
             grab.armed = true;
+            // It lies over the others, and what was pressed inside is let go.
+            let mut popup = self.list.remove(at);
+            popup.part.input(shell, Input::Leave);
             popup.block.carried = Some(grab.base);
             popup.block.tube.fault = 0.5;
             popup.block.tube.waves.tear(0.7, shell.theme.glitches());
+            self.list.push(popup);
             shell.panels.borrow_mut().hold();
         }
         let panels = shell.panels.borrow();
@@ -430,7 +434,7 @@ impl Popups {
         let Some(popup) = self.list.iter_mut().find(|p| p.name == grab.name) else { return };
         let Some(held) = popup.block.carried.take() else { return };
         let size = popup.block.size;
-        if (held[0] - grab.base[0]).hypot(held[1] - grab.base[1]) < 8.0 {
+        if !popup.block.started || (held[0] - grab.base[0]).hypot(held[1] - grab.base[1]) < 8.0 {
             return;
         }
         popup.block.tube.waves.tear(0.6, shell.theme.glitches());
@@ -451,6 +455,11 @@ impl Popups {
             .filter(|p| p.block.started)
             .filter_map(|p| p.part.deadline())
             .min()
+    }
+
+    /// A block is in the hand, and nothing on its way takes the pointer.
+    pub fn carrying(&self) -> bool {
+        self.grab.as_ref().is_some_and(|g| g.armed)
     }
 
     pub fn any(&self) -> bool {
@@ -522,6 +531,9 @@ impl Popups {
                     }
                 }
                 changed |= popup.part.input(shell, local);
+                if popup.part.busy() {
+                    taken = None;
+                }
             }
         }
         if taken.is_some() {

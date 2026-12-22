@@ -44,6 +44,10 @@ impl Mixer {
 }
 
 impl Part for Mixer {
+    fn busy(&self) -> bool {
+        self.sliders.iter().any(|(_, s)| s.held())
+    }
+
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
         let streams: Vec<u32> = shell.audio.streams.iter().map(|s| s.index).collect();
         self.sliders.retain(|(i, _)| streams.contains(i));

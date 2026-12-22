@@ -425,6 +425,12 @@ impl Screen {
             }
             return;
         }
+        if self.popups.carrying() {
+            if self.popups.input(shell, input) {
+                self.overlay.surface.damage_all();
+            }
+            return;
+        }
         let toasts = self.toasts.input(shell, input) && (self.toasts.hovered() || self.toasts.any());
         if self.toasts.hovered() && !matches!(input, Input::Leave) {
             let _ = self.popups.input(shell, Input::Leave);

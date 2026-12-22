@@ -208,7 +208,11 @@ impl Block {
         self.down.damping = damping;
         self.across.set(goal[0]);
         self.down.set(goal[1]);
-        self.swell.set(if self.started { 1.0 } else { 0.25 });
+        self.swell.set(match (self.started, held) {
+            (true, true) => 1.04,
+            (true, false) => 1.0,
+            _ => 0.25,
+        });
         busy |= self.across.step(dt);
         busy |= self.down.step(dt);
         if self.jumps() {

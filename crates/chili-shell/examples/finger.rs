@@ -1,6 +1,7 @@
 //! A touchscreen for tests, made with uinput on the output the compositor maps it to:
 //! `finger tap X Y`, `finger hold X Y MS`, `finger swipe X1 Y1 X2 Y2 MS`,
 //! `finger drag X1 Y1 X2 Y2 MS REST` (stays at the end for REST ms before it lifts), `finger wait MS`,
+//! `finger carry X1 Y1 X2 Y2 MS REST` (rests for 600 ms before it goes, to take a block),
 //! in the pixels of a 2560×1440 output unless `FINGER_SIZE=WxH` says otherwise.
 
 use std::{env, thread, time::Duration};
@@ -73,10 +74,15 @@ fn main() -> std::io::Result<()> {
                 touch(&mut device, None);
                 i += 4;
             }
-            "swipe" | "drag" => {
-                let rest = if args[i] == "drag" { num(i + 6) as u64 } else { 0 };
+            "swipe" | "drag" | "carry" => {
+                let long = args[i] != "swipe";
+                let rest = if long { num(i + 6) as u64 } else { 0 };
                 let (x1, y1, x2, y2, ms) = (num(i + 1), num(i + 2), num(i + 3), num(i + 4), num(i + 5).max(16));
                 let steps = (ms / 16).max(2);
+                if args[i] == "carry" {
+                    touch(&mut device, Some((x1, y1)));
+                    thread::sleep(Duration::from_millis(600));
+                }
                 for s in 0..=steps {
                     let t = s as f32 / steps as f32;
                     let at = (x1 + ((x2 - x1) as f32 * t) as i32, y1 + ((y2 - y1) as f32 * t) as i32);
@@ -85,7 +91,7 @@ fn main() -> std::io::Result<()> {
                 }
                 thread::sleep(Duration::from_millis(rest));
                 touch(&mut device, None);
-                i += if rest > 0 || args[i] == "drag" { 7 } else { 6 };
+                i += if long { 7 } else { 6 };
             }
             "wait" => {
                 thread::sleep(Duration::from_millis(num(i + 1) as u64));
