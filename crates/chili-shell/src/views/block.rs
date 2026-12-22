@@ -53,6 +53,13 @@ pub struct Block {
     waiting: Option<f32>,
     /// It goes with the hand, to this place.
     pub carried: Option<[f32; 2]>,
+    /// The hand pulls it out of its edge, this far; 1 is at its place.
+    pub pulled: Option<f32>,
+    /// It was in that hand a frame ago.
+    reached: bool,
+    /// How much it shrinks while its neighbour is taken away.
+    pub gather: f32,
+    gathering: Spring,
 }
 
 impl Block {
@@ -78,6 +85,10 @@ impl Block {
             pushed: false,
             waiting: None,
             carried: None,
+            pulled: None,
+            reached: false,
+            gather: 0.0,
+            gathering: Spring::new(0.0, 420.0, 40.0).precision(0.002),
         }
     }
 
@@ -135,6 +146,7 @@ impl Block {
 
     fn appear(&mut self, shell: &Shell) {
         if self.tube.warm < 0.1 {
+            self.gathering.jump(0.0);
             self.last = self.home;
             let off = self.off();
             if self.jumps() {
@@ -171,12 +183,12 @@ impl Block {
 
     /// It is open and stands where it goes.
     pub fn settled(&self) -> bool {
-        self.started && !self.across.moving() && !self.down.moving() && self.tube.warm > 0.9
+        self.started && self.pulled.is_none() && !self.across.moving() && !self.down.moving() && self.tube.warm > 0.9
     }
 
     /// It is dark and goes nowhere.
     pub fn gone(&self) -> bool {
-        !self.started && self.waiting.is_none() && self.tube.warm <= 0.0 && !self.warm.moving()
+        !self.started && self.pulled.is_none() && self.waiting.is_none() && self.tube.warm <= 0.0 && !self.warm.moving()
     }
 
     pub fn step(&mut self, shell: &Shell, dt: f32) -> bool {
@@ -189,7 +201,28 @@ impl Block {
                 self.appear(shell);
             }
         }
-        let goal = if let Some(at) = self.carried.filter(|_| self.started) {
+        // The picture gathers itself under the hand, and falls apart on the way back.
+        if let Some(pulled) = self.pulled {
+            if !self.reached {
+                self.reached = true;
+                self.last = self.home;
+            }
+            self.leaving = false;
+            let part = (pulled - 0.02) / 0.7;
+            self.warm.jump(if part <= 0.0 { 0.01 } else { (0.3 + 0.7 * part).min(1.0) });
+            self.tube.fault = 1.5;
+            busy = true;
+        } else if self.reached {
+            self.reached = false;
+            // Let go too early, it returns behind its edge.
+            self.leaving = false;
+            self.last = self.home;
+            self.light(if self.started { 0.06 + 0.2 * (1.0 - self.tube.warm) } else { 0.12 });
+        }
+        let goal = if let Some(pulled) = self.pulled {
+            let off = self.off();
+            [off[0] + (self.home[0] - off[0]) * pulled, off[1] + (self.home[1] - off[1]) * pulled]
+        } else if let Some(at) = self.carried.filter(|_| self.started) {
             at
         } else if self.started || self.leaving {
             self.home
@@ -197,8 +230,8 @@ impl Block {
             self.off()
         };
         let held = self.carried.is_some() && self.started;
-        self.across.hold(held);
-        self.down.hold(held);
+        self.across.hold(held || self.pulled.is_some());
+        self.down.hold(held || self.pulled.is_some());
         let damping = if self.pushed {
             if self.jumps() { 26.0 } else { 17.0 }
         } else {
@@ -219,11 +252,17 @@ impl Block {
             busy |= self.swell.step(dt);
         }
         busy |= self.warm.step(dt);
+        // Going away, it stays as small as it was.
+        if !self.leaving {
+            self.gathering.set(self.gather);
+            busy |= self.gathering.step(dt);
+        }
         if !self.across.moving() && !self.down.moving() {
             self.pushed = false;
         }
-        self.tube.warm = self.warm.value;
-        self.tube.zoom = if self.jumps() { self.swell.value } else { 1.0 };
+        let gather = self.gathering.value.clamp(0.0, 1.0);
+        self.tube.warm = self.warm.value * if self.started { 1.0 - gather } else { 1.0 };
+        self.tube.zoom = if self.jumps() { self.swell.value } else { 1.0 } * (1.0 - 0.6 * gather);
         self.tube.place = [self.across.value, self.down.value];
         self.tube.moving = self.across.moving() || self.down.moving();
         busy |= self.tube.step(dt, &shell.theme);

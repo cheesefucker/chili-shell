@@ -321,6 +321,7 @@ impl App {
             .chain(self.locker.deadline())
             .chain(self.board.deadline())
             .chain(self.shell.briefs.borrow().deadline())
+            .chain(self.shell.panels.borrow().silent_at())
             .chain(look)
             .chain(degauss)
             .min();
@@ -346,6 +347,7 @@ impl App {
                     screen.changed(&app.shell);
                 }
             }
+            app.shell.panels.get_mut().listen(now);
             app.locker.wake();
             app.board.tick(&app.shell, now);
             app.tick_look(now);
@@ -531,7 +533,9 @@ impl App {
             }
             Event::Pull { panel, amount, swipe, at } => {
                 let name = serde_json::to_value(panel).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
-                self.shell.panels.get_mut().pull(&name, amount, swipe, at);
+                let screen = self.shell.focused_screen();
+                let tablet = self.shell.tablet();
+                self.shell.panels.get_mut().pull(&name, amount, swipe, at, &screen, tablet);
                 self.shell.report_panels();
             }
             Event::Drop { speed, swipe, .. } => {

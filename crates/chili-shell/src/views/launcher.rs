@@ -53,6 +53,8 @@ pub struct Launcher {
     wires: [crate::views::wire::Wire; 3],
     canvas: Tween,
     open: bool,
+    /// Open, or on its way with the fingers.
+    shown: bool,
     list: Vec<Found>,
     current: usize,
     /// The first row in sight.
@@ -89,6 +91,7 @@ impl Launcher {
             wires: std::array::from_fn(|_| crate::views::wire::Wire::new("", "", Default::default())),
             canvas: Tween::new(0.0, 0.28, OUT_CUBIC),
             open: false,
+            shown: false,
             list: Vec::new(),
             current: 0,
             first: 0,
@@ -212,11 +215,16 @@ impl Launcher {
     }
 
     pub fn update(&mut self, shell: &Shell, screen: &str, area: [f32; 2], dt: f32) -> bool {
-        let open = {
+        let (open, pulled, taken) = {
             let panels = shell.panels.borrow();
-            panels.open == "launcher" && panels.screen == screen
+            (
+                panels.open == "launcher" && panels.screen == screen,
+                panels.pulled("launcher", screen),
+                panels.taken("launcher", screen),
+            )
         };
-        if open && !self.open {
+        let shown = open || pulled.is_some();
+        if shown && !self.shown {
             self.tablet = shell.tablet();
             self.pad.reset();
             self.field.clear();
@@ -226,6 +234,7 @@ impl Launcher {
             Self::ask(shell, SearchKind::Projects, "");
         }
         self.open = open;
+        self.shown = shown;
         let tab = Self::tab(shell);
         let grid = tab == "emoji";
         if grid != self.grid {
@@ -233,7 +242,7 @@ impl Launcher {
             self.first = 0;
             self.select(self.current);
         }
-        if open {
+        if shown {
             self.refresh(shell, &tab);
             let list = found::list(shell, &tab, &self.field.text);
             if list != self.list {
@@ -264,15 +273,22 @@ impl Launcher {
         ];
         let mut busy = false;
         let classic = open && !self.tablet;
+        // Only the search goes with the fingers, the others jump out when it is let go.
+        let hand = pulled.filter(|_| !self.tablet);
         for (i, block) in self.blocks().into_iter().enumerate() {
             block.area = area;
             block.source = (i > 0).then_some(hub);
+            block.pulled = hand.filter(|_| i == 0);
+            block.gather = if i > 0 { taken.map_or(0.0, |t| 0.4 * t.min(1.0)) } else { 0.0 };
             block.set_open(shell, classic);
             busy |= block.step(shell, dt);
         }
-        self.canvas.set(if open && !self.tablet { 0.9 } else { 0.0 });
+        match hand {
+            Some(pulled) => self.canvas.jump(0.9 * pulled.clamp(0.0, 1.0)),
+            None => self.canvas.set(if classic { 0.9 } else { 0.0 }),
+        }
         busy |= self.canvas.step(dt);
-        busy |= self.pad.step(open && self.tablet, dt);
+        busy |= self.pad.step(open && self.tablet, pulled.filter(|_| self.tablet), dt);
         let tab_at = tabs().iter().position(|t| t.0 == tab).unwrap_or(0) as f32;
         self.tab_place.set(tab_at);
         busy |= self.tab_place.step(dt);

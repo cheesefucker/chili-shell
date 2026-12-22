@@ -41,6 +41,8 @@ struct Held {
 
 pub struct Shade {
     open: bool,
+    /// Open, or on its way with a finger.
+    shown: bool,
     slide: Spring,
     tab: String,
     held: Vec<Held>,
@@ -62,6 +64,7 @@ impl Shade {
     pub fn new() -> Self {
         Self {
             open: false,
+            shown: false,
             slide: Spring::new(0.0, 260.0, 30.0).precision(0.002),
             tab: "news".into(),
             held: Vec::new(),
@@ -129,21 +132,27 @@ impl Shade {
 
     pub fn update(&mut self, shell: &Shell, screen: &str, size: [f32; 2], dt: f32) -> bool {
         self.size = size;
-        let open = {
+        let (open, pulled) = {
             let panels = shell.panels.borrow();
-            panels.open == "shade" && panels.screen == screen
-        } && shell.tablet();
-        if open != self.open {
-            self.open = open;
-            if !open {
+            (
+                panels.open == "shade" && panels.screen == screen && shell.tablet(),
+                panels.pulled("shade", screen).filter(|_| shell.tablet()),
+            )
+        };
+        self.open = open;
+        let shown = open || pulled.is_some();
+        if shown != self.shown {
+            self.shown = shown;
+            if !shown {
                 for held in &mut self.held {
                     held.part.close(shell);
                 }
             }
         }
-        self.slide.set(if open { 1.0 } else { 0.0 });
+        self.slide.set(pulled.unwrap_or(if open { 1.0 } else { 0.0 }));
+        self.slide.hold(pulled.is_some());
         let mut busy = self.slide.step(dt);
-        if !open {
+        if !shown {
             if self.slide.value <= 0.001 {
                 self.dropped.extend(self.held.drain(..).map(|h| h.part));
             }

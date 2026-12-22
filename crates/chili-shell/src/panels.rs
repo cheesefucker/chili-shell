@@ -1,8 +1,14 @@
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
 
 use serde::{Deserialize, Serialize};
 
-use crate::ui::theme::{read_state, write_state};
+use crate::ui::{
+    motion::Spring,
+    theme::{read_state, write_state},
+};
 
 /// A theme of the dashboard: two columns of popups, and wide ones under them.
 pub struct DashTheme {
@@ -65,12 +71,33 @@ struct Swipe {
     panel: String,
     /// The panel open when it began, which the swipe takes away (or only tugs, its own).
     shown: String,
+    screen: String,
     amount: f64,
     over: bool,
+    /// When its newest message came. The last one may be lost.
+    heard: Instant,
+}
+
+/// A panel in the hand: a finger or the touchpad pulls it out, or takes the open one away.
+struct Pull {
+    panel: String,
+    screen: String,
+    /// 1 is at its place.
+    amount: f32,
+    taking: bool,
 }
 
 /// How far the fingers pull until the panel is at its place.
 const ENOUGH: f64 = 0.6;
+/// Taken away as far as this, the panel goes when the fingers are gone.
+const GONE: f32 = 0.25;
+/// Fingers that are silent for so long are gone.
+const SILENCE: Duration = Duration::from_secs(5);
+
+/// Past its place a panel only gives way a little more, and harder and harder.
+fn stretch(whole: f32) -> f32 {
+    1.0 - ((1.0 - whole) * 1.6).exp()
+}
 
 /// What is open: a panel that takes the screen, or popups that live beside each other.
 #[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
@@ -102,6 +129,9 @@ pub struct Panels {
     pub shade_page: Option<String>,
     /// The swipe of fingers over the touchpad that goes on now.
     swipe: Option<Swipe>,
+    /// The messages of the touchpad come unevenly, and the panel goes evenly between them.
+    glide: Spring,
+    pulled: Option<Pull>,
     saved: Saved,
     /// Something changed that the screens have to see.
     pub changed: bool,
@@ -128,6 +158,8 @@ impl Panels {
             wallpapers: true,
             shade_page: None,
             swipe: None,
+            glide: Spring::new(0.0, 1800.0, 85.0).precision(0.0005),
+            pulled: None,
             saved: read_state("dashboard.json").unwrap_or_default(),
             changed: true,
         }
@@ -336,6 +368,7 @@ impl Panels {
 
     pub fn show(&mut self, wanted: &str, screen: &str, tablet: bool) {
         let panel = known(wanted, tablet);
+        self.pulled = None;
         self.hovering = false;
         if self.group(panel).is_some() {
             self.show_group(panel, screen);
@@ -378,7 +411,8 @@ impl Panels {
 
     /// Fingers over the touchpad pull a panel. Anything else that is open is closed by the
     /// swipe, and only the next one brings the panel.
-    pub fn pull(&mut self, panel: &str, amount: f64, id: f64, at: f64) {
+    pub fn pull(&mut self, wanted: &str, amount: f64, id: f64, at: f64, focused: &str, tablet: bool) {
+        let panel = known(wanted, tablet);
         let old = self.swipe.as_ref().map_or(f64::MIN, |s| s.id);
         // The clock of the touchpad may begin anew, and then a swipe far older is new.
         let fresh = id > old || id < old - 600_000.0;
@@ -386,6 +420,7 @@ impl Panels {
             match self.swipe.as_mut() {
                 Some(s) if s.id == id && !s.over && at >= s.at => {
                     s.at = at;
+                    s.heard = Instant::now();
                     s.amount = amount;
                 }
                 _ => {}
@@ -400,7 +435,15 @@ impl Panels {
             String::new()
         };
         let closes = shown.is_empty() && (!self.open.is_empty() || !self.parts.is_empty());
-        self.swipe = Some(Swipe { id, at, panel: panel.to_owned(), shown, amount, over: closes });
+        let screen = match shown.as_str() {
+            "" => focused,
+            "dashboard" => &self.parts_screen,
+            _ => &self.screen,
+        }
+        .to_owned();
+        self.release();
+        self.glide.jump(0.0);
+        self.swipe = Some(Swipe { id, at, panel: panel.to_owned(), shown, screen, amount, over: closes, heard: Instant::now() });
         if closes {
             self.close();
         }
@@ -412,6 +455,8 @@ impl Panels {
             return;
         };
         swipe.over = true;
+        self.pulled = None;
+        self.changed = true;
         let far = speed > -5000.0 && (swipe.amount >= ENOUGH || swipe.amount > 0.1 && speed > 600.0);
         let (panel, shown) = (swipe.panel.clone(), swipe.shown.clone());
         if !far || shown == panel {
@@ -425,7 +470,76 @@ impl Panels {
         }
     }
 
+    /// Moves the panel after the fingers; returns whether it still moves.
+    pub fn follow(&mut self, screen: &str, dt: f32) -> bool {
+        let Some(swipe) = self.swipe.as_ref().filter(|s| !s.over && s.screen == screen && s.shown != s.panel) else {
+            return false;
+        };
+        self.glide.set(swipe.amount as f32);
+        let moving = self.glide.step(dt);
+        let whole = (self.glide.value / ENOUGH as f32).max(0.0);
+        let taking = !swipe.shown.is_empty();
+        let amount = match (taking, whole <= 1.0) {
+            (false, true) => whole,
+            (false, false) => 1.0 + 0.14 * stretch(whole),
+            (true, true) => 1.0 - (1.0 - GONE) * whole,
+            (true, false) => GONE - 0.1 * stretch(whole),
+        };
+        let panel = if taking { &swipe.shown } else { &swipe.panel };
+        self.pulled = Some(Pull { panel: panel.clone(), screen: screen.to_owned(), amount, taking });
+        moving
+    }
+
+    /// When the fingers count as gone, though nobody told it.
+    pub fn silent_at(&self) -> Option<Instant> {
+        self.swipe.as_ref().filter(|s| !s.over).map(|s| s.heard + SILENCE)
+    }
+
+    /// Lets the panel go where it was, if the fingers are silent for too long.
+    pub fn listen(&mut self, now: Instant) {
+        if self.silent_at().is_some_and(|at| at <= now) {
+            if let Some(swipe) = self.swipe.as_mut() {
+                swipe.over = true;
+            }
+            self.release();
+        }
+    }
+
+    /// A finger on the screen pulls the panel, and it goes exactly with it.
+    pub fn drag(&mut self, panel: &str, screen: &str, amount: f32) {
+        if self.open == panel {
+            return;
+        }
+        self.pulled = Some(Pull {
+            panel: panel.to_owned(),
+            screen: screen.to_owned(),
+            amount: amount.clamp(0.0, 1.0),
+            taking: false,
+        });
+        self.changed = true;
+    }
+
+    /// Nothing is in the hand any more.
+    pub fn release(&mut self) {
+        self.pulled = None;
+        self.changed = true;
+    }
+
+    /// How far the panel is out while it is in the hand; 1 is at its place.
+    pub fn pulled(&self, panel: &str, screen: &str) -> Option<f32> {
+        self.pulled.as_ref().filter(|p| p.panel == panel && p.screen == screen).map(|p| p.amount)
+    }
+
+    /// The hand takes the open panel away: from 0 to 1, where it goes when it is let go.
+    pub fn taken(&self, panel: &str, screen: &str) -> Option<f32> {
+        self.pulled
+            .as_ref()
+            .filter(|p| p.taking && p.panel == panel && p.screen == screen)
+            .map(|p| ((1.0 - p.amount) / (1.0 - GONE)).max(0.0))
+    }
+
     pub fn close(&mut self) {
+        self.pulled = None;
         self.open.clear();
         self.shade_page = None;
         self.parts.clear();

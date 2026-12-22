@@ -71,9 +71,10 @@ impl Pad {
         self.moved = false;
     }
 
-    pub fn step(&mut self, open: bool, dt: f32) -> bool {
+    pub fn step(&mut self, open: bool, pulled: Option<f32>, dt: f32) -> bool {
         let fade = self.fade();
-        fade.set(if open { 1.0 } else { 0.0 });
+        fade.set(pulled.unwrap_or(if open { 1.0 } else { 0.0 }));
+        fade.hold(pulled.is_some());
         fade.step(dt)
     }
 

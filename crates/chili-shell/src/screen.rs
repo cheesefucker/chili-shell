@@ -546,7 +546,8 @@ impl Screen {
         // The keys of the screen take the bottom: what lives there stands over them.
         let board = Self::board(&self.name, shell, [w, h]);
         let low = self.frame.bottom_inset().max(board);
-        let mut moving = self.frame.update(shell, &self.name, dt);
+        let mut moving = shell.panels.borrow_mut().follow(&self.name, dt);
+        moving |= self.frame.update(shell, &self.name, dt);
         self.popups.room = crate::views::popups::Room {
             width: w,
             height: h,

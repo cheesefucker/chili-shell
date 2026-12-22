@@ -218,7 +218,11 @@ impl Popups {
         let panels = shell.panels.borrow();
         let here = panels.parts_screen == screen;
         let tablet = shell.tablet();
-        for name in panels.parts.iter().filter(|_| here) {
+        // Only the themes of the dashboard come with the fingers, the blocks jump out on release.
+        let pulled = panels.pulled("dashboard", screen);
+        let gather = panels.taken("dashboard", screen).map_or(0.0, |t| 0.4 * t.min(1.0));
+        let topics = pulled.map(|_| "topics".to_owned());
+        for name in panels.parts.iter().filter(|_| here).chain(&topics) {
             if !self.list.iter().any(|p| &p.name == name)
                 && let Some(popup) = Popup::new(shell, name, &self.room)
             {
@@ -333,10 +337,12 @@ impl Popups {
             if !open && block.started {
                 popup.part.close(shell);
             }
+            block.pulled = pulled.filter(|_| popup.name == "topics");
+            block.gather = if block.source.is_some() && popup.name != "topics" { gather } else { 0.0 };
             block.set_open(shell, open);
             busy |= block.step(shell, dt);
             // What is inside does nothing more once it leaves.
-            if block.started {
+            if block.started || block.pulled.is_some() {
                 busy |= popup.part.update(shell, dt);
             }
         }
@@ -360,7 +366,7 @@ impl Popups {
             .filter_map(|name| {
                 self.list
                     .iter()
-                    .find(|p| p.name == *name && p.block.started && !panels.beside.contains_key(*name))
+                    .find(|p| p.name == *name && p.block.started && p.block.gather == 0.0 && !panels.beside.contains_key(*name))
                     .map(|p| (p.name.clone(), [p.block.home[0], p.block.home[1], p.block.size[0], p.block.size[1]]))
             })
             .collect();

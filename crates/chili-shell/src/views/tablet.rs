@@ -103,6 +103,7 @@ impl Tablet {
         let moved = ((swipe.at[0] - swipe.start[0]).powi(2) + (swipe.at[1] - swipe.start[1]).powi(2)).sqrt();
         let enough = swipe.pulled > 110.0 && swipe.speed > -200.0 || swipe.pulled > 24.0 && swipe.speed > 500.0;
         let tablet = shell.tablet();
+        shell.panels.borrow_mut().release();
         match swipe.side {
             Side::Top if moved < 6.0 => shell.panels.borrow_mut().toggle("shade", screen, tablet),
             Side::Top if enough => shell.panels.borrow_mut().show("shade", screen, tablet),
@@ -115,7 +116,9 @@ impl Tablet {
     /// Takes what starts on an edge; returns whether it was taken.
     pub fn input(&mut self, shell: &Shell, screen: &str, input: Input) -> bool {
         if !shell.tablet() {
-            self.swipe = None;
+            if self.swipe.take().is_some() {
+                shell.panels.borrow_mut().release();
+            }
             return false;
         }
         match input {
@@ -134,6 +137,15 @@ impl Tablet {
                 swipe.last = now;
                 if (pulled - swipe.rest.0).abs() > 10.0 {
                     swipe.rest = (pulled, now);
+                }
+                let far = swipe.pulled;
+                if (swipe.at[0] - swipe.start[0]).hypot(swipe.at[1] - swipe.start[1]) >= 6.0 {
+                    let mut panels = shell.panels.borrow_mut();
+                    match swipe.side {
+                        Side::Top => panels.drag("shade", screen, far / (self.size[1] * 0.8)),
+                        Side::Bottom => panels.drag("launcher", screen, far / self.size[1]),
+                        _ => {}
+                    }
                 }
                 true
             }

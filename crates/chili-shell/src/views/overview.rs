@@ -299,6 +299,10 @@ struct Drawn {
 
 pub struct Overview {
     open: bool,
+    /// Open, or on its way with the fingers.
+    shown: bool,
+    /// The fingers were taking it away a frame ago.
+    taken: bool,
     /// From 0, when it looks exactly like the desktop, to 1. It goes a little over on its way.
     away: Spring,
     current: i64,
@@ -341,6 +345,8 @@ impl Overview {
     pub fn new() -> Self {
         Self {
             open: false,
+            shown: false,
+            taken: false,
             away: Spring::new(0.0, 210.0, 21.0).precision(0.001),
             current: 1,
             column: 1,
@@ -509,11 +515,18 @@ impl Overview {
     pub fn update(&mut self, shell: &Shell, screen: &str, size: [f32; 2], dt: f32) -> bool {
         self.size = size;
         self.every = Self::interval(shell);
-        let open = {
+        let (open, pulled, taken) = {
             let panels = shell.panels.borrow();
-            panels.open == "overview" && panels.screen == screen
+            (
+                panels.open == "overview" && panels.screen == screen,
+                panels.pulled("overview", screen),
+                panels.taken("overview", screen).is_some(),
+            )
         };
-        if open && !self.open {
+        let shown = open || pulled.is_some();
+        // It catches up with the fingers while the pictures of the windows come.
+        (self.away.stiffness, self.away.damping) = if pulled.is_some() { (900.0, 60.0) } else { (210.0, 21.0) };
+        if shown && !self.shown {
             self.settle(shell, screen);
             self.away.jump(0.0);
             self.wins.clear();
@@ -536,23 +549,31 @@ impl Overview {
             let room = Room::read(shell, screen);
             self.look(shell, &room, true);
         }
-        if !open && self.open {
+        if !shown && self.shown {
+            // The fingers took it back down into the workspace it looks at.
+            if self.taken && self.go.is_none() && self.current != Room::read(shell, screen).active {
+                self.go = Some((self.current, None));
+            }
             self.away.set(0.0);
             self.waiting = None;
             self.drag = None;
             self.hovered = None;
         }
         self.open = open;
+        self.shown = shown;
+        self.taken = taken;
         let room = Room::read(shell, screen);
-        if self.open {
+        if self.shown {
             self.current = self.current.clamp(room.first, room.count);
             if let Some(until) = self.waiting {
                 let shots = shell.shots.borrow();
                 let ready = room.windows(shell, room.active).iter().all(|w| shots.get(&w.address).is_some());
                 if ready || Instant::now() >= until {
                     self.waiting = None;
-                    self.away.set(1.0);
                 }
+            }
+            if self.waiting.is_none() {
+                self.away.set(pulled.unwrap_or(1.0));
             }
             if self.calm() && self.drag.is_none() && self.looked.elapsed() >= Self::interval(shell) {
                 self.look(shell, &room, false);
