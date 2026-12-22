@@ -480,9 +480,18 @@ impl Screen {
         }
     }
 
+    /// How much of the bottom the keys of the screen take here.
+    fn board(name: &str, shell: &Shell, size: [f32; 2]) -> f32 {
+        if shell.state.keyboard_visible && shell.focused_screen() == name {
+            crate::keyboard::height(shell, size)
+        } else {
+            0.0
+        }
+    }
+
     /// The shell changed: everything that follows it looks again.
     pub fn changed(&mut self, shell: &Shell) {
-        let keyboard_open = false;
+        let keyboard_open = shell.state.keyboard_visible && shell.focused_screen() == self.name;
         let zones = [
             if !shell.tablet() && shell.state.bar_visible {
                 crate::ui::theme::BAR_WIDTH
@@ -528,24 +537,27 @@ impl Screen {
         let dt = drawn.tick();
         let w = drawn.surface.width as f32;
         let h = drawn.surface.height as f32;
+        // The keys of the screen take the bottom: what lives there stands over them.
+        let board = Self::board(&self.name, shell, [w, h]);
+        let low = self.frame.bottom_inset().max(board);
         let mut moving = self.frame.update(shell, &self.name, dt);
         self.popups.room = crate::views::popups::Room {
             width: w,
             height: h,
             top: self.frame.top_inset(),
-            bottom: self.frame.bottom_inset(),
+            bottom: low,
         };
         self.popups.island = self.levels.island();
         moving |= self.popups.update(shell, &self.name, dt);
-        moving |= self.launcher.update(shell, &self.name, [w, h], dt);
-        moving |= self.power.update(shell, &self.name, [w, h], self.frame.bottom_inset().max(shell.thickness()), dt);
-        moving |= self.pen.update(shell, &self.name, [w, h], self.frame.bottom_inset().max(shell.thickness()), dt);
-        moving |= self.settings.update(shell, &self.name, [w, h], self.frame.top_inset(), self.frame.bottom_inset().max(shell.thickness()), dt);
+        moving |= self.launcher.update(shell, &self.name, [w, h - board], dt);
+        moving |= self.power.update(shell, &self.name, [w, h], low.max(shell.thickness()), dt);
+        moving |= self.pen.update(shell, &self.name, [w, h], low.max(shell.thickness()), dt);
+        moving |= self.settings.update(shell, &self.name, [w, h], self.frame.top_inset(), low.max(shell.thickness()), dt);
         moving |= self.tray_menu.update(
             shell,
             &self.name,
             [w, h],
-            [self.frame.top_inset().max(shell.thickness()), self.frame.bottom_inset().max(shell.thickness())],
+            [self.frame.top_inset().max(shell.thickness()), low.max(shell.thickness())],
             dt,
         );
         moving |= self.toasts.update(shell, &self.name, [w, h], self.frame.top_inset(), dt);
@@ -557,7 +569,7 @@ impl Screen {
             shell,
             &self.name,
             [w, h],
-            [self.frame.top_inset().max(shell.thickness()), self.frame.bottom_inset().max(shell.thickness())],
+            [self.frame.top_inset().max(shell.thickness()), low.max(shell.thickness())],
             dt,
         );
         let grabbed = self.popups.open() && !shell.panels.borrow().hovering;
@@ -605,7 +617,8 @@ impl Screen {
             self.toasts.draw(shell, &mut paint, &mut passes);
             self.briefs.draw(shell, &mut paint, [w, h], self.frame.bottom_inset().max(shell.thickness()));
             if self.launcher.seen() {
-                self.launcher.draw(shell, &mut paint, &mut passes, [w, h]);
+                let board = Self::board(&self.name, shell, [w, h]);
+                self.launcher.draw(shell, &mut paint, &mut passes, [w, h - board]);
             }
             if self.power.seen() {
                 self.power.draw(shell, &mut paint, &mut passes);
