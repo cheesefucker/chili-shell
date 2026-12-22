@@ -170,6 +170,26 @@ impl Tablet {
         }
     }
 
+    /// The finger that pulled the apps from the bottom has stopped: when the workspaces come.
+    fn recents_at(&self) -> Option<Instant> {
+        let swipe = self.swipe.as_ref()?;
+        (swipe.side == Side::Bottom && swipe.pulled > 60.0).then(|| swipe.rest.1 + std::time::Duration::from_millis(300))
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.recents_at()
+    }
+
+    /// The workspaces come instead of the apps, once the finger has rested long enough.
+    pub fn update(&mut self, shell: &Shell, screen: &str) -> bool {
+        if self.recents_at().is_some_and(|t| Instant::now() >= t) {
+            self.swipe = None;
+            shell.panels.borrow_mut().show("overview", screen, shell.tablet());
+            return true;
+        }
+        false
+    }
+
     fn last_at(&self) -> Option<[f32; 2]> {
         self.pointer
     }

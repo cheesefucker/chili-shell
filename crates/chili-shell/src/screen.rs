@@ -550,6 +550,7 @@ impl Screen {
         );
         moving |= self.toasts.update(shell, &self.name, [w, h], self.frame.top_inset(), dt);
         moving |= self.shade.update(shell, &self.name, [w, h], dt);
+        self.tablet.update(shell, &self.name);
         moving |= self.overview.update(shell, &self.name, [w, h], dt);
         moving |= self.briefs.update(shell, &self.name, dt);
         moving |= self.levels.update(
@@ -660,6 +661,7 @@ impl Screen {
             self.tray_menu.deadline(),
             self.shade.deadline(),
             self.overview.deadline(),
+            self.tablet.deadline(),
             self.settle_at,
             self.wallpaper.deadline(),
         ]
@@ -669,7 +671,7 @@ impl Screen {
     }
 
     pub fn wake(&mut self, now: Instant) {
-        let popups = [self.popups.deadline(), self.launcher.deadline(), self.toasts.deadline(), self.levels.deadline(), self.tray_menu.deadline(), self.shade.deadline(), self.overview.deadline()]
+        let popups = [self.popups.deadline(), self.launcher.deadline(), self.toasts.deadline(), self.levels.deadline(), self.tray_menu.deadline(), self.shade.deadline(), self.overview.deadline(), self.tablet.deadline()]
             .into_iter()
             .flatten()
             .any(|at| at <= now);
