@@ -5,5 +5,6 @@ pub mod levels;
 pub mod bar;
 pub mod block;
 pub mod popups;
+pub mod power;
 pub mod toasts;
 pub mod wallpaper;

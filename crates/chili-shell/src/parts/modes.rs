@@ -236,7 +236,6 @@ impl Part for Modes {
         let all = names(shell);
         let wide: Vec<&str> = all.iter().copied().filter(|n| matches!(*n, "wifi" | "bluetooth")).collect();
         let small: Vec<&str> = all.iter().copied().filter(|n| !wide.contains(n)).collect();
-        let line = paint.measure("A", Font::mono(LETTERS))[1];
         let panels = shell.panels.borrow();
         if !wide.is_empty() {
             let width = (w - 24.0 - (wide.len() - 1) as f32 * 6.0) / wide.len() as f32;
@@ -286,16 +285,15 @@ impl Part for Modes {
                 tile_w,
                 62.0,
             ];
-            let over = hovered == Some(Hit::Mode(mode.name));
-            paint.outline(rect, if over { theme.hover() } else { [0.0; 4] }, if over { theme.text } else { theme.edge() }, 1.0, RADIUS);
-            if mode.active {
-                charge(paint, theme, shell.look.drift, rect, RADIUS);
+            crate::ui::tile::Tile {
+                icon: &mode.icon,
+                title: &mode.title,
+                active: mode.active,
+                hovered: hovered == Some(Hit::Mode(mode.name)),
+                paged: mode.page.is_some(),
+                tone: None,
             }
-            let ink = if mode.active || over { theme.text } else { theme.dull() };
-            let tall = 20.0 + 4.0 + line;
-            let top = rect[1] + (rect[3] - tall) / 2.0;
-            paint.centered(&mode.icon, Font::icons(20.0), [rect[0], top, rect[2], 20.0], ink);
-            paint.centered(&mode.title.to_uppercase(), Font::mono(LETTERS), [rect[0], top + 24.0, rect[2], line], ink);
+            .draw(paint, theme, shell.look.drift, rect);
             hits.push((Hit::Mode(mode.name), rect));
         }
         let foot = [("settings", "settings"), ("lock", "lock"), ("power", "power_settings_new")];

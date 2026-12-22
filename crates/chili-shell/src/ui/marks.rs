@@ -147,8 +147,13 @@ impl Plate {
 
 /// The plane of what is chosen or works now. Contours run through it.
 pub fn charge(paint: &mut Paint, theme: &Theme, drift: f32, rect: [f32; 4], corner: f32) {
+    charge_with(paint, theme, theme.pick_color(), drift, rect, corner);
+}
+
+/// The charge in another colour.
+pub fn charge_with(paint: &mut Paint, theme: &Theme, tone: Color, drift: f32, rect: [f32; 4], corner: f32) {
     Marks::new(theme, "charge")
-        .fill(theme.pick_color())
+        .fill(tone)
         .draw(paint, rect, |u| {
             u.float(corner).float(drift);
         });

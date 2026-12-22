@@ -1,4 +1,5 @@
 pub mod button;
+pub mod tile;
 pub mod motion;
 pub mod paint;
 pub mod text;
