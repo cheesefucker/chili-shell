@@ -510,6 +510,13 @@ pub fn pages() -> Vec<Page> {
         page("lock", "Lock screen", "lock", vec![section("Lock", vec![
             switch("lock.before_sleep", "Before sleep", "So that it wakes up locked"),
             switch("lock.fingerprint", "Fingerprint", "Besides the password. Needs fprintd"),
+            Row::new(
+                Kind::Slider(Range { from: 0.0, to: 1.0, step: 0.05, unit: "", stops: &[], show: Some(|loud| if loud > 0.0 { format!("{}%", (loud * 100.0).round()) } else { "Off".into() }) }),
+                "Sound of the lock",
+            )
+            .key("lock.sound")
+            .detail("When it locks and opens. Silent when it locks because nobody is here")
+            .words("volume click unlock"),
             Row::new(Kind::Button("lock", |shell| shell.ask(Request::Lock)), "Lock now"),
         ])]),
         Page {

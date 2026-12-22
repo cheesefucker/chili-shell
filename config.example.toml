@@ -84,6 +84,8 @@ dirs = ["~/Pictures/Wallpapers"]
 before_sleep = true
 # Also accept a finger. Needs fprintd.
 fingerprint = false
+# How loud the lock shuts and opens, from 0 to 1. It is silent when nobody is here.
+sound = 0.6
 
 # Seconds without input; 0 turns the action off.
 [idle]

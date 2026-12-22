@@ -149,7 +149,7 @@ Short messages in the bottom right corner tell about the keyboard layout, Caps L
 
 ## Lock screen
 
-`chili lock`, `loginctl lock-session`, sleep and the idle timer lock the screen. The password is checked through PAM with `crates/chili-shell/pam/password`. The first time keep another TTY logged in.
+`chili lock`, `loginctl lock-session`, sleep and the idle timer lock the screen. The password is checked through PAM with `crates/chili-shell/pam/password`. The first time keep another TTY logged in. The lock clicks when it shuts and when it opens; `lock.sound` is how loud, and 0 turns it off. It shuts silently when nobody has been here for a while.
 
 The power button of the computer locks the screen and puts it to sleep, in any mode, as on a phone; the next press wakes it. `power.button` makes it only lock, open the power menu, or do what logind says. It needs the group `input`. While the shell does not run, logind has the button, and by default it turns the computer off. Held for some seconds the button always turns the computer off, for that is not up to the system.
 

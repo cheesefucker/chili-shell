@@ -40,13 +40,20 @@ trait Session {
     fn unlock(&self) -> zbus::Result<()>;
 }
 
+/// The sound of the lock is over after this, with the way to the speakers.
+pub const LATCH: Duration = Duration::from_millis(450);
+
 /// Locks the screen and waits until it is, but not for long.
 pub async fn lock(hub: &Hub, state: &mut Receiver<chili_ipc::State>) {
+    let before = state.borrow().locked;
     match hub.send(&Event::Lock { locked: true }) {
         Ok(()) => {
             let locked = state.wait_for(|state| state.locked);
             if timeout(LOCK_TIMEOUT, locked).await.is_err() {
                 log::error!("the screen is not locked in time");
+            } else if !before && hub.config().lock.sound > 0.0 {
+                // Sleep would cut the sound, and its rest would come after waking.
+                tokio::time::sleep(LATCH).await;
             }
         }
         Err(error) => log::error!("cannot lock: {error:#}"),

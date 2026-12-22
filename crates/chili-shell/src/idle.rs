@@ -113,7 +113,10 @@ impl smithay_client_toolkit::dispatch2::Dispatch2<ExtIdleNotificationV1, App> fo
                     }
                 }
             }
-            Kind::Lock if idle => app.shell.ask(Request::Lock),
+            Kind::Lock if idle => {
+                app.locker.quiet = !app.locker.active;
+                app.shell.ask(Request::Lock);
+            }
             Kind::Screens => {
                 if idle != app.idle_watch.dark {
                     app.idle_watch.dark = idle;

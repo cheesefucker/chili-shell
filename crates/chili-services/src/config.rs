@@ -182,6 +182,8 @@ pub struct Lock {
     pub before_sleep: bool,
     /// Also accept a finger. Needs fprintd.
     pub fingerprint: bool,
+    /// How loud the lock shuts and opens, from 0 to 1.
+    pub sound: f64,
 }
 
 /// Seconds without input; zero turns the action off.
@@ -345,6 +347,7 @@ impl Default for Lock {
         Self {
             before_sleep: true,
             fingerprint: false,
+            sound: 0.6,
         }
     }
 }

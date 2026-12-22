@@ -117,6 +117,8 @@ pub struct Locker {
     opened: bool,
     /// The shell holds the lock, or asked for it.
     pub active: bool,
+    /// Nobody is here to hear the next lock.
+    pub quiet: bool,
 }
 
 impl Locker {
@@ -128,6 +130,7 @@ impl Locker {
             preview: std::env::var_os("CHILI_LOCK_PREVIEW").is_some(),
             opened: false,
             active: false,
+            quiet: false,
         }
     }
 
@@ -237,6 +240,7 @@ impl Locker {
         app.shell.panels.borrow_mut().close();
         app.shell.auth.borrow_mut().reset();
         app.locker.active = true;
+        let quiet = std::mem::take(&mut app.locker.quiet);
         log::info!("locking{}", if app.locker.preview { " (preview)" } else { "" });
         if app.locker.preview {
             let outputs: Vec<WlOutput> = app.screens.iter().map(|s| s.output.clone()).collect();
@@ -251,11 +255,15 @@ impl Locker {
                 app.locker.screens.push(screen);
             }
             Self::secured(app);
+            Self::latch(app, true);
             return;
         }
         match app.locker.state.lock(qh) {
             Ok(lock) => {
                 app.locker.lock = Some(lock);
+                if !quiet {
+                    Self::latch(app, true);
+                }
                 app.locker.opened = false;
                 // The compositor says that it is locked only after the screens are there.
                 let outputs: Vec<WlOutput> = app.screens.iter().map(|s| s.output.clone()).collect();
@@ -294,6 +302,13 @@ impl Locker {
         Self::secured(app);
         if app.locker.opened {
             Self::unlock(app);
+        }
+    }
+
+    fn latch(app: &App, shut: bool) {
+        let loud = app.shell.config.lock.sound.clamp(0.0, 1.0) as f32;
+        if loud > 0.0 {
+            let _ = app.shell.sound.send(crate::system::audio::Ask::Latch { shut, loud });
         }
     }
 
@@ -338,6 +353,9 @@ impl Locker {
         }
         if let Some(lock) = app.locker.lock.take() {
             lock.unlock();
+        }
+        if app.locker.active {
+            Self::latch(app, false);
         }
         Self::clear(app);
     }
