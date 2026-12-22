@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use chili_gfx::{Pass, TextureId, shaders};
+use chili_gfx::{Output, Pass, Scene, TextureId, renderer::Renderer, shaders};
 
 use crate::{
     shell::Shell,
@@ -18,8 +18,12 @@ use crate::{
         paint::{Paint, Uniforms},
         text::Font,
         theme::{Color, LETTERS, RADIUS, alpha, mix},
+        tube::Canvas,
     },
 };
+
+/// How near to the desktop it begins to be seen through.
+const MELTS: f32 = 0.025;
 
 /// A matrix of four rows, as Qt writes them.
 type M = [[f32; 4]; 4];
@@ -307,6 +311,8 @@ struct Turn {
 
 pub struct Overview {
     open: bool,
+    /// What it is drawn into while it melts.
+    melting: Canvas,
     /// Open, or on its way with the fingers.
     shown: bool,
     /// The fingers were taking it away a frame ago.
@@ -354,6 +360,7 @@ impl Overview {
     pub fn new() -> Self {
         Self {
             open: false,
+            melting: Canvas::default(),
             shown: false,
             taken: false,
             away: Spring::new(0.0, 210.0, 21.0).precision(0.001),
@@ -516,9 +523,9 @@ impl Overview {
         shell.panels.borrow_mut().close();
     }
 
-    /// Goes to a workspace once the overview has left the screen.
-    fn arrive(&mut self, shell: &Shell, screen: &str) {
-        let Some((id, then)) = self.go.take() else {
+    /// Goes to the chosen workspace while the overview still covers the screen.
+    fn change_desktop(&mut self, shell: &Shell, screen: &str) {
+        let Some((id, _)) = self.go else {
             return;
         };
         let room = Room::read(shell, screen);
@@ -532,7 +539,11 @@ impl Overview {
         if wanted.is_none() && id >= 1 {
             hyprland::run(Do::Workspace(id));
         }
-        if let Some(address) = then {
+    }
+
+    /// The overview has left the screen and does not hold the keys any more.
+    fn arrive(&mut self) {
+        if let Some((_, Some(address))) = self.go.take() {
             hyprland::run(Do::Focus(format!("address:{address}")));
         }
     }
@@ -589,7 +600,7 @@ impl Overview {
         } else if shown {
             (210.0, 21.0)
         } else {
-            (320.0, 34.0)
+            (320.0, 36.0)
         };
         if shown && !self.shown {
             self.settle(shell, screen);
@@ -623,6 +634,8 @@ impl Overview {
             }
             self.away.set(0.0);
             self.waiting = None;
+            // The desktop changes behind the overview, and stands still when it is seen again.
+            self.change_desktop(shell, screen);
             self.drag = None;
             self.hovered = None;
         }
@@ -690,7 +703,7 @@ impl Overview {
             }
         }
         if !self.seen() && self.go.is_some() {
-            self.arrive(shell, screen);
+            self.arrive();
         }
         busy || self.waiting.is_some()
     }
@@ -937,7 +950,30 @@ impl Overview {
         true
     }
 
-    pub fn draw(&mut self, shell: &Shell, screen: &str, paint: &mut Paint, _passes: &mut Vec<Pass>, wallpaper: Option<TextureId>) {
+    /// Close to the desktop it melts into it: the real wallpaper is behind glass, and the real
+    /// windows are clear.
+    pub fn draw(&mut self, shell: &Shell, screen: &str, paint: &mut Paint, passes: &mut Vec<Pass>, wallpaper: Option<TextureId>) {
+        let t = (self.part() / MELTS).clamp(0.0, 1.0);
+        if t >= 1.0 || self.waiting.is_some() {
+            self.melting.free(paint.renderer);
+            self.draw_room(shell, screen, paint, wallpaper);
+            return;
+        }
+        let size = self.size;
+        let scale = paint.scale;
+        let picture = self.melting.ensure(paint.renderer, (size[0] * scale).ceil() as u32, (size[1] * scale).ceil() as u32);
+        let mut scene = Scene::default();
+        let mut inner = Paint { scene: &mut scene, text: paint.text, renderer: paint.renderer, scale, clip: None, origin: [0.0, 0.0] };
+        self.draw_room(shell, screen, &mut inner, wallpaper);
+        passes.push(Pass { output: Output::Texture(picture), size, origin: [0.0, 0.0], clear: Some([0.0; 4]), scene });
+        paint.image(picture, [0.0, 0.0, size[0], size[1]], 0.0, t * t * (3.0 - 2.0 * t));
+    }
+
+    pub fn free(&mut self, renderer: &mut Renderer) {
+        self.melting.free(renderer);
+    }
+
+    fn draw_room(&mut self, shell: &Shell, screen: &str, paint: &mut Paint, wallpaper: Option<TextureId>) {
         let theme = &shell.theme;
         let [w, h] = self.size;
         let part = self.part();

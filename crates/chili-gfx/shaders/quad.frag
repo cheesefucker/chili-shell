@@ -43,7 +43,7 @@ void main() {
     vec4 body = fill;
     if (kind == 2.0) {
         vec4 t = texture(picture, tex);
-        body = vec4(t.rgb, t.a) * fill;
+        body = vec4(t.rgb * fill.rgb, t.a) * fill.a;
         result = body * inside;
         return;
     }

@@ -456,7 +456,8 @@ impl Launcher {
         // Where the blocks are.
         let [w, h] = area;
         let start = ((w - WIDE) / 32.0).round() * 16.0;
-        let lowest = ((h - self.search.size[1]) / 16.0).round() * 16.0;
+        // Over the border of the screen, with the same room as beside the other panels.
+        let lowest = ((h - shell.thickness() - 14.0 - self.search.size[1]) / 16.0).floor() * 16.0;
         let floor = lowest - GAP;
         let hub = [
             start + WIDE / 2.0,

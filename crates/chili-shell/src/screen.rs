@@ -772,6 +772,7 @@ impl Screen {
         self.power.free(renderer);
         self.pen.free(renderer);
         self.settings.free(renderer);
+        self.overview.free(renderer);
         self.tray_menu.free(renderer);
         self.wallpaper.free(renderer);
         self.back.surface.destroy(renderer);

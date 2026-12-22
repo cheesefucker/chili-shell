@@ -71,6 +71,8 @@ struct Handle {
     from: f32,
     /// It was open when it was taken.
     back: bool,
+    /// Taken beside the handle, at the edge or at the rim of the island: only a pull counts.
+    bare: bool,
     moved: bool,
     past: f32,
     at: Instant,
@@ -242,6 +244,8 @@ impl Levels {
         if handle.moved {
             let still = handle.at.elapsed() > Duration::from_millis(90);
             panels.let_go(handle.back, if still { 0.0 } else { -handle.speed });
+        } else if handle.bare {
+            // A click there means nothing.
         } else if handle.back {
             panels.close();
         } else {
@@ -456,7 +460,13 @@ impl Levels {
                 Some(Hit::Handle) => {
                     let x = self.at.map_or(0.0, |p| p[0]);
                     let back = Self::drawn(shell, screen);
-                    self.handle = Some(Handle { from: x, back, moved: false, past: x, at: Instant::now(), speed: 0.0 });
+                    self.handle = Some(Handle { from: x, back, bare: false, moved: false, past: x, at: Instant::now(), speed: 0.0 });
+                    changed = true;
+                }
+                None if (on_edge || self.over) && !shell.tablet() => {
+                    let x = self.at.map_or(0.0, |p| p[0]);
+                    let back = Self::drawn(shell, screen);
+                    self.handle = Some(Handle { from: x, back, bare: true, moved: false, past: x, at: Instant::now(), speed: 0.0 });
                     changed = true;
                 }
                 None => {}
@@ -485,6 +495,8 @@ impl Levels {
             Input::Release(LEFT) => {
                 if self.handle.is_some() {
                     self.drop_handle(shell, screen);
+                    // The hand has gone far from the edge with it.
+                    self.hovered &= self.over || on_edge;
                     changed = true;
                 }
                 if self.held.take().is_some() {

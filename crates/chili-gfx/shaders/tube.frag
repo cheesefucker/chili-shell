@@ -113,6 +113,8 @@ void main() {
     }
     // Lines, letters and icons stay sharp, the noise lives on the dark ground around them.
     float sharp = smoothstep(0.22, 0.5, max(max(middle.r, max(middle.g, middle.b)), max(max(before.r, max(before.g, before.b)), max(after.r, max(after.g, after.b)))));
+    // A picture without letters is seen through all of the glass.
+    sharp *= 1.0 - strong;
     vec3 color = mix(vec3(before.r, middle.g, after.b), middle.rgb, sharp);
     float there = max(middle.a, max(before.a, after.a) * step(0.5, apart));
     vec3 light_ = vec3(0.0);
