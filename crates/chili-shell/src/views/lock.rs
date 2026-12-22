@@ -370,8 +370,8 @@ impl LockView {
         self.board_rect = None;
         self.board_busy = false;
         if showing {
-            self.board_rect = Some([0.0, h - board_h, w, board_h]);
             self.board_busy = self.board.draw_into(shell, paint, size, self.dt);
+            self.board_rect = Some(self.board.panel());
         }
         self.hits = hits;
     }

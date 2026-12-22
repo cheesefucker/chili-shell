@@ -19,6 +19,8 @@ pub enum Action {
     Language,
     Hide,
     Split,
+    /// The small keys for one hand, or the whole width again.
+    Compact,
 }
 
 /// One key: a character or a keysym it sends, or something it does.
@@ -281,6 +283,50 @@ pub fn split() -> Spec {
     Spec { kind: Kind::Tool, ..Spec::act(Action::Split, "", "splitscreen_left", 1.0) }
 }
 
+pub fn compact(on: bool) -> Spec {
+    Spec { kind: Kind::Tool, ..Spec::act(Action::Compact, "", if on { "keyboard" } else { "smartphone" }, 1.0) }
+}
+
+pub fn hide() -> Spec {
+    Spec { kind: Kind::Tool, ..Spec::act(Action::Hide, "", "keyboard_hide", 1.0) }
+}
+
+/// The rows of the small keyboard, as on a phone. What does not fit is offered on a long press.
+pub fn small(layout: &str, page: Page, many: bool) -> Vec<Vec<Spec>> {
+    if page == Page::Number {
+        return rows(layout, page, many);
+    }
+    let bare = |chars: &str, extra: &str| -> Vec<Spec> {
+        typed(chars, extra).into_iter().map(|spec| Spec { hint: String::new(), ..spec }).collect()
+    };
+    let mut all = if page == Page::Letters {
+        let [first, second, third] = letters(layout);
+        // It is on a long press of its neighbour in the alphabet.
+        let first = first.trim_end_matches('ъ');
+        vec![
+            bare(first, DIGITS),
+            bare(second, ""),
+            [vec![shift(1.4)], bare(third, ""), vec![backspace(1.4)]].concat(),
+        ]
+    } else {
+        let set = rows(layout, page, many);
+        let chars = |row: usize| set[row].iter().filter(|k| k.kind == Kind::Letter && !matches!(k.key.as_str(), "," | ".")).cloned();
+        let more = Spec::act(Action::More, if page == Page::More { "?123" } else { "=\\<" }, "", 1.6);
+        vec![chars(0).collect(), chars(1).collect(), [vec![more], chars(2).collect(), vec![backspace(1.4)]].concat()]
+    };
+    let letters = if layout == "ru" { "АБВ" } else { "ABC" };
+    let mut last = vec![Spec::act(Action::Layer, if page == Page::Letters { "?123" } else { letters }, "", 1.6)];
+    if many {
+        last.push(Spec::act(Action::Language, "", "language", 1.1));
+    }
+    last.push(Spec { hold: "!;:'\"".into(), ..plain(",") });
+    last.push(Spec::sends("space", name(layout), 4.0, Kind::Space));
+    last.push(Spec { hold: "?…-".into(), ..plain(".") });
+    last.push(enter(1.6));
+    all.push(last);
+    all
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -296,5 +342,17 @@ mod tests {
         assert_eq!(ru[0][10].hint, "-");
         assert!(ru[0].iter().any(|k| k.key == "е" && k.hold.contains('ё')));
         assert_eq!(rows("us", Page::Number, false).len(), 4);
+    }
+
+    #[test]
+    fn small_keys_have_the_same_letters() {
+        for layout in ["us", "ru"] {
+            for page in [Page::Letters, Page::Symbols, Page::More] {
+                let small: String = small(layout, page, true).concat().iter().map(|k| format!("{}{}", k.key, k.hold)).collect();
+                for key in rows(layout, page, true).concat().iter().filter(|k| k.kind == Kind::Letter) {
+                    assert!(small.contains(&key.key), "{layout} {page:?} {}", key.key);
+                }
+            }
+        }
     }
 }

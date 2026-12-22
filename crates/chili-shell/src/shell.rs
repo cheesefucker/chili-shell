@@ -68,6 +68,8 @@ pub struct Shell {
     panel_before: std::cell::RefCell<String>,
     /// The keyboard was there before a panel covered the program.
     pub keyboard_before: std::cell::Cell<bool>,
+    /// How the keys of the screen stand.
+    pub keys_form: std::cell::Cell<crate::keyboard::Form>,
     /// A finger pulls the keyboard out of a corner: on which screen, and how much of it is there.
     pub keyboard_pulled: std::cell::RefCell<Option<(String, f32)>>,
     sender: Arc<Mutex<Sender<Message>>>,
@@ -195,6 +197,7 @@ impl Shell {
             panel_before: Default::default(),
             keyboard_before: Default::default(),
             keyboard_pulled: Default::default(),
+            keys_form: std::cell::Cell::new(crate::keyboard::Form::load()),
             sender,
             state,
             config,

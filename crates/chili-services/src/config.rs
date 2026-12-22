@@ -119,6 +119,8 @@ pub struct Keyboard {
     pub layouts: Vec<String>,
     pub split: bool,
     pub scale: f64,
+    /// How loud the keys are, from 0 to 1.
+    pub sound: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -316,6 +318,7 @@ impl Default for Keyboard {
             layouts: vec!["us".into(), "ru".into()],
             split: false,
             scale: 1.0,
+            sound: 0.5,
         }
     }
 }

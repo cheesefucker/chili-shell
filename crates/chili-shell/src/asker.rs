@@ -16,6 +16,7 @@ use smithay_client_toolkit::{
 
 use crate::{
     app::App,
+    keyboard::Keyboard,
     shell::Shell,
     surface::Surface,
     system::{
@@ -38,6 +39,7 @@ use crate::{
 enum Hit {
     Cancel,
     Allow,
+    Field,
 }
 
 pub struct Asker {
@@ -59,6 +61,10 @@ pub struct Asker {
     pointer: Option<[f32; 2]>,
     pressed: Option<Hit>,
     hits: Vec<(Hit, [f32; 4])>,
+    /// The keys of the screen are inside the dialog: it covers the others and has the focus.
+    board: Keyboard,
+    /// Whether they are wanted. If not chosen here, a tablet has them.
+    keys: Option<bool>,
 }
 
 impl Asker {
@@ -81,6 +87,8 @@ impl Asker {
             pointer: None,
             pressed: None,
             hits: Vec::new(),
+            board: Keyboard::embedded(),
+            keys: None,
         }
     }
 
@@ -140,6 +148,7 @@ impl Asker {
                 asker.failed = false;
                 asker.asking = false;
                 asker.echo = false;
+                asker.keys = None;
                 asker.grow = Spring::new(0.0, 200.0, 15.0);
                 asker.mask();
                 if asker.surface.is_none() {
@@ -222,6 +231,28 @@ impl Asker {
         self.wake();
     }
 
+    /// What was typed on the keys of the screen.
+    fn typed(&mut self, shell: &Shell) {
+        for key in self.board.take_typed() {
+            match key.as_str() {
+                "Return" => self.submit(shell),
+                "Escape" => self.cancel(shell),
+                "BackSpace" => {
+                    self.secret.pop();
+                }
+                other if self.asking && (other == "space" || other.chars().count() == 1) => {
+                    self.secret.push_str(if other == "space" { " " } else { other });
+                    self.failed = false;
+                }
+                _ => {}
+            }
+        }
+        if self.board.take_hide() {
+            self.keys = Some(false);
+        }
+        self.mask();
+    }
+
     pub fn pointer(&mut self, shell: &Shell, event: &PointerEvent) {
         let at = [event.position.0 as f32, event.position.1 as f32];
         let input = match event.kind {
@@ -236,6 +267,13 @@ impl Asker {
             Input::Leave => self.pointer = None,
             _ => {}
         }
+        let shown = self.keys.unwrap_or(shell.tablet());
+        if shown && (self.board.pressed() || self.pointer.is_some_and(|p| inside(self.board.panel(), p))) {
+            self.board.input(shell, input);
+            self.typed(shell);
+            self.wake();
+            return;
+        }
         let over = self.pointer.and_then(|p| self.hits.iter().find(|(_, r)| inside(*r, p))).map(|(h, _)| *h);
         match input {
             Input::Press(LEFT) => self.pressed = over,
@@ -244,6 +282,7 @@ impl Asker {
                     match over {
                         Some(Hit::Cancel) => self.cancel(shell),
                         Some(Hit::Allow) => self.submit(shell),
+                        Some(Hit::Field) => self.keys = Some(shell.tablet()),
                         None => {}
                     }
                 }
@@ -267,7 +306,7 @@ impl Asker {
         let dt = self.last.map_or(1.0 / 60.0, |l| now.duration_since(l).as_secs_f32()).min(0.1);
         self.last = Some(now);
         self.grow.set(1.0);
-        let moving = self.grow.step(dt) | self.shake.step(dt);
+        let mut moving = self.grow.step(dt) | self.shake.step(dt);
         let theme = &shell.theme;
         let size = [surface.width as f32, surface.height as f32];
         let [w, h] = size;
@@ -315,7 +354,9 @@ impl Asker {
                 + 16.0;
             let tall = (tall / 2.0).ceil() * 2.0;
             let x = (((w - width) / 2.0 + self.shake.value) / 2.0).round() * 2.0;
-            let y = ((h - tall) / 4.0).round() * 2.0;
+            let shown = self.keys.unwrap_or(shell.tablet());
+            let room = h - if shown { crate::keyboard::height(shell, size) } else { 0.0 };
+            let y = ((room - tall) / 4.0).round().max(4.0) * 2.0;
             let lift = (1.0 - grown) * 30.0;
             let panel = [x, y + lift, width, tall];
             Plate { bright: true, ..Plate::default() }.draw(paint, theme, shell.look.drift, panel);
@@ -327,6 +368,7 @@ impl Asker {
             top += who.height + 12.0;
             let placeholder = if self.prompt.is_empty() { "" } else { self.prompt.trim() };
             self.field.draw(paint, theme, [left, top, inner, 36.0], 1.0, placeholder, self.asking);
+            hits.push((Hit::Field, [left, top - 6.0, inner, 48.0]));
             top += 36.0 + 12.0;
             if shell.state.caps_lock {
                 paint.centered("keyboard_capslock", Font::icons(20.0), [left, top, 22.0, line], theme.error);
@@ -353,6 +395,9 @@ impl Asker {
                 button.enabled = hit == Hit::Cancel || self.asking;
                 button.draw(paint, theme, rect);
                 hits.push((hit, rect));
+            }
+            if shown {
+                moving |= self.board.draw_into(shell, paint, size, dt);
             }
         }
         self.hits = hits;

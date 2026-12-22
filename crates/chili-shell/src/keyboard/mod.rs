@@ -1,5 +1,5 @@
 //! The on-screen keyboard: a layer at the bottom of the focused output that pushes the windows
-//! up. Its keys go to the typist of the services; the space above it is for previews.
+//! up. A small one, for one hand, goes along the bottom wherever it is dragged. Its keys go to the typist of the services; the space above it is for previews.
 
 mod layouts;
 
@@ -11,6 +11,7 @@ use std::{
 
 use anyhow::Result;
 use chili_gfx::{Output, Pass, Renderer, Scene};
+use serde::{Deserialize, Serialize};
 use chili_ipc::{Key as Sent, KeyAction, Modifier, Request, TextField, Visibility};
 use smithay_client_toolkit::{
     compositor::CompositorState,
@@ -27,26 +28,54 @@ use crate::{
     shell::Shell,
     surface::Surface,
     ui::{
-        input::LEFT,
+        input::{LEFT, inside},
         motion::Spring,
         paint::Paint,
         tube::Tube,
         text::{Font, Text},
-        theme::{LETTERS, RADIUS, Theme},
+        theme::{LETTERS, RADIUS, Theme, read_state, write_state},
     },
 };
 use layouts::{Action, Kind, Page, Spec};
 
-/// Room above the keys for what is pressed.
+/// Room above the keys for what a long press offers.
 const HEADROOM: f32 = 80.0;
 const GAP: f32 = 8.0;
 const TOOLS: f32 = 48.0;
+/// The small keyboard: its width, the height of a key, the room between them, and the bar above
+/// them, by which it is dragged.
+const SMALL: f32 = 480.0;
+const SMALL_KEY: f32 = 54.0;
+const SMALL_GAP: f32 = 6.0;
+const GRAB: f32 = 48.0;
+const FOOT: f32 = 16.0;
 const HOLD: Duration = Duration::from_millis(320);
 const TWICE: Duration = Duration::from_millis(350);
 const STICKY: Duration = Duration::from_secs(4);
 
 /// A key by its row and place: the tools are row 255, the second half of a split space is 1.
 type Id = (u8, u8, u8);
+
+/// How the keys stand. All the keyboards share it, those of the passwords as well.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Form {
+    pub compact: bool,
+    /// Where the small one is, from the left end to the right one.
+    pub place: f32,
+}
+
+impl Default for Form {
+    fn default() -> Self {
+        Self { compact: false, place: 1.0 }
+    }
+}
+
+impl Form {
+    pub fn load() -> Self {
+        read_state("keyboard.json").unwrap_or_default()
+    }
+}
 
 struct Placed {
     id: Id,
@@ -79,10 +108,16 @@ pub struct Keyboard {
     scene: Scene,
     last: Option<Instant>,
     slide: Spring,
-    /// The keys are a tube too: a press sends a wave over it.
+    /// The keys are a tube too.
     tube: Tube,
-    /// Where the board stood last, for the waves.
-    top: f32,
+    /// Where the board stands.
+    panel: [f32; 4],
+    /// The width of what it moves along.
+    wide: f32,
+    /// How tall it was asked to be.
+    tall: f32,
+    /// The small one is dragged: how far from its left end the finger holds it.
+    grab: Option<f32>,
     page: Page,
     /// 0 off, 1 for the next key, 2 locked.
     shift: u8,
@@ -107,6 +142,10 @@ pub struct Keyboard {
 
 /// How tall the keys are on an output of this size.
 pub fn height(shell: &Shell, size: [f32; 2]) -> f32 {
+    if shell.keys_form.get().compact {
+        let keys = 4.0 * SMALL_KEY + 3.0 * SMALL_GAP;
+        return (keys * shell.config.keyboard.scale as f32 + GRAB + FOOT).min(size[1] * 0.5).round();
+    }
     let landscape = size[0] > size[1];
     let tall = if landscape { 426.0_f32.min(size[1] * 0.42) } else { 460.0_f32.min(size[1] * 0.27) };
     (tall * shell.config.keyboard.scale as f32).round()
@@ -122,7 +161,10 @@ impl Keyboard {
             last: None,
             slide: Spring::new(1.0, 190.0, 26.0).precision(0.002),
             tube: Tube::new(),
-            top: 0.0,
+            panel: [0.0; 4],
+            wide: 0.0,
+            tall: 0.0,
+            grab: None,
             page: Page::Letters,
             shift: 0,
             shifted: None,
@@ -160,7 +202,12 @@ impl Keyboard {
 
     /// A finger is on a key.
     pub fn pressed(&self) -> bool {
-        self.press.is_some()
+        self.press.is_some() || self.grab.is_some()
+    }
+
+    /// Where it stands on the surface it is drawn in.
+    pub fn panel(&self) -> [f32; 4] {
+        self.panel
     }
 
     /// The pointer of the surface it is drawn in.
@@ -194,8 +241,7 @@ impl Keyboard {
             moving |= spring.step(dt);
         }
         let theme = &shell.theme;
-        paint.rect([0.0, top, size[0], tall], theme.surface, 0.0);
-        paint.rect([0.0, top, size[0], 2.0], theme.text, 0.0);
+        draw_ground(paint, theme, self.panel, shell.keys_form.get().compact, self.grab.is_some());
         let split = self.split.unwrap_or(shell.config.keyboard.split);
         for key in &self.keys {
             let value = self.springs.get(&key.id).map_or(0.0, |s| s.value);
@@ -294,7 +340,22 @@ impl Keyboard {
             }
             board.press = None;
             board.offer = None;
+            board.grab = None;
             board.slide.jump(1.0);
+        }
+        // It changes its form, or the screen was turned.
+        let tall = app.screens.iter().find(|s| s.name == board.output).map(|s| height(&app.shell, s.size()));
+        if let (Some(surface), Some(tall)) = (&mut board.surface, tall)
+            && tall != board.tall
+        {
+            board.tall = tall;
+            let layer = surface.layer();
+            layer.set_size(0, (tall + HEADROOM) as u32);
+            if board.settled {
+                layer.set_exclusive_zone(tall as i32);
+            }
+            layer.commit();
+            surface.damage_all();
         }
         // What the focused field wants.
         let field = app.shell.state.text_field;
@@ -323,7 +384,7 @@ impl Keyboard {
                 if wanted {
                     board.settled = true;
                     let layer = surface.layer();
-                    layer.set_exclusive_zone((surface.height as f32 - HEADROOM) as i32);
+                    layer.set_exclusive_zone(board.tall as i32);
                     layer.commit();
                 }
             }
@@ -350,6 +411,7 @@ impl Keyboard {
         board.surface = Some(surface);
         board.region = [0; 4];
         board.output = name;
+        board.tall = tall;
         board.settled = wanted;
         board.slide.jump(1.0 - part.unwrap_or(0.0));
         if wanted {
@@ -411,6 +473,11 @@ impl Keyboard {
                 let split = self.split.unwrap_or(shell.config.keyboard.split);
                 self.split = Some(!split);
             }
+            Action::Compact => {
+                let form = shell.keys_form.get();
+                shell.keys_form.set(Form { compact: !form.compact, ..form });
+                write_state("keyboard.json", &shell.keys_form.get());
+            }
         }
     }
 
@@ -432,10 +499,20 @@ impl Keyboard {
             self.press = Some(press);
             self.finish(shell);
         }
+        // The bar of the small one is its handle, but for the keys at its ends.
+        if shell.keys_form.get().compact
+            && p[1] < self.panel[1] + GRAB
+            && !self.keys.iter().any(|k| k.id.0 == 255 && inside(k.rect, p))
+        {
+            self.grab = Some(p[0] - self.panel[0]);
+            return;
+        }
         let Some(placed) = self.key_at(p) else { return };
         let (id, spec) = (placed.id, placed.spec.clone());
-        let r = placed.rect;
-        self.tube.waves.spawn(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0 - self.top, 0.4, shell.theme.text);
+        let loud = shell.config.keyboard.sound.clamp(0.0, 1.0) as f32;
+        if loud > 0.0 {
+            let _ = shell.sound.send(crate::system::audio::Ask::Click { low: spec.kind != Kind::Letter, loud });
+        }
         let mut press = Press { id, spec: spec.clone(), x: p[0], held: false, done: false, travelled: false, since: Instant::now() };
         if spec.repeat {
             press.held = true;
@@ -453,6 +530,14 @@ impl Keyboard {
     }
 
     fn drag(&mut self, shell: &Shell, p: [f32; 2]) {
+        if let Some(held) = self.grab {
+            let free = self.wide - self.panel[2];
+            if free > 0.0 {
+                let place = ((p[0] - held) / free).clamp(0.0, 1.0);
+                shell.keys_form.set(Form { place, ..shell.keys_form.get() });
+            }
+            return;
+        }
         let Some(press) = &self.press else { return };
         if press.done {
             return;
@@ -479,19 +564,13 @@ impl Keyboard {
             }
             return;
         }
-        if press.held {
-            return;
-        }
-        let found = self.key_at(p).filter(|k| k.id != press.id && !k.spec.key.is_empty() && !k.spec.repeat).map(|k| (k.id, k.spec.clone()));
-        if let Some((id, spec)) = found {
-            let press = self.press.as_mut().expect("there is a press");
-            press.id = id;
-            press.spec = spec;
-            press.since = Instant::now();
-        }
+        // Any other key stays the one that was touched, wherever the finger slips.
     }
 
     fn finish(&mut self, shell: &Shell) {
+        if self.grab.take().is_some() {
+            write_state("keyboard.json", &shell.keys_form.get());
+        }
         let Some(mut press) = self.press.take() else { return };
         if press.done {
             return;
@@ -527,6 +606,16 @@ impl Keyboard {
         let language = self.language(shell).to_owned();
         let many = Self::languages(shell).len() > 1;
         let rows = layouts::rows(&language, self.page, many);
+        self.wide = size[0];
+        let board = size[1] - HEADROOM;
+        let form = shell.keys_form.get();
+        if form.compact {
+            let wide = (SMALL * shell.config.keyboard.scale as f32).min(size[0] - 16.0).round();
+            self.panel = [((size[0] - wide) * form.place.clamp(0.0, 1.0)).round(), top, wide, board];
+            self.keys = place_small(layouts::small(&language, self.page, many), self.panel);
+            return;
+        }
+        self.panel = [0.0, top, size[0], board];
         let split = self.split.unwrap_or(shell.config.keyboard.split);
         let left = 20.0;
         let width = size[0] - 40.0;
@@ -539,6 +628,7 @@ impl Keyboard {
             keys.push(Placed { id: (255, i as u8, 0), rect: [left + i as f32 * (72.0 + GAP), inner_top, 72.0, 40.0], spec });
         }
         keys.push(Placed { id: (255, 100, 0), rect: [left + width - 64.0, inner_top, 64.0, 40.0], spec: layouts::split() });
+        keys.push(Placed { id: (255, 101, 0), rect: [left + width - 128.0 - GAP, inner_top, 64.0, 40.0], spec: layouts::compact(false) });
         let number = self.page == Page::Number;
         let board_w = if number { width.min(row_h * 6.5) } else { width };
         let board_x = left + (width - board_w) / 2.0;
@@ -606,11 +696,10 @@ impl Keyboard {
         let board = size[1] - HEADROOM;
         let top = HEADROOM + board * self.slide.value.max(0.0);
         self.place(shell, size, top);
-        self.top = top;
         let theme = &shell.theme;
         self.tube.warm = (1.2 - self.slide.value * 1.2).clamp(0.0, 1.0);
         self.tube.moving = self.slide.moving();
-        self.tube.place = [0.0, top];
+        self.tube.place = [self.panel[0], top];
         moving |= self.tube.step(dt, theme);
         let pressed = self.press.as_ref().filter(|p| !p.done || p.held).map(|p| p.id);
         for key in &self.keys {
@@ -628,10 +717,10 @@ impl Keyboard {
             let paint = &mut paint;
             let (keys, springs, mods, shift) = (&self.keys, &self.springs, &self.mods, self.shift);
             let split = self.split.unwrap_or(shell.config.keyboard.split);
-            self.tube.draw(paint, &mut passes, theme, &shell.look, [0.0, top, size[0], board], |paint, _| {
-                paint.with_origin([0.0, -top], |paint| {
-                    paint.rect([0.0, top, size[0], board], theme.surface, 0.0);
-                    paint.rect([0.0, top, size[0], 2.0], theme.text, 0.0);
+            let (panel, compact, grabbed) = (self.panel, shell.keys_form.get().compact, self.grab.is_some());
+            self.tube.draw(paint, &mut passes, theme, &shell.look, panel, |paint, _| {
+                paint.with_origin([-panel[0], -top], |paint| {
+                    draw_ground(paint, theme, panel, compact, grabbed);
                     for key in keys {
                         let value = springs.get(&key.id).map_or(0.0, |s| s.value);
                         let engaged = match key.spec.action {
@@ -644,15 +733,6 @@ impl Keyboard {
                     }
                 });
             });
-            // What is under the finger, above it.
-            if let Some(press) = self.press.as_ref().filter(|p| !p.done && p.spec.kind == Kind::Letter && self.offer.is_none())
-                && let Some(key) = self.keys.iter().find(|k| k.id == press.id)
-            {
-                let w = key.rect[2].max(64.0);
-                let rect = [key.rect[0] + (key.rect[2] - w) / 2.0, key.rect[1] - 64.0 - 6.0, w, 64.0];
-                paint.rect(rect, theme.text, RADIUS);
-                paint.centered(&label(&key.spec, self.shift > 0), Font::mono(LETTERS * 2.0), rect, theme.surface);
-            }
             if let Some(offer) = &self.offer {
                 let rect = [offer.at[0], offer.at[1], offer.options.len() as f32 * 56.0 + 12.0, 68.0];
                 paint.outline(rect, theme.surface, theme.text, 2.0, 0.0);
@@ -671,7 +751,13 @@ impl Keyboard {
         // The headroom lets the pointer through to the windows, and the lowest line of a tablet to
         // the way up from the bottom.
         let grip = if shell.tablet() { crate::views::tablet::GRIP } else { 0.0 };
-        let panel = [0, top as i32, size[0] as i32, (board - grip) as i32];
+        // While it is dragged, a quick hand does not leave it behind.
+        let panel = if self.grab.is_some() {
+            [0.0, 0.0, size[0], size[1] - grip]
+        } else {
+            [self.panel[0], top, self.panel[2], board - grip]
+        }
+        .map(|v| v as i32);
         if panel != self.region {
             self.region = panel;
             surface.set_input(compositor, Some(&[panel]));
@@ -690,8 +776,58 @@ impl Keyboard {
     }
 }
 
+/// The keys of the small keyboard: every row is as wide as its keys need, in the middle.
+fn place_small(rows: Vec<Vec<Spec>>, [x, top, w, h]: [f32; 4]) -> Vec<Placed> {
+    let mut keys = vec![
+        Placed { id: (255, 101, 0), rect: [x + 8.0, top + 5.0, 64.0, 38.0], spec: layouts::compact(true) },
+        Placed { id: (255, 102, 0), rect: [x + w - 72.0, top + 5.0, 64.0, 38.0], spec: layouts::hide() },
+    ];
+    let count = rows.len() as f32;
+    let row_h = (h - GRAB - FOOT - (count - 1.0) * SMALL_GAP) / count;
+    let wide = w - 16.0;
+    // As wide as in the fullest row.
+    let unit = rows
+        .iter()
+        .map(|row| (wide - (row.len() - 1) as f32 * SMALL_GAP) / row.iter().map(|k| k.width).sum::<f32>())
+        .fold(f32::MAX, f32::min);
+    for (r, row) in rows.into_iter().enumerate() {
+        let gaps = (row.len() - 1) as f32 * SMALL_GAP;
+        let units: f32 = row.iter().map(|k| k.width).sum();
+        // Rows with keys that are not letters go from edge to edge.
+        let mixed = row.iter().any(|k| k.kind != Kind::Letter);
+        let own = if mixed { (wide - gaps) / units } else { unit };
+        let mut at = x + 8.0 + (wide - gaps - units * own) / 2.0;
+        let y = top + GRAB + r as f32 * (row_h + SMALL_GAP);
+        for (c, spec) in row.into_iter().enumerate() {
+            let key_w = spec.width * own;
+            keys.push(Placed { id: (r as u8, c as u8, 0), rect: [at, y, key_w, row_h], spec });
+            at += key_w + SMALL_GAP;
+        }
+    }
+    keys
+}
+
+/// What the keys lie on, with a handle if it can be dragged.
+fn draw_ground(paint: &mut Paint, theme: &Theme, panel: [f32; 4], compact: bool, grabbed: bool) {
+    let [x, y, w, _] = panel;
+    if !compact {
+        paint.rect(panel, theme.surface, 0.0);
+        paint.rect([x, y, w, 2.0], theme.text, 0.0);
+        return;
+    }
+    paint.outline(panel, theme.surface, theme.text, 2.0, 0.0);
+    let long = if grabbed { 88.0 } else { 64.0 };
+    let tone = if grabbed { theme.text } else { theme.text_dim };
+    paint.rect([(x + (w - long) / 2.0).round(), y + 22.0, long, 4.0], tone, 2.0);
+}
+
 fn label(spec: &Spec, upper: bool) -> String {
     if upper && spec.key.chars().count() == 1 { spec.label.to_uppercase() } else { spec.label.clone() }
+}
+
+/// Whole steps, and one in between for the small keys.
+fn letter_zoom(fits: f32) -> f32 {
+    if (1.5..2.0).contains(&fits) { 1.5 } else { fits.floor().clamp(1.0, 3.0) }
 }
 
 fn draw_key(paint: &mut Paint, theme: &Theme, key: &Placed, press: f32, engaged: bool, locked: bool, upper: bool) {
@@ -723,7 +859,7 @@ fn draw_key(paint: &mut Paint, theme: &Theme, key: &Placed, press: f32, engaged:
         let zoom = if w.min(h) > 90.0 { 2.0 } else { 1.0 };
         paint.centered(icon, Font::icons(20.0 * zoom), place, ink);
     } else {
-        let zoom = if spec.kind == Kind::Letter { ((h * 0.5).min(w * 0.7) / 16.0).floor().clamp(1.0, 3.0) } else { 1.0 };
+        let zoom = if spec.kind == Kind::Letter { letter_zoom((h * 0.5).min(w * 0.7) / 16.0) } else { 1.0 };
         paint.centered(&label(spec, upper), Font::mono(LETTERS * zoom), place, ink);
     }
     if !spec.hint.is_empty() {

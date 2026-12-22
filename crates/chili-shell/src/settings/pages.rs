@@ -429,6 +429,11 @@ pub fn pages() -> Vec<Page> {
                     "Size",
                 )
                 .key("keyboard.scale"),
+                Row::new(
+                    Kind::Slider(Range { from: 0.0, to: 1.0, step: 0.05, unit: "", stops: &[], show: Some(|loud| if loud > 0.0 { format!("{}%", (loud * 100.0).round()) } else { "Off".into() }) }),
+                    "Sound of the keys",
+                )
+                .key("keyboard.sound"),
                 Row::new(Kind::Checks(&[("us", "English"), ("ru", "Russian")], 1), "Layouts")
                     .key("keyboard.layouts")
                     .detail("After the next login"),

@@ -6,7 +6,7 @@ use std::{
         Arc, Mutex, mpsc,
         atomic::{AtomicU32, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use libpulse_binding::{
@@ -17,9 +17,15 @@ use libpulse_binding::{
     },
     mainloop::threaded::Mainloop,
     sample::{Format, Spec},
-    stream::{FlagSet as StreamFlags, PeekResult, Stream},
+    stream::{FlagSet as StreamFlags, PeekResult, SeekMode, State as StreamState, Stream},
     volume::{ChannelVolumes, Volume},
 };
+
+/// The name of the stream with the clicks of the keys.
+const KEYS: &str = "chili keys";
+const RATE: u32 = 48000;
+/// The clicks keep their stream for so long after the last one.
+const QUIET: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Node {
@@ -70,6 +76,8 @@ pub enum Ask {
     Default { sink: bool, name: String },
     StreamVolume { index: u32, channels: u8, volume: f32 },
     StreamMute { index: u32, muted: bool },
+    /// A key of the screen was touched.
+    Click { low: bool, loud: f32 },
     /// Follow the peak of the default output, or stop.
     Listen(bool),
 }
@@ -152,6 +160,10 @@ fn refresh(shared: Arc<Shared>, publish: Arc<dyn Fn(Audio) + Send + Sync>) {
                         context.introspect().get_sink_input_info_list(move |item| match item {
                             ListResult::Item(input) => {
                                 let props = &input.proplist;
+                                // The keys of the screen are not a program.
+                                if props.get_str("media.name").as_deref() == Some(KEYS) {
+                                    return;
+                                }
                                 let program = props
                                     .get_str("application.name")
                                     .or_else(|| input.name.as_deref().map(str::to_owned))
@@ -250,6 +262,7 @@ fn run(publish: &Arc<dyn Fn(Audio) + Send + Sync>, asks: &mpsc::Receiver<Ask>) -
     mainloop.unlock();
     let mut listening = false;
     let mut peak: Option<Box<Stream>> = None;
+    let mut keys: Option<(Box<Stream>, Instant)> = None;
     loop {
         let ask = match asks.recv_timeout(Duration::from_secs(5)) {
             Ok(ask) => Some(ask),
@@ -261,6 +274,12 @@ fn run(publish: &Arc<dyn Fn(Audio) + Send + Sync>, asks: &mpsc::Receiver<Ask>) -
         if !matches!(state, State::Ready) {
             mainloop.unlock();
             break;
+        }
+        // The output may sleep when nobody types.
+        if keys.as_ref().is_some_and(|(_, at)| at.elapsed() > QUIET)
+            && let Some((mut stream, _)) = keys.take()
+        {
+            let _ = stream.disconnect();
         }
         if let Some(ask) = ask {
             let context = unsafe { &mut *context };
@@ -297,6 +316,21 @@ fn run(publish: &Arc<dyn Fn(Audio) + Send + Sync>, asks: &mpsc::Receiver<Ask>) -
                 Ask::StreamMute { index, muted } => {
                     introspect.set_sink_input_mute(index, muted, None);
                 }
+                Ask::Click { low, loud } => {
+                    if keys.as_ref().is_some_and(|(stream, _)| stream.get_state() != StreamState::Ready) {
+                        keys = None;
+                    }
+                    if keys.is_none() {
+                        keys = clicks(context, &mut mainloop).map(|stream| (stream, Instant::now()));
+                    }
+                    if let Some((stream, at)) = &mut keys {
+                        *at = Instant::now();
+                        let bytes: Vec<u8> = click(low, loud).iter().flat_map(|v| v.to_le_bytes()).collect();
+                        if let Err(error) = stream.write(&bytes, None, 0, SeekMode::Relative) {
+                            log::debug!("no click: {error}");
+                        }
+                    }
+                }
                 Ask::Listen(on) => {
                     listening = on;
                     if !on && let Some(mut stream) = peak.take() {
@@ -315,6 +349,9 @@ fn run(publish: &Arc<dyn Fn(Audio) + Send + Sync>, asks: &mpsc::Receiver<Ask>) -
     if let Some(mut stream) = peak.take() {
         let _ = stream.disconnect();
     }
+    if let Some((mut stream, _)) = keys.take() {
+        let _ = stream.disconnect();
+    }
     let _ = listening;
     unsafe {
         (*context).set_subscribe_callback(None);
@@ -324,6 +361,55 @@ fn run(publish: &Arc<dyn Fn(Audio) + Send + Sync>, asks: &mpsc::Receiver<Ask>) -
     mainloop.stop();
     unsafe { drop(Box::from_raw(context)) };
     Ok(())
+}
+
+/// The click of a key: a knock that dies away at once, with a little noise at its beginning.
+fn click(low: bool, loud: f32) -> Vec<f32> {
+    let pitch = if low { 620.0 } else { 980.0 };
+    let count = RATE as usize * 28 / 1000;
+    let mut seed = 0x2545_f491_u32;
+    (0..count)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            let noise = seed as f32 / u32::MAX as f32 * 2.0 - 1.0;
+            let knock = (std::f32::consts::TAU * pitch * t).sin() * (-t * 190.0).exp();
+            let attack = (t * 2500.0).min(1.0);
+            let end = ((count - 1 - i) as f32 / 200.0).min(1.0);
+            (knock * 0.7 + noise * 0.3 * (-t * 700.0).exp()) * attack * end * loud * loud
+        })
+        .collect()
+}
+
+/// A stream for the clicks. It stays open while somebody types: a new one would come too late.
+fn clicks(context: &mut Context, mainloop: &mut Mainloop) -> Option<Box<Stream>> {
+    let spec = Spec { format: Format::F32le, channels: 1, rate: RATE };
+    let mut stream = Box::new(Stream::new(context, KEYS, &spec, None)?);
+    let loop_ptr = mainloop as *mut Mainloop as usize;
+    stream.set_state_callback(Some(Box::new(move || unsafe { (*(loop_ptr as *mut Mainloop)).signal(false) })));
+    // About 20 ms, and every click starts at once.
+    let attr = libpulse_binding::def::BufferAttr {
+        maxlength: u32::MAX,
+        tlength: RATE / 50 * 4,
+        prebuf: 4,
+        minreq: u32::MAX,
+        fragsize: u32::MAX,
+    };
+    let connected = stream.connect_playback(None, Some(&attr), StreamFlags::ADJUST_LATENCY, None, None);
+    while connected.is_ok() {
+        match stream.get_state() {
+            StreamState::Ready => {
+                stream.set_state_callback(None);
+                return Some(stream);
+            }
+            StreamState::Failed | StreamState::Terminated => break,
+            _ => mainloop.wait(),
+        }
+    }
+    stream.set_state_callback(None);
+    None
 }
 
 /// A stream that records nothing but the peaks of the monitor of the default output.
@@ -370,4 +456,19 @@ fn listen(context: &mut Context) -> Option<Box<Stream>> {
         )
         .ok()?;
     Some(stream)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_click_begins_and_ends_in_silence() {
+        for low in [false, true] {
+            let click = click(low, 1.0);
+            assert_eq!((click[0], *click.last().unwrap()), (0.0, 0.0));
+            let peak = click.iter().fold(0.0_f32, |a, v| a.max(v.abs()));
+            assert!((0.3..=1.0).contains(&peak), "{peak}");
+        }
+    }
 }

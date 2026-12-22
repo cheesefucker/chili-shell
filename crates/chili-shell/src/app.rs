@@ -1031,6 +1031,13 @@ impl TouchHandler for App {
         id: i32,
         position: (f64, f64),
     ) {
+        // Two thumbs type one after the other: the first key is done when the second is touched.
+        if let Some((_, old, at)) = self.finger.take()
+            && old == surface
+            && (self.board.owns(&old) || self.asker.owns(&old) || self.locker.owns(&old))
+        {
+            self.touch_events(qh, old, at, vec![PointerEventKind::Release { time, button: crate::ui::input::LEFT, serial }]);
+        }
         self.finger = Some((id, surface.clone(), position));
         let kinds = vec![
             PointerEventKind::Enter { serial },
