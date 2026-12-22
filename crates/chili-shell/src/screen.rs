@@ -102,7 +102,7 @@ impl Screen {
             Layer::Top
         };
         let overlay = Drawn::new(app, qh, &output, layer, "chili-shell", Anchor::all());
-        let layer = &overlay.surface.layer;
+        let layer = &overlay.surface.layer();
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.set_exclusive_zone(-1);
         overlay.surface.set_input(&app.compositor, Some(&[]));
@@ -114,10 +114,10 @@ impl Screen {
             Layer::Background
         };
         let back = Drawn::new(app, qh, &output, back_layer, "chili-wallpaper", Anchor::all());
-        back.surface.layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-        back.surface.layer.set_exclusive_zone(-1);
+        back.surface.layer().set_keyboard_interactivity(KeyboardInteractivity::None);
+        back.surface.layer().set_exclusive_zone(-1);
         back.surface.set_input(&app.compositor, Some(&[]));
-        back.surface.layer.commit();
+        back.surface.layer().commit();
         let reserves = [Anchor::LEFT, Anchor::TOP, Anchor::RIGHT, Anchor::BOTTOM]
             .into_iter()
             .map(|anchor| {
@@ -436,13 +436,13 @@ impl Screen {
         };
         if keys != drawn.keys {
             drawn.keys = keys;
-            drawn.surface.layer.set_keyboard_interactivity(keys);
+            drawn.surface.layer().set_keyboard_interactivity(keys);
         }
         if grabbed && self.grab.is_none()
             && let Some(grabs) = grabs
         {
             let grab = grabs.create_grab(qh, crate::app::Grab);
-            grab.add_surface(&drawn.surface.layer.wl_surface().clone());
+            grab.add_surface(&drawn.surface.layer().wl_surface().clone());
             grab.commit();
             self.grab = Some(grab);
         } else if !grabbed && let Some(grab) = self.grab.take() {

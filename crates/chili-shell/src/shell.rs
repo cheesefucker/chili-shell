@@ -23,6 +23,8 @@ pub enum Message {
     Icon(String, u32, Option<crate::system::icons::Picture>),
     Notes(crate::system::notifications::Told),
     Audio(crate::system::audio::Audio),
+    /// PAM answered; the flag tells that it was the finger.
+    Auth(crate::system::pam::Outcome, bool),
     /// The wallpaper of a screen was read.
     Wallpaper(String, String, Option<crate::system::icons::Picture>),
 }
@@ -42,6 +44,7 @@ pub struct Shell {
     pub icons: std::cell::RefCell<crate::system::icons::Icons>,
     pub notes: std::cell::RefCell<crate::system::notifications::Notes>,
     pub audio: crate::system::audio::Audio,
+    pub auth: std::cell::RefCell<crate::system::auth::Auth>,
     /// Asks of the sound server.
     pub sound: std::sync::mpsc::Sender<crate::system::audio::Ask>,
     /// What the services found, by kind, with the text they looked for.
@@ -117,6 +120,10 @@ impl Shell {
             })),
             answers: std::collections::HashMap::new(),
             audio: Default::default(),
+            auth: std::cell::RefCell::new(crate::system::auth::Auth::new({
+                let post = post.clone();
+                move |outcome, finger| post(Message::Auth(outcome, finger))
+            })),
             sound: {
                 let post = post.clone();
                 crate::system::audio::spawn(move |audio| post(Message::Audio(audio)))

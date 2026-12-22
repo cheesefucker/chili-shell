@@ -1,0 +1,285 @@
+//! The lock of the session: a surface on every output that the compositor shows instead of
+//! everything else, until the password or the finger opens it.
+//!
+//! With `CHILI_LOCK_PREVIEW` the screens are ordinary layer surfaces above everything, so the
+//! lock screen can be looked at without locking the session.
+
+use std::{
+    ffi::c_void,
+    time::{Duration, Instant},
+};
+
+use anyhow::Result;
+use chili_gfx::{Output, Pass, Renderer, Scene};
+use smithay_client_toolkit::{
+    reexports::{
+        client::{QueueHandle, protocol::{wl_output::WlOutput, wl_surface::WlSurface}},
+        protocols::wp::{fractional_scale::v1::client::wp_fractional_scale_v1::WpFractionalScaleV1, viewporter::client::wp_viewport::WpViewport},
+    },
+    seat::pointer::{PointerEvent, PointerEventKind},
+    session_lock::{SessionLock, SessionLockState},
+    shell::{
+        WaylandSurface,
+        wlr_layer::{Anchor, KeyboardInteractivity, Layer},
+    },
+};
+
+use crate::{
+    app::App,
+    shell::Shell,
+    surface::Surface,
+    ui::{input::{Input, Key}, paint::Paint, text::Text},
+    views::lock::LockView,
+};
+
+pub struct LockScreen {
+    pub output: WlOutput,
+    pub surface: Surface,
+    viewport: Option<WpViewport>,
+    _scale: Option<WpFractionalScaleV1>,
+    view: LockView,
+    scene: Scene,
+    last: Option<Instant>,
+}
+
+impl LockScreen {
+    fn draw(&mut self, shell: &Shell, text: &mut Text, renderer: &mut Renderer, display: *mut c_void, qh: &QueueHandle<App>) -> Result<()> {
+        if !self.surface.ready() {
+            return Ok(());
+        }
+        let now = Instant::now();
+        let dt = self.last.map_or(1.0 / 60.0, |l| now.duration_since(l).as_secs_f32()).min(0.1);
+        self.last = Some(now);
+        let size = [self.surface.width as f32, self.surface.height as f32];
+        let moving = self.view.update(shell, dt);
+        self.scene.clear();
+        let mut passes = Vec::new();
+        {
+            let mut paint = Paint {
+                scene: &mut self.scene,
+                text,
+                renderer,
+                scale: self.surface.scale as f32,
+                clip: None,
+                origin: [0.0, 0.0],
+            };
+            self.view.draw(shell, &mut paint, &mut passes, size);
+        }
+        passes.push(Pass {
+            output: Output::Screen,
+            size,
+            origin: [0.0, 0.0],
+            clear: Some(shell.theme.surface),
+            scene: std::mem::take(&mut self.scene),
+        });
+        let result = self.surface.present(renderer, display, qh, &mut passes);
+        if let Some(last) = passes.last_mut() {
+            self.scene = std::mem::take(&mut last.scene);
+        }
+        if moving {
+            self.surface.damage_all();
+        } else {
+            self.last = None;
+        }
+        result
+    }
+
+    fn free(&mut self, renderer: &mut Renderer) {
+        self.view.free(renderer);
+        self.surface.destroy(renderer);
+    }
+}
+
+pub struct Locker {
+    state: SessionLockState,
+    lock: Option<SessionLock>,
+    pub screens: Vec<LockScreen>,
+    preview: bool,
+    /// The shell holds the lock, or asked for it.
+    pub active: bool,
+}
+
+impl Locker {
+    pub fn new(state: SessionLockState) -> Self {
+        Self {
+            state,
+            lock: None,
+            screens: Vec::new(),
+            preview: std::env::var_os("CHILI_LOCK_PREVIEW").is_some(),
+            active: false,
+        }
+    }
+
+    pub fn owns(&self, wl: &WlSurface) -> bool {
+        self.screens.iter().any(|s| s.surface.is(wl))
+    }
+
+    pub fn surface_mut(&mut self, wl: &WlSurface) -> Option<&mut Surface> {
+        self.screens.iter_mut().find(|s| s.surface.is(wl)).map(|s| &mut s.surface)
+    }
+
+    pub fn configure(&mut self, wl: &WlSurface, size: (u32, u32)) {
+        if let Some(screen) = self.screens.iter_mut().find(|s| s.surface.is(wl)) {
+            screen.surface.width = size.0;
+            screen.surface.height = size.1;
+            screen.surface.configured = true;
+            screen.surface.damage_all();
+            if let Some(viewport) = &screen.viewport {
+                viewport.set_destination(size.0 as i32, size.1 as i32);
+            }
+        }
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        if self.screens.is_empty() {
+            return None;
+        }
+        // The clock changes with the second.
+        let since = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        Some(Instant::now() + Duration::from_millis(1000 - since.subsec_millis() as u64 + 5))
+    }
+
+    pub fn wake(&mut self) {
+        for screen in &mut self.screens {
+            screen.surface.damage_all();
+        }
+    }
+
+    pub fn changed(&mut self) {
+        self.wake();
+    }
+
+    pub fn draw(&mut self, shell: &Shell, text: &mut Text, renderer: &mut Renderer, display: *mut c_void, qh: &QueueHandle<App>) {
+        for screen in &mut self.screens {
+            if let Err(error) = screen.draw(shell, text, renderer, display, qh) {
+                log::error!("cannot draw the lock: {error:#}");
+            }
+        }
+    }
+
+    pub fn pointer(&mut self, shell: &Shell, event: &PointerEvent) {
+        let Some(screen) = self.screens.iter_mut().find(|s| s.surface.is(&event.surface)) else {
+            return;
+        };
+        let at = [event.position.0 as f32, event.position.1 as f32];
+        let input = match event.kind {
+            PointerEventKind::Leave { .. } => Input::Leave,
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => Input::Move(at),
+            PointerEventKind::Press { button, .. } => Input::Press(button),
+            PointerEventKind::Release { button, .. } => Input::Release(button),
+            PointerEventKind::Axis { .. } => return,
+        };
+        if screen.view.input(shell, input) {
+            for screen in &mut self.screens {
+                screen.surface.damage_all();
+            }
+        }
+    }
+
+    pub fn key(&mut self, shell: &Shell, focus: &WlSurface, key: &Key) {
+        if let Some(screen) = self.screens.iter_mut().find(|s| s.surface.is(focus))
+            && screen.view.key(shell, key)
+        {
+            for screen in &mut self.screens {
+                screen.surface.damage_all();
+            }
+        }
+    }
+
+    fn screen(app: &App, qh: &QueueHandle<App>, output: &WlOutput, surface: Surface, wl: &WlSurface) -> LockScreen {
+        let _ = app;
+        let viewport = app.viewporter.as_ref().map(|v| v.get_viewport(wl, qh, crate::app::Ignore));
+        let scale = app
+            .fractional
+            .as_ref()
+            .map(|f| f.get_fractional_scale(wl, qh, crate::app::ScaleOf(wl.clone())));
+        LockScreen {
+            output: output.clone(),
+            surface,
+            viewport,
+            _scale: scale,
+            view: LockView::new(),
+            scene: Scene::default(),
+            last: None,
+        }
+    }
+
+    /// Locks, or shows the preview.
+    pub fn start(app: &mut App, qh: &QueueHandle<App>) {
+        if app.locker.active {
+            return;
+        }
+        app.shell.panels.borrow_mut().close();
+        app.shell.auth.borrow_mut().reset();
+        app.locker.active = true;
+        log::info!("locking{}", if app.locker.preview { " (preview)" } else { "" });
+        if app.locker.preview {
+            let outputs: Vec<WlOutput> = app.screens.iter().map(|s| s.output.clone()).collect();
+            for output in outputs {
+                let wl = app.compositor.create_surface(qh);
+                let layer = app.layers.create_layer_surface(qh, wl.clone(), Layer::Overlay, Some("chili-lock"), Some(&output));
+                layer.set_anchor(Anchor::all());
+                layer.set_exclusive_zone(-1);
+                layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+                layer.commit();
+                let screen = Self::screen(app, qh, &output, Surface::new(layer), &wl);
+                app.locker.screens.push(screen);
+            }
+            Self::secured(app);
+            return;
+        }
+        match app.locker.state.lock(qh) {
+            Ok(lock) => app.locker.lock = Some(lock),
+            Err(error) => {
+                log::warn!("cannot lock: {error}");
+                app.locker.active = false;
+            }
+        }
+    }
+
+    /// The compositor locked the session: every output gets its screen.
+    pub fn locked(app: &mut App, qh: &QueueHandle<App>, lock: SessionLock) {
+        let outputs: Vec<WlOutput> = app.screens.iter().map(|s| s.output.clone()).collect();
+        for output in outputs {
+            let wl = app.compositor.create_surface(qh);
+            let surface = lock.create_lock_surface(wl.clone(), &output, qh);
+            let screen = Self::screen(app, qh, &output, Surface::lock(surface), &wl);
+            app.locker.screens.push(screen);
+        }
+        app.locker.lock = Some(lock);
+        Self::secured(app);
+    }
+
+    fn secured(app: &mut App) {
+        app.shell.ask(chili_ipc::Request::Locked { locked: true });
+        if app.shell.config.lock.fingerprint {
+            app.shell.auth.borrow_mut().finger();
+        }
+    }
+
+    /// The compositor refused the lock, or took it away.
+    pub fn finished(app: &mut App) {
+        log::warn!("the session lock is finished");
+        Self::clear(app);
+    }
+
+    fn clear(app: &mut App) {
+        for mut screen in app.locker.screens.drain(..) {
+            screen.free(&mut app.renderer);
+        }
+        app.locker.lock = None;
+        if app.locker.active {
+            app.locker.active = false;
+            app.shell.ask(chili_ipc::Request::Locked { locked: false });
+        }
+    }
+
+    pub fn unlock(app: &mut App) {
+        if let Some(lock) = app.locker.lock.take() {
+            lock.unlock();
+        }
+        Self::clear(app);
+    }
+}

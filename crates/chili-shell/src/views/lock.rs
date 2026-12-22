@@ -1,0 +1,285 @@
+//! The lock screen of one output: the clock, a line of the state, and the field of the password,
+//! shown only as a bar of marks.
+
+use std::time::Instant;
+
+use chili_gfx::{Pass, renderer::Renderer};
+
+use crate::{
+    parts::Digits,
+    shell::Shell,
+    ui::{
+        input::{Input, Key, Keysym, LEFT, inside},
+        marks::{Marks, Plate},
+        motion::Spring,
+        paint::Paint,
+        text::Font,
+        theme::{LETTERS, RADIUS},
+    },
+};
+
+const STATUS: f32 = 44.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Hit {
+    Power,
+    Submit,
+    Action(usize),
+}
+
+const ACTIONS: [(&str, &str, &str); 3] = [
+    ("sleep", "bedtime", "Sleep"),
+    ("reboot", "restart_alt", "Restart"),
+    ("poweroff", "power_settings_new", "Off"),
+];
+
+pub struct LockView {
+    digits: Digits,
+    tall: Spring,
+    shake: Spring,
+    shaken: Option<Instant>,
+    power_open: bool,
+    armed: Option<(usize, Instant)>,
+    at: Option<[f32; 2]>,
+    hits: Vec<(Hit, [f32; 4])>,
+}
+
+impl LockView {
+    pub fn new() -> Self {
+        Self {
+            digits: Digits::new(),
+            tall: Spring::new(60.0, 210.0, 18.0).precision(0.05),
+            shake: Spring::new(0.0, 900.0, 12.0).precision(0.05),
+            shaken: None,
+            power_open: false,
+            armed: None,
+            at: None,
+            hits: Vec::new(),
+        }
+    }
+
+    pub fn update(&mut self, shell: &Shell, dt: f32) -> bool {
+        let failed = shell.auth.borrow().failed_at;
+        if failed != self.shaken {
+            self.shaken = failed;
+            if failed.is_some() {
+                self.shake.kick(900.0);
+            }
+        }
+        if self.armed.is_some_and(|(_, t)| t.elapsed().as_secs_f32() > 3.0) {
+            self.armed = None;
+        }
+        let message = !shell.auth.borrow().message.is_empty() || shell.state.caps_lock;
+        let content = 40.0 + if message { 10.0 + 20.0 } else { 0.0 } + if self.power_open { 10.0 + 112.0 } else { 0.0 };
+        self.tall.set(content + 20.0);
+        let mut busy = self.tall.step(dt) | self.shake.step(dt) | self.digits.step(dt);
+        busy |= self.digits.rolling();
+        busy
+    }
+
+    fn press_action(&mut self, shell: &Shell, i: usize) {
+        let (action, _, _) = ACTIONS[i];
+        if action != "sleep" && self.armed.map(|a| a.0) != Some(i) {
+            self.armed = Some((i, Instant::now()));
+            return;
+        }
+        self.armed = None;
+        self.power_open = false;
+        let verb = match action {
+            "sleep" => "suspend",
+            other => other,
+        };
+        crate::system::apps::start(&["systemctl".into(), verb.into()], None);
+        let _ = shell;
+    }
+
+    pub fn input(&mut self, shell: &Shell, input: Input) -> bool {
+        match input {
+            Input::Move(p) => self.at = Some(p),
+            Input::Leave => self.at = None,
+            Input::Release(LEFT) => {
+                let hit = self
+                    .at
+                    .and_then(|p| self.hits.iter().find(|(_, r)| inside(*r, p)))
+                    .map(|(h, _)| *h);
+                match hit {
+                    Some(Hit::Power) => self.power_open = !self.power_open,
+                    Some(Hit::Submit) => shell.auth.borrow_mut().submit(),
+                    Some(Hit::Action(i)) => self.press_action(shell, i),
+                    None => self.power_open = false,
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+
+    pub fn key(&mut self, shell: &Shell, key: &Key) -> bool {
+        self.power_open = false;
+        let mut auth = shell.auth.borrow_mut();
+        match key.sym {
+            Keysym::Return | Keysym::KP_Enter => auth.submit(),
+            Keysym::Escape => auth.erase(true),
+            Keysym::BackSpace => auth.erase(key.ctrl),
+            _ => {
+                if let Some(text) = &key.text
+                    && !text.is_empty()
+                {
+                    auth.type_text(text);
+                }
+            }
+        }
+        true
+    }
+
+    pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, size: [f32; 2]) {
+        let theme = &shell.theme;
+        let [w, h] = size;
+        let font = Font::mono(LETTERS);
+        let mut hits = Vec::new();
+        paint.rect([0.0, 0.0, w, h], theme.surface, 0.0);
+        let thickness = shell.thickness();
+        paint.outline(
+            [thickness, STATUS, w - 2.0 * thickness, h - STATUS - thickness],
+            [0.0; 4],
+            theme.edge(),
+            1.0,
+            shell.rounding(),
+        );
+        // The line of the state.
+        let line = paint.measure("A", font)[1];
+        let ty = (STATUS - line) / 2.0;
+        paint.centered("lock", Font::icons(20.0), [24.0, 0.0, 22.0, STATUS], theme.accent);
+        paint.label(&std::env::var("USER").unwrap_or_default(), font, 24.0 + 22.0 + 16.0, ty, theme.text_dim);
+        let mut right = w - 24.0;
+        let item = |paint: &mut Paint, right: &mut f32, text: &str, icon: bool, color| {
+            let f = if icon { Font::icons(20.0) } else { font };
+            let width = paint.measure(text, f)[0];
+            *right -= width;
+            paint.centered(text, f, [*right, 0.0, width, STATUS], color);
+            *right -= 16.0;
+        };
+        if let Some(battery) = &shell.system.battery {
+            item(paint, &mut right, &format!("{}%", battery.percent), false, theme.text);
+            let meter = [right - 60.0, (STATUS - 16.0) / 2.0, 60.0, 16.0];
+            Marks::new(theme, "code")
+                .fill(if shell.system.battery_low() { theme.error } else { theme.text })
+                .draw(paint, meter, |u| {
+                    u.float(shell.look.drift).float(battery.percent as f32 / 100.0).float(0.0).vec4(theme.accent);
+                });
+            right -= 60.0 + 16.0;
+        }
+        item(paint, &mut right, shell.system.network_icon(), true, theme.text);
+        item(paint, &mut right, &shell.hypr.layout, false, theme.text);
+        if shell.state.caps_lock {
+            item(paint, &mut right, "keyboard_capslock", true, theme.error);
+        }
+        let count = shell.notes.borrow().list.len();
+        if count > 0 {
+            item(paint, &mut right, &count.to_string(), false, theme.text);
+            item(paint, &mut right, "notifications", true, theme.text);
+        }
+        // The panel of the password.
+        let panel_w = (w - 48.0).min(520.0);
+        let tall = (self.tall.value / 2.0).round() * 2.0;
+        let panel = [
+            ((w - panel_w) / 4.0).round() * 2.0 + (self.shake.value / 2.0).round() * 2.0,
+            ((h - thickness - 24.0 - tall) / 2.0).round() * 2.0,
+            panel_w,
+            tall,
+        ];
+        // The clock above it.
+        let wide = w > 1100.0;
+        let digit_size = 72.0_f32.max(150.0_f32.min((if wide { w * 0.28 } else { w * 0.7 }) / 2.8));
+        let digits_h = digit_size * 1.25;
+        let clock_text = format!("{}:{}", shell.now.hours(), shell.now.minutes());
+        let digits_w = paint.measure(&clock_text, Font { bold: true, ..Font::mono(digit_size) })[0] + 48.0;
+        let clock_w = digits_w + 48.0;
+        let clock_h = digits_h + 84.0;
+        let room = panel[1] - STATUS;
+        let clock = [
+            ((if wide { w * 0.07 } else { (w - clock_w) / 2.0 }) / 2.0).round() * 2.0,
+            STATUS + ((if wide { (room - clock_h) / 2.0 } else { room * 0.07 }) / 2.0).round() * 2.0,
+            clock_w,
+            clock_h,
+        ];
+        Plate::default().draw(paint, theme, shell.look.drift, clock);
+        self.digits.draw(shell, paint, passes, &clock_text, digit_size, clock[0] + 24.0, clock[1] + 12.0, digits_h, theme.text);
+        let date = format!("{}, {} {}", shell.now.weekday_name(), shell.now.day, shell.now.month_name());
+        paint.label(&date, font, clock[0] + 24.0, clock[1] + clock[3] - 44.0, theme.text);
+        Plate {
+            bright: true,
+            ..Plate::default()
+        }
+        .draw(paint, theme, shell.look.drift, panel);
+        let auth = shell.auth.borrow();
+        let mut y = panel[1] + 10.0;
+        let x = panel[0] + 12.0;
+        let inner = panel[2] - 24.0;
+        paint.with_clip(panel, |paint| {
+            if self.power_open {
+                let tiles = ACTIONS.len() as f32 * 112.0 + (ACTIONS.len() - 1) as f32 * 8.0;
+                let mut tx = x + (inner - tiles) / 2.0;
+                for (i, (_, icon, title)) in ACTIONS.iter().enumerate() {
+                    let rect = [tx, y, 112.0, 112.0];
+                    let armed = self.armed.map(|a| a.0) == Some(i);
+                    crate::ui::tile::Tile {
+                        icon,
+                        title,
+                        active: armed,
+                        hovered: self.at.is_some_and(|p| inside(rect, p)),
+                        paged: false,
+                        tone: armed.then_some(theme.error),
+                    }
+                    .draw(paint, theme, shell.look.drift, rect);
+                    hits.push((Hit::Action(i), rect));
+                    tx += 112.0 + 8.0;
+                }
+                y += 112.0 + 10.0;
+            }
+            let message = if !auth.message.is_empty() {
+                auth.message.clone()
+            } else if shell.state.caps_lock {
+                "Caps Lock is on".into()
+            } else {
+                String::new()
+            };
+            if !message.is_empty() {
+                paint.centered(&message, font, [x, y, inner, 20.0], theme.error);
+                y += 20.0 + 10.0;
+            }
+            let row = [x, y, inner, 40.0];
+            let power = [row[0], row[1], 40.0, 40.0];
+            let submit = [row[0] + row[2] - 40.0, row[1], 40.0, 40.0];
+            for (rect, icon, hit, enabled) in [
+                (power, "power_settings_new", Hit::Power, true),
+                (submit, if auth.busy { "hourglass_top" } else { "arrow_forward" }, Hit::Submit, !auth.buffer.is_empty() && !auth.busy),
+            ] {
+                let over = enabled && self.at.is_some_and(|p| inside(rect, p));
+                if over {
+                    paint.rect(rect, theme.hover(), RADIUS);
+                }
+                let ink = if enabled { theme.text } else { theme.dull() };
+                paint.centered(icon, Font::icons(20.0), rect, ink);
+                if enabled {
+                    hits.push((hit, rect));
+                }
+            }
+            let meter_room = row[2] - 2.0 * (40.0 + 12.0);
+            let meter_w = (meter_room / 8.0).floor() * 8.0;
+            let meter = [row[0] + 52.0 + (meter_room - meter_w) / 2.0, row[1] + 10.0, meter_w, 20.0];
+            let part = (auth.buffer.len() as f32 * 8.0 / meter_w).min(1.0);
+            Marks::new(theme, "code")
+                .fill(if auth.message.is_empty() { theme.text } else { theme.error })
+                .opacity(if auth.busy { 0.5 } else { 1.0 })
+                .draw(paint, meter, |u| {
+                    u.float(shell.look.drift).float(part).float(0.0).vec4(theme.accent);
+                });
+        });
+        self.hits = hits;
+    }
+
+    pub fn free(&mut self, renderer: &mut Renderer) {
+        self.digits.free(renderer);
+    }
+}

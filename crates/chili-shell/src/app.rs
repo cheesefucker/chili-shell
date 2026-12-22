@@ -80,6 +80,7 @@ pub struct App {
     pub wake: Option<(Instant, calloop::RegistrationToken)>,
     pub qh: Option<QueueHandle<App>>,
     pub loop_handle: Option<calloop::LoopHandle<'static, App>>,
+    pub locker: crate::lock::Locker,
 }
 
 /// Remembers which surface a fractional scale belongs to.
@@ -127,6 +128,7 @@ impl App {
             wake: None,
             loop_handle: None,
             qh: Some(qh.clone()),
+            locker: crate::lock::Locker::new(smithay_client_toolkit::session_lock::SessionLockState::new(globals, qh)),
         })
     }
 
@@ -156,6 +158,9 @@ impl App {
     }
 
     fn surface_mut(&mut self, wl: &wl_surface::WlSurface) -> Option<&mut Surface> {
+        if self.locker.owns(wl) {
+            return self.locker.surface_mut(wl);
+        }
         self.screens.iter_mut().find_map(|s| s.surface_mut(wl))
     }
 
@@ -186,13 +191,14 @@ impl App {
                 log::error!("cannot draw: {error:#}");
             }
         }
+        self.locker.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         self.text.trim();
         self.schedule();
     }
 
     /// Sets the timer to the nearest moment some view waits for.
     fn schedule(&mut self) {
-        let next = self.screens.iter().filter_map(|s| s.deadline()).min();
+        let next = self.screens.iter().filter_map(|s| s.deadline()).chain(self.locker.deadline()).min();
         if self.wake.as_ref().map(|w| w.0) == next {
             return;
         }
@@ -211,6 +217,7 @@ impl App {
             for screen in &mut app.screens {
                 screen.wake(now);
             }
+            app.locker.wake();
             if let Some(qh) = app.qh.clone() {
                 app.draw(&qh);
             }
@@ -238,6 +245,15 @@ impl App {
                         screen.changed(&self.shell);
                     }
                 }
+            }
+            Message::Auth(outcome, finger) => {
+                let opens = self.shell.auth.get_mut().answered(outcome, finger);
+                if opens && self.locker.active {
+                    crate::lock::Locker::unlock(self);
+                } else if finger && self.locker.active && !opens {
+                    self.shell.auth.get_mut().finger();
+                }
+                self.locker.changed();
             }
             Message::Notes(told) => {
                 self.shell.notes.get_mut().told(told);
@@ -299,8 +315,18 @@ impl App {
                 }
                 self.shell.report_panels();
             }
+            Event::Lock { locked } => {
+                if let Some(qh) = self.qh.clone() {
+                    if locked {
+                        crate::lock::Locker::start(self, &qh);
+                    } else {
+                        crate::lock::Locker::unlock(self);
+                    }
+                }
+            }
             other => log::debug!("not handled yet: {other:?}"),
         }
+        self.locker.changed();
         for screen in &mut self.screens {
             screen.changed(&self.shell);
         }
@@ -401,7 +427,9 @@ impl LayerShellHandler for App {
         configure: LayerSurfaceConfigure,
         _: u32,
     ) {
-        if let Some(screen) = self
+        if self.locker.owns(layer.wl_surface()) {
+            self.locker.configure(layer.wl_surface(), configure.new_size);
+        } else if let Some(screen) = self
             .screens
             .iter_mut()
             .find(|s| s.owns(layer.wl_surface()))
@@ -495,6 +523,9 @@ impl App {
             shift: self.modifiers.shift,
             alt: self.modifiers.alt,
         };
+        if self.locker.owns(&focus) {
+            self.locker.key(&self.shell, &focus, &key);
+        }
         for screen in &mut self.screens {
             if screen.owns(&focus) {
                 screen.key(&self.shell, &key);
@@ -590,6 +621,10 @@ impl PointerHandler for App {
         events: &[PointerEvent],
     ) {
         for event in events {
+            if self.locker.owns(&event.surface) {
+                self.locker.pointer(&self.shell, event);
+                continue;
+            }
             for screen in &mut self.screens {
                 screen.pointer(&self.shell, event);
             }
@@ -694,3 +729,27 @@ impl ProvidesRegistryState for App {
 }
 
 smithay_client_toolkit::delegate_dispatch2!(App);
+
+impl smithay_client_toolkit::session_lock::SessionLockHandler for App {
+    fn locked(&mut self, _: &Connection, qh: &QueueHandle<Self>, lock: smithay_client_toolkit::session_lock::SessionLock) {
+        crate::lock::Locker::locked(self, qh, lock);
+        self.draw(qh);
+    }
+
+    fn finished(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: smithay_client_toolkit::session_lock::SessionLock) {
+        crate::lock::Locker::finished(self);
+        self.draw(qh);
+    }
+
+    fn configure(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        surface: smithay_client_toolkit::session_lock::SessionLockSurface,
+        configure: smithay_client_toolkit::session_lock::SessionLockSurfaceConfigure,
+        _: u32,
+    ) {
+        self.locker.configure(surface.wl_surface(), configure.new_size);
+        self.draw(qh);
+    }
+}

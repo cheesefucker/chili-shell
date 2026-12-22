@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 mod app;
+mod lock;
 mod panels;
 mod parts;
 mod protocols;

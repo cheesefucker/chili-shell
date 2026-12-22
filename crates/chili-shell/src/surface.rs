@@ -5,15 +5,23 @@ use chili_gfx::{Damage, Pass, Renderer, Target};
 use smithay_client_toolkit::{
     compositor::{FrameCallbackData, Region},
     reexports::client::{Proxy, QueueHandle, protocol::wl_surface::WlSurface},
+    session_lock::SessionLockSurface,
     shell::{WaylandSurface, wlr_layer::LayerSurface},
 };
+
+/// What the surface is to the compositor.
+pub enum Role {
+    Layer(LayerSurface),
+    /// It covers an output while the session is locked.
+    Lock(SessionLockSurface),
+}
 
 use crate::app::App;
 
 /// A layer surface drawn by Vulkan, which draws only when asked and only as fast as the
 /// compositor shows the frames.
 pub struct Surface {
-    pub layer: LayerSurface,
+    pub role: Role,
     pub target: Option<Target>,
     /// Logical size, as the compositor configured it.
     pub width: u32,
@@ -30,8 +38,16 @@ pub struct Surface {
 
 impl Surface {
     pub fn new(layer: LayerSurface) -> Self {
+        Self::with_role(Role::Layer(layer))
+    }
+
+    pub fn lock(surface: SessionLockSurface) -> Self {
+        Self::with_role(Role::Lock(surface))
+    }
+
+    fn with_role(role: Role) -> Self {
         Self {
-            layer,
+            role,
             target: None,
             width: 0,
             height: 0,
@@ -44,7 +60,18 @@ impl Surface {
     }
 
     pub fn wl(&self) -> &WlSurface {
-        self.layer.wl_surface()
+        match &self.role {
+            Role::Layer(layer) => layer.wl_surface(),
+            Role::Lock(lock) => lock.wl_surface(),
+        }
+    }
+
+    /// The layer surface; every surface but those of the lock is one.
+    pub fn layer(&self) -> &LayerSurface {
+        match &self.role {
+            Role::Layer(layer) => layer,
+            Role::Lock(_) => panic!("a surface of the lock is not a layer"),
+        }
     }
 
     pub fn is(&self, surface: &WlSurface) -> bool {

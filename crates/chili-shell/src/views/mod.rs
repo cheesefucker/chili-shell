@@ -2,6 +2,7 @@ pub mod found;
 pub mod frame;
 pub mod launcher;
 pub mod levels;
+pub mod lock;
 pub mod bar;
 pub mod block;
 pub mod popups;
