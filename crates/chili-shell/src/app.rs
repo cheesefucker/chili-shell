@@ -348,7 +348,9 @@ impl App {
             Message::Event(event) => self.event(*event),
             Message::Apps(list) => self.shell.apps.get_mut().list = list,
             Message::Wallpaper(screen, path, picture) => {
-                if let Some(one) = self.screens.iter_mut().find(|one| one.name == screen) {
+                if let Some(name) = screen.strip_prefix("lock:") {
+                    self.locker.wallpaper_arrived(&mut self.renderer, name, path, picture);
+                } else if let Some(one) = self.screens.iter_mut().find(|one| one.name == screen) {
                     one.wallpaper_arrived(&mut self.renderer, path, picture);
                 }
                 self.text.trim();

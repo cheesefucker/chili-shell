@@ -35,6 +35,9 @@ use crate::{
 #[allow(dead_code)] // kept for a part still to come
 pub struct LockScreen {
     pub output: WlOutput,
+    /// The name of the output.
+    name: String,
+    wallpaper: crate::views::wallpaper::Wallpaper,
     pub surface: Surface,
     viewport: Option<WpViewport>,
     _scale: Option<WpFractionalScaleV1>,
@@ -52,9 +55,19 @@ impl LockScreen {
         let dt = self.last.map_or(1.0 / 60.0, |l| now.duration_since(l).as_secs_f32()).min(0.1);
         self.last = Some(now);
         let size = [self.surface.width as f32, self.surface.height as f32];
-        let moving = self.view.update(shell, dt);
+        let buffer = self.surface.buffer_size();
+        if let Some((path, wanted)) = self.wallpaper.wanted(shell, [buffer.0, buffer.1]) {
+            let post = shell.post();
+            let name = format!("lock:{}", self.name);
+            std::thread::spawn(move || {
+                let picture = crate::system::picture::cover(std::path::Path::new(&path), wanted[0], wanted[1]);
+                post(crate::shell::Message::Wallpaper(name, path, picture));
+            });
+        }
+        let moving = self.view.update(shell, dt) | self.wallpaper.update(shell, dt);
         self.scene.clear();
         let mut passes = Vec::new();
+        let mut done = Vec::new();
         {
             let mut paint = Paint {
                 scene: &mut self.scene,
@@ -64,7 +77,11 @@ impl LockScreen {
                 clip: None,
                 origin: [0.0, 0.0],
             };
+            self.wallpaper.draw(shell, &mut paint, &mut passes, size, &mut done);
             self.view.draw(shell, &mut paint, &mut passes, size);
+        }
+        for texture in done {
+            renderer.remove(texture);
         }
         passes.push(Pass {
             output: Output::Screen,
@@ -87,6 +104,7 @@ impl LockScreen {
 
     fn free(&mut self, renderer: &mut Renderer) {
         self.view.free(renderer);
+        self.wallpaper.free(renderer);
         self.surface.destroy(renderer);
     }
 }
@@ -128,6 +146,14 @@ impl Locker {
             if let Some(viewport) = &screen.viewport {
                 viewport.set_destination(size.0 as i32, size.1 as i32);
             }
+        }
+    }
+
+    /// The wallpaper of a lock screen was read.
+    pub fn wallpaper_arrived(&mut self, renderer: &mut Renderer, name: &str, path: String, picture: Option<crate::system::icons::Picture>) {
+        if let Some(screen) = self.screens.iter_mut().find(|s| s.name == name) {
+            screen.wallpaper.arrived(renderer, path, picture);
+            screen.surface.damage_all();
         }
     }
 
@@ -196,8 +222,11 @@ impl Locker {
             .fractional
             .as_ref()
             .map(|f| f.get_fractional_scale(wl, qh, crate::app::ScaleOf(wl.clone())));
+        let name = app.screens.iter().find(|s| &s.output == output).map(|s| s.name.clone()).unwrap_or_default();
         LockScreen {
             output: output.clone(),
+            name,
+            wallpaper: crate::views::wallpaper::Wallpaper::new(),
             surface,
             viewport,
             _scale: scale,
@@ -255,6 +284,12 @@ impl Locker {
 
     fn secured(app: &mut App) {
         app.shell.ask(chili_ipc::Request::Locked { locked: true });
+        // If the shell falls while it is locked, the next one locks again.
+        if !app.locker.preview
+            && let Some(mark) = mark()
+        {
+            let _ = std::fs::write(mark, b"");
+        }
         if app.shell.config.lock.fingerprint {
             app.shell.auth.borrow_mut().finger();
         }
@@ -271,6 +306,9 @@ impl Locker {
             screen.free(&mut app.renderer);
         }
         app.locker.lock = None;
+        if let Some(mark) = mark().filter(|_| !app.locker.preview) {
+            let _ = std::fs::remove_file(mark);
+        }
         if app.locker.active {
             app.locker.active = false;
             app.shell.ask(chili_ipc::Request::Locked { locked: false });
@@ -283,4 +321,15 @@ impl Locker {
         }
         Self::clear(app);
     }
+}
+
+/// Tells the next start of the shell that the session was locked.
+fn mark() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR").map(|dir| std::path::PathBuf::from(dir).join("chili-shell-locked"))
+}
+
+/// The shell fell while the session was locked: Hyprland keeps it locked when
+/// `misc:allow_session_lock_restore` lets a new client take the lock.
+pub fn was_locked() -> bool {
+    std::env::var_os("CHILI_LOCK_PREVIEW").is_none() && mark().is_some_and(|m| m.exists())
 }

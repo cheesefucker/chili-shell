@@ -42,6 +42,9 @@ pub struct LockView {
     armed: Option<(usize, Instant)>,
     at: Option<[f32; 2]>,
     hits: Vec<(Hit, [f32; 4])>,
+    /// What plays, under the clock when there is room for it.
+    player: crate::parts::player::Player,
+    player_rect: Option<[f32; 4]>,
 }
 
 impl LockView {
@@ -55,6 +58,8 @@ impl LockView {
             armed: None,
             at: None,
             hits: Vec::new(),
+            player: crate::parts::player::Player::new(),
+            player_rect: None,
         }
     }
 
@@ -74,6 +79,9 @@ impl LockView {
         self.tall.set(content + 20.0);
         let mut busy = self.tall.step(dt) | self.shake.step(dt) | self.digits.step(dt);
         busy |= self.digits.rolling();
+        if self.player_rect.is_some() {
+            busy |= crate::parts::Part::update(&mut self.player, shell, dt);
+        }
         busy
     }
 
@@ -94,6 +102,16 @@ impl LockView {
     }
 
     pub fn input(&mut self, shell: &Shell, input: Input) -> bool {
+        if let Some(rect) = self.player_rect {
+            let inner = match input {
+                Input::Move([x, y]) => Input::Move([x - rect[0], y - rect[1]]),
+                other => other,
+            };
+            let over = self.at.is_some_and(|p| inside(rect, p)) || matches!(input, Input::Move(p) if inside(rect, p));
+            if over && crate::parts::Part::input(&mut self.player, shell, inner) && !matches!(input, Input::Move(_)) {
+                return true;
+            }
+        }
         match input {
             Input::Move(p) => self.at = Some(p),
             Input::Leave => self.at = None,
@@ -137,7 +155,9 @@ impl LockView {
         let [w, h] = size;
         let font = Font::mono(LETTERS);
         let mut hits = Vec::new();
-        paint.rect([0.0, 0.0, w, h], theme.surface, 0.0);
+        // The wallpaper shows through.
+        paint.rect([0.0, 0.0, w, h], crate::ui::theme::alpha(theme.surface, 0.35), 0.0);
+        paint.rect([0.0, 0.0, w, STATUS], crate::ui::theme::alpha(theme.surface, 0.9), 0.0);
         let thickness = shell.thickness();
         paint.outline(
             [thickness, STATUS, w - 2.0 * thickness, h - STATUS - thickness],
@@ -207,6 +227,19 @@ impl LockView {
         self.digits.draw(shell, paint, passes, &clock_text, digit_size, clock[0] + 24.0, clock[1] + 12.0, digits_h, theme.text);
         let date = format!("{}, {} {}", shell.now.weekday_name(), shell.now.day, shell.now.month_name());
         paint.label(&date, font, clock[0] + 24.0, clock[1] + clock[3] - 44.0, theme.text);
+        // What plays: beside the clock on a wide screen, under it on another.
+        let media = [
+            if wide { w - 530.0 - clock[0] } else { ((w - 530.0) / 4.0).round() * 2.0 },
+            if wide { STATUS + ((room - 342.0) / 4.0).round() * 2.0 } else { clock[1] + clock[3] + 24.0 },
+            530.0,
+            342.0,
+        ];
+        let playing = shell.players.borrow().active().is_some();
+        self.player_rect = (playing && media[1] + media[3] < panel[1] && w > 480.0).then_some(media);
+        if let Some(rect) = self.player_rect {
+            Plate::default().draw(paint, theme, shell.look.drift, rect);
+            paint.with_origin([rect[0], rect[1]], |paint| crate::parts::Part::draw(&mut self.player, shell, paint, passes, [rect[2], rect[3]]));
+        }
         Plate {
             bright: true,
             ..Plate::default()
@@ -281,5 +314,6 @@ impl LockView {
 
     pub fn free(&mut self, renderer: &mut Renderer) {
         self.digits.free(renderer);
+        crate::parts::Part::free(&mut self.player, renderer);
     }
 }
