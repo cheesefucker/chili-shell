@@ -1,19 +1,21 @@
 //! The edges of a tablet. The line of the status at the top has three parts: the left one pulls
-//! the notifications, the middle one the dashboard, the right one the controls. The bar at the bottom has buttons for everything,
-//! and pulled up it leads home, or to the open programs if the finger rests. The sides go back.
+//! the notifications, the middle one the dashboard, the right one the controls. A swipe
+//! up from the bottom brings all the programs, or the open ones if the finger rests. The sides go
+//! back. There is nothing to see at the bottom, and on an empty workspace the swipes up and down
+//! begin anywhere.
 
 use std::time::{Duration, Instant};
 
 use chili_ipc::{Request, Visibility};
 
-use super::taskbar::{HOLD, Key, Taskbar};
+use super::programs::AppMenu;
 use crate::{
     panels::{CARDS, card_at},
     shell::Shell,
     system::{hyprland, time},
     ui::{
         flick::Pace,
-        input::{Input, LEFT},
+        input::{Input, LEFT, inside},
         motion::Spring,
         paint::Paint,
         text::Font,
@@ -24,6 +26,8 @@ use crate::{
 
 /// How wide the sides are where a finger goes back.
 const EDGE: f32 = 12.0;
+/// How tall the bottom is where a finger begins its way up.
+pub const GRIP: f32 = 14.0;
 /// A finger that went less than this was a tap.
 const SLIP: f32 = 12.0;
 const BACK: f32 = 90.0;
@@ -36,19 +40,19 @@ enum Side {
     Bottom,
     Left,
     Right,
+    /// An empty workspace: the way of the finger tells which edge it means.
+    Free,
 }
 
 struct Swipe {
     side: Side,
     start: [f32; 2],
     at: [f32; 2],
-    since: Instant,
     /// The finger has gone too far for a tap.
     gone: bool,
     pace: Pace,
     /// Where the finger was slow for the last time, and since when.
     rest: (f32, Instant),
-    key: Option<Key>,
 }
 
 impl Swipe {
@@ -60,6 +64,7 @@ impl Swipe {
     fn along(&self, v: [f32; 2]) -> f32 {
         match self.side {
             Side::Top(_) => v[1],
+            Side::Free => 0.0,
             Side::Bottom => -v[1],
             Side::Left => v[0],
             Side::Right => -v[0],
@@ -70,17 +75,14 @@ impl Swipe {
 pub struct Tablet {
     swipe: Option<Swipe>,
     size: [f32; 2],
-    floor: f32,
     pointer: Option<[f32; 2]>,
-    pub bar: Taskbar,
-    /// The lines at the edges are see-through over the home and the overview.
+    menu: AppMenu,
+    /// The status line is see-through over the wallpaper, the programs and the overview.
     ground: Spring,
     /// The arrow at a side: how far it is out, where, and on which side.
     arrow: (Spring, f32, Side),
     /// The parts of the status line light up under a finger.
     lit: [Spring; 3],
-    dt: f32,
-    busy: bool,
 }
 
 /// One step back: what is open, then the keyboard, then the program itself.
@@ -89,14 +91,11 @@ pub fn back(shell: &Shell) {
     if panels.shade_page.is_some() && panels.open == "shade" {
         panels.shade_page = None;
         panels.changed = true;
-    } else if panels.drawer {
-        panels.drawer = false;
-        panels.changed = true;
     } else if !panels.open.is_empty() || !panels.parts.is_empty() {
         panels.close();
     } else if shell.state.keyboard_visible {
         shell.ask(Request::Keyboard { keyboard: Visibility::Hide });
-    } else if !panels.at_home {
+    } else if !shell.deserted(&shell.focused_screen()) {
         hyprland::run(hyprland::Do::Back);
     }
 }
@@ -107,43 +106,44 @@ impl Tablet {
         Self {
             swipe: None,
             size: [0.0; 2],
-            floor: 0.0,
             pointer: None,
-            bar: Taskbar::new(),
+            menu: AppMenu::new(),
             ground: Spring::new(1.0, 260.0, 32.0).precision(0.004),
             arrow: (Spring::new(0.0, 420.0, 36.0).precision(0.004), 0.0, Side::Left),
             lit: [light; 3],
-            dt: 0.0,
-            busy: false,
         }
     }
 
     /// The side whose edge is at this point.
-    fn side_at(&self, p: [f32; 2]) -> Option<Side> {
+    fn side_at(&self, p: [f32; 2], free: bool) -> Option<Side> {
         let [w, h] = self.size;
         if p[1] < STATUS_HEIGHT {
             Some(Side::Top(card_at(p[0], w)))
-        } else if p[1] > h - self.floor {
+        } else if p[1] > h - GRIP {
             Some(Side::Bottom)
         } else if p[0] < EDGE {
             Some(Side::Left)
         } else if p[0] > w - EDGE {
             Some(Side::Right)
+        } else if free {
+            Some(Side::Free)
         } else {
             None
         }
     }
 
-    /// The way home: what lies over a program goes first. From home it leads to all the programs.
-    fn home(shell: &Shell, screen: &str) {
+    /// An empty workspace with nothing open over it.
+    fn free(shell: &Shell, screen: &str) -> bool {
+        shell.panels.borrow().open.is_empty() && shell.deserted(screen)
+    }
+
+    /// The way up brings the programs. What lies over a program, or they themselves, goes first.
+    fn up(shell: &Shell, screen: &str) {
         let mut panels = shell.panels.borrow_mut();
-        if panels.at_home {
-            panels.drawer = !panels.drawer;
-            panels.changed = true;
-        } else if shell.deserted(screen) || !matches!(panels.open.as_str(), "" | "overview" | "launcher") {
-            panels.close();
-        } else {
+        if matches!(panels.open.as_str(), "" | "overview") {
             panels.show("launcher", screen, true);
+        } else {
+            panels.close();
         }
     }
 
@@ -162,8 +162,6 @@ impl Tablet {
                 let reach = panels.reach_of(name);
                 panels.drag(name, screen, (swipe.at[1] - STATUS_HEIGHT).max(0.0) / reach);
             }
-            Side::Bottom if panels.at_home && panels.drawer => panels.drag("drawer", screen, 1.0 - far / (high * 0.6)),
-            Side::Bottom if panels.at_home => panels.drag("drawer", screen, far / (high * 0.6)),
             Side::Bottom if panels.open.is_empty() => panels.drag("launcher", screen, far / (high * 0.45)),
             _ => {}
         }
@@ -175,10 +173,8 @@ impl Tablet {
         let far = swipe.pulled();
         shell.panels.borrow_mut().release();
         if !swipe.gone {
-            match (swipe.side, swipe.key) {
-                (Side::Top(name), _) => shell.panels.borrow_mut().toggle(name, screen, true),
-                (Side::Bottom, Some(key)) => self.bar.tap(shell, screen, key),
-                _ => {}
+            if let Side::Top(name) = swipe.side {
+                shell.panels.borrow_mut().toggle(name, screen, true);
             }
             return;
         }
@@ -190,14 +186,15 @@ impl Tablet {
                     panels.show(name, screen, true);
                 }
             }
-            Side::Bottom if enough(100.0) => Self::home(shell, screen),
+            Side::Bottom if enough(100.0) => Self::up(shell, screen),
             Side::Left | Side::Right if far > BACK => back(shell),
             _ => {}
         }
     }
 
-    /// Takes what starts on an edge; returns whether it was taken.
-    pub fn input(&mut self, shell: &Shell, screen: &str, input: Input) -> bool {
+    /// Takes what starts on an edge, or anywhere on an empty workspace but over the `others`;
+    /// returns whether it was taken.
+    pub fn input(&mut self, shell: &Shell, screen: &str, input: Input, others: &[[i32; 4]]) -> bool {
         if !shell.tablet() {
             if self.swipe.take().is_some() {
                 shell.panels.borrow_mut().release();
@@ -208,10 +205,10 @@ impl Tablet {
             self.pointer = Some(p);
         }
         // The menu of a program has everything while it is open, up to the finger that called it.
-        if self.bar.menu.open() && self.swipe.is_none() {
+        if self.menu.open() && self.swipe.is_none() {
             match (input, self.pointer) {
-                (Input::Press(LEFT), Some(p)) => self.bar.menu.press(p),
-                (Input::Release(LEFT), Some(p)) => self.bar.menu.release(shell, screen, p),
+                (Input::Press(LEFT), Some(p)) => self.menu.press(p),
+                (Input::Release(LEFT), Some(p)) => self.menu.release(shell, screen, p),
                 _ => {}
             }
             return true;
@@ -227,17 +224,24 @@ impl Tablet {
                 }
                 if !swipe.gone && (p[0] - swipe.start[0]).hypot(p[1] - swipe.start[1]) >= SLIP {
                     swipe.gone = true;
-                    swipe.key = None;
+                    if swipe.side == Side::Free {
+                        let far = [p[0] - swipe.start[0], p[1] - swipe.start[1]];
+                        if far[0].abs() > far[1].abs() {
+                            self.swipe = None;
+                            return true;
+                        }
+                        swipe.side = if far[1] < 0.0 { Side::Bottom } else { Side::Top(card_at(swipe.start[0], self.size[0])) };
+                    }
                 }
                 self.follow(shell, screen);
                 true
             }
             Input::Press(LEFT) => {
                 let Some(p) = self.pointer else { return false };
-                let Some(side) = self.side_at(p) else { return false };
+                let over = others.iter().any(|r| inside(r.map(|v| v as f32), p));
+                let Some(side) = self.side_at(p, !over && Self::free(shell, screen)) else { return false };
                 let now = Instant::now();
-                let key = if side == Side::Bottom { self.bar.hit(p) } else { None };
-                self.swipe = Some(Swipe { side, start: p, at: p, since: now, gone: false, pace: Pace::new(p[1]), rest: (0.0, now), key });
+                self.swipe = Some(Swipe { side, start: p, at: p, gone: false, pace: Pace::new(p[1]), rest: (0.0, now) });
                 true
             }
             Input::Release(LEFT) => {
@@ -261,20 +265,13 @@ impl Tablet {
         (swipe.side == Side::Bottom && swipe.gone && swipe.pulled() > 60.0).then(|| swipe.rest.1 + REST)
     }
 
-    fn menu_at(&self) -> Option<Instant> {
-        let swipe = self.swipe.as_ref()?;
-        matches!(swipe.key, Some(Key::App(_))).then(|| swipe.since + HOLD)
-    }
-
     pub fn deadline(&self) -> Option<Instant> {
-        [self.recents_at(), self.menu_at()].into_iter().flatten().min()
+        self.recents_at()
     }
 
-    /// `floor` is how much of the bar is out.
-    pub fn update(&mut self, shell: &Shell, screen: &str, size: [f32; 2], floor: f32, bare: bool, dt: f32) -> bool {
+    /// `bare` tells that there is no program under the status line.
+    pub fn update(&mut self, shell: &Shell, screen: &str, size: [f32; 2], bare: bool, dt: f32) -> bool {
         self.size = size;
-        self.floor = floor;
-        self.dt = dt;
         if !shell.tablet() {
             return false;
         }
@@ -285,14 +282,8 @@ impl Tablet {
             panels.release();
             panels.show("overview", screen, true);
         }
-        if self.menu_at().is_some_and(|t| now >= t)
-            && let Some(swipe) = self.swipe.take()
-            && let Some(Key::App(id)) = swipe.key
-        {
-            shell.panels.borrow_mut().menu = Some((id, swipe.start));
-        }
         self.ground.set(if bare { 0.0 } else { 1.0 });
-        let mut busy = self.ground.step(dt) | std::mem::take(&mut self.busy);
+        let mut busy = self.ground.step(dt);
         let side = self.swipe.as_ref().filter(|s| matches!(s.side, Side::Left | Side::Right));
         if let Some(swipe) = side {
             self.arrow.1 = swipe.at[1];
@@ -305,7 +296,7 @@ impl Tablet {
             self.lit[i].set(if on { 1.0 } else { 0.0 });
             busy |= self.lit[i].step(dt);
         }
-        busy | self.bar.update(shell, screen, size[0], dt)
+        busy | self.menu.update(shell, screen, dt)
     }
 
     pub fn draw(&mut self, shell: &Shell, paint: &mut Paint) {
@@ -379,12 +370,8 @@ impl Tablet {
         if !words.is_empty() {
             middle(paint, &words, Font::mono(LETTERS), w - 22.0 - words_w, tone);
         }
-        let swipe = self.swipe.as_ref().filter(|s| s.side == Side::Bottom);
-        let pressed = swipe.and_then(|s| s.key.as_ref());
-        let lean = swipe.filter(|s| s.gone).map_or(0.0, Swipe::pulled);
-        self.busy = self.bar.draw(shell, paint, [w, h], self.floor, ground, pressed, lean, self.dt);
         self.draw_arrow(shell, paint);
-        self.bar.menu.draw(shell, paint, [w, h]);
+        self.menu.draw(shell, paint, [w, h]);
     }
 
     /// The way back, at a side.
@@ -404,15 +391,15 @@ impl Tablet {
     }
 
     /// Where it takes the pointer.
-    pub fn input_region(&self, shell: &Shell) -> Vec<[i32; 4]> {
+    pub fn input_region(&self, shell: &Shell, screen: &str) -> Vec<[i32; 4]> {
         if !shell.tablet() {
             return Vec::new();
         }
         let [w, h] = [self.size[0] as i32, self.size[1] as i32];
-        if self.swipe.is_some() || self.bar.menu.open() {
+        if self.swipe.is_some() || self.menu.open() || Self::free(shell, screen) {
             return vec![[0, 0, w, h]];
         }
-        let (edge, floor) = (EDGE as i32, self.floor.ceil() as i32);
+        let (edge, floor) = (EDGE as i32, GRIP as i32);
         vec![[0, 0, w, STATUS_HEIGHT as i32], [0, 0, edge, h], [w - edge, 0, edge, h], [0, h - floor, w, floor]]
     }
 }

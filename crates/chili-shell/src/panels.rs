@@ -150,11 +150,7 @@ pub struct Panels {
     reeled: Option<(f32, bool)>,
     /// The page of the dashboard that is seen, also between two themes.
     pub leaf: f32,
-    /// All the programs are out over the home of a tablet.
-    pub drawer: bool,
-    /// The home of a tablet is what is seen.
-    pub at_home: bool,
-    /// The home of a tablet lies under what is open, and is there again after it.
+    /// The programs of a tablet lie under what is open, and are there again after it.
     pub beneath: bool,
     /// How far each of the `CARDS` comes out.
     pub reach: [f32; 3],
@@ -192,8 +188,6 @@ impl Panels {
             tug: 0.0,
             reeled: None,
             leaf: 0.0,
-            drawer: false,
-            at_home: false,
             beneath: false,
             reach: [300.0; 3],
             menu: None,
@@ -446,7 +440,6 @@ impl Panels {
         self.beneath = tablet
             && matches!(panel, "shade" | "notes" | "board" | "settings" | "power" | "pen")
             && (self.open == "launcher" || self.beneath && !self.open.is_empty());
-        self.drawer = inside;
         self.tab = if inside { panel.into() } else { "all".into() };
         self.screen = screen.to_owned();
         self.parts.clear();
@@ -676,7 +669,7 @@ impl Panels {
             .map(|p| ((1.0 - p.amount) / (1.0 - GONE)).max(0.0))
     }
 
-    /// Closes the home of a tablet as well: a program comes.
+    /// Closes the programs under a card as well: one of them comes.
     pub fn clear(&mut self) {
         self.beneath = false;
         self.close();
@@ -688,7 +681,6 @@ impl Panels {
         if std::mem::take(&mut self.beneath) {
             self.open.push_str("launcher");
         }
-        self.drawer = false;
         self.shade_page = None;
         self.parts.clear();
         self.forget();

@@ -13,7 +13,7 @@ pub mod popups;
 pub mod power;
 pub mod shade;
 pub mod tablet;
-pub mod taskbar;
+pub mod programs;
 pub mod toasts;
 pub mod traymenu;
 pub mod wallpaper;

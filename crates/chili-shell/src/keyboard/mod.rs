@@ -32,7 +32,7 @@ use crate::{
         paint::Paint,
         tube::Tube,
         text::{Font, Text},
-        theme::{LETTERS, NAV_HEIGHT, RADIUS, Theme},
+        theme::{LETTERS, RADIUS, Theme},
     },
 };
 use layouts::{Action, Kind, Page, Spec};
@@ -315,10 +315,6 @@ impl Keyboard {
         layer.set_anchor(Anchor::LEFT | Anchor::RIGHT | Anchor::BOTTOM);
         layer.set_size(0, (tall + HEADROOM) as u32);
         layer.set_exclusive_zone(tall as i32);
-        // The strip of a tablet stays under it.
-        if app.shell.tablet() {
-            layer.set_margin(0, 0, NAV_HEIGHT as i32, 0);
-        }
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.commit();
         let surface = Surface::new(app, qh, layer);
@@ -641,8 +637,10 @@ impl Keyboard {
             }
         }
         let surface = self.surface.as_mut().expect("it was there");
-        let panel = [0, top as i32, size[0] as i32, board as i32];
-        // The headroom lets the pointer through to the windows.
+        // The headroom lets the pointer through to the windows, and the lowest line of a tablet to
+        // the way up from the bottom.
+        let grip = if shell.tablet() { crate::views::tablet::GRIP } else { 0.0 };
+        let panel = [0, top as i32, size[0] as i32, (board - grip) as i32];
         if panel != self.region {
             self.region = panel;
             surface.set_input(compositor, Some(&[panel]));

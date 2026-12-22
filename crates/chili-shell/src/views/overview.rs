@@ -1057,7 +1057,7 @@ impl Overview {
     }
 
     /// The last window of a workspace was thrown away: the nearest program comes instead, and
-    /// without any it goes home.
+    /// without any the overview closes.
     fn onward(&mut self, shell: &Shell, room: &Room, drag: &Drag) {
         let left = |id: i64| shell.hypr.windows_of(id).iter().any(|c| c.address != drag.address);
         if drag.from < 1 || left(drag.from) {
@@ -1301,7 +1301,7 @@ impl Overview {
         let widths: Vec<f32> = (room.first..=room.count).map(|id| (paint.measure(&room.title_of(id), font)[0] + 24.0).max(58.0)).collect();
         let total = widths.iter().sum::<f32>() + 6.0 * (widths.len().saturating_sub(1)) as f32;
         let mut x = ((w - total) / 2.0).round();
-        let y = h - (44.0 + if shell.tablet() { shell.floor() + 12.0 } else { 26.0 }) * part.min(1.0);
+        let y = h - (44.0 + if shell.tablet() { 16.0 } else { 26.0 }) * part.min(1.0);
         let fade = (part * 1.5).min(1.0);
         for (i, id) in (room.first..=room.count).enumerate() {
             let rect = [x, y, widths[i], 44.0];

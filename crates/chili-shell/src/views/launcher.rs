@@ -390,21 +390,13 @@ impl Launcher {
                 panels.taken("launcher", screen),
             )
         };
-        // An empty workspace of a tablet is its home, without being asked for.
-        let rests = shell.tablet() && (shell.deserted(screen) || self.pad.starting());
-        let (on_top, rooms) = {
-            let panels = shell.panels.borrow();
-            let rooms = panels.open == "overview" || panels.pulled("overview", screen).is_some();
-            (panels.open.is_empty() && panels.parts.is_empty(), rooms)
-        };
+        // The picture of a program that is on its way stays until its window is there.
+        let rests = shell.tablet() && !open && self.pad.starts(shell, screen);
         let beneath = {
             let panels = shell.panels.borrow();
             panels.beneath && panels.screen == screen
         };
-        // In the overview an empty workspace is seen from outside.
-        let rests = rests && !rooms;
         let shown = open || pulled.is_some() || rests || beneath;
-        let open = open || rests && on_top;
         let opening = shown && !self.shown;
         if opening {
             self.tablet = shell.tablet();
@@ -505,8 +497,7 @@ impl Launcher {
         }
         busy |= self.canvas.step(dt);
         if self.tablet {
-            let stays = shown && (pulled.is_none() || rests);
-            busy |= self.pad.step(shell, open, stays, pulled.filter(|_| !rests), dt);
+            busy |= self.pad.step(shell, shown, pulled, dt);
             if !shown {
                 self.pad.let_go();
             }
@@ -566,7 +557,7 @@ impl Launcher {
                 Edit::Nothing => return false,
                 _ => {
                     if self.tablet {
-                        self.tablet_typed(shell);
+                        self.tablet_typed();
                     }
                 }
             },
@@ -676,17 +667,17 @@ impl Launcher {
         paint.centered(text, font, rect, ink);
     }
 
-    /// It is the home of a tablet, which lies under everything else of the shell.
+    /// It is the page of programs of a tablet, which lies under everything else of the shell.
     pub fn tablet(&self) -> bool {
         self.tablet
     }
 
-    /// The home of a tablet covers the screen, or is on its way.
-    pub fn home(&self) -> bool {
+    /// The programs of a tablet cover the screen, or are on their way.
+    pub fn covers(&self) -> bool {
         self.tablet && self.pad.seen()
     }
 
-    /// The picture behind the home.
+    /// The picture behind the programs of a tablet.
     pub fn behind(&mut self, wallpaper: Option<TextureId>, screen: [f32; 2]) {
         self.pad.wallpaper = wallpaper;
         self.pad.whole = screen;

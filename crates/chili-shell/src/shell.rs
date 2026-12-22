@@ -67,7 +67,7 @@ pub struct Shell {
     /// The panel that was open when the keyboard was looked after last.
     panel_before: std::cell::RefCell<String>,
     /// The keyboard was there before a panel covered the program.
-    keyboard_before: std::cell::Cell<bool>,
+    pub keyboard_before: std::cell::Cell<bool>,
     sender: Arc<Mutex<Sender<Message>>>,
     pub state: State,
     pub config: Config,
@@ -360,14 +360,10 @@ impl Shell {
 
     /// What is kept free at the bottom.
     pub fn floor(&self) -> f32 {
-        match (self.tablet(), self.state.keyboard_visible) {
-            (true, false) => crate::ui::theme::TASKBAR,
-            (true, true) => crate::ui::theme::NAV_HEIGHT,
-            _ => self.thickness(),
-        }
+        self.thickness()
     }
 
-    /// A workspace of this screen without windows, as the home of a tablet needs one.
+    /// A workspace of this screen without windows.
     pub fn deserted(&self, screen: &str) -> bool {
         self.hypr
             .monitor(screen)

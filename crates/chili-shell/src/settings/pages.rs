@@ -310,7 +310,7 @@ pub fn pages() -> Vec<Page> {
                 slider("bar.workspaces", "Workspaces", 1.0, 10.0, "").detail("That are always on the bar"),
             ]),
             section("Overview", vec![list("overview.special", "Special workspaces", "That are shown even when they are empty", "Add a name, like music")]),
-            section("Favourites", vec![list("dock.apps", "Apps that come first", "In the menu of apps in tablet mode. Names of their desktop files", "Add an app, like firefox")]),
+            section("Favourites", vec![list("dock.apps", "Apps that come first", "In the first row of the menu of apps in tablet mode. Names of their desktop files", "Add an app, like firefox")]),
         ]),
         page("messages", "Notifications", "notifications", vec![
             section("Notifications", vec![

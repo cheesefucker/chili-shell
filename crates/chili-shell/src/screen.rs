@@ -408,7 +408,7 @@ impl Screen {
             }
         }
         // Swipes from the edges of a tablet go over everything.
-        if self.tablet.input(shell, &self.name, input) {
+        if self.tablet.input(shell, &self.name, input, &self.toasts.input_region()) {
             self.overlay.surface.damage_all();
             return;
         }
@@ -422,7 +422,7 @@ impl Screen {
             self.overlay.surface.damage_all();
             return;
         }
-        // What came last is over the home of a tablet.
+        // What came last is over the programs of a tablet.
         if shell.tablet() && self.launcher.open() && self.toasts.input(shell, input) && self.toasts.hovered() && !matches!(input, Input::Leave) {
             self.overlay.surface.damage_all();
             return;
@@ -580,7 +580,7 @@ impl Screen {
     /// How much of the bottom the keys of the screen take here.
     fn board(name: &str, shell: &Shell, size: [f32; 2]) -> f32 {
         if shell.state.keyboard_visible && shell.focused_screen() == name {
-            crate::keyboard::height(shell, size) + if shell.tablet() { shell.floor() } else { 0.0 }
+            crate::keyboard::height(shell, size)
         } else {
             0.0
         }
@@ -677,8 +677,8 @@ impl Screen {
         moving |= self.toasts.update(shell, &self.name, [w, h], self.frame.top_inset(), dt);
         moving |= self.shade.update(shell, &self.name, [w, h], low, dt);
         shell.panels.borrow_mut().reach = crate::panels::CARDS.map(|name| self.shade.reach(name));
-        let bare = self.launcher.home() || self.overview.seen();
-        moving |= self.tablet.update(shell, &self.name, [w, h], self.frame.bottom_inset(), bare, dt);
+        let bare = self.launcher.covers() || self.overview.seen() || shell.deserted(&self.name);
+        moving |= self.tablet.update(shell, &self.name, [w, h], bare, dt);
         moving |= self.overview.update(shell, &self.name, [w, h], dt);
         moving |= self.briefs.update(shell, &self.name, dt);
         moving |= self.levels.update(
@@ -727,7 +727,7 @@ impl Screen {
                 let wallpaper = self.wallpaper.texture().filter(|_| shell.config.wallpaper.enabled);
                 self.overview.draw(shell, &self.name, &mut paint, &mut passes, wallpaper);
             }
-            // The home of a tablet is under everything else.
+            // The programs of a tablet are under everything else.
             if self.launcher.seen() && self.launcher.tablet() {
                 self.launcher.behind(self.wallpaper.texture().filter(|_| shell.config.wallpaper.enabled), [w, h]);
                 self.launcher.draw(shell, &mut paint, &mut passes, [w, h - low]);
@@ -765,7 +765,7 @@ impl Screen {
         if self.launcher.open() || self.power.open() || self.pen.open() || self.shade.open() || self.settings.open() || self.overview.open() {
             region = vec![[0, 0, w as i32, h as i32]];
         }
-        region.extend(self.tablet.input_region(shell));
+        region.extend(self.tablet.input_region(shell, &self.name));
         drawn.surface.set_input(compositor, Some(&region));
         passes.push(Pass {
             output: Output::Screen,

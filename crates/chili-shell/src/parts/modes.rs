@@ -131,7 +131,7 @@ pub fn tile(shell: &Shell, name: &'static str) -> Tile {
             if state.forced.is_some() { "Tablet!" } else { "Tablet" },
             state.mode == Mode::Tablet,
         ),
-        "keyboard" => t("keyboard", "Keys", state.keyboard_visible),
+        "keyboard" => t("keyboard", "Keys", state.keyboard_visible || shell.keyboard_before.get()),
         "night" => t("bedtime", "Night", shell.tools.borrow_mut().night()),
         "awake" => t("coffee", "Awake", shell.awake.get()),
         "models" => Tile {

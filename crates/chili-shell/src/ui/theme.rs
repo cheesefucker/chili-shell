@@ -202,10 +202,6 @@ pub const BAR_WIDTH: f32 = 72.0;
 /// Where the islands of the bar end: ten pixels of room and the island.
 pub const BAR_REACH: f32 = 62.0;
 pub const STATUS_HEIGHT: f32 = 44.0;
-/// The strip under the programs of a tablet, where the way home begins.
-pub const NAV_HEIGHT: f32 = 18.0;
-/// The bar at the bottom of a tablet; under the keyboard only the strip is left of it.
-pub const TASKBAR: f32 = 64.0;
 
 impl Theme {
     pub fn load() -> Self {

@@ -1,6 +1,6 @@
-//! The home of a tablet, as on a phone: the clock, the search, the programs used most and the dock
-//! over the wallpaper. A finger pulls all the programs up over it. It shares the search with the
-//! launcher, and lies on every empty workspace by itself.
+//! The programs of a tablet, as on a phone: the search, the programs that come first and all the
+//! others over the wallpaper. A swipe up brings the page, and a pull down from its beginning takes
+//! it away. It shares the search with the launcher.
 
 use std::time::{Duration, Instant};
 
@@ -8,10 +8,9 @@ use chili_gfx::TextureId;
 use chili_ipc::{Request, Visibility};
 
 use super::{Found, Launcher, found};
-use crate::views::taskbar::{self, found_app};
+use crate::views::programs::{self, found_app};
 use crate::{
     shell::Shell,
-    system::time,
     ui::{
         flick::{Pace, glide},
         input::{Input, LEFT, inside},
@@ -23,7 +22,9 @@ use crate::{
     },
 };
 
-const HEAD: f32 = 124.0;
+/// The search, and the tabs under it where they do not fit beside it.
+const FIELD: f32 = 64.0;
+const TABS: f32 = 56.0;
 const CARD: f32 = 72.0;
 const CELL_HIGH: f32 = 132.0;
 const EMOJI: f32 = 84.0;
@@ -46,9 +47,8 @@ enum Hit {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Way {
     Unknown,
-    /// All the programs over the home, from this part of the way.
-    Drawer(f32),
-    Shade,
+    /// The whole page goes down with it.
+    Away,
     Scroll(f32),
     Nothing,
 }
@@ -67,11 +67,10 @@ pub(super) struct Pad {
     /// The size of the screen, also under the keyboard.
     pub whole: [f32; 2],
     fade: Option<Spring>,
-    /// 0 at home, 1 when all the programs are out.
-    drawer: Option<Spring>,
     screen: String,
     high: f32,
-    wide: f32,
+    /// Where the page of the programs begins.
+    top: f32,
     scroll: f32,
     thrown: f32,
     most: f32,
@@ -105,21 +104,12 @@ impl Pad {
         self.fade.get_or_insert_with(|| Spring::new(0.0, 420.0, 40.0).precision(0.002))
     }
 
-    fn drawer(&mut self) -> &mut Spring {
-        self.drawer.get_or_insert_with(|| Spring::new(0.0, 300.0, 33.0).precision(0.002))
-    }
-
-    fn out(&self) -> f32 {
-        self.drawer.as_ref().map_or(0.0, |d| d.value)
-    }
-
     pub fn reset(&mut self, screen: &str) {
         self.screen = screen.to_owned();
         self.scroll = 0.0;
         self.thrown = 0.0;
         self.focused = false;
         self.press = None;
-        self.drawer().jump(0.0);
     }
 
     /// It went away under the finger.
@@ -128,44 +118,36 @@ impl Pad {
         self.pressed_item = None;
     }
 
-    /// Something was started and has not shown its window yet.
-    pub fn starting(&self) -> bool {
-        self.starting.as_ref().is_some_and(|(_, at)| at.elapsed() < SHOWS)
-    }
-
-    /// `open` tells that the hand is for it, `stays` that it is at its place.
-    pub fn step(&mut self, shell: &Shell, open: bool, stays: bool, pulled: Option<f32>, dt: f32) -> bool {
-        let screen = self.screen.clone();
-        let (out, drawn) = {
-            let mut panels = shell.panels.borrow_mut();
-            if shell.focused_screen() == screen {
-                panels.at_home = open;
-            }
-            (panels.drawer, panels.pulled("drawer", &screen))
-        };
-        let rooms = shell.panels.borrow().open == "overview";
-        if stays && let Some(begun) = shell.panels.borrow_mut().begun.take() {
+    /// A program was started here and has not shown its window yet.
+    pub fn starts(&mut self, shell: &Shell, screen: &str) -> bool {
+        if shell.focused_screen() == screen
+            && let Some(begun) = shell.panels.borrow_mut().begun.take()
+        {
             self.starting = Some(begun);
         }
         if let Some((_, at)) = &self.starting
-            && (at.elapsed() > STARTS || !shell.deserted(&screen) && at.elapsed() > SHOWS)
+            && (at.elapsed() > STARTS || !shell.deserted(screen) && at.elapsed() > SHOWS)
         {
             self.starting = None;
         }
+        self.starting.is_some()
+    }
+
+    /// `shown` tells that it is at its place, and `pulled` how far a hand has brought it.
+    pub fn step(&mut self, shell: &Shell, shown: bool, pulled: Option<f32>, dt: f32) -> bool {
+        let rooms = {
+            let panels = shell.panels.borrow();
+            if panels.open == "launcher" && panels.screen == self.screen {
+                self.starting = None;
+            }
+            panels.open == "overview"
+        };
         let fade = self.fade();
-        fade.set(pulled.unwrap_or(if stays { 1.0 } else { 0.0 }));
+        fade.set(pulled.unwrap_or(if shown { 1.0 } else { 0.0 }));
         fade.hold(pulled.is_some());
-        // The rooms are not seen through the home for long.
+        // The rooms are not seen through the programs for long.
         (fade.stiffness, fade.damping) = if rooms { (1100.0, 66.0) } else { (420.0, 40.0) };
         let mut busy = fade.step(dt);
-        let drawer = self.drawer();
-        drawer.set(drawn.unwrap_or(if out { 1.0 } else { 0.0 }));
-        drawer.hold(drawn.is_some());
-        busy |= drawer.step(dt);
-        if !out && drawn.is_none() && self.out() < 0.01 {
-            self.scroll = 0.0;
-            self.focused = false;
-        }
         // A finger that rests on a program.
         if self.hold_at().is_some_and(|at| at <= Instant::now()) {
             self.call(shell);
@@ -197,7 +179,7 @@ impl Pad {
     fn hold_at(&self) -> Option<Instant> {
         let press = self.press.as_ref()?;
         let app = matches!(&press.hit, Some(Hit::Item(item)) if app_of(item).is_some());
-        (app && press.way == Way::Unknown).then(|| press.since + taskbar::HOLD)
+        (app && press.way == Way::Unknown).then(|| press.since + programs::HOLD)
     }
 
     pub fn deadline(&self) -> Option<Instant> {
@@ -228,7 +210,7 @@ impl Launcher {
     /// It leaves for the program, or shows what is on its way.
     fn pick(&mut self, shell: &Shell, item: &Found) {
         self.field.clear();
-        taskbar::launch(shell, item);
+        programs::launch(shell, item);
     }
 
     pub(super) fn tablet_input(&mut self, shell: &Shell, input: Input) -> bool {
@@ -237,7 +219,6 @@ impl Launcher {
         match input {
             Input::Move(p) => {
                 self.at = Some(p);
-                let out = shell.panels.borrow().drawer;
                 let (page, scroll) = (self.pad.page, self.pad.scroll);
                 let Some(press) = self.pad.press.as_mut() else { return true };
                 press.pace.go(p[1]);
@@ -246,22 +227,14 @@ impl Launcher {
                     self.pad.pressed_item = None;
                     press.way = if far[0].abs() > far[1].abs() {
                         Way::Nothing
-                    } else if !out {
-                        if far[1] < 0.0 { Way::Drawer(0.0) } else { Way::Shade }
                     } else if far[1] > 0.0 && (scroll <= 0.5 || !inside(page, press.from)) {
-                        Way::Drawer(1.0)
+                        Way::Away
                     } else {
                         Way::Scroll(scroll + far[1])
                     };
                 }
                 match press.way {
-                    Way::Drawer(from) => shell.panels.borrow_mut().drag("drawer", &screen, from - far[1] / (high * 0.6)),
-                    Way::Shade => {
-                        let name = crate::panels::card_at(press.from[0], self.pad.wide);
-                        let mut panels = shell.panels.borrow_mut();
-                        let reach = panels.reach_of(name);
-                        panels.drag(name, &screen, far[1].max(0.0) / reach);
-                    }
+                    Way::Away => shell.panels.borrow_mut().push("launcher", &screen, 1.0 - far[1] / (high * 0.6)),
                     Way::Scroll(from) => {
                         let to = from - far[1];
                         let end = to.clamp(0.0, self.pad.most);
@@ -288,24 +261,12 @@ impl Launcher {
                 self.pad.pressed_item = None;
                 let speed = press.pace.end();
                 match press.way {
-                    Way::Drawer(from) => {
+                    Way::Away => {
                         let mut panels = shell.panels.borrow_mut();
-                        let part = panels.pulled("drawer", &screen).unwrap_or(from);
+                        let part = panels.pulled("launcher", &screen).unwrap_or(1.0);
                         panels.release();
-                        panels.drawer = if speed.abs() > 400.0 { speed < 0.0 } else { part > 0.5 };
-                        let closes = !panels.drawer && from > 0.5;
-                        drop(panels);
-                        if closes {
-                            self.leave_drawer(shell);
-                        }
-                    }
-                    Way::Shade => {
-                        let name = crate::panels::card_at(press.from[0], self.pad.wide);
-                        let mut panels = shell.panels.borrow_mut();
-                        let part = panels.pulled(name, &screen).unwrap_or(0.0);
-                        panels.release();
-                        if speed > 500.0 || part > 0.2 && speed > -200.0 {
-                            panels.show(name, &screen, true);
+                        if speed > 400.0 || part < 0.6 && speed > -200.0 {
+                            panels.close();
                         }
                     }
                     Way::Scroll(_) => self.pad.thrown = -speed,
@@ -313,7 +274,6 @@ impl Launcher {
                     Way::Unknown => match press.hit {
                         Some(Hit::Field) => {
                             self.pad.focused = true;
-                            shell.panels.borrow_mut().drawer = true;
                             shell.ask(Request::Keyboard { keyboard: Visibility::Show });
                         }
                         Some(Hit::Tab(name)) => {
@@ -327,30 +287,15 @@ impl Launcher {
             }
             Input::Scroll { dy, fingers } => {
                 let step = crate::ui::input::scrolled(dy, fingers, 60.0);
-                if shell.panels.borrow().drawer {
-                    self.pad.scroll = (self.pad.scroll + step).clamp(0.0, self.pad.most);
-                } else if step > 0.0 {
-                    shell.panels.borrow_mut().drawer = true;
-                }
+                self.pad.scroll = (self.pad.scroll + step).clamp(0.0, self.pad.most);
             }
             _ => return false,
         }
         true
     }
 
-    /// Back at home the search is over.
-    fn leave_drawer(&mut self, shell: &Shell) {
-        self.field.clear();
-        shell.panels.borrow_mut().tab = "all".into();
-        if self.pad.focused && shell.state.keyboard_visible {
-            shell.ask(Request::Keyboard { keyboard: Visibility::Hide });
-        }
-        self.pad.focused = false;
-    }
-
     /// Typing goes to the search.
-    pub(super) fn tablet_typed(&mut self, shell: &Shell) {
-        shell.panels.borrow_mut().drawer = true;
+    pub(super) fn tablet_typed(&mut self) {
         self.pad.focused = true;
         self.pad.scroll = 0.0;
         self.pad.thrown = 0.0;
@@ -358,11 +303,9 @@ impl Launcher {
 
     pub(super) fn tablet_draw(&mut self, shell: &Shell, paint: &mut Paint, area: [f32; 2]) {
         let theme = &shell.theme;
-        let [w, h] = area;
+        let [_, h] = area;
         self.pad.high = h;
-        self.pad.wide = w;
         let fade = self.pad.fade.as_ref().map_or(0.0, |f| f.value).clamp(0.0, 1.0);
-        let out = self.pad.out().clamp(0.0, 1.0);
         // It is there before the finger has gone the whole way.
         let shown = (fade * 1.6).min(1.0);
         let full = [0.0, 0.0, self.pad.whole[0], self.pad.whole[1]];
@@ -373,7 +316,7 @@ impl Launcher {
             let part = [(1.0 / wide).min(1.0), wide.min(1.0)];
             let cut = [(1.0 - part[0]) / 2.0, (1.0 - part[1]) / 2.0, (1.0 + part[0]) / 2.0, (1.0 + part[1]) / 2.0];
             paint.image_part(wallpaper, full, cut, 0.0, shown);
-            paint.rect(full, alpha(theme.surface, (0.42 + 0.46 * out) * shown), 0.0);
+            paint.rect(full, alpha(theme.surface, 0.86 * shown), 0.0);
         } else {
             paint.rect(full, alpha(theme.surface, 0.96 * shown), 0.0);
         }
@@ -382,13 +325,7 @@ impl Launcher {
             self.draw_start(shell, paint, area, &item, at, shown);
             return;
         }
-        let rise = (1.0 - fade) * 60.0;
-        if out < 0.98 {
-            self.draw_home(shell, paint, area, shown * (1.0 - out * 1.8).max(0.0), rise - out * h * 0.25);
-        }
-        if out > 0.02 {
-            self.draw_drawer(shell, paint, area, shown * (out * 1.6 - 0.2).clamp(0.0, 1.0), rise + (1.0 - out) * h * 0.35);
-        }
+        self.draw_page(shell, paint, area, shown, (1.0 - fade) * h * 0.3);
     }
 
     /// The program that is on its way, as the first picture of it.
@@ -405,55 +342,7 @@ impl Launcher {
         paint.centered(&item.title, Font::mono(LETTERS), [0.0, rect[1] + side + 20.0, w, 24.0], alpha(theme.text_dim, fade));
     }
 
-    fn draw_home(&mut self, shell: &Shell, paint: &mut Paint, area: [f32; 2], fade: f32, rise: f32) {
-        let theme = &shell.theme;
-        let [w, h] = area;
-        let portrait = h > w;
-        let live = fade > 0.9;
-        let mut hits = Vec::new();
-        let ink = alpha(theme.text, fade);
-        let pressed = self.pad.pressed_item.clone();
-        // The clock.
-        let now = time::now();
-        let clock = format!("{}:{}", now.hours(), now.minutes());
-        let big = Font::mono(if portrait { 132.0 } else { 116.0 });
-        let top = STATUS_HEIGHT + rise + h * if portrait { 0.09 } else { 0.06 };
-        let size = paint.measure(&clock, big);
-        paint.label(&clock, big, ((w - size[0]) / 2.0).round(), top, ink);
-        let date = format!("{}, {} {}", now.weekday_name(), now.day, now.month_name());
-        paint.centered(&date, Font::mono(20.0), [0.0, top + size[1] + 2.0, w, 28.0], ink);
-        let mut y = top + size[1] + 30.0 + if portrait { 56.0 } else { 34.0 };
-        // The search.
-        let field = [((w - (w * 0.6).min(620.0)) / 2.0).round(), y, (w * 0.6).min(620.0).round(), 60.0];
-        Plate { opacity: fade, corner: Some(30.0), ..Plate::default() }.draw(paint, theme, shell.look.drift, field);
-        paint.centered("search", Font::icons(20.0), [field[0] + 12.0, y, 44.0, 60.0], alpha(theme.text_dim, fade));
-        let line = paint.measure("A", Font::mono(18.0))[1];
-        paint.label("Search", Font::mono(18.0), field[0] + 60.0, y + (60.0 - line) / 2.0, alpha(theme.text_dim, fade));
-        hits.push((Hit::Field, field));
-        y += 60.0 + if portrait { 56.0 } else { 34.0 };
-        // The programs used most, those of the bar aside.
-        let dock = taskbar::docked(shell);
-        let columns = if portrait { 5 } else { 8 };
-        let cell_w = ((w - 2.0 * if portrait { 48.0 } else { 140.0 }) / columns as f32).min(190.0);
-        let left = (w - cell_w * columns as f32) / 2.0;
-        let rows = (((h - 16.0 - y) / CELL_HIGH).floor().max(0.0) as usize).min(if portrait { 4 } else { 3 });
-        let usual: Vec<String> = {
-            let apps = shell.apps.borrow();
-            let mut all: Vec<String> = apps.usual().into_iter().map(|e| e.id.clone()).filter(|id| !dock.contains(id)).collect();
-            all.truncate(rows * columns);
-            all
-        };
-        for (i, item) in usual.iter().filter_map(|id| found_app(shell, id)).enumerate() {
-            let cell = [left + (i % columns) as f32 * cell_w, y + (i / columns) as f32 * CELL_HIGH, cell_w, CELL_HIGH];
-            self.draw_app(shell, paint, cell, &item, pressed.as_deref() == Some(&item.title), fade);
-            hits.push((Hit::Item(Box::new(item)), cell));
-        }
-        if live {
-            self.pad.hits.extend(hits);
-        }
-    }
-
-    fn draw_drawer(&mut self, shell: &Shell, paint: &mut Paint, area: [f32; 2], fade: f32, rise: f32) {
+    fn draw_page(&mut self, shell: &Shell, paint: &mut Paint, area: [f32; 2], fade: f32, rise: f32) {
         let theme = &shell.theme;
         let [w, h] = area;
         let portrait = h > w;
@@ -461,38 +350,45 @@ impl Launcher {
         let mut hits = Vec::new();
         let left = margin;
         let wide = w - 2.0 * margin;
-        let mut y = STATUS_HEIGHT + 24.0 + rise;
         let text = alpha(theme.text, fade);
-        // The search and the tabs.
-        let head = [left, y, wide, HEAD];
-        Plate { opacity: fade, ..Plate::default() }.draw(paint, theme, shell.look.drift, head);
+        // The search and the tabs, in one row if there is room.
+        let font = Font::mono(LETTERS);
+        let tabs: Vec<(&'static str, String, f32)> = tabs(shell)
+            .into_iter()
+            .map(|(name, title)| {
+                let title = title.to_uppercase();
+                let wide = paint.measure(&title, font)[0] + 36.0;
+                (name, title, wide)
+            })
+            .collect();
+        let tabs_w = tabs.iter().map(|t| t.2 + 4.0).sum::<f32>() + 8.0;
+        let beside = wide - tabs_w > 360.0;
+        let gap = if portrait { 24.0 } else { 12.0 };
+        let mut y = STATUS_HEIGHT + gap + rise;
+        let tall = if beside { FIELD } else { FIELD + TABS };
+        Plate { opacity: fade, ..Plate::default() }.draw(paint, theme, shell.look.drift, [left, y, wide, tall]);
         let tab = Self::tab(shell);
+        let field = [left, y, if beside { wide - tabs_w } else { wide }, FIELD];
         if fade > 0.6 {
-            self.field.draw(paint, theme, [left + 16.0, y + 2.0, wide - 32.0, 66.0], 2.0, "Search", self.pad.focused);
+            self.field.draw(paint, theme, [left + 16.0, y, field[2] - 32.0, FIELD], 2.0, "Search", self.pad.focused);
         }
-        hits.push((Hit::Field, [left, y, wide, 68.0]));
-        paint.rect([left + 2.0, y + 68.0, wide - 4.0, 1.0], alpha(theme.edge(), fade), 0.0);
-        let mut tx = left + 8.0;
-        for (name, title) in tabs(shell) {
-            let font = Font::mono(LETTERS);
-            let tw = paint.measure(&title.to_uppercase(), font)[0] + 36.0;
-            let rect = [tx, y + 70.0, tw, 48.0];
+        hits.push((Hit::Field, field));
+        let (mut tx, ty, high) = if beside { (left + wide - tabs_w, y, FIELD) } else { (left + 8.0, y + FIELD, TABS) };
+        let line = if beside { [tx - 6.0, y + 12.0, 1.0, FIELD - 24.0] } else { [left + 2.0, ty, wide - 4.0, 1.0] };
+        paint.rect(line, alpha(theme.edge(), fade), 0.0);
+        for (name, title, tw) in tabs {
+            let rect = [tx, ty, tw, high];
             if name == tab {
-                crate::ui::marks::charge_with(
-                    paint,
-                    theme,
-                    alpha(theme.pick_color(), fade),
-                    shell.look.drift,
-                    [rect[0], rect[1] + 6.0, rect[2], rect[3] - 12.0],
-                    RADIUS,
-                );
+                let lit = [rect[0], ty + (high - 40.0) / 2.0, tw, 40.0];
+                crate::ui::marks::charge_with(paint, theme, alpha(theme.pick_color(), fade), shell.look.drift, lit, RADIUS);
             }
             let ink = if name == tab { theme.text } else { theme.dull() };
-            paint.centered(&title.to_uppercase(), font, rect, alpha(ink, fade));
+            paint.centered(&title, font, rect, alpha(ink, fade));
             hits.push((Hit::Tab(name), rect));
             tx += tw + 4.0;
         }
-        y += HEAD + 16.0;
+        y += tall + 16.0;
+        self.pad.top = y - rise;
         let searching = self.searching(shell);
         let pressed = self.pad.pressed_item.clone();
         // The page: the projects and all apps, or what was found. The last row can be pulled up
@@ -506,15 +402,33 @@ impl Launcher {
         let tail = 24.0;
         let mut content = 0.0;
         let mut item_hits = Vec::new();
+        let runs: Vec<String> = {
+            let apps = shell.apps.borrow();
+            shell.hypr.clients.iter().filter_map(|c| apps.owner(&c.class)).map(|e| e.id.clone()).collect()
+        };
         paint.with_clip(page, |paint| {
             if !searching {
+                // Those that come first.
+                let first: Vec<Found> = programs::docked(shell).iter().filter_map(|id| found_app(shell, id)).collect();
+                let mut over = 0.0;
+                for (i, item) in first.iter().enumerate() {
+                    let cell = [left + (i % columns) as f32 * cell_w, page[1] + (i / columns) as f32 * CELL_HIGH - scroll, cell_w, CELL_HIGH];
+                    let on = app_of(item).is_some_and(|id| runs.iter().any(|r| r == id));
+                    self.draw_app(shell, paint, cell, item, pressed.as_deref() == Some(&item.title), on, fade);
+                    item_hits.push((Hit::Item(Box::new(item.clone())), cell));
+                }
+                if !first.is_empty() {
+                    over = first.len().div_ceil(columns) as f32 * CELL_HIGH + 8.0;
+                    paint.rect([left, page[1] + over - scroll, wide, 1.0], alpha(theme.edge(), fade), 0.0);
+                    over += 16.0;
+                }
                 let across = if portrait { 2 } else { 3 };
                 let projects: Vec<Found> = found::projects(shell, "").into_iter().take(if portrait { 4 } else { 3 }).collect();
                 let card_w = ((wide - (across - 1) as f32 * 16.0) / across as f32 / 2.0).floor() * 2.0;
                 for (i, item) in projects.iter().enumerate() {
                     let rect = [
                         left + (i % across) as f32 * (card_w + 16.0),
-                        page[1] + (i / across) as f32 * (CARD + 16.0) - scroll,
+                        page[1] + over + (i / across) as f32 * (CARD + 16.0) - scroll,
                         card_w,
                         CARD,
                     ];
@@ -532,12 +446,13 @@ impl Launcher {
                     paint.label(&detail, Font::mono(LETTERS), rect[0] + 72.0 + sunk, top + line, alpha(theme.text_dim, fade));
                     item_hits.push((Hit::Item(Box::new(item.clone())), rect));
                 }
-                let over = projects.len().div_ceil(across) as f32 * (CARD + 16.0);
+                let over = over + projects.len().div_ceil(across) as f32 * (CARD + 16.0);
                 let apps = found::apps(shell, "", usize::MAX);
                 for (i, item) in apps.iter().enumerate() {
                     let cell = [left + (i % columns) as f32 * cell_w, page[1] + over + (i / columns) as f32 * CELL_HIGH - scroll, cell_w, CELL_HIGH];
                     if cell[1] + cell[3] >= page[1] && cell[1] <= page[1] + page[3] {
-                        self.draw_app(shell, paint, cell, item, pressed.as_deref() == Some(&item.title), fade);
+                        let on = app_of(item).is_some_and(|id| runs.iter().any(|r| r == id));
+                        self.draw_app(shell, paint, cell, item, pressed.as_deref() == Some(&item.title), on, fade);
                         item_hits.push((Hit::Item(Box::new(item.clone())), cell));
                     }
                 }
@@ -579,7 +494,7 @@ impl Launcher {
                 content = self.list.len() as f32 * ROW + tail;
             }
         });
-        self.pad.most = (content - (h - (STATUS_HEIGHT + 24.0 + HEAD + 16.0))).max(0.0);
+        self.pad.most = (content - (h - self.pad.top)).max(0.0);
         // Only what is in sight of the page can be touched.
         hits.extend(item_hits.into_iter().filter_map(|(hit, r)| {
             let top = r[1].max(page[1]);
@@ -591,7 +506,9 @@ impl Launcher {
         }
     }
 
-    fn draw_app(&self, shell: &Shell, paint: &mut Paint, cell: [f32; 4], item: &Found, down: bool, fade: f32) {
+    /// `on` tells that it has a window.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_app(&self, shell: &Shell, paint: &mut Paint, cell: [f32; 4], item: &Found, down: bool, on: bool, fade: f32) {
         let theme = &shell.theme;
         if down {
             paint.rect([cell[0] + 4.0, cell[1] + 4.0, cell[2] - 8.0, cell[3] - 8.0], alpha(theme.low, fade), RADIUS);
@@ -601,5 +518,8 @@ impl Launcher {
         Self::emblem(shell, paint, [cell[0] + ((cell[2] - 64.0) / 2.0).round(), cell[1] + 14.0 + sunk, 64.0, 64.0], item, ink);
         let title = paint.elided(&item.title, Font::mono(LETTERS), cell[2] - 12.0);
         paint.centered(&title, Font::mono(LETTERS), [cell[0] + 6.0, cell[1] + 92.0, cell[2] - 12.0, 24.0], ink);
+        if on {
+            paint.rect([cell[0] + ((cell[2] - 16.0) / 2.0).round(), cell[1] + 118.0, 16.0, 4.0], alpha(theme.accent, fade), 2.0);
+        }
     }
 }

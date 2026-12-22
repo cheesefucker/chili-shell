@@ -218,7 +218,7 @@ impl Shade {
     fn modes(shell: &Shell) -> (Vec<&'static str>, Vec<&'static str>) {
         modes::names(shell)
             .into_iter()
-            .filter(|n| !matches!(*n, "keyboard" | "effects"))
+            .filter(|n| !matches!(*n, "effects"))
             .partition(|n| matches!(*n, "wifi" | "bluetooth" | "models" | "phosphor"))
     }
 
@@ -470,6 +470,11 @@ impl Shade {
                 shell.ask(Request::Lock);
             }
             Some(Hit::Mode("models")) => shell.llama.borrow().toggle_service(),
+            // The keys come when the card is gone, or do not come back after it.
+            Some(Hit::Mode("keyboard")) => {
+                shell.keyboard_before.set(!shell.keyboard_before.get());
+                shell.panels.borrow_mut().clear();
+            }
             Some(Hit::Mode(name)) => modes::run(shell, name),
             Some(Hit::Page(name)) => {
                 let mut panels = shell.panels.borrow_mut();
@@ -662,11 +667,12 @@ impl Shade {
             paint.label(&words, Font::mono(LETTERS), PAD + 32.0, 8.0 + (KEY - line) / 2.0, tone);
         }
         let mut x = w - PAD - KEY + 4.0;
-        for (hit, icon) in [
-            (Hit::Panel("power"), "power_settings_new"),
-            (Hit::Lock, "lock"),
-            (Hit::Panel("settings"), "settings"),
-        ] {
+        let mut keys = vec![(Hit::Panel("power"), "power_settings_new"), (Hit::Lock, "lock"), (Hit::Panel("settings"), "settings")];
+        // Its tools are here while a pen is in use.
+        if shell.state.pen {
+            keys.push((Hit::Panel("pen"), "stylus"));
+        }
+        for (hit, icon) in keys {
             let r = [x, 8.0, KEY, KEY];
             key(paint, theme, r, icon, true, false, is(&hit));
             hits.push((hit, r));
