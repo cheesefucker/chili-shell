@@ -65,6 +65,9 @@ pub struct Block {
     /// The same in pages, if it is on one.
     pub away: Option<f32>,
     was_away: Option<f32>,
+    /// It leaves over its edge as it came, and does not go dark where it stands.
+    pub retreats: bool,
+    retreating: bool,
     /// The fingers tug it out of its place, and it springs back.
     pub sag: f32,
     /// Two fingers push it to the side.
@@ -77,6 +80,9 @@ const TURNED: f32 = 0.02;
 
 impl Block {
     pub fn new(size: [f32; 2], edge: Edge) -> Self {
+        // It is dark until it appears, and so it begins from where it comes.
+        let mut tube = Tube::new();
+        tube.warm = 0.0;
         Self {
             size,
             home: [0.0; 2],
@@ -85,7 +91,7 @@ impl Block {
             source: None,
             delay: 0.0,
             bare: false,
-            tube: Tube::new(),
+            tube,
             started: false,
             pointer: Pointer::default(),
             hovered: false,
@@ -105,6 +111,8 @@ impl Block {
             aside: 0.0,
             away: None,
             was_away: None,
+            retreats: false,
+            retreating: false,
             sag: 0.0,
             pushed_by: None,
             side: Spring::new(0.0, 420.0, 40.0).precision(0.05),
@@ -176,6 +184,7 @@ impl Block {
     fn turn_in(&mut self, open: bool) {
         self.waiting = None;
         self.leaving = false;
+        self.retreating = false;
         self.pushed = false;
         self.started = open;
         self.last = self.home;
@@ -220,6 +229,7 @@ impl Block {
         }
         self.started = true;
         self.leaving = false;
+        self.retreating = false;
         self.tube.fault = 0.7;
         self.light(0.18);
         self.tube.waves.tear(0.9, shell.theme.glitches());
@@ -229,8 +239,26 @@ impl Block {
         self.last = [self.across.target, self.down.target];
         self.started = false;
         self.pushed = false;
+        if self.retreats {
+            self.retreating = true;
+            return;
+        }
         self.leaving = true;
         self.light(if self.jumps() { 0.14 } else { 0.12 });
+    }
+
+    /// On its way out the picture falls apart into a line, as under the finger that pulls it.
+    fn fade(&mut self) {
+        if !self.down.moving() {
+            self.retreating = false;
+            self.warm.jump(0.0);
+            return;
+        }
+        let off = self.off()[1];
+        let way = self.home[1] - off;
+        let done = if way == 0.0 { 0.0 } else { (self.down.value - off) / way };
+        let part = (done - 0.02) / 0.7;
+        self.warm.jump(if part <= 0.0 { 0.01 } else { (0.3 + 0.7 * part).min(1.0) });
     }
 
     fn light(&mut self, duration: f32) {
@@ -274,6 +302,7 @@ impl Block {
                 self.last = self.home;
             }
             self.leaving = false;
+            self.retreating = false;
             let part = (pulled - 0.02) / 0.7;
             self.warm.jump(if part <= 0.0 { 0.01 } else { (0.3 + 0.7 * part).min(1.0) });
             self.tube.fault = 1.5;
@@ -321,6 +350,9 @@ impl Block {
         if self.jumps() {
             busy |= self.swell.step(dt);
         }
+        if self.retreating {
+            self.fade();
+        }
         busy |= self.warm.step(dt);
         // Going away, it stays as small as it was.
         if !self.leaving {
@@ -367,5 +399,17 @@ impl Block {
 
     pub fn free(&mut self, renderer: &mut Renderer) {
         self.tube.free(renderer);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_block_is_dark_and_not_at_its_place() {
+        let block = Block::new([100.0, 50.0], Edge::Top);
+        assert!(block.tube.warm < 0.1);
+        assert!(block.gone());
     }
 }

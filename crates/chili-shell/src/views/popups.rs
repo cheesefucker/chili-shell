@@ -69,11 +69,9 @@ impl Popup {
                 Edge::Left
             }
         };
-        Some(Self {
-            name: name.to_owned(),
-            part,
-            block: Block::new(size, edge),
-        })
+        let mut block = Block::new(size, edge);
+        block.retreats = name == "topics";
+        Some(Self { name: name.to_owned(), part, block })
     }
 }
 
