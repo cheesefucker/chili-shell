@@ -1,20 +1,16 @@
-//! The wallpaper cut into things, like paper for an appliqué. One small network guesses how near
-//! every point is, which tells what may be a thing; another one cuts each of them out along its
-//! outline; and the edges are brought to the colours of the picture.
+//! The wallpaper cut into small details, for the glitches. A small network guesses how near every
+//! point is, and the details are what has one colour and depth; their edges are those of the
+//! picture.
 
 use std::{
     env, fs,
     hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
     time::UNIX_EPOCH,
 };
 
 use anyhow::{Context, Result, ensure};
-use rten::{Model, RunOptions, ThreadPool, ValueOrView};
+use rten::Model;
 use rten_tensor::{NdTensor, prelude::*};
 
 /// The short side of what the network sees. It takes squares of 14 pixels.
@@ -23,7 +19,7 @@ const SQUARE: usize = 14;
 /// What it has guessed is kept for so many pictures.
 const KEPT: usize = 60;
 /// It changes when the same picture would be cut in another way.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// A thing on the picture, or a whole layer of it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -129,23 +125,21 @@ impl Layers {
 }
 
 /// No more things than this.
-const MOST: usize = 40;
+const MOST: usize = 240;
 /// The least part of the picture that is a thing.
-const LEAST: f32 = 0.003;
+const LEAST: f32 = 0.0006;
 /// Thinner than this part of the picture it is only an edge of something.
-const THIN: f32 = 0.009;
+const THIN: f32 = 0.004;
 /// How large a jump of the depth a thing may have inside: the larger this is, the fewer there are.
-const EASE: f32 = 0.0005;
+const EASE: f32 = 0.0001;
 /// What a difference in colour means beside one in depth.
-const COLOR: f32 = 0.05;
-/// How much nearer a thing is than what it lies on.
-const ABOVE: f32 = 0.05;
+const COLOR: f32 = 0.3;
 /// So many points of the screen around a thing go with it.
 const RIM: i32 = 3;
-/// The things lie on so many sheets; the shader looks at each of them.
+/// The things are told apart into so many sheets by their depth, and a whole sheet can break.
 pub const LEVELS: usize = 10;
 
-/// A file of the networks, which the package brings: Depth Anything V2 and EdgeTAM.
+/// A file of the network, which the package brings: Depth Anything V2.
 fn model(name: &str) -> Result<Model> {
     let home = env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
@@ -183,12 +177,7 @@ pub fn read(path: &Path, screen: [u32; 2]) -> Result<Layers> {
             let mut known = guess(rgb, width, height)?;
             let depth = unit(&known);
             let pieces = pieces(rgb, &depth, width, height);
-            // Without the second network it is cut by the depth alone.
-            let shapes = carve(&small, &guesses(&pieces)).unwrap_or_else(|error| {
-                log::warn!("the wallpaper is cut only by its depth: {error:#}");
-                Vec::new()
-            });
-            let names = lay(&pieces, shapes);
+            let names = pieces.clean(pieces.grow(EASE));
             known.extend(pieces.of.iter().map(|p| names[*p as usize] as u8));
             if let Some(file) = kept {
                 store(&file, &known);
@@ -254,110 +243,9 @@ fn guess(rgb: &[u8], width: usize, height: usize) -> Result<Vec<u8>> {
     Ok(depth.iter().map(|v| ((v - low) / range * 255.0).round() as u8).collect())
 }
 
-/// A colour as both networks were taught to see it.
+/// A colour as the network was taught to see it.
 fn taught(v: u8, c: usize) -> f32 {
     (v as f32 / 255.0 - [0.485, 0.456, 0.406][c]) / [0.229, 0.224, 0.225][c]
-}
-
-/// The side of the square that the second network sees.
-const SEEN: usize = 1024;
-
-/// Asks the second network for the outline of everything that may be a thing.
-fn carve(picture: &image::RgbImage, guesses: &[Guess]) -> Result<Vec<Shape>> {
-    let (eye, hand) = (model("vision_encoder.onnx")?, model("prompt_encoder_mask_decoder.onnx")?);
-    let square = image::imageops::resize(picture, SEEN as u32, SEEN as u32, image::imageops::FilterType::Triangle);
-    let input = NdTensor::<f32, 4>::from_fn([1, 3, SEEN, SEEN], |[_, c, y, x]| taught(square.get_pixel(x as u32, y as u32)[c], c));
-    let sights = ["image_embeddings.0", "image_embeddings.1", "image_embeddings.2"];
-    let outs = sights.iter().map(|name| Ok(eye.node_id(name)?)).collect::<Result<Vec<_>>>()?;
-    let seen: Vec<NdTensor<f32, 4>> = eye
-        .run(vec![(eye.node_id("pixel_values")?, (&input).into())], &outs, None)?
-        .into_iter()
-        .map(|v| v.try_into().map_err(|_| anyhow::anyhow!("the model sees something else")))
-        .collect::<Result<_>>()?;
-    let (points_in, marks_in, boxes_in) = (hand.node_id("input_points")?, hand.node_id("input_labels")?, hand.node_id("input_boxes")?);
-    let seen_in = sights.iter().map(|name| Ok(hand.node_id(name)?)).collect::<Result<Vec<_>>>()?;
-    let outs = [hand.node_id("iou_scores")?, hand.node_id("pred_masks")?];
-    let ask = |guess: &Guess, boxed: bool, pool: &Arc<ThreadPool>| -> Result<Vec<Shape>> {
-        let points = inner(&guess.shape);
-        if points.is_empty() {
-            return Ok(Vec::new());
-        }
-        let count = points.len();
-        let points = NdTensor::from_data([1, 1, count, 2], points.concat());
-        let marks = NdTensor::<i32, 3>::from_data([1, 1, count], vec![1; count]);
-        let edges: Vec<f32> = if boxed { guess.edges.iter().map(|v| v * SEEN as f32).collect() } else { Vec::new() };
-        let boxes = NdTensor::<f32, 3>::from_data([1, usize::from(boxed), 4], edges);
-        let mut input: Vec<(rten::NodeId, ValueOrView)> = vec![(points_in, (&points).into()), (marks_in, (&marks).into()), (boxes_in, (&boxes).into())];
-        input.extend(seen_in.iter().zip(&seen).map(|(id, v)| (*id, v.into())));
-        let mut answer = hand.run(input, &outs, Some(RunOptions::default().with_thread_pool(Some(pool.clone()))))?.into_iter();
-        let mut next = || answer.next().context("the model says too little");
-        let scores: NdTensor<f32, 3> = next()?.try_into().map_err(|_| anyhow::anyhow!("no scores"))?;
-        let masks: NdTensor<f32, 5> = next()?.try_into().map_err(|_| anyhow::anyhow!("no masks"))?;
-        ensure!(masks.shape()[3..] == [MASK, MASK], "the masks have another size");
-        // It offers a part, a thing and the whole; only what is like the guess is meant.
-        Ok((0..masks.shape()[2])
-            .filter_map(|k| {
-                let inside: Vec<f32> = masks.slice((0, 0, k)).iter().copied().collect();
-                let shape: Vec<bool> = inside.iter().map(|v| *v > 0.0).collect();
-                let (sure, like) = (scores[[0, 0, k]], alike(&shape, &guess.shape));
-                (sure > 0.4 && like > 0.5).then_some(Shape { inside, score: sure * like })
-            })
-            .collect())
-    };
-    // One thread for each question is faster than many for one.
-    let threads = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).max(1);
-    let next = AtomicUsize::new(0);
-    let shapes = std::thread::scope(|scope| {
-        let work = || {
-            let pool = Arc::new(ThreadPool::with_num_threads(1));
-            let mut found = Vec::new();
-            loop {
-                let n = next.fetch_add(1, Ordering::Relaxed);
-                let Some(guess) = guesses.get(n / 2) else { return Ok(found) };
-                found.extend(ask(guess, n % 2 == 0, &pool)?);
-            }
-        };
-        let all: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
-        all.into_iter().map(|one| one.join().expect("a thread that cuts")).collect::<Result<Vec<Vec<Shape>>>>()
-    })?;
-    Ok(shapes.into_iter().flatten().collect())
-}
-
-/// Up to four points deep inside of a shape, for a square of `SEEN` points.
-fn inner(shape: &[bool]) -> Vec<[f32; 2]> {
-    let mut deep: Vec<u32> = shape.iter().map(|inside| if *inside { 1000 } else { 0 }).collect();
-    // The edge of the picture is no edge of the thing, but its middle is better.
-    let rim = 40;
-    let near = |deep: &[u32], i: usize, back: bool| {
-        let (x, y) = (i % MASK, i / MASK);
-        if back {
-            let right = if x + 1 < MASK { deep[i + 1] } else { rim };
-            right.min(if y + 1 < MASK { deep[i + MASK] } else { rim })
-        } else {
-            let left = if x > 0 { deep[i - 1] } else { rim };
-            left.min(if y > 0 { deep[i - MASK] } else { rim })
-        }
-    };
-    for i in 0..deep.len() {
-        deep[i] = deep[i].min(near(&deep, i, false) + 1);
-    }
-    for i in (0..deep.len()).rev() {
-        deep[i] = deep[i].min(near(&deep, i, true) + 1);
-    }
-    let mut points = Vec::new();
-    while points.len() < 4 {
-        let Some((i, most)) = deep.iter().copied().enumerate().max_by_key(|(_, v)| *v).filter(|(_, v)| *v >= 3) else { break };
-        let (x, y) = ((i % MASK) as f32, (i / MASK) as f32);
-        let step = (SEEN / MASK) as f32;
-        points.push([(x + 0.5) * step, (y + 0.5) * step]);
-        let around = (most as f32 * 1.6).max(12.0);
-        for (k, v) in deep.iter_mut().enumerate() {
-            if ((k % MASK) as f32 - x).hypot((k / MASK) as f32 - y) < around {
-                *v = 0;
-            }
-        }
-    }
-    points
 }
 
 /// Sums over squares, in the same time for any square.
@@ -632,131 +520,6 @@ impl Pieces {
     }
 }
 
-/// How alike two shapes are, from 0 to 1.
-fn alike(a: &[bool], b: &[bool]) -> f32 {
-    let (mut both, mut any) = (0u32, 0u32);
-    for (a, b) in a.iter().zip(b) {
-        both += u32::from(*a && *b);
-        any += u32::from(*a || *b);
-    }
-    both as f32 / any.max(1) as f32
-}
-
-/// The answers of the network that cuts are squares of so many points.
-const MASK: usize = 256;
-
-/// The shape of something that may be a thing, on such a square.
-struct Guess {
-    shape: Vec<bool>,
-    /// Left, top, right, bottom, from 0 to 1.
-    edges: [f32; 4],
-}
-
-/// What was cut out: above 0 is inside.
-struct Shape {
-    inside: Vec<f32>,
-    /// How sure it is, from 0 to 1.
-    score: f32,
-}
-
-/// What may be a thing, by the depth: from the whole figures to their parts.
-fn guesses(pieces: &Pieces) -> Vec<Guess> {
-    let mut all: Vec<Guess> = Vec::new();
-    for ease in [EASE * 20.0, EASE * 8.0, EASE * 3.0, EASE] {
-        let names = pieces.clean(pieces.grow(ease));
-        let labels: Vec<u8> = pieces.of.iter().map(|p| names[*p as usize] as u8).collect();
-        for (n, thing) in things(&labels, None, pieces.width, pieces.height).iter().enumerate() {
-            if !(0.004..0.6).contains(&thing.share) {
-                continue;
-            }
-            let shape: Vec<bool> = (0..MASK * MASK)
-                .map(|i| labels[(i / MASK * pieces.height / MASK) * pieces.width + (i % MASK) * pieces.width / MASK] == n as u8)
-                .collect();
-            if all.iter().all(|g| alike(&g.shape, &shape) < 0.8) {
-                all.push(Guess { shape, edges: thing.edges });
-            }
-        }
-    }
-    all
-}
-
-/// Lays the shapes over the pieces. What none of them covers is told apart by the depth.
-fn lay(pieces: &Pieces, mut shapes: Vec<Shape>) -> Vec<u32> {
-    let (width, height) = (pieces.width, pieces.height);
-    shapes.sort_by(|a, b| b.score.total_cmp(&a.score));
-    let many = pieces.size.len();
-    let mut owner: Vec<Option<usize>> = vec![None; many];
-    // The mean depth and the size of what each shape has taken.
-    let mut taken: Vec<(f32, f32)> = Vec::new();
-    for shape in &shapes {
-        // How much of every piece is inside.
-        let mut part = vec![0.0f32; many];
-        for (i, piece) in pieces.of.iter().enumerate() {
-            part[*piece as usize] += f32::from(soft(&shape.inside, (i % width) as f32 / width as f32, (i / width) as f32 / height as f32) > 0.0);
-        }
-        let inside: Vec<usize> = (0..many).filter(|p| part[*p] > pieces.size[*p] * 0.5).collect();
-        let area: f32 = inside.iter().map(|p| pieces.size[*p]).sum();
-        if area < LEAST * pieces.count() {
-            continue;
-        }
-        let deep = inside.iter().map(|p| pieces.size[*p] * pieces.mean[*p][3]).sum::<f32>() / area;
-        let free: f32 = inside.iter().filter(|p| owner[**p].is_none()).map(|p| pieces.size[*p]).sum();
-        let n = taken.len();
-        if free > area * 0.7 {
-            // Something of its own, up to the edge of what is there.
-            for p in &inside {
-                owner[*p] = owner[*p].or(Some(n));
-            }
-        } else {
-            // It lies on a larger one, if it is clearly nearer.
-            let mut under: std::collections::HashMap<usize, f32> = std::collections::HashMap::new();
-            for p in &inside {
-                if let Some(o) = owner[*p] {
-                    *under.entry(o).or_default() += pieces.size[*p];
-                }
-            }
-            let Some((below, much)) = under.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)) else { continue };
-            let (depth, whole) = taken[below];
-            if much < area * 0.7 || area > whole * 0.6 || (deep - depth).abs() < ABOVE {
-                continue;
-            }
-            for p in &inside {
-                if owner[*p].is_none_or(|o| o == below) {
-                    owner[*p] = Some(n);
-                }
-            }
-        }
-        taken.push((deep, area));
-    }
-    // The pieces of one shape are joined, and so are those that are left, by their depth.
-    let mut sets = pieces.grow(EASE * 8.0);
-    let mut own = Sets::new(pieces.size.iter().map(|s| s / pieces.count()).collect());
-    for &(a, b, _) in &pieces.borders {
-        let same = match (owner[a as usize], owner[b as usize]) {
-            (None, None) => sets.root(a) == sets.root(b),
-            (one, other) => one == other,
-        };
-        if same {
-            let (a, b) = (own.root(a), own.root(b));
-            if a != b {
-                own.join(a, b, 0.0);
-            }
-        }
-    }
-    pieces.clean(own)
-}
-
-/// Between the four nearest points of a square.
-fn soft(mask: &[f32], x: f32, y: f32) -> f32 {
-    let at = |v: f32| (v * MASK as f32 - 0.5).clamp(0.0, MASK as f32 - 1.0);
-    let (x, y) = (at(x), at(y));
-    let (x0, y0) = (x as usize, y as usize);
-    let (x1, y1) = ((x0 + 1).min(MASK - 1), (y0 + 1).min(MASK - 1));
-    let (tx, ty) = (x - x0 as f32, y - y0 as f32);
-    let row = |y: usize| mask[y * MASK + x0] * (1.0 - tx) + mask[y * MASK + x1] * tx;
-    row(y0) * (1.0 - ty) + row(y1) * ty
-}
-
 /// What is known of the things with these numbers.
 fn things(labels: &[u8], depth: Option<&[f32]>, width: usize, height: usize) -> Vec<Thing> {
     let count = labels.iter().max().map_or(0, |most| *most as usize + 1);
@@ -895,24 +658,9 @@ mod tests {
         let rgb: Vec<u8> = (0..width * height).flat_map(|i| if inside(i) { [220, 30, 30] } else { [20, 40, 200] }).collect();
         let depth: Vec<f32> = (0..width * height).map(|i| if inside(i) { 0.9 } else { 0.1 }).collect();
         let pieces = pieces(&rgb, &depth, width, height);
-        let names = lay(&pieces, Vec::new());
+        let names = pieces.clean(pieces.grow(EASE));
         let labels: Vec<u8> = pieces.of.iter().map(|p| names[*p as usize] as u8).collect();
         assemble(&rgb, &depth, &labels, width, height)
-    }
-
-    #[test]
-    fn a_shape_cuts_out_what_the_depth_does_not_show() {
-        // Two halves of two colours, equally far.
-        let (width, height) = (128, 64);
-        let left = |i: usize| i % width < 64;
-        let rgb: Vec<u8> = (0..width * height).flat_map(|i| if left(i) { [200, 200, 20] } else { [20, 200, 200] }).collect();
-        let depth = vec![0.5; width * height];
-        let pieces = pieces(&rgb, &depth, width, height);
-        let inside = (0..MASK * MASK).map(|i| if i % MASK < MASK / 2 { 5.0 } else { -5.0 }).collect();
-        let names = lay(&pieces, vec![Shape { inside, score: 0.9 }]);
-        let at = |x: usize| names[pieces.of[20 * width + x] as usize];
-        assert_eq!(at(5), at(50));
-        assert_ne!(at(5), at(100));
     }
 
     #[test]

@@ -48,16 +48,6 @@ sha256sums=(SKIP)
 # Depth Anything V2 Small, Apache-2.0: tells what is near and what is far on the wallpaper.
 source+=("chili-depth.onnx::https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_quantized.onnx")
 sha256sums+=(fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d)
-# EdgeTAM, Apache-2.0: cuts the things on the wallpaper out.
-_edgetam=https://huggingface.co/onnx-community/EdgeTAM-ONNX/resolve/9c77c7bff7fd0f3079585fa17af7f730ddc531ed/onnx
-_cutter=(vision_encoder.onnx vision_encoder.onnx_data prompt_encoder_mask_decoder.onnx prompt_encoder_mask_decoder.onnx_data)
-for _file in "${_cutter[@]}"; do
-    source+=("$_file::$_edgetam/$_file")
-done
-sha256sums+=(ed068218eba96760fe02d04ce899c449660ac813a088d80ed7f42c8bb01e7cec
-             21e75dba7077dfcb53e8c9a6e99977156f2240ff3f1f9cddc43d66aa1ecb528e
-             d3668299ec3edf70fbb139ec642b54bf3d4be453fd1b688a6b5938e0856fe546
-             dfa2125e30d08d388732f20c18fb63ab0f0f590cd270eb307f0c2b65919d1be8)
 
 pkgver() {
     cd chili-shell
@@ -81,7 +71,6 @@ check() {
 
 package() {
     install -Dm644 chili-depth.onnx "$pkgdir/usr/share/chili-shell/models/depth.onnx"
-    install -Dm644 "${_cutter[@]}" -t "$pkgdir/usr/share/chili-shell/models"
     cd chili-shell
     install -Dm755 target/release/chili bin/chili-shell -t "$pkgdir/usr/bin"
     # The script of the same name starts it and brings it back.

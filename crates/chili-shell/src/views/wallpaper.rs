@@ -76,7 +76,7 @@ impl Wallpaper {
     /// The file to take apart, if an effect needs it.
     pub fn uncut(&mut self, shell: &Shell, size: [u32; 2]) -> Option<(String, [u32; 2])> {
         let theme = &shell.theme;
-        if theme.parallax() == 0.0 && theme.breaks() == 0.0 || size[0] == 0 || size[1] == 0 {
+        if theme.breaks() == 0.0 || size[0] == 0 || size[1] == 0 {
             return None;
         }
         let want = (self.shown.clone()?, size);
@@ -181,9 +181,9 @@ impl Wallpaper {
     }
 
     pub fn update(&mut self, shell: &Shell, dt: f32) -> bool {
-        let mut busy = self.reveal.step(dt);
+        let busy = self.reveal.step(dt);
         if self.size[0] > 0.0 {
-            busy |= self.backdrop.update(shell, self.size, self.alive, dt);
+            self.backdrop.update(shell, self.size, self.alive);
         }
         self.tube.step(dt, &shell.theme) || busy
     }

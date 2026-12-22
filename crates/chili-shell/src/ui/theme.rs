@@ -80,7 +80,6 @@ pub const PANEL_EFFECTS: &[Effect] = &[
 
 pub const WALL_EFFECTS: &[Effect] = &[
     effect("wall_crt", "CRT", "Lines and dark corners of an old screen", 200),
-    effect("parallax", "Parallax", "Near things follow the pointer more", 200),
     effect("breaks", "Glitch", "Lines tear the edges of single things", 200),
     effect("vision", "Vision", "Frames around the things on the picture", 100),
 ];
@@ -99,7 +98,6 @@ pub struct Saved {
     pub trails: u32,
     pub glitches: u32,
     pub wall_crt: u32,
-    pub parallax: u32,
     pub breaks: u32,
     pub vision: u32,
 }
@@ -117,7 +115,6 @@ impl Default for Saved {
             trails: 100,
             glitches: 100,
             wall_crt: 100,
-            parallax: 100,
             breaks: 100,
             vision: 100,
         }
@@ -157,7 +154,6 @@ impl Saved {
             "trails" => &mut self.trails,
             "glitches" => &mut self.glitches,
             "wall_crt" => &mut self.wall_crt,
-            "parallax" => &mut self.parallax,
             "breaks" => &mut self.breaks,
             "vision" => &mut self.vision,
             _ => return None,
@@ -371,10 +367,6 @@ impl Theme {
 
     pub fn wall_crt(&self) -> f32 {
         self.now(self.saved.wall_crt)
-    }
-
-    pub fn parallax(&self) -> f32 {
-        self.now(self.saved.parallax)
     }
 
     pub fn breaks(&self) -> f32 {

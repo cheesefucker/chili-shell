@@ -1,7 +1,7 @@
 //! What lives on the wallpaper: frames that look at the things on it like a computer, jump to
 //! them, follow them, let go and find others, one more that follows the pointer; and what is done
-//! with the picture taken apart: near things go after the pointer more than far ones, and now and
-//! then a few things or a whole layer break for a moment.
+//! with the picture cut into details: now and then a few of them side by side, or a whole layer,
+//! break for a moment.
 
 use std::time::{Duration, Instant};
 
@@ -12,7 +12,6 @@ use crate::{
     system::layers::{LEVELS, Layers},
     ui::{
         marks::Marks,
-        motion::Spring,
         paint::{Paint, Uniforms},
         text::Font,
         theme::{DOT, Theme, alpha},
@@ -23,12 +22,10 @@ use crate::{
 const FRAMES: usize = 2;
 const TICK: Duration = Duration::from_millis(50);
 /// The shader breaks no more things at once.
-const BREAKS: usize = 4;
+const BREAKS: usize = 8;
 /// Seconds of peace between two breaks, and how much longer it may last.
 const PEACE: f32 = 5.0;
 const MORE_PEACE: f32 = 11.0;
-/// How far the nearest things go after the pointer, in pixels.
-const PARALLAX: f32 = 22.0;
 const ROOM: f32 = 20.0;
 
 /// A small random source; nothing here needs more.
@@ -113,10 +110,6 @@ pub struct Backdrop {
     /// The clock of the breaks.
     began: Instant,
     break_at: Instant,
-    /// Where the pointer pulls the layers, from -1 to 1.
-    lean: [Spring; 2],
-    /// How far that is now, in pixels.
-    shift: [f32; 2],
     /// When it has to be drawn again by itself.
     pub due: Option<Instant>,
 }
@@ -140,8 +133,6 @@ impl Backdrop {
             breaks: Vec::new(),
             began: Instant::now(),
             break_at,
-            lean: std::array::from_fn(|_| Spring::new(0.0, 60.0, 15.0).precision(0.001)),
-            shift: [0.0; 2],
             due: None,
         }
     }
@@ -177,7 +168,7 @@ impl Backdrop {
             return;
         }
         if let Some(layers) = &self.layers {
-            let mut things: Vec<_> = layers.things.iter().filter(|t| t.share < 0.3).collect();
+            let mut things: Vec<_> = layers.things.iter().filter(|t| (0.002..0.3).contains(&t.share)).collect();
             things.sort_by(|a, b| b.depth.total_cmp(&a.depth));
             for [l, t, r, b] in things.into_iter().map(|t| t.edges) {
                 let b = [(l * width).max(16.0), (t * height).max(16.0), (r * width).min(width - 16.0), (b * height).min(height - 16.0)];
@@ -373,40 +364,58 @@ impl Backdrop {
         });
     }
 
-    /// Something breaks by itself: a few things one after another, or a layer.
+    /// Something breaks by itself: a few details side by side, or a layer.
     fn shatter(&mut self, power: f32) {
         let Some(layers) = &self.layers else { return };
         if power <= 0.0 {
             return;
         }
         // The ground is no thing.
-        let mut things: Vec<usize> = (0..layers.things.len()).filter(|i| layers.things[*i].share < 0.45).collect();
-        if things.is_empty() || self.dice.chance(0.25) {
+        let things: Vec<usize> = (0..layers.things.len()).filter(|i| layers.things[*i].share < 0.45).collect();
+        if things.is_empty() || self.dice.chance(0.2) {
             self.smash(None, power, 0.0);
             return;
         }
-        let count = 1 + (self.dice.next() * (0.8 + 1.4 * power)) as usize;
-        for n in 0..count.min(BREAKS) {
-            if things.is_empty() {
-                break;
-            }
-            let thing = things.swap_remove((self.dice.next() * things.len() as f32) as usize % things.len());
-            let wait = n as f32 * (0.1 + 0.4 * self.dice.next());
-            self.smash(Some(thing), power, wait);
+        let thing = things[(self.dice.next() * things.len() as f32) as usize % things.len()];
+        self.cluster(thing, power);
+    }
+
+    /// Breaks a detail and some of those around it, one after another.
+    fn cluster(&mut self, thing: usize, power: f32) {
+        let Some(layers) = &self.layers else { return };
+        let [width, height] = self.size;
+        let middle = |i: usize| {
+            let [l, t, r, b] = layers.things[i].edges;
+            [(l + r) / 2.0 * width, (t + b) / 2.0 * height]
+        };
+        let [x, y] = middle(thing);
+        let mut near: Vec<(f32, usize)> = (0..layers.things.len())
+            .filter(|i| *i != thing && layers.things[*i].share < 0.1)
+            .map(|i| {
+                let at = middle(i);
+                ((at[0] - x).hypot(at[1] - y), i)
+            })
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        self.smash(Some(thing), power, 0.0);
+        let count = ((1.0 + 4.0 * self.dice.next()) * (0.5 + power)) as usize;
+        for (_, other) in near.into_iter().take(count) {
+            let wait = 0.35 * self.dice.next();
+            self.smash(Some(other), power, wait);
         }
     }
 
     /// A tap breaks what is at this place.
     pub fn touch(&mut self, [x, y]: [f32; 2], power: f32) {
         let thing = self.layers.as_ref().and_then(|l| l.at([x / self.size[0].max(1.0), y / self.size[1].max(1.0)]));
-        if power > 0.0 && thing.is_some() {
-            self.smash(thing, power, 0.0);
+        if let Some(thing) = thing.filter(|_| power > 0.0) {
+            self.cluster(thing, power);
         }
     }
 
     /// The picture is not drawn as it is.
     pub fn apart(&self) -> bool {
-        self.layers.is_some() && (self.shift != [0.0; 2] || self.breaks.iter().any(|b| b.power() > 0.0))
+        self.layers.is_some() && self.breaks.iter().any(|b| b.power() > 0.0)
     }
 
     pub fn draw_layers(&self, theme: &Theme, paint: &mut Paint, front: TextureId, [map, rest]: [TextureId; 2]) {
@@ -419,10 +428,8 @@ impl Backdrop {
         let mut u = Uniforms::new(1.0);
         u.float(if self.breaks.is_empty() { 0.0 } else { self.began.elapsed().as_secs_f32() })
             .vec2(self.size)
-            .vec2(self.shift)
             .float(self.breaks.len() as f32)
-            .float(DOT)
-            .float(LEVELS as f32);
+            .float(DOT);
         for v in what.into_iter().chain(how) {
             u.vec4(v);
         }
@@ -430,22 +437,9 @@ impl Backdrop {
         paint.effect("layers", shaders::LAYERS_FRAG, all, &mut u, [Some(front), Some(map), Some(rest), None]);
     }
 
-    /// The layers go after the pointer; returns whether they move.
-    fn follow(&mut self, power: f32, dt: f32) -> bool {
-        let hand = self.hand.filter(|_| power > 0.0 && self.layers.is_some());
-        let mut busy = false;
-        for (i, lean) in self.lean.iter_mut().enumerate() {
-            // Near things go away from it, as if one looked around them.
-            lean.set(hand.map_or(0.0, |at| 1.0 - 2.0 * at[i] / self.size[i].max(1.0)));
-            busy |= lean.step(dt);
-            self.shift[i] = lean.value * PARALLAX * power * if i == 0 { 1.0 } else { 0.7 };
-        }
-        busy
-    }
-
-    /// `alive`: somebody may see it, and it may spend the power. Returns whether it moves evenly,
-    /// and not only at the time of `due`.
-    pub fn update(&mut self, shell: &Shell, size: [f32; 2], alive: bool, dt: f32) -> bool {
+    /// `alive`: somebody may see it, and it may spend the power. When it moves, it is drawn
+    /// at the time of `due`.
+    pub fn update(&mut self, shell: &Shell, size: [f32; 2], alive: bool) {
         let picture = shell.theme.scheme.picture.as_ref().map(|p| (p.regions.len(), p.size));
         if size != self.size || picture != self.known {
             self.size = size;
@@ -472,9 +466,7 @@ impl Backdrop {
                 self.shatter(shell.theme.breaks());
             }
         }
-        let moving = self.follow(shell.theme.parallax(), dt);
         self.due = self.deadline(shell, alive);
-        moving
     }
 
     fn deadline(&self, shell: &Shell, alive: bool) -> Option<Instant> {

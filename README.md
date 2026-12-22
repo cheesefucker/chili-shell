@@ -141,8 +141,7 @@ The last tiles of the modes popup change the screen itself. One goes through the
 | Wallpaper | Does |
 |---|---|
 | CRT | lines, colours and dark corners of an old screen |
-| Parallax | near things on the picture go after the pointer more than far ones, over an empty workspace |
-| Glitch | the lines of single things on the picture, or of a whole layer of it, slide aside and tear its edges for a moment, while the rest stands: now and then over an empty workspace, or after a click on one; never on battery by itself |
+| Glitch | the lines of a few small details of the picture side by side, or of a whole layer of it, slide aside and tear their edges for a moment, while the rest stands: now and then over an empty workspace, or after a click on one; never on battery by itself |
 | Vision | a couple of frames around the things on the wallpaper, like a computer looks at it. They follow the pointer, and stand still a few seconds after it. They move only over an empty workspace; on battery only when you come to it |
 
 The choice is remembered. Other programs do not change.
@@ -153,7 +152,7 @@ The right button on the palette, or `chili toggle wallpapers` opens a window in 
 
 ## Colours
 
-For the parallax and the glitches the picture is cut into things that lie on flat sheets, like an appliqué. Two small neural networks do it: [Depth Anything V2](https://github.com/DepthAnything/Depth-Anything-V2) tells what is near, and [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) cuts the things out along their outlines (both Apache-2.0). They run on the processor for a few seconds when a picture is set for the first time; nothing is sent anywhere. The package brings the models to `/usr/share/chili-shell/models`. Without the package put [the depth](https://huggingface.co/onnx-community/depth-anything-v2-small/blob/main/onnx/model_quantized.onnx) as `depth.onnx` and `vision_encoder` and `prompt_encoder_mask_decoder` (`.onnx` and `.onnx_data`) of [EdgeTAM](https://huggingface.co/onnx-community/EdgeTAM-ONNX/tree/main/onnx) to `~/.local/share/chili-shell/models`. Without EdgeTAM the picture is cut only by its depth; without the depth there are just no such effects.
+For the glitches the picture is cut into small details by their colour and depth. A small neural network, [Depth Anything V2](https://github.com/DepthAnything/Depth-Anything-V2) (Apache-2.0), tells what is near. It runs on the processor for a second or two when a picture is set for the first time; nothing is sent anywhere. The package brings the model to `/usr/share/chili-shell/models`. Without the package put [it](https://huggingface.co/onnx-community/depth-anything-v2-small/blob/main/onnx/model_quantized.onnx) as `depth.onnx` to `~/.local/share/chili-shell/models`; without it there are just no such glitches.
 
 A new wallpaper makes a Material 3 palette from the picture and saves it to `~/.local/state/chili-shell/scheme.json`. The Wall palette of the shell comes from it. `theme.style` changes how bold both are: `accents` puts bold colours on black, `neutral` leaves black, grey and a small accent, `monochrome` no colour at all.
 
