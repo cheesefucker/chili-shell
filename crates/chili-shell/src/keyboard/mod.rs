@@ -226,6 +226,7 @@ impl Keyboard {
             moving |= spring.step(dt);
         }
         let theme = &shell.theme;
+        draw_zone(paint, theme, [0.0, self.panel[1], size[0], self.panel[3]]);
         draw_ground(paint, theme, self.panel, shell.keys_form.get().shape(size).is_full(), self.grab.is_some(), self.handle);
         let split = self.split.unwrap_or(shell.config.keyboard.split);
         for key in &self.keys {
@@ -714,6 +715,12 @@ impl Keyboard {
             spring.set(if down { 1.0 } else { 0.0 });
             moving |= spring.step(dt);
         }
+        // The room the windows left for it. It changes with them, when the hand is gone.
+        let tall = match self.grab {
+            Some(_) => self.asked.1 as f32,
+            None => room(shell, size),
+        };
+        let zone = [0.0, if self.grab.is_some() { size[1] - tall } else { top }, size[0], tall];
         self.scene.clear();
         let mut passes = Vec::new();
         {
@@ -722,6 +729,9 @@ impl Keyboard {
             let (keys, springs, mods, shift) = (&self.keys, &self.springs, &self.mods, self.shift);
             let split = self.split.unwrap_or(shell.config.keyboard.split);
             let (panel, full, grabbed, handle) = (self.panel, shell.keys_form.get().shape(size).is_full(), self.grab.is_some(), self.handle);
+            if tall > 0.0 {
+                draw_zone(paint, theme, zone);
+            }
             self.tube.draw(paint, &mut passes, theme, &shell.look, panel, |paint, _| {
                 paint.with_origin([-panel[0], -top], |paint| {
                     draw_ground(paint, theme, panel, full, grabbed, handle);
@@ -752,15 +762,17 @@ impl Keyboard {
             }
         }
         let surface = self.surface.as_mut().expect("it was there");
-        // What is beside it lets the pointer through to the windows, and the lowest line of a tablet to
+        // What is not under it lets the pointer through to the windows, and the lowest line of a tablet to
         // the way up from the bottom.
         let grip = if shell.tablet() { crate::views::tablet::GRIP } else { 0.0 };
         // While it is dragged, a quick hand does not leave it behind.
-        let [x, _, wide, tall] = self.panel;
+        let [x, _, wide, high] = self.panel;
         let panel = if self.grab.is_some() {
             [0.0, 0.0, size[0], size[1] - grip]
+        } else if tall > 0.0 {
+            [0.0, top, size[0], (size[1] - grip - top).min(tall)]
         } else {
-            [x, top, wide, (size[1] - grip - top).min(tall)]
+            [x, top, wide, (size[1] - grip - top).min(high)]
         }
         .map(|v| v as i32);
         if panel != self.region {
@@ -810,6 +822,12 @@ fn place_small(rows: Vec<Vec<Spec>>, [x, top, w, h]: [f32; 4], full: bool) -> Ve
         }
     }
     keys
+}
+
+/// What is beside a narrow keyboard at the edge, over the whole width.
+fn draw_zone(paint: &mut Paint, theme: &Theme, zone: [f32; 4]) {
+    paint.rect(zone, theme.surface, 0.0);
+    paint.rect([zone[0], zone[1], zone[2], 2.0], theme.text, 0.0);
 }
 
 /// What the keys lie on, with the handle and the corners.
