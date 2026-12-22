@@ -99,8 +99,8 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
 ### 1. Wayland + Vulkan
 - [x] SCTK: экраны, layer-shell, seat, фракционный масштаб + viewporter.
 - [x] Vulkan: инстанс, swapchain на поверхность, пересоздание при resize, MAILBOX, timeline-семафор,
-      push-дескрипторы, dynamic rendering. Выбор GPU по DRM-узлу готов в `Gpu::new`, но main_device
-      из linux-dmabuf feedback ещё не передаётся.
+      push-дескрипторы, dynamic rendering. Выбор GPU по DRM-узлу: main_device из linux-dmabuf
+      feedback (`system/gpu.rs`, отдельная очередь до создания App), затем дискретная карта.
 - [x] Кадр только по запросу (`Surface::dirty`, `wl_surface.frame` перед present).
 
 ### 2. Рендерер

@@ -108,7 +108,9 @@ impl App {
         text: Text,
     ) -> anyhow::Result<Self> {
         let display = conn.backend().display_ptr() as *mut c_void;
-        let gpu = Arc::new(Gpu::new(display, None)?);
+        let main = crate::system::gpu::main_device(conn, globals);
+        log::info!("the compositor draws on device {main:?}");
+        let gpu = Arc::new(Gpu::new(display, main)?);
         let renderer = Renderer::new(gpu)?;
         let shm = Shm::bind(globals, qh)?;
         let mut pool = RawPool::new(4, &shm)?;
