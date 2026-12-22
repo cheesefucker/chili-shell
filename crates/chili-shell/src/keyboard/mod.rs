@@ -97,6 +97,10 @@ pub struct Keyboard {
     pointer: [f32; 2],
     /// Where it takes the pointer, as last told.
     region: [i32; 4],
+    /// Drawn inside the lock: what is typed stays here, and goes nowhere else.
+    embedded: bool,
+    typed: std::cell::RefCell<Vec<String>>,
+    hide_asked: bool,
 }
 
 /// How tall the keys are on an output of this size.
@@ -130,7 +134,77 @@ impl Keyboard {
             offer: None,
             pointer: [0.0; 2],
             region: [0; 4],
+            embedded: false,
+            typed: std::cell::RefCell::new(Vec::new()),
+            hide_asked: false,
         }
+    }
+
+    /// Keys drawn inside the lock, which type into its password.
+    pub fn embedded() -> Self {
+        Self { embedded: true, ..Self::new() }
+    }
+
+    /// The keys pressed inside the lock since it was asked last.
+    pub fn take_typed(&self) -> Vec<String> {
+        std::mem::take(&mut *self.typed.borrow_mut())
+    }
+
+    /// Its hide key was pressed.
+    pub fn take_hide(&mut self) -> bool {
+        std::mem::take(&mut self.hide_asked)
+    }
+
+    /// A finger is on a key.
+    pub fn pressed(&self) -> bool {
+        self.press.is_some()
+    }
+
+    /// The pointer of the surface it is drawn in.
+    pub fn input(&mut self, shell: &Shell, input: crate::ui::input::Input) {
+        use crate::ui::input::Input;
+        match input {
+            Input::Move(at) => {
+                self.pointer = at;
+                self.drag(shell, at);
+            }
+            Input::Press(LEFT) => self.begin(shell, self.pointer),
+            Input::Release(LEFT) | Input::Leave => self.finish(shell),
+            _ => {}
+        }
+    }
+
+    /// Draws the keys at the bottom of a surface of this size; returns whether they still move.
+    /// Nothing shows what was pressed: it would give a password away.
+    pub fn draw_into(&mut self, shell: &Shell, paint: &mut Paint, size: [f32; 2], dt: f32) -> bool {
+        let tall = height(shell, size);
+        let top = size[1] - tall;
+        self.place(shell, [size[0], tall + HEADROOM], top);
+        let pressed = self.press.as_ref().filter(|p| !p.done || p.held).map(|p| p.id);
+        let mut moving = false;
+        for key in &self.keys {
+            let spring = self.springs.entry(key.id).or_insert_with(|| Spring::new(0.0, 320.0, 15.0).precision(0.01));
+            let down = pressed == Some(key.id);
+            spring.stiffness = if down { 1400.0 } else { 320.0 };
+            spring.damping = if down { 50.0 } else { 15.0 };
+            spring.set(if down { 1.0 } else { 0.0 });
+            moving |= spring.step(dt);
+        }
+        let theme = &shell.theme;
+        paint.rect([0.0, top, size[0], tall], theme.surface, 0.0);
+        paint.rect([0.0, top, size[0], 2.0], theme.text, 0.0);
+        let split = self.split.unwrap_or(shell.config.keyboard.split);
+        for key in &self.keys {
+            let value = self.springs.get(&key.id).map_or(0.0, |s| s.value);
+            let engaged = match key.spec.action {
+                Some(Action::Shift) => self.shift > 0,
+                Some(Action::Split) => split,
+                _ => key.spec.modifier.is_some_and(|m| self.mods.get(&m).copied().unwrap_or(0) > 0),
+            };
+            let locked = key.spec.action == Some(Action::Shift) && self.shift == 2;
+            draw_key(paint, theme, key, value, engaged, locked, self.shift > 0);
+        }
+        moving
     }
 
     pub fn owns(&self, wl: &WlSurface) -> bool {
@@ -273,6 +347,12 @@ impl Keyboard {
             mods.push(Modifier::Shift);
         }
         let key = if upper { key.to_uppercase() } else { key };
+        if self.embedded {
+            if matches!(action, KeyAction::Tap | KeyAction::Press) {
+                self.typed.borrow_mut().push(key);
+            }
+            return;
+        }
         let sent = Sent { key, action, mods, layout: self.language(shell).to_owned() };
         // A shell under test does not type into the window in focus.
         if std::env::var_os("CHILI_DRY_KEYS").is_some() {
@@ -296,6 +376,7 @@ impl Keyboard {
             Action::Layer => self.page = if self.page == Page::Letters { Page::Symbols } else { Page::Letters },
             Action::More => self.page = if self.page == Page::More { Page::Symbols } else { Page::More },
             Action::Language => self.language = (self.language + 1) % Self::languages(shell).len().max(1),
+            Action::Hide if self.embedded => self.hide_asked = true,
             Action::Hide => shell.ask(Request::Keyboard { keyboard: Visibility::Hide }),
             Action::Split => {
                 let split = self.split.unwrap_or(shell.config.keyboard.split);

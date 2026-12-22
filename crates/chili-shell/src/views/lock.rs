@@ -24,6 +24,7 @@ const STATUS: f32 = 44.0;
 enum Hit {
     Power,
     Submit,
+    Keyboard,
     Action(usize),
 }
 
@@ -45,6 +46,13 @@ pub struct LockView {
     /// What plays, under the clock when there is room for it.
     player: crate::parts::player::Player,
     player_rect: Option<[f32; 4]>,
+    /// Keys of its own, for a tablet: what they type goes only into the password.
+    board: crate::keyboard::Keyboard,
+    /// Shown or hidden by hand; by itself it is shown in tablet mode.
+    keyboard: Option<bool>,
+    board_rect: Option<[f32; 4]>,
+    board_busy: bool,
+    dt: f32,
 }
 
 impl LockView {
@@ -60,10 +68,38 @@ impl LockView {
             hits: Vec::new(),
             player: crate::parts::player::Player::new(),
             player_rect: None,
+            board: crate::keyboard::Keyboard::embedded(),
+            keyboard: None,
+            board_rect: None,
+            board_busy: false,
+            dt: 1.0 / 60.0,
         }
     }
 
+    fn showing(&self, shell: &Shell) -> bool {
+        self.keyboard.unwrap_or(shell.tablet())
+    }
+
     pub fn update(&mut self, shell: &Shell, dt: f32) -> bool {
+        self.dt = dt;
+        let typed = self.board.take_typed();
+        if !typed.is_empty() {
+            self.power_open = false;
+            let mut auth = shell.auth.borrow_mut();
+            for key in typed {
+                match key.as_str() {
+                    "Return" => auth.submit(),
+                    "Escape" => auth.erase(true),
+                    "BackSpace" => auth.erase(false),
+                    "space" => auth.type_text(" "),
+                    other if other.chars().count() == 1 => auth.type_text(other),
+                    _ => {}
+                }
+            }
+        }
+        if self.board.take_hide() {
+            self.keyboard = Some(false);
+        }
         let failed = shell.auth.borrow().failed_at;
         if failed != self.shaken {
             self.shaken = failed;
@@ -77,7 +113,7 @@ impl LockView {
         let message = !shell.auth.borrow().message.is_empty() || shell.state.caps_lock;
         let content = 40.0 + if message { 10.0 + 20.0 } else { 0.0 } + if self.power_open { 10.0 + 112.0 } else { 0.0 };
         self.tall.set(content + 20.0);
-        let mut busy = self.tall.step(dt) | self.shake.step(dt) | self.digits.step(dt);
+        let mut busy = self.tall.step(dt) | self.shake.step(dt) | self.digits.step(dt) | self.board_busy;
         busy |= self.digits.rolling();
         if self.player_rect.is_some() {
             busy |= crate::parts::Part::update(&mut self.player, shell, dt);
@@ -102,6 +138,19 @@ impl LockView {
     }
 
     pub fn input(&mut self, shell: &Shell, input: Input) -> bool {
+        if let Some(rect) = self.board_rect {
+            let point = match input {
+                Input::Move(p) => Some(p),
+                _ => self.at,
+            };
+            if self.board.pressed() || point.is_some_and(|p| inside(rect, p)) {
+                if let Input::Move(p) = input {
+                    self.at = Some(p);
+                }
+                self.board.input(shell, input);
+                return true;
+            }
+        }
         if let Some(rect) = self.player_rect {
             let inner = match input {
                 Input::Move([x, y]) => Input::Move([x - rect[0], y - rect[1]]),
@@ -123,6 +172,7 @@ impl LockView {
                 match hit {
                     Some(Hit::Power) => self.power_open = !self.power_open,
                     Some(Hit::Submit) => shell.auth.borrow_mut().submit(),
+                    Some(Hit::Keyboard) => self.keyboard = Some(!self.showing(shell)),
                     Some(Hit::Action(i)) => self.press_action(shell, i),
                     None => self.power_open = false,
                 }
@@ -202,9 +252,11 @@ impl LockView {
         // The panel of the password.
         let panel_w = (w - 48.0).min(520.0);
         let tall = (self.tall.value / 2.0).round() * 2.0;
+        let showing = self.showing(shell);
+        let board_h = if showing { crate::keyboard::height(shell, size) } else { 0.0 };
         let panel = [
             ((w - panel_w) / 4.0).round() * 2.0 + (self.shake.value / 2.0).round() * 2.0,
-            ((h - thickness - 24.0 - tall) / 2.0).round() * 2.0,
+            ((h - board_h.max(thickness) - 24.0 - tall) / 2.0).round() * 2.0,
             panel_w,
             tall,
         ];
@@ -284,8 +336,13 @@ impl LockView {
             let row = [x, y, inner, 40.0];
             let power = [row[0], row[1], 40.0, 40.0];
             let submit = [row[0] + row[2] - 40.0, row[1], 40.0, 40.0];
+            let keys = [submit[0] - 48.0, row[1], 40.0, 40.0];
+            if showing {
+                paint.rect(keys, theme.hover(), RADIUS);
+            }
             for (rect, icon, hit, enabled) in [
                 (power, "power_settings_new", Hit::Power, true),
+                (keys, "keyboard", Hit::Keyboard, true),
                 (submit, if auth.busy { "hourglass_top" } else { "arrow_forward" }, Hit::Submit, !auth.buffer.is_empty() && !auth.busy),
             ] {
                 let over = enabled && self.at.is_some_and(|p| inside(rect, p));
@@ -298,7 +355,7 @@ impl LockView {
                     hits.push((hit, rect));
                 }
             }
-            let meter_room = row[2] - 2.0 * (40.0 + 12.0);
+            let meter_room = row[2] - 3.0 * (40.0 + 12.0);
             let meter_w = (meter_room / 8.0).floor() * 8.0;
             let meter = [row[0] + 52.0 + (meter_room - meter_w) / 2.0, row[1] + 10.0, meter_w, 20.0];
             let part = (auth.buffer.len() as f32 * 8.0 / meter_w).min(1.0);
@@ -309,6 +366,13 @@ impl LockView {
                     u.float(shell.look.drift).float(part).float(0.0).vec4(theme.accent);
                 });
         });
+        drop(auth);
+        self.board_rect = None;
+        self.board_busy = false;
+        if showing {
+            self.board_rect = Some([0.0, h - board_h, w, board_h]);
+            self.board_busy = self.board.draw_into(shell, paint, size, self.dt);
+        }
         self.hits = hits;
     }
 
