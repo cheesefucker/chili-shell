@@ -492,13 +492,7 @@ impl App {
                 }
                 if self.shell.theme.saved.tube != tube {
                     self.shell.look.shake(1.0);
-                    // Somebody who looks through the phosphors does not repaint everything at each.
-                    self.inks += 1;
-                    let (post, count) = (self.shell.post(), self.inks);
-                    std::thread::spawn(move || {
-                        std::thread::sleep(std::time::Duration::from_millis(500));
-                        post(Message::Inks(count));
-                    });
+                    self.ink();
                 }
                 self.degauss_at = Instant::now();
                 for screen in &mut self.screens {
@@ -575,12 +569,27 @@ impl App {
         self.draw(qh);
     }
 
+    /// Tells the new colours to the other programs, a little later: somebody who looks through the
+    /// phosphors or the wallpapers does not repaint everything at each.
+    fn ink(&mut self) {
+        self.inks += 1;
+        let (post, count) = (self.shell.post(), self.inks);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            post(Message::Inks(count));
+        });
+    }
+
     fn event(&mut self, event: chili_ipc::Event<chili_services::config::Config>) {
         use chili_ipc::Event;
         match event {
             Event::State(state) => {
                 if (&state.scheme, state.scheme_count) != (&self.shell.state.scheme, self.shell.state.scheme_count) {
+                    let before = self.shell.theme.colors();
                     self.shell.theme.read_scheme(state.scheme.as_deref());
+                    if self.shell.theme.colors() != before {
+                        self.ink();
+                    }
                 }
                 let tablet = self.shell.tablet();
                 self.shell.state = state;
