@@ -9,6 +9,7 @@ use super::{
 };
 
 /// Waves that run over the glass, and the faults of its picture.
+#[allow(dead_code)] // for the waves of taps on the wallpaper, still to come
 #[derive(Debug, Clone, Default)]
 pub struct Waves {
     pub wave: [[f32; 4]; 3],
@@ -20,6 +21,7 @@ pub struct Waves {
 }
 
 impl Waves {
+    #[allow(dead_code)] // for the waves of taps on the wallpaper, still to come
     pub fn spawn(&mut self, x: f32, y: f32, power: f32, tone: Color) {
         self.tone[self.next] = [tone[0], tone[1], tone[2], 1.0];
         self.wave[self.next] = [x, y, 0.0, power];
@@ -90,6 +92,7 @@ impl Canvas {
 }
 
 /// Shows what is inside of it as a picture on an old screen.
+#[allow(dead_code)] // for the waves of taps on the wallpaper, still to come
 pub struct Tube {
     /// From 0, when it is dark, to 1.
     pub warm: f32,
@@ -178,6 +181,7 @@ impl Tube {
         self.psy > 0.0
     }
 
+    #[allow(dead_code)] // for the waves of taps on the wallpaper, still to come
     /// The hand is a magnet for the picture.
     pub fn soft(&self) -> bool {
         self.psy > 0.0
@@ -199,6 +203,7 @@ impl Tube {
         1.0 - (1.0 - part).powi(3)
     }
 
+    #[allow(dead_code)] // for the waves of taps on the wallpaper, still to come
     /// Presses or lets go where the hand is, in the coordinates of the tube.
     pub fn touch(&mut self, at: Option<[f32; 2]>) {
         match at {

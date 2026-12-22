@@ -293,7 +293,8 @@ impl Shade {
     }
 
     /// Lays out the parts: the quick ones in a column, the rest beside them or under them.
-    fn place(&mut self, shell: &Shell, top: f32) -> ([f32; 4], [f32; 4], f32) {
+    /// Returns where the header, the levels and the tabs are.
+    fn place(&mut self, shell: &Shell, top: f32) -> ([f32; 4], [f32; 4], [f32; 4]) {
         let [w, h] = self.size;
         let two = self.two();
         let quick_w = self.quick_width();
@@ -302,8 +303,6 @@ impl Shade {
         y += HEADER + GAP;
         let rows = Self::levels(shell).len() as f32;
         let mut levels = [0.0; 4];
-        let mut rest_x = MARGIN;
-        let mut rest_y = 0.0;
         // The modes first, then the levels, then the player if it fits.
         for held in &mut self.held {
             if held.name == "modes" {
@@ -319,12 +318,7 @@ impl Shade {
                 held.rect = if fits { [MARGIN, y, 530.0, held.rect[3]] } else { [-10000.0, 0.0, 0.0, 0.0] };
             }
         }
-        if two {
-            rest_x = MARGIN + quick_w + GAP;
-            rest_y = top + MARGIN;
-        } else {
-            rest_y = y;
-        }
+        let (rest_x, rest_y) = if two { (MARGIN + quick_w + GAP, top + MARGIN) } else { (MARGIN, y) };
         let rest_w = w - MARGIN - rest_x;
         let tabs = [rest_x, rest_y, rest_w, TABS];
         let content_y = rest_y + TABS + GAP;
@@ -362,7 +356,8 @@ impl Shade {
             }
         }
         self.tall = tall;
-        (header, levels, content_h)
+        let _ = content_h;
+        (header, levels, tabs)
     }
 
     pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>) {
@@ -377,7 +372,7 @@ impl Shade {
         let shift = -(1.0 - self.slide.value) * h;
         let top = STATUS_HEIGHT + shift;
         paint.rect([0.0, shift, w, h], alpha(theme.surface, 0.94 * self.slide.value.clamp(0.0, 1.0)), 0.0);
-        let (header, levels, _) = self.place(shell, top);
+        let (header, levels, tabs) = self.place(shell, top);
         let mut hits = Vec::new();
         let plate = |paint: &mut Paint, rect: [f32; 4]| {
             Plate::default().draw(paint, theme, shell.look.drift, rect);
@@ -432,13 +427,6 @@ impl Shade {
             }
         }
         // The tabs: the news and the themes of the dashboard.
-        let tabs = {
-            let quick_w = self.quick_width();
-            let two = self.two();
-            let rest_x = if two { MARGIN + quick_w + GAP } else { MARGIN };
-            let rest_y = if two { top + MARGIN } else { levels[1] + levels[3] + GAP };
-            [rest_x, rest_y, w - MARGIN - rest_x, TABS]
-        };
         plate(paint, tabs);
         let news = shell.notes.borrow().list.len();
         let mut names = vec![("news".to_owned(), if news > 0 { format!("News {news}") } else { "News".into() })];

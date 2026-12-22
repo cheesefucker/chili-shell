@@ -1,7 +1,7 @@
 use std::{collections::HashMap, future::Future, sync::Arc};
 
 use anyhow::Result;
-use zbus::{Connection, zvariant::OwnedValue};
+use zbus::{Connection, OwnedVariant as OwnedValue};
 
 use super::dbus::{Changes, Properties, all, get, path, text};
 
@@ -212,7 +212,7 @@ async fn network(conn: &Connection) -> Network {
         return network;
     };
     network.wifi_enabled = get::<bool>(&root, "WirelessEnabled").unwrap_or(false);
-    let devices: Vec<zbus::zvariant::OwnedObjectPath> = conn
+    let devices: Vec<zbus::OwnedObjectPath> = conn
         .call_method(
             Some(NM),
             "/org/freedesktop/NetworkManager",
@@ -250,7 +250,7 @@ async fn network(conn: &Connection) -> Network {
                 let connecting = (40..100).contains(&state);
                 let known = known_ssids(conn, &d).await;
                 let active = path(&w, "ActiveAccessPoint");
-                let points: Vec<zbus::zvariant::OwnedObjectPath> =
+                let points: Vec<zbus::OwnedObjectPath> =
                     get(&w, "AccessPoints").unwrap_or_default();
                 for point in points {
                     if let Some(mut wifi) =
@@ -286,7 +286,7 @@ async fn network(conn: &Connection) -> Network {
 
 /// The names of the networks the device has saved connections for.
 async fn known_ssids(conn: &Connection, device: &Properties) -> Vec<String> {
-    let available: Vec<zbus::zvariant::OwnedObjectPath> =
+    let available: Vec<zbus::OwnedObjectPath> =
         get(device, "AvailableConnections").unwrap_or_default();
     let mut names = Vec::new();
     for connection in available {
@@ -346,7 +346,7 @@ impl std::fmt::Debug for Action {
 }
 
 pub fn act(runtime: &tokio::runtime::Handle, action: Action) {
-    use zbus::zvariant::{ObjectPath, Value};
+    use zbus::{ObjectPath, Variant as Value};
     log::debug!("{action:?}");
     runtime.spawn(async move {
         let result: Result<()> = async {
@@ -470,7 +470,7 @@ async fn bluetooth(conn: &Connection) -> Option<Bluetooth> {
         )
         .await
         .ok()?;
-    let objects: HashMap<zbus::zvariant::OwnedObjectPath, HashMap<String, Properties>> =
+    let objects: HashMap<zbus::OwnedObjectPath, HashMap<String, Properties>> =
         reply.body().deserialize().ok()?;
     let mut paths: Vec<_> = objects.keys().cloned().collect();
     paths.sort_by(|a, b| a.as_str().cmp(b.as_str()));
@@ -596,7 +596,7 @@ pub fn set_profile(runtime: &tokio::runtime::Handle, profile: String) {
                 "/net/hadess/PowerProfiles",
                 PROFILES,
                 "ActiveProfile",
-                zbus::zvariant::Value::from(profile.as_str()),
+                zbus::Variant::from(profile.as_str()),
             )
             .await
         }

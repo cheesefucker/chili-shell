@@ -4,7 +4,7 @@ use std::{collections::HashMap, time::Duration};
 
 use zbus::{
     Connection,
-    zvariant::{OwnedValue, Value},
+    OwnedVariant as OwnedValue, Variant as Value,
 };
 
 struct Item;
@@ -36,8 +36,8 @@ impl Item {
         false
     }
     #[zbus(property)]
-    fn menu(&self) -> zbus::zvariant::OwnedObjectPath {
-        zbus::zvariant::OwnedObjectPath::try_from("/Menu").unwrap()
+    fn menu(&self) -> zbus::OwnedObjectPath {
+        zbus::OwnedObjectPath::try_from("/Menu").unwrap()
     }
     fn activate(&self, x: i32, y: i32) {
         println!("activate {x} {y}");
@@ -60,7 +60,7 @@ fn node(id: i32, props: &[(&str, Value<'_>)], children: Vec<OwnedValue>) -> Node
 }
 
 fn boxed(n: Node) -> OwnedValue {
-    Value::from(zbus::zvariant::StructureBuilder::new().add_field(n.0).add_field(n.1).add_field(n.2).build().unwrap())
+    Value::from(zbus::Structure::builder().add_field(n.0).add_field(n.1).add_field(n.2).build().unwrap())
         .try_to_owned()
         .unwrap()
 }

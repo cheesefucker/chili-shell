@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, sync::{Arc, Mutex}, time::{Duration, Instant}};
 
-use zbus::{Connection, object_server::SignalEmitter, zvariant::{OwnedValue, Value}};
+use zbus::{Connection, object_server::SignalEmitter, OwnedVariant as OwnedValue, Variant as Value};
 
 struct Root;
 
@@ -36,7 +36,7 @@ impl Player {
         let put = |map: &mut HashMap<String, OwnedValue>, k: &str, v: Value<'_>| {
             map.insert(k.to_owned(), v.try_to_owned().unwrap());
         };
-        put(&mut map, "mpris:trackid", Value::from(zbus::zvariant::ObjectPath::try_from("/track/1").unwrap()));
+        put(&mut map, "mpris:trackid", Value::from(zbus::ObjectPath::try_from("/track/1").unwrap()));
         put(&mut map, "xesam:title", Value::from("Night drive"));
         put(&mut map, "xesam:artist", Value::from(vec!["Chili Band"]));
         put(&mut map, "xesam:album", Value::from("Test tapes"));
@@ -77,7 +77,7 @@ impl Player {
     }
     fn next(&self) { println!("next"); }
     fn previous(&self) { println!("previous"); }
-    fn set_position(&self, _track: zbus::zvariant::ObjectPath<'_>, at: i64) { println!("set_position {}", at / 1_000_000); }
+    fn set_position(&self, _track: zbus::ObjectPath<'_>, at: i64) { println!("set_position {}", at / 1_000_000); }
 }
 
 #[tokio::main(flavor = "current_thread")]

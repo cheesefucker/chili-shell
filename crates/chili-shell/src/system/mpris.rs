@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, time::Instant};
 
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
-use zbus::{Connection, MatchRule, MessageStream, message::Type, zvariant::{OwnedValue, Value}};
+use zbus::{Connection, MatchRule, MessageStream, message::Type, OwnedVariant as OwnedValue, Variant as Value};
 
 use super::dbus;
 
@@ -83,7 +83,7 @@ async fn read(conn: &Connection, bus: &str) -> Option<Player> {
     let track = meta
         .get("mpris:trackid")
         .and_then(|v| v.try_clone().ok())
-        .and_then(|v| zbus::zvariant::OwnedObjectPath::try_from(v).ok().map(|p| p.to_string()))
+        .and_then(|v| zbus::OwnedObjectPath::try_from(v).ok().map(|p| p.to_string()))
         .unwrap_or_default();
     Some(Player {
         bus: bus.to_owned(),
@@ -203,7 +203,7 @@ async fn run(tell: &(impl Fn(Vec<Player>) + Send + Sync), asks: &mut mpsc::Unbou
                     Ask::Loop(bus, state) => set(&bus, "LoopStatus", Value::from(state.as_str())).await,
                     Ask::SetPosition(bus, seconds) => {
                         if let Some(player) = players.get(&bus)
-                            && let Ok(track) = zbus::zvariant::ObjectPath::try_from(player.track.as_str())
+                            && let Ok(track) = zbus::ObjectPath::try_from(player.track.as_str())
                         {
                             let _ = conn
                                 .call_method(Some(bus.as_str()), PATH, Some(PLAYER), "SetPosition", &(track, (seconds * 1e6) as i64))

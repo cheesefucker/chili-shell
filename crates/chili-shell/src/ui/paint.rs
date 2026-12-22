@@ -130,6 +130,7 @@ impl Paint<'_> {
         self.scene.quad(None, quad);
     }
 
+    #[allow(dead_code)] // kept for a part still to come
     pub fn shadow(&mut self, rect: [f32; 4], color: Color, radius: f32, soft: f32) {
         let mut quad = Quad::plate(self.at(rect), color, radius);
         quad.shape[2] = soft;
@@ -183,6 +184,7 @@ impl Paint<'_> {
         [layout.width, layout.height]
     }
 
+    #[allow(dead_code)] // kept for a part still to come
     /// Text wrapped to a width.
     pub fn paragraph(
         &mut self,

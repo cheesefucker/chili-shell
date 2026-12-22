@@ -5,7 +5,7 @@ use futures_util::StreamExt;
 use zbus::{
     Connection, MatchRule, MessageStream,
     message::Type,
-    zvariant::{OwnedObjectPath, OwnedValue},
+    OwnedObjectPath, OwnedVariant as OwnedValue,
 };
 
 pub type Properties = HashMap<String, OwnedValue>;
@@ -30,7 +30,7 @@ pub async fn set(
     path: &str,
     iface: &str,
     name: &str,
-    value: zbus::zvariant::Value<'_>,
+    value: zbus::Variant<'_>,
 ) -> Result<()> {
     conn.call_method(
         Some(dest),

@@ -117,7 +117,7 @@ fn main() {
     let flush = |queue: &mut wayland_client::EventQueue<State>| {
         queue.roundtrip(&mut State).expect("roundtrip");
     };
-    let mut go = |pointer: &ZwlrVirtualPointerV1, x: u32, y: u32, time: &mut u32| {
+    let go = |pointer: &ZwlrVirtualPointerV1, x: u32, y: u32, time: &mut u32| {
         *time += 16;
         pointer.motion_absolute(*time, x, y, width, height);
         pointer.frame();

@@ -117,6 +117,7 @@ impl Spring {
 #[derive(Debug, Clone, Copy)]
 pub struct Curve(pub [f32; 4]);
 
+#[allow(dead_code)] // kept for a part still to come
 /// `Theme.emphasized`, its first segment: the curve rises fast and settles slowly.
 pub const EMPHASIZED: Curve = Curve([0.05, 0.7, 0.1, 1.0]);
 pub const LINEAR: Curve = Curve([0.0, 0.0, 1.0, 1.0]);

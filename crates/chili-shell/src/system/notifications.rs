@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use zbus::{
     Connection,
     fdo::RequestNameFlags,
-    zvariant::{OwnedValue, Value},
+    OwnedVariant as OwnedValue, Variant as Value,
 };
 
 use super::icons::Picture;

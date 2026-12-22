@@ -83,10 +83,6 @@ impl Tablet {
         }
     }
 
-    pub fn swiping(&self) -> bool {
-        self.swipe.is_some()
-    }
-
     /// One step back: what is open, then the keyboard, then the program itself.
     fn back(shell: &Shell) {
         let open = {

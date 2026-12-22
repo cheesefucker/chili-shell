@@ -85,6 +85,7 @@ impl Surface {
         )
     }
 
+    #[allow(dead_code)] // kept for a part still to come
     /// Marks a logical rectangle as changed.
     pub fn damage(&mut self, rect: [f32; 4]) {
         self.dirty = true;

@@ -2,7 +2,7 @@
 
 use chili_gfx::Pass;
 
-use super::{Part, Watching, host::pair, rule, scope, screen, words, words_right};
+use super::{Part, Watching, host::pair, rule, scope, screen, words};
 use crate::{
     shell::Shell,
     system::monitor::size,

@@ -13,7 +13,7 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader},
     sync::mpsc,
 };
-use zbus::{Connection, zvariant::{OwnedValue, Value}};
+use zbus::{Connection, OwnedVariant as OwnedValue, Variant as Value};
 
 use super::pam::Secret;
 
@@ -253,7 +253,7 @@ async fn subject(conn: &Connection) -> (String, HashMap<String, Value<'static>>)
                 &(std::process::id()),
             )
             .await
-        && let Ok(path) = reply.body().deserialize::<zbus::zvariant::OwnedObjectPath>()
+        && let Ok(path) = reply.body().deserialize::<zbus::OwnedObjectPath>()
         && let Ok(found) = super::dbus::all(conn, "org.freedesktop.login1", path.as_str(), "org.freedesktop.login1.Session").await
     {
         id = super::dbus::text(&found, "Id");

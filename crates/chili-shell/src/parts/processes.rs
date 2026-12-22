@@ -90,7 +90,7 @@ impl Part for Processes {
         let names = ["Processor", "Memory"];
         let widths: Vec<f32> = names.iter().map(|n| words_width(paint, n, LETTERS) + 20.0).collect();
         let mut x = w - 14.0 - widths.iter().sum::<f32>();
-        for (i, name) in names.iter().enumerate() {
+        for i in 0..names.len() {
             self.tabs[i] = [x, 8.0, widths[i], 32.0];
             x += widths[i];
         }

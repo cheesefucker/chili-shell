@@ -50,11 +50,13 @@ impl Marks {
         self
     }
 
+    #[allow(dead_code)] // kept for a part still to come
     pub fn dim(mut self, dim: Color) -> Self {
         self.dim = dim;
         self
     }
 
+    #[allow(dead_code)] // kept for a part still to come
     pub fn hot(mut self, hot: Color) -> Self {
         self.hot = hot;
         self

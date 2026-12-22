@@ -11,6 +11,7 @@ use std::{
 use anyhow::{Context, Result};
 use serde_json::Value;
 
+#[allow(dead_code)] // read by the overview of windows, still to come
 #[derive(Debug, Clone, Default)]
 pub struct Monitor {
     pub id: i64,
@@ -27,6 +28,7 @@ pub struct Monitor {
     pub focused: bool,
 }
 
+#[allow(dead_code)] // read by the overview of windows, still to come
 #[derive(Debug, Clone, Default)]
 pub struct Workspace {
     pub id: i64,
@@ -35,6 +37,7 @@ pub struct Workspace {
     pub windows: u32,
 }
 
+#[allow(dead_code)] // read by the overview of windows, still to come
 #[derive(Debug, Clone, Default)]
 pub struct Client {
     pub address: String,
@@ -52,6 +55,7 @@ pub struct Client {
 }
 
 /// What Hyprland shows, as it was when it was last asked.
+#[allow(dead_code)] // read by the overview of windows, still to come
 #[derive(Debug, Clone, Default)]
 pub struct Hypr {
     pub monitors: Vec<Monitor>,

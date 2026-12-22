@@ -27,6 +27,7 @@ pub fn alpha(c: Color, a: f32) -> Color {
     [c[0], c[1], c[2], c[3] * a]
 }
 
+#[allow(dead_code)] // for Vision and the settings, still to come
 pub struct Tube {
     pub name: &'static str,
     pub group: &'static str,
@@ -108,15 +109,9 @@ pub struct Theme {
 pub const DOT: f32 = 2.0;
 pub const RADIUS: f32 = 8.0;
 pub const CORNER: f32 = 14.0;
-pub const EDGE_WIDTH: f32 = 2.0;
 pub const LETTERS: f32 = 16.0;
 pub const BAR_WIDTH: f32 = 72.0;
 pub const STATUS_HEIGHT: f32 = 44.0;
-pub const LAUNCHER_WIDTH: f32 = 800.0;
-pub const DASHBOARD_WIDTH: f32 = 940.0;
-pub const TOUCH_TARGET: f32 = 60.0;
-pub const DURATION_SHORT: f32 = 0.12;
-pub const DURATION_LONG: f32 = 0.45;
 
 impl Theme {
     pub fn load() -> Self {
@@ -275,6 +270,7 @@ impl Theme {
         self.saved.effects && self.saved.glitches
     }
 
+    #[allow(dead_code)] // for Vision and the settings, still to come
     pub fn vision(&self) -> bool {
         self.saved.effects && self.saved.vision
     }

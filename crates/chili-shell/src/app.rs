@@ -958,10 +958,10 @@ impl smithay_client_toolkit::dispatch2::Dispatch2<HyprlandFocusGrabV1, App> for 
         _: &Connection,
         qh: &QueueHandle<App>,
     ) {
-        if let hyprland_focus_grab_v1::Event::Cleared = event {
-            app.shell.panels.get_mut().close();
-            app.draw(qh);
-        }
+        // Its only event: the grab was cleared by a click elsewhere.
+        let hyprland_focus_grab_v1::Event::Cleared = event;
+        app.shell.panels.get_mut().close();
+        app.draw(qh);
     }
 }
 

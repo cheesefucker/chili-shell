@@ -66,6 +66,7 @@ pub struct Layout {
     pub lines: Vec<Line>,
 }
 
+#[allow(dead_code)] // kept for a part still to come
 #[derive(Debug, Clone)]
 pub struct Line {
     pub top: f32,
@@ -75,6 +76,7 @@ pub struct Line {
 }
 
 impl Layout {
+    #[allow(dead_code)] // kept for a part still to come
     /// The byte index nearest to a logical x on the first line.
     pub fn index_at(&self, x: f32) -> usize {
         let Some(line) = self.lines.first() else {

@@ -90,10 +90,6 @@ impl Bar {
         self.pointer.at
     }
 
-    pub fn hovered(&self) -> bool {
-        self.pointer.at.is_some()
-    }
-
     fn count(shell: &Shell) -> usize {
         shell.config.bar.workspaces.max(1) as usize
     }

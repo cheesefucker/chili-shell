@@ -45,6 +45,7 @@ pub enum Message {
 pub enum LookChange {
     /// The next phosphor.
     Next,
+    #[allow(dead_code)] // for the tube choice of the settings, still to come
     Pick(usize),
     /// All the effects, or one of them by its name.
     Toggle(&'static str),
@@ -281,10 +282,6 @@ impl Shell {
                 let _ = sender.send(Message::Event(Box::new(event)));
             }
         });
-    }
-
-    pub fn sender(&self) -> Arc<Mutex<Sender<Message>>> {
-        self.sender.clone()
     }
 
     /// A function that sends a message to the UI thread from anywhere.

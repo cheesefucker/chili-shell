@@ -47,6 +47,7 @@ pub const THEMES: &[DashTheme] = &[
 /// These share a place.
 pub const LISTS: &[&str] = &["wifi", "bluetooth", "models", "wallpapers", "effects"];
 
+#[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
 /// Panels that take the screen, as opposed to popups.
 pub const PANELS: &[&str] = &["launcher", "overview", "power", "pen", "settings", "shade"];
 
@@ -57,6 +58,7 @@ struct Saved {
 }
 
 /// What is open: a panel that takes the screen, or popups that live beside each other.
+#[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
 pub struct Panels {
     pub open: String,
     pub screen: String,
@@ -175,6 +177,7 @@ impl Panels {
         self.parts.iter().any(|p| p == part)
     }
 
+    #[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
     pub fn busy(&self) -> bool {
         !self.open.is_empty() || !self.parts.is_empty()
     }
@@ -186,6 +189,7 @@ impl Panels {
             .any(|p| (p == "news" || p == "modes") && !self.beside.contains_key(p))
     }
 
+    #[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
     pub fn beside_open(&self) -> bool {
         self.parts.iter().any(|p| self.beside.contains_key(p))
     }
@@ -277,11 +281,13 @@ impl Panels {
         self.changed = true;
     }
 
+    #[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
     /// Where a block of the dashboard was dragged to on a screen.
     pub fn spot(&self, screen: &str, name: &str) -> Option<[f32; 2]> {
         self.saved.spots.get(&format!("{screen}/{name}")).copied()
     }
 
+    #[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
     pub fn place(&mut self, screen: &str, name: &str, at: [f32; 2]) {
         self.saved.spots.insert(format!("{screen}/{name}"), at);
         write_state("dashboard.json", &self.saved);

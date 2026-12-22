@@ -13,7 +13,7 @@ use zbus::{
     fdo::RequestNameFlags,
     message::{Header, Type},
     object_server::SignalEmitter,
-    zvariant::{OwnedObjectPath, OwnedValue, Value},
+    OwnedObjectPath, OwnedVariant as OwnedValue, Variant as Value,
 };
 
 use super::{dbus, icons::Picture};
@@ -23,6 +23,7 @@ const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 const ITEM: &str = "org.kde.StatusNotifierItem";
 const MENU: &str = "com.canonical.dbusmenu";
 
+#[allow(dead_code)] // kept for a part still to come
 #[derive(Clone, Default)]
 pub struct TrayItem {
     /// The service and the path, as the watcher names it.

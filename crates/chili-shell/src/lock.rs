@@ -32,6 +32,7 @@ use crate::{
     views::lock::LockView,
 };
 
+#[allow(dead_code)] // kept for a part still to come
 pub struct LockScreen {
     pub output: WlOutput,
     pub surface: Surface,
