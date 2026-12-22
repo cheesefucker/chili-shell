@@ -26,7 +26,7 @@ use crate::{
         field::{Edit, Field},
         input::{Input, Key, Keysym, LEFT, Pointer, inside},
         marks::{Plate, charge},
-        motion::Spring,
+        motion::{Spring, crisp},
         paint::Paint,
         slider::{Slid, Slider},
         text::Font,
@@ -329,7 +329,7 @@ impl Settings {
         let w = (room[0].min(1160.0) / 2.0).round() * 2.0;
         let h = (room[1].min(800.0) / 2.0).round() * 2.0;
         let y = top + (area[1] - top - bottom - h) / 2.0 + (1.0 - p) * 30.0;
-        self.rect = [((area[0] - w) / 2.0).round(), y.round(), w, h];
+        self.rect = [((area[0] - w) / 2.0).round(), crisp(y, self.progress.moving()), w, h];
         let warm = |shift: f32| (p * 1.3 - shift).clamp(0.0, 1.0);
         self.side.warm = warm(0.0);
         self.plate.warm = warm(0.3);

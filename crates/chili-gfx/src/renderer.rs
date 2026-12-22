@@ -47,8 +47,15 @@ enum Input {
     Mesh,
 }
 
+/// Columns and rows of the grid that a wire is bent over.
+pub const WIRE_CELLS: (u32, u32) = (40, 1);
+
 /// Pipelines, textures and the clock of submissions, shared by the surfaces.
 pub struct Renderer {
+    /// Counts the frames that did not come out: what they drew into textures is not there.
+    pub lost: u64,
+    /// Counts the writes into textures: the same names may show something else after one.
+    pub written: u64,
     pub gpu: Arc<Gpu>,
     pub(crate) sampler: vk::Sampler,
     pub(crate) nearest: vk::Sampler,
@@ -125,6 +132,8 @@ impl Renderer {
         let timeline = unsafe { device.create_semaphore(&info, None) }?;
 
         let mut renderer = Self {
+            lost: 0,
+            written: 0,
             gpu: gpu.clone(),
             sampler,
             nearest,
@@ -171,6 +180,16 @@ impl Renderer {
         });
         self.effect_names.insert(name, id);
         Ok(id)
+    }
+
+    /// Builds every effect at once: one that is built when it is first seen makes the frame late.
+    pub fn warm_up(&mut self) -> Result<()> {
+        for (name, code) in shaders::PLAIN {
+            self.effect(name, code)?;
+        }
+        self.mesh_effect("tube", shaders::TUBE_VERT, shaders::TUBE_FRAG)?;
+        self.grid_effect("wire", shaders::WIRE_VERT, shaders::WIRE_FRAG, WIRE_CELLS)?;
+        Ok(())
     }
 
     /// An effect with its own vertex shader, drawn over a grid as Qt's `GridMesh`.
@@ -276,6 +295,7 @@ impl Renderer {
 
     /// Fills a region with tightly packed pixels before the next frame draws.
     pub fn write(&mut self, id: TextureId, region: [u32; 4], pixels: &[u8]) -> Result<()> {
+        self.written += 1;
         let staging = Mapped::new(
             &self.gpu,
             pixels.len() as u64,

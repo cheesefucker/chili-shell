@@ -175,7 +175,10 @@ impl App {
         let main = crate::system::gpu::main_device(conn, globals);
         log::info!("the compositor draws on device {main:?}");
         let gpu = Arc::new(Gpu::new(display, main)?);
-        let renderer = Renderer::new(gpu)?;
+        let mut renderer = Renderer::new(gpu)?;
+        let began = std::time::Instant::now();
+        renderer.warm_up()?;
+        log::info!("the effects are built in {} ms", began.elapsed().as_millis());
         let shm = Shm::bind(globals, qh)?;
         let mut pool = RawPool::new(4, &shm)?;
         pool.mmap()[..4].copy_from_slice(&[0; 4]);
@@ -305,7 +308,8 @@ impl App {
         self.text.trim();
         self.inhibit(qh);
         crate::capture::Captures::start(self, qh);
-        let looking = self.shell.panels.get_mut().open == "overview";
+        // They are needed until the overview is gone, and not only until it is told to go.
+        let looking = self.shell.panels.get_mut().open == "overview" || self.screens.iter().any(|s| s.looking());
         if !looking && !self.captures.busy() && !self.shell.shots.get_mut().pictures.is_empty() {
             crate::capture::Captures::clear(self);
         }

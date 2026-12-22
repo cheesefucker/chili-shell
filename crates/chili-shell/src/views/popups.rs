@@ -72,6 +72,12 @@ impl Popup {
         block.retreats = name == "topics";
         Some(Self { name: name.to_owned(), part, block })
     }
+
+    fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>) {
+        let size = self.block.size;
+        let part = &mut self.part;
+        self.block.draw(shell, paint, passes, |paint, passes| part.draw(shell, paint, passes, size));
+    }
 }
 
 /// The popups of one screen.
@@ -92,6 +98,8 @@ pub struct Popups {
     /// The room the blocks may be dropped in.
     floor: [f32; 4],
     grab: Option<Grab>,
+    /// The outline of where the block in the hand would land glides from place to place.
+    outline: Option<[Spring; 2]>,
     /// The themes of the dashboard are pages.
     leaf: Leaf,
     /// The grid under the blocks, while the dashboard or the drawer is open.
@@ -237,6 +245,7 @@ impl Popups {
             homes: Default::default(),
             floor: [0.0; 4],
             grab: None,
+            outline: None,
             leaf: Leaf::new(0, PITCH),
             canvas: Tween::new(0.0, 0.28, OUT_CUBIC),
             tug: Spring::new(0.0, 520.0, 21.0).precision(0.05),
@@ -517,6 +526,20 @@ impl Popups {
                 busy |= popup.part.update(shell, dt);
             }
         }
+        let landing = self.grab.as_ref().filter(|g| g.armed).and_then(|grab| {
+            let held = self.list.iter().find(|p| p.name == grab.name)?.block.carried?;
+            Some((self.landing(&grab.name, held), grab.base))
+        });
+        match landing {
+            Some((at, from)) => {
+                let outline = self.outline.get_or_insert_with(|| from.map(|v| Spring::new(v, 520.0, 44.0).precision(0.05)));
+                for (spring, to) in outline.iter_mut().zip(at) {
+                    spring.set(to);
+                    busy |= spring.step(dt);
+                }
+            }
+            None => self.outline = None,
+        }
         busy |= self.tie(shell);
         busy
     }
@@ -541,8 +564,12 @@ impl Popups {
                     .map(|p| (p.name.clone(), [p.block.home[0], p.block.home[1], p.block.size[0], p.block.size[1]]))
             })
             .collect();
+        // What is in the hand is tied to nothing until it lands.
+        let held = self.grab.as_ref().filter(|g| g.armed).map(|g| g.name.as_str());
         for (from, to) in chain(&blocks) {
-            wanted.push((from, to, spread));
+            if held != Some(from.as_str()) && held != Some(to.as_str()) {
+                wanted.push((from, to, spread));
+            }
         }
         if self.backing.value == 0.0 && open("modes") {
             for list in crate::panels::LISTS {
@@ -575,12 +602,20 @@ impl Popups {
                     Some(at) => {
                         let mut wire = wires.swap_remove(at);
                         wire.style = style;
+                        wire.leaving = false;
                         wire
                     }
                     None => Wire::new(&from, &to, style),
                 }
             })
             .collect();
+        // The others go out where they are.
+        for mut wire in wires {
+            if !wire.gone() {
+                wire.leaving = true;
+                self.wires.push(wire);
+            }
+        }
         let seen = self.wires.iter().any(|w| {
             let lit = |name: &str| name.is_empty() || name == "island" || self.list.iter().any(|p| p.name == name && p.block.tube.warm > 0.0);
             lit(&w.from) && lit(&w.to)
@@ -903,12 +938,9 @@ impl Popups {
             u.vec2(area).vec4(shell.theme.surface).vec4(shell.theme.text_dim);
             paint.effect("grid", shaders::GRID_FRAG, [0.0, 0.0, area[0], area[1]], &mut u, [None; 4]);
         }
-        for popup in &mut self.list {
-            let size = popup.block.size;
-            let part = &mut popup.part;
-            popup
-                .block
-                .draw(shell, paint, passes, |paint, passes| part.draw(shell, paint, passes, size));
+        let held = self.grab.as_ref().filter(|g| g.armed).map(|g| g.name.clone());
+        for popup in self.list.iter_mut().filter(|p| Some(&p.name) != held.as_ref()) {
+            popup.draw(shell, paint, passes);
         }
         // Where what is held would land, and its edges over the whole screen.
         if let Some(grab) = self.grab.as_ref().filter(|g| g.armed)
@@ -917,7 +949,7 @@ impl Popups {
         {
             let theme = &shell.theme;
             let size = popup.block.size;
-            let at = self.landing(&grab.name, held);
+            let at = self.outline.map_or(held, |springs| springs.map(|s| s.value));
             let ghost = [at[0], at[1], size[0], size[1]];
             paint.outline(ghost, crate::ui::theme::alpha(theme.accent, 0.08 * 0.7), crate::ui::theme::alpha(theme.accent, 0.7), 2.0, shell.rounding());
             let line = crate::ui::theme::alpha(theme.accent, 0.25);
@@ -947,6 +979,10 @@ impl Popups {
             let tone = if to.block.hovered { shell.theme.accent } else { shell.theme.text_dim };
             let route = wire::path(from_rect, to.block.rect(), wire.style);
             wire::draw(shell, paint, &route, tone, share * come, self.hand);
+        }
+        // What is in the hand is over everything.
+        if let Some(popup) = held.and_then(|name| self.list.iter_mut().find(|p| p.name == name)) {
+            popup.draw(shell, paint, passes);
         }
     }
 

@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use chili_gfx::{Output, Pass, Renderer, Scene, TextureId, shaders};
 
 use super::{
-    motion::Spring,
+    motion::{Spring, frame},
     paint::{Paint, Uniforms},
     theme::{Color, DOT, Theme},
 };
@@ -92,6 +92,36 @@ impl Canvas {
 }
 
 /// Shows what is inside of it as a picture on an old screen.
+/// Seconds from one row of the trail to the next.
+const LAG: f32 = 0.016;
+/// The row of the trail where the streak behind a moving picture ends, as in the shader.
+const STREAK: usize = 5;
+/// How long the streak is at most.
+const REACH: f32 = 72.0;
+
+/// As long as it is up to there, and never longer than `most`.
+fn soft([x, y]: [f32; 2], most: f32) -> [f32; 2] {
+    let far = x.hypot(y);
+    if far < 0.01 {
+        return [x, y];
+    }
+    let share = most * (far / most).tanh() / far;
+    [x * share, y * share]
+}
+
+/// What the picture was drawn from. While it is the same, the picture is not drawn again: it only
+/// moves.
+#[derive(Debug, PartialEq)]
+struct Kept {
+    scene: Scene,
+    pictures: (TextureId, TextureId),
+    full: [f32; 2],
+    scale: f32,
+    drift: f32,
+    lost: u64,
+    written: u64,
+}
+
 #[allow(dead_code)] // for the waves of taps on the wallpaper, still to come
 pub struct Tube {
     /// From 0, when it is dark, to 1.
@@ -99,9 +129,6 @@ pub struct Tube {
     /// Where it is held, and how fast it moves.
     pub grip: Option<f32>,
     pub moving: bool,
-    /// Held by the pointer: the picture stays in one piece, only the glow is late.
-    pub held: bool,
-    rigid: bool,
     pub place: [f32; 2],
     pub strong: f32,
     /// How much it is torn before it is warm.
@@ -123,11 +150,13 @@ pub struct Tube {
     press: Spring,
     pub hand: Option<[f32; 2]>,
     hand_at: [f32; 2],
-    past: VecDeque<[f32; 2]>,
+    /// Where it was, and how many seconds ago.
+    past: VecDeque<([f32; 2], f32)>,
     trail: [f32; 16],
     following: bool,
     picture: Canvas,
     small: Canvas,
+    kept: Option<Kept>,
     pub scene: Scene,
     /// The last fault of the whole picture it saw.
     glitch: u32,
@@ -145,8 +174,6 @@ impl Tube {
             warm: 1.0,
             grip: None,
             moving: false,
-            held: false,
-            rigid: false,
             place: [0.0; 2],
             strong: 0.0,
             fault: 0.7,
@@ -166,6 +193,7 @@ impl Tube {
             following: false,
             picture: Canvas::default(),
             small: Canvas::default(),
+            kept: None,
             glitch: 0,
             scene: Scene::default(),
         }
@@ -190,20 +218,45 @@ impl Tube {
         self.psy > 0.0
     }
 
-    pub fn line(&self) -> f32 {
-        if !self.old {
-            1.0
-        } else {
-            (self.warm / 0.3).clamp(0.004, 1.0)
-        }
-    }
-
+    /// How tall the picture is while it warms up: an old screen opens from its middle.
     pub fn open(&self) -> f32 {
         if !self.old {
             return 1.0;
         }
-        let part = ((self.warm - 0.3) / 0.7).clamp(0.0, 1.0);
-        1.0 - (1.0 - part).powi(3)
+        1.0 - 0.22 * (1.0 - self.warm.clamp(0.0, 1.0)).powi(3)
+    }
+
+    /// How much of the picture is seen while it warms up.
+    fn shown(&self) -> f32 {
+        let t = (self.warm * 1.4).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    /// Where it was this many seconds ago.
+    fn was(&self, ago: f32) -> [f32; 2] {
+        let mut newer = (self.place, 0.0);
+        for &(at, age) in &self.past {
+            if age >= ago {
+                let t = if age > newer.1 { (ago - newer.1) / (age - newer.1) } else { 0.0 };
+                return [newer.0[0] + (at[0] - newer.0[0]) * t, newer.0[1] + (at[1] - newer.0[1]) * t];
+            }
+            newer = (at, age);
+        }
+        newer.0
+    }
+
+    /// What it does from now on has nothing to do with where it was.
+    fn forget(&mut self) {
+        self.past.clear();
+        self.rush = 0.0;
+        self.trail = [0.0; 16];
+        self.following = false;
+    }
+
+    /// Where the streak behind it ends.
+    fn streak(&self) -> [f32; 2] {
+        let (col, row) = (STREAK % 4, STREAK / 4);
+        soft([self.trail[col * 4 + row], self.trail[col * 4 + row + 2]], REACH)
     }
 
     #[allow(dead_code)] // for the waves of taps on the wallpaper, still to come
@@ -231,26 +284,28 @@ impl Tube {
     pub fn step(&mut self, dt: f32, theme: &Theme) -> bool {
         let mut busy = self.waves.step(dt);
         busy |= self.press.step(dt);
-        if self.held {
-            self.rigid = true;
-        }
-        if self.moving && theme.trails() {
+        if self.warm <= 0.0 {
+            // What nobody sees leaves nothing behind.
+            self.forget();
+        } else if self.moving && theme.trails() {
             self.following = true;
         }
         if self.following {
-            self.past.push_front(self.place);
-            if self.past.len() > 17 {
+            let time = frame(dt).max(0.001);
+            let before = self.past.front().map_or(self.place, |p| p.0);
+            for past in &mut self.past {
+                past.1 += time;
+            }
+            self.past.push_front((self.place, 0.0));
+            // One more than is needed, to look between them.
+            while self.past.len() > 2 && self.past[self.past.len() - 2].1 > LAG * 7.0 {
                 self.past.pop_back();
             }
-            if self.past.len() > 1 {
-                let a = self.past[0];
-                let b = self.past[1];
-                let speed = ((a[0] - b[0]).hypot(a[1] - b[1])) / dt.max(0.001);
-                self.rush += (speed - self.rush) * 0.35;
-            }
+            let speed = (self.place[0] - before[0]).hypot(self.place[1] - before[1]) / time;
+            self.rush += (speed - self.rush) * (1.0 - (-time * 26.0).exp());
             let mut rest: f32 = 0.0;
             for i in 0..8 {
-                let then = self.past[(i * 2).min(self.past.len() - 1)];
+                let then = self.was(i as f32 * LAG);
                 let x = then[0] - self.place[0];
                 let y = then[1] - self.place[1];
                 // Columns: the first two rows hold x, the others y.
@@ -260,17 +315,10 @@ impl Tube {
                 rest = rest.max(x.abs()).max(y.abs());
             }
             if !self.moving && rest < 0.1 {
-                self.past.clear();
-                self.rush = 0.0;
-                self.trail = [0.0; 16];
-                self.rigid = self.held;
-                self.following = false;
+                self.forget();
             } else {
                 busy = true;
             }
-        }
-        if !self.held && !self.following {
-            self.rigid = false;
         }
         busy
     }
@@ -306,8 +354,20 @@ impl Tube {
             (full[0] * scale).ceil() as u32,
             (full[1] * scale).ceil() as u32,
         );
+        let glowing = self.psy > 0.0 && theme.glow();
+        let small = if glowing {
+            self.small.ensure(
+                paint.renderer,
+                (full[0] / 4.0).ceil() as u32,
+                (full[1] / 4.0).ceil() as u32,
+            )
+        } else {
+            self.small.free(paint.renderer);
+            picture
+        };
         let mut scene = std::mem::take(&mut self.scene);
         scene.clear();
+        let before = passes.len();
         {
             let mut inner = Paint {
                 scene: &mut scene,
@@ -319,58 +379,62 @@ impl Tube {
             };
             content(&mut inner, passes);
         }
-        passes.push(Pass {
-            output: Output::Texture(picture),
-            size: full,
-            origin: [-m, -m],
-            clear: Some([0.0; 4]),
+        // What draws pictures of its own may change without a change here.
+        let alone = passes.len() == before;
+        let fresh = Kept {
             scene,
-        });
-        let glowing = self.psy > 0.0 && theme.glow();
-        let lamp = if glowing {
-            let small = self.small.ensure(
-                paint.renderer,
-                (full[0] / 4.0).ceil() as u32,
-                (full[1] / 4.0).ceil() as u32,
-            );
-            let mut scene = Scene::default();
-            let mut u = Uniforms::new(1.0);
-            u.float(look.drift).vec2(full);
-            let effect = paint.renderer.effect("glow", shaders::GLOW_FRAG);
-            if let Ok(effect) = effect {
-                scene.effect(
-                    effect,
-                    [0.0, 0.0, full[0], full[1]],
-                    u.finish(),
-                    [Some(picture), None, None, None],
-                    None,
-                );
-            }
-            passes.push(Pass {
-                output: Output::Texture(small),
-                size: full,
-                origin: [0.0, 0.0],
-                clear: Some([0.0; 4]),
-                scene,
-            });
-            small
-        } else {
-            self.small.free(paint.renderer);
-            picture
+            pictures: (picture, small),
+            full,
+            scale,
+            drift: if glowing { look.drift } else { 0.0 },
+            lost: paint.renderer.lost,
+            written: paint.renderer.written,
         };
-        let ghosts: &[f32] = if self.following && theme.trails() {
-            &[2.0, 1.0, 0.0]
+        if !alone || self.kept.as_ref() != Some(&fresh) {
+            passes.push(Pass {
+                output: Output::Texture(picture),
+                size: full,
+                origin: [-m, -m],
+                clear: Some([0.0; 4]),
+                scene: fresh.scene.clone(),
+            });
+            if glowing {
+                let mut scene = Scene::default();
+                let mut u = Uniforms::new(1.0);
+                u.float(look.drift).vec2(full);
+                let effect = paint.renderer.effect("glow", shaders::GLOW_FRAG);
+                if let Ok(effect) = effect {
+                    scene.effect(
+                        effect,
+                        [0.0, 0.0, full[0], full[1]],
+                        u.finish(),
+                        [Some(picture), None, None, None],
+                        None,
+                    );
+                }
+                passes.push(Pass {
+                    output: Output::Texture(small),
+                    size: full,
+                    origin: [0.0, 0.0],
+                    clear: Some([0.0; 4]),
+                    scene,
+                });
+            }
+        }
+        if let Some(old) = self.kept.replace(fresh) {
+            self.scene = old.scene;
+        }
+        let lamp = small;
+        // The streak goes under the picture.
+        let streak = self.streak();
+        let ghosts: &[f32] = if self.following && theme.trails() && streak[0].hypot(streak[1]) > 1.0 {
+            &[1.0, 0.0]
         } else {
             &[0.0]
         };
         for &ghost in ghosts {
             let mut u = self.uniforms(theme, look, ghost, glowing, scale, full, h);
-            let opacity = self.opacity
-                * if !self.old {
-                    (self.warm * 1.5).min(1.0)
-                } else {
-                    1.0
-                };
+            let opacity = self.opacity * self.shown();
             u.bytes[64..68].copy_from_slice(&opacity.to_ne_bytes());
             match paint
                 .renderer
@@ -403,11 +467,7 @@ impl Tube {
         full: [f32; 2],
         height: f32,
     ) -> Uniforms {
-        let flash = if self.old && self.warm < 1.0 {
-            (1.0 - (self.warm - 0.3).max(0.0) * 2.2).max(0.0)
-        } else {
-            0.0
-        };
+        let flash = if self.old { 0.16 * (1.0 - self.warm).max(0.0).powi(2) } else { 0.0 };
         let jolt = self.waves.jolt
             + if self.psy > 0.0 && theme.glitches() {
                 self.fault * (1.0 - self.warm)
@@ -415,11 +475,12 @@ impl Tube {
                 0.0
             };
         let seed = self.waves.seed + if self.psy > 0.0 { self.warm } else { 0.0 };
-        let trail = if ghost == 0.0 && self.rigid {
-            [0.0; 16]
-        } else {
-            self.trail
-        };
+        // The picture itself stays in one piece, only its light is late.
+        let mut trail = [0.0; 16];
+        if ghost > 0.0 {
+            let (col, row) = (STREAK % 4, STREAK / 4);
+            [trail[col * 4 + row], trail[col * 4 + row + 2]] = self.streak();
+        }
         let grip = self.grip.unwrap_or(height / 2.0) + self.margin;
         let mut u = Uniforms::new(1.0);
         u.float(DOT)
@@ -430,8 +491,8 @@ impl Tube {
             .float(seed)
             .float(ghost)
             .float(grip)
-            .float(self.line())
-            .float(self.open().max(2.0 / height.max(1.0)))
+            .float(1.0)
+            .float(self.open())
             .float(scale)
             .float(self.margin)
             .float(self.strong)
@@ -455,6 +516,7 @@ impl Tube {
     }
 
     pub fn free(&mut self, renderer: &mut Renderer) {
+        self.kept = None;
         self.picture.free(renderer);
         self.small.free(renderer);
     }
@@ -524,3 +586,24 @@ impl Look {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trail_is_as_long_as_the_way_and_has_an_end() {
+        let short = soft([3.0, 4.0], 100.0);
+        assert!((short[0].hypot(short[1]) - 5.0).abs() < 0.1);
+        let long = soft([3000.0, 4000.0], 100.0);
+        assert!(long[0].hypot(long[1]) <= 100.01);
+    }
+
+    #[test]
+    fn it_remembers_by_time_and_not_by_frames() {
+        let mut tube = Tube::new();
+        tube.past = VecDeque::from([([0.0, 0.0], 0.0), ([-10.0, 0.0], 0.01), ([-20.0, 0.0], 0.02)]);
+        assert!((tube.was(0.015)[0] + 15.0).abs() < 0.01);
+        assert_eq!(tube.was(1.0), [-20.0, 0.0]);
+    }
+}

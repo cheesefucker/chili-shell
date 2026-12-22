@@ -391,7 +391,8 @@ impl Launcher {
             )
         };
         let shown = open || pulled.is_some();
-        if shown && !self.shown {
+        let opening = shown && !self.shown;
+        if opening {
             self.tablet = shell.tablet();
             self.pad.reset();
             self.field.clear();
@@ -407,7 +408,8 @@ impl Launcher {
         let tab_at = tabs().iter().position(|t| t.0 == tab).unwrap_or(0) as i32;
         self.leaf.first = 0.0;
         self.leaf.last = tabs().len() as f32 - 1.0;
-        if open {
+        // It opens at its page and does not turn the others over on the way.
+        if open && !opening {
             busy |= self.leaf.step(tab_at, dt);
         } else {
             self.leaf.jump(tab_at);
@@ -493,6 +495,10 @@ impl Launcher {
             busy |= self.place_x.step(dt);
         } else {
             self.place.set((self.current.saturating_sub(self.first)) as f32 * ROW);
+        }
+        if opening {
+            self.place.jump(self.place.target);
+            self.place_x.jump(self.place_x.target);
         }
         busy |= self.place.step(dt);
         busy || self.wires.iter().any(|w| w.coming())

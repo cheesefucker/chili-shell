@@ -8,15 +8,21 @@ use crate::{
     ui::{
         input::Pointer,
         marks::Plate,
-        motion::{Curve, LINEAR, Spring, Tween},
+        motion::{Curve, LINEAR, Spring, Tween, frame},
         paint::Paint,
         theme::BAR_WIDTH,
         tube::Tube,
     },
 };
 
-/// `Easing.InCubic`.
-const IN_CUBIC: Curve = Curve([0.32, 0.0, 0.67, 0.0]);
+/// `Easing.OutQuad`.
+const OUT_QUAD: Curve = Curve([0.5, 1.0, 0.89, 1.0]);
+/// How long the way to its place is at most when it appears, and how small it is then.
+const RUN: f32 = 96.0;
+const SMALL: f32 = 0.88;
+/// Seconds it takes to appear and to go.
+const COME: f32 = 0.24;
+const GO: f32 = 0.16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Edge {
@@ -98,7 +104,7 @@ impl Block {
             last: [0.0; 2],
             across: Spring::new(0.0, 420.0, 40.0).precision(0.05),
             down: Spring::new(0.0, 420.0, 40.0).precision(0.05),
-            swell: Spring::new(1.0, 520.0, 22.0).precision(0.002),
+            swell: Spring::new(1.0, 420.0, 34.0).precision(0.002),
             warm: Tween::new(0.0, 0.18, LINEAR),
             leaving: false,
             pushed: false,
@@ -217,21 +223,21 @@ impl Block {
             self.gathering.jump(0.0);
             self.last = self.home;
             let off = self.off();
+            let way = [off[0] - self.home[0], off[1] - self.home[1]];
+            let far = way[0].hypot(way[1]).max(1.0);
+            let share = (0.5 * far).min(RUN) / far;
+            self.across.jump(self.home[0] + way[0] * share);
+            self.down.jump(self.home[1] + way[1] * share);
             if self.jumps() {
-                self.across.jump(off[0]);
-                self.down.jump(off[1]);
-                self.swell.jump(0.25);
+                self.swell.jump(SMALL);
                 self.pushed = true;
-            } else {
-                self.across.jump((off[0] + self.home[0]) / 2.0);
-                self.down.jump((off[1] + self.home[1]) / 2.0);
             }
         }
         self.started = true;
         self.leaving = false;
         self.retreating = false;
         self.tube.fault = 0.7;
-        self.light(0.18);
+        self.light(COME);
         self.tube.waves.tear(0.9, shell.theme.glitches());
     }
 
@@ -244,7 +250,7 @@ impl Block {
             return;
         }
         self.leaving = true;
-        self.light(if self.jumps() { 0.14 } else { 0.12 });
+        self.light(GO);
     }
 
     /// On its way out the picture falls apart into a line, as under the finger that pulls it.
@@ -263,7 +269,7 @@ impl Block {
 
     fn light(&mut self, duration: f32) {
         self.warm.duration = duration;
-        self.warm.curve = if self.jumps() && !self.started { IN_CUBIC } else { LINEAR };
+        self.warm.curve = if self.started { OUT_QUAD } else { LINEAR };
         self.warm.jump(self.tube.warm);
         self.warm.set(if self.started { 1.0 } else { 0.0 });
     }
@@ -288,7 +294,7 @@ impl Block {
     pub fn step(&mut self, shell: &Shell, dt: f32) -> bool {
         let mut busy = false;
         if let Some(left) = self.waiting.as_mut() {
-            *left -= dt;
+            *left -= frame(dt);
             busy = true;
             if *left <= 0.0 {
                 self.waiting = None;
@@ -332,7 +338,7 @@ impl Block {
         self.across.hold(held || self.pulled.is_some());
         self.down.hold(held || self.pulled.is_some());
         let damping = if self.pushed {
-            if self.jumps() { 26.0 } else { 17.0 }
+            if self.jumps() { 33.0 } else { 26.0 }
         } else {
             40.0
         };
@@ -343,7 +349,7 @@ impl Block {
         self.swell.set(match (self.started, held) {
             (true, true) => 1.04,
             (true, false) => 1.0,
-            _ => 0.25,
+            _ => SMALL,
         });
         busy |= self.across.step(dt);
         busy |= self.down.step(dt);
@@ -364,7 +370,7 @@ impl Block {
         }
         let gather = self.gathering.value.clamp(0.0, 1.0);
         self.tube.warm = self.warm.value * if self.started { 1.0 - gather } else { 1.0 };
-        self.tube.zoom = if self.jumps() { self.swell.value } else { 1.0 } * (1.0 - 0.6 * gather);
+        self.tube.zoom = if self.jumps() { self.swell.value } else { 1.0 } * (1.0 - 0.3 * gather);
         let rect = self.rect();
         self.tube.place = [rect[0], rect[1]];
         self.tube.moving = self.across.moving() || self.down.moving() || self.aside != 0.0 || self.side.moving();

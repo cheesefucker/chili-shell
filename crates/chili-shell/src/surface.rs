@@ -169,7 +169,11 @@ impl Surface {
         target.resize(width, height);
         // The callback goes with the commit that the present makes.
         surface.frame(qh, FrameCallbackData(surface.clone()));
-        if target.render(renderer, passes, scale, &damage)? {
+        let came = target.render(renderer, passes, scale, &damage);
+        if !matches!(came, Ok(true)) {
+            renderer.lost += 1;
+        }
+        if came? {
             self.waiting = true;
         } else {
             self.dirty = true;

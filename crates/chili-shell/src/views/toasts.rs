@@ -14,7 +14,7 @@ use crate::{
         field::{Edit, Field},
         input::{Fingers, Input, Key, Keysym, LEFT, MIDDLE, Stroke, inside},
         marks::Plate,
-        motion::Spring,
+        motion::{Spring, crisp},
         paint::Paint,
         text::Font,
         theme::{LETTERS, RADIUS},
@@ -75,7 +75,7 @@ impl Card {
     }
 
     fn x(&self, right: f32, width: f32) -> f32 {
-        (right - width + (1.0 - self.out.value) * (width + 40.0) + self.side.value).round()
+        crisp(right - width + (1.0 - self.out.value) * (width + 40.0) + self.side.value, self.out.moving() || self.side.moving())
     }
 
     fn gone(&self, width: f32) -> bool {
@@ -181,7 +181,6 @@ impl Toasts {
                 (card.out.value * 1.3 - 0.15).clamp(0.0, 1.0)
             };
             card.tube.opacity = (1.0 - card.side.value.abs() / (width * 1.2)).max(0.0);
-            card.tube.held = held;
             card.tube.moving = card.out.moving() || card.side.moving() || card.y.moving();
             card.tube.place = [card.x(self.right, width), card.y.value];
             busy |= card.tube.step(dt, &shell.theme);

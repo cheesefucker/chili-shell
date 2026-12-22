@@ -12,7 +12,7 @@ use crate::{
     ui::{
         input::{Fingers, Input, LEFT, Stroke, inside},
         marks::{Marks, Plate},
-        motion::Spring,
+        motion::{Spring, crisp},
         paint::Paint,
         text::Font,
         theme::{LETTERS, RADIUS},
@@ -296,18 +296,26 @@ impl Levels {
         let far = super::popups::Popups::drawer(area[0]) + 34.0;
         let pulled = Self::pulled(shell, screen);
         self.out.set(if open { 1.0 } else { 0.0 });
+        // Beside the drawer it appears and goes where it stands, and does not run through it.
+        if self.out.value < 0.02 && pulled.is_none() {
+            self.shift.hold(false);
+            self.shift.jump(if drawn { far } else { 0.0 });
+        }
         self.shift.set(match pulled {
             Some(pulled) => pulled * far,
             None if drawn => far,
-            None => 0.0,
+            None if open => 0.0,
+            None => self.shift.target,
         });
         self.shift.hold(pulled.is_some());
         self.give.hold(self.held.is_some());
         self.give.set(if self.held.is_some() { self.strain } else { 0.0 });
         let mut busy = self.out.step(dt) | self.shift.step(dt) | self.give.step(dt);
+        let beside = (self.shift.value / far).clamp(0.0, 1.0);
+        let run = (width + self.margin + 20.0) * (1.0 - beside) + 48.0 * beside;
         self.island = [
-            (area[0] - self.margin - width - self.shift.value + (1.0 - self.out.value) * (width + self.margin + 20.0)).round(),
-            ((insets[0] + area[1] - insets[1] - height) / 2.0 + self.give.value).round(),
+            crisp(area[0] - self.margin - width - self.shift.value + (1.0 - self.out.value) * run, self.out.moving() || self.shift.moving()),
+            crisp((insets[0] + area[1] - insets[1] - height) / 2.0 + self.give.value, self.give.moving()),
             width,
             height,
         ];
@@ -327,7 +335,6 @@ impl Levels {
         }
         self.tube.warm = (self.out.value * 1.2).clamp(0.0, 1.0);
         self.tube.place = [self.island[0], self.island[1]];
-        self.tube.held = self.held.is_some() || pulled.is_some();
         self.tube.moving = self.out.moving() || self.shift.moving() || self.give.moving();
         busy |= self.tube.step(dt, &shell.theme);
         busy || self.out.value > 0.001

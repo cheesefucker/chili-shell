@@ -125,9 +125,9 @@ impl Frame {
             self.hide_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(400));
         }
         let open = self.bar_open(shell);
-        // It swings when it comes. On its way out it would look in again.
+        // It swings a little when it comes. On its way out it would look in again.
         self.left.stiffness = if open { 210.0 } else { 260.0 };
-        self.left.damping = if open { 19.0 } else { 33.0 };
+        self.left.damping = if open { 25.0 } else { 33.0 };
         self.left.hold(self.taken);
         self.left.set(if self.taken {
             self.from + self.pulled

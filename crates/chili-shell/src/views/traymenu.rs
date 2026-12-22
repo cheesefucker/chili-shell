@@ -10,7 +10,7 @@ use crate::{
     ui::{
         input::{Input, LEFT, inside},
         marks::Plate,
-        motion::Spring,
+        motion::{Spring, crisp},
         paint::Paint,
         text::Font,
         theme::{LETTERS, RADIUS},
@@ -142,7 +142,7 @@ impl TrayMenu {
         wanted.open = self.shown;
         drop(wanted);
         let ready = self.shown && entries.as_ref().is_some_and(|e| !e.is_empty());
-        let (stiffness, damping) = if ready { (190.0, 16.0) } else { (260.0, 28.0) };
+        let (stiffness, damping) = if ready { (340.0, 32.0) } else { (420.0, 40.0) };
         self.out.stiffness = stiffness;
         self.out.damping = damping;
         self.out.set(if ready { 1.0 } else { 0.0 });
@@ -158,7 +158,7 @@ impl TrayMenu {
         let upper = insets[0] + shell.rounding();
         let lower = area[1] - insets[1] - shell.rounding();
         self.rect = [
-            ((edge + GAP - 60.0 * (1.0 - p)) / 2.0).round() * 2.0,
+            crisp(edge + GAP - 60.0 * (1.0 - p), self.out.moving()),
             (self.center - h / 2.0).min(lower - h).max(upper).round(),
             w,
             h,

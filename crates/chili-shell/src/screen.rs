@@ -735,6 +735,11 @@ impl Screen {
         [self.overlay.surface.width as f32, self.overlay.surface.height as f32]
     }
 
+    /// The overview of the windows is on the screen, or still on its way out.
+    pub fn looking(&self) -> bool {
+        self.overview.seen()
+    }
+
     /// Something here moves with the clock of moving things.
     pub fn watching(&self) -> bool {
         self.frame.watching()

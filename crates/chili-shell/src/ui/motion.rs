@@ -1,3 +1,14 @@
+/// The time an animation goes on by in one frame. The first frame after a pause, or one that came
+/// very late, is as long as any other: things wait instead of jumping.
+pub fn frame(dt: f32) -> f32 {
+    if dt > 0.06 { 1.0 / 60.0 } else { dt }
+}
+
+/// On whole pixels when it stands, and between them on its way: steps would be seen.
+pub fn crisp(value: f32, moving: bool) -> f32 {
+    if moving { value } else { value.round() }
+}
+
 /// A value on a spring. It follows the target and keeps its speed when the target moves. While it
 /// is held there is no spring: the value is the target, and only its speed is measured.
 #[derive(Debug, Clone, Copy)]
@@ -90,9 +101,7 @@ impl Spring {
             }
             return self.moving;
         }
-        // A slow machine draws fewer frames, and the spring keeps its time over them. Only a frame
-        // that came very late does not throw it forward: it waits instead of jumping.
-        let time = dt.min(1.0 / 24.0);
+        let time = frame(dt);
         let steps = ((time * 240.0).ceil() as u32).max(4);
         let step = time / steps as f32;
         let (to, k, c) = (self.target, self.stiffness, self.damping);
@@ -202,7 +211,7 @@ impl Tween {
         if !self.moving {
             return false;
         }
-        self.elapsed += dt;
+        self.elapsed += frame(dt);
         let t = (self.elapsed / self.duration).min(1.0);
         self.value = self.from + (self.to - self.from) * self.curve.at(t);
         if t >= 1.0 {

@@ -11,8 +11,11 @@ layout(binding = 2) uniform sampler2D lamp;
 
 #include "tube.glsl"
 
+// Without a sine: it is asked for every pixel of the screen.
 float random(vec2 p) {
-    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 q = fract(p.xyx * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
 }
 
 vec3 turn(vec3 c, float angle) {
@@ -43,11 +46,20 @@ void ripple(vec4 wave, vec4 tone, vec2 p, inout vec2 shift, inout vec3 tint, ino
 void main() {
     vec2 p = qt_TexCoord0 * size;
     if (ghost > 0.0) {
-        // What the phosphor still remembers.
-        vec4 old = texture(source, qt_TexCoord0);
-        float light = max(old.r, max(old.g, old.b));
-        vec3 tone = psy > 0.0 ? abs(turn(dim.rgb, ghost * 1.4 + time)) : dim.rgb;
-        fragColor = vec4(tone, 1.0) * light * old.a * 0.42 / ghost * qt_Opacity;
+        // What the phosphor still remembers: the light is drawn out along the way.
+        vec2 way = vec2(trail[1][1], trail[1][3]);
+        float dice = random(floor(p * ratio));
+        vec3 sum = vec3(0.0);
+        float weight = 0.0;
+        for (int i = 0; i < 10; i++) {
+            float back = (float(i) + dice) / 10.0;
+            vec4 old = texture(source, (p + way * (0.5 - back)) / size);
+            float much = (1.0 - back) * (1.0 - back);
+            vec3 tone = psy > 0.0 ? mix(old.rgb, abs(turn(dim.rgb, back * 1.6)) * max(old.r, max(old.g, old.b)), 0.7) : old.rgb;
+            sum += tone * much;
+            weight += much;
+        }
+        fragColor = vec4(sum / weight, 0.0) * smoothstep(1.0, 30.0, length(way)) * 0.75 * qt_Opacity;
         return;
     }
     vec2 shift = vec2(0.0);
@@ -89,10 +101,16 @@ void main() {
         shift += vec2(sin(p.y * 0.02 + gauss * 34.0), cos(p.x * 0.017 + gauss * 27.0)) * gauss * gauss * 26.0;
         apart += gauss * 8.0;
     }
-    apart += min(6.0, rush * 0.004) * psy;
+    apart += min(3.0, rush * 0.002) * psy;
     vec2 at = (p + shift) / size;
     vec2 off = vec2(apart + (0.35 + 0.9 * strong) * crt + 0.45 * psy, 0.0) / size + astray / size;
     vec4 middle = texture(source, at), before = texture(source, at - off), after = texture(source, at + off);
+    if (middle.a + before.a + after.a == 0.0) {
+        // Beside the picture there is only its light.
+        vec3 around = psy > 0.0 && lit > 0.5 ? texture(lamp, at).rgb * 2.0 * psy : vec3(0.0);
+        fragColor = vec4(around, 0.0) * qt_Opacity;
+        return;
+    }
     // Lines, letters and icons stay sharp, the noise lives on the dark ground around them.
     float sharp = smoothstep(0.22, 0.5, max(max(middle.r, max(middle.g, middle.b)), max(max(before.r, max(before.g, before.b)), max(after.r, max(after.g, after.b)))));
     vec3 color = mix(vec3(before.r, middle.g, after.b), middle.rgb, sharp);

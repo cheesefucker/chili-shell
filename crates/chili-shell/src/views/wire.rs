@@ -120,7 +120,11 @@ pub struct Wire {
     pub from: String,
     pub to: String,
     pub style: Style,
-    tied: Option<Instant>,
+    tied: bool,
+    /// It goes, and what it was tied to may go too.
+    pub leaving: bool,
+    shown: f32,
+    last: Instant,
 }
 
 impl Wire {
@@ -129,27 +133,30 @@ impl Wire {
             from: from.to_owned(),
             to: to.to_owned(),
             style,
-            tied: None,
+            tied: false,
+            leaving: false,
+            shown: 0.0,
+            last: Instant::now(),
         }
     }
 
     /// How far it has come, from 0 to 1, given whether both ends are open and stand still.
     pub fn come(&mut self, open: bool, settled: bool) -> f32 {
-        if !open {
-            self.tied = None;
-            return 0.0;
-        }
-        if settled && self.tied.is_none() {
-            self.tied = Some(Instant::now());
-        }
-        let Some(at) = self.tied else { return 0.0 };
-        let t = (at.elapsed().as_secs_f32() / 0.14).min(1.0);
-        1.0 - (1.0 - t).powi(3)
+        let now = Instant::now();
+        let dt = crate::ui::motion::frame(now.duration_since(self.last).as_secs_f32());
+        self.last = now;
+        self.tied = open && !self.leaving && (self.tied || settled);
+        self.shown = if self.tied { self.shown + dt / 0.22 } else { self.shown - dt / 0.11 }.clamp(0.0, 1.0);
+        self.shown * self.shown * (3.0 - 2.0 * self.shown)
     }
 
-    /// It still comes.
+    pub fn gone(&self) -> bool {
+        self.shown <= 0.0
+    }
+
+    /// It still comes or goes, and somebody draws it.
     pub fn coming(&self) -> bool {
-        self.tied.is_some_and(|at| at.elapsed() < Duration::from_millis(140))
+        self.shown != if self.tied { 1.0 } else { 0.0 } && self.last.elapsed() < Duration::from_millis(200)
     }
 }
 
@@ -213,7 +220,7 @@ pub fn draw(shell: &Shell, paint: &mut Paint, path: &Path, tone: Color, opacity:
             path.end[1] - path.way[1] * path.bend,
         ])
         .vec4(tone);
-    paint.grid("wire", (shaders::WIRE_VERT, shaders::WIRE_FRAG), (40, 1), [0.0, 0.0, 1.0, 1.0], &mut u);
+    paint.grid("wire", (shaders::WIRE_VERT, shaders::WIRE_FRAG), chili_gfx::renderer::WIRE_CELLS, [0.0, 0.0, 1.0, 1.0], &mut u);
     let fade = |c: Color| [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity];
     for at in [path.start, path.end] {
         let socket = [(at[0] - 5.0).round(), (at[1] - 5.0).round(), 10.0, 10.0];

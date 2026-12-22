@@ -17,7 +17,7 @@ pub const NO_CLIP: [f32; 4] = [-1e9, -1e9, 1e9, 1e9];
 
 /// One instance of the plain pipeline. Colours are straight, not premultiplied.
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct Quad {
     pub rect: [f32; 4],
     pub uv: [f32; 4],
@@ -41,7 +41,7 @@ impl Quad {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Quads {
         texture: Option<TextureId>,
@@ -60,7 +60,7 @@ pub enum Command {
 }
 
 /// What one pass draws, in logical pixels.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Scene {
     pub quads: Vec<Quad>,
     pub commands: Vec<Command>,

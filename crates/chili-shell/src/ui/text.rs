@@ -188,7 +188,7 @@ impl Text {
                 monospaced: true,
             });
         }
-        Self {
+        let mut text = Self {
             fonts: system,
             swash: SwashCache::new(),
             layouts: HashMap::new(),
@@ -197,7 +197,13 @@ impl Text {
             color: None,
             used: Vec::new(),
             generation: 0,
+        };
+        // The first word of every face looks through all the fonts of the system, and would make
+        // the first frame of a panel late.
+        for font in [Font::mono(14.0), Font { bold: true, ..Font::mono(14.0) }, Font::icons(22.0)] {
+            text.layout("0", font, None, 1.0);
         }
+        text
     }
 
     pub fn layout(&mut self, text: &str, font: Font, width: Option<f32>, scale: f32) -> Rc<Layout> {

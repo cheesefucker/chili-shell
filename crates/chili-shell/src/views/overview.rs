@@ -392,7 +392,8 @@ impl Overview {
     }
 
     pub fn seen(&self) -> bool {
-        self.open || self.away.value > 0.002 || self.away.moving()
+        // On the way back the desktop is there as soon as the camera is, without the rest of the spring.
+        self.open || self.shown || self.away.value > 0.002
     }
 
     fn part(&self) -> f32 {
@@ -583,7 +584,13 @@ impl Overview {
         };
         let shown = open || pulled.is_some();
         // It catches up with the fingers while the pictures of the windows come.
-        (self.away.stiffness, self.away.damping) = if pulled.is_some() { (900.0, 60.0) } else { (210.0, 21.0) };
+        (self.away.stiffness, self.away.damping) = if pulled.is_some() {
+            (900.0, 60.0)
+        } else if shown {
+            (210.0, 21.0)
+        } else {
+            (320.0, 34.0)
+        };
         if shown && !self.shown {
             self.settle(shell, screen);
             self.away.jump(0.0);

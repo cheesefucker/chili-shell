@@ -12,7 +12,7 @@ use crate::{
     ui::{
         input::{Input, Key, Keysym, LEFT, inside},
         marks::Plate,
-        motion::Spring,
+        motion::{Spring, crisp},
         paint::Paint,
         tile::Tile,
         tube::Tube,
@@ -113,7 +113,7 @@ impl Power {
         let gap = 24.0 + bottom;
         self.rect = [
             ((area[0] - w) / 4.0).round() * 2.0,
-            ((area[1] + 30.0 - (h + 30.0 + gap) * p) / 2.0).round() * 2.0,
+            crisp(area[1] + 30.0 - (h + 30.0 + gap) * p, self.progress.moving()),
             w,
             h,
         ];
