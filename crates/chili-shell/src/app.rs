@@ -56,6 +56,8 @@ pub struct App {
     pub compositor: CompositorState,
     pub layers: LayerShell,
     pub viewporter: Option<WpViewporter>,
+    idle: Option<smithay_client_toolkit::reexports::protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1>,
+    inhibitor: Option<smithay_client_toolkit::reexports::protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1>,
     pub fractional: Option<WpFractionalScaleManagerV1>,
     /// Hyprland: a click beside the popups closes them.
     pub grabs: Option<HyprlandFocusGrabManagerV1>,
@@ -114,6 +116,8 @@ impl App {
             compositor: CompositorState::bind(globals, qh)?,
             layers: LayerShell::bind(globals, qh)?,
             viewporter: globals.bind(qh, 1..=1, Ignore).ok(),
+            idle: globals.bind(qh, 1..=1, Ignore).ok(),
+            inhibitor: None,
             fractional: globals.bind(qh, 1..=1, Ignore).ok(),
             grabs: globals.bind(qh, 1..=1, Ignore).ok(),
             display,
@@ -199,7 +203,24 @@ impl App {
         self.locker.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         self.asker.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         self.text.trim();
+        self.inhibit(qh);
         self.schedule();
+    }
+
+    /// Keeps the computer awake through the first output while the shell wants it.
+    fn inhibit(&mut self, qh: &QueueHandle<Self>) {
+        let want = self.shell.awake.get();
+        if want == self.inhibitor.is_some() {
+            return;
+        }
+        if let Some(inhibitor) = self.inhibitor.take() {
+            inhibitor.destroy();
+        }
+        if want
+            && let (Some(idle), Some(screen)) = (&self.idle, self.screens.first())
+        {
+            self.inhibitor = Some(idle.create_inhibitor(screen.wl(), qh, Ignore));
+        }
     }
 
     /// Sets the timer to the nearest moment some view waits for.

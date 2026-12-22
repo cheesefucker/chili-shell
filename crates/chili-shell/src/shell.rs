@@ -58,6 +58,9 @@ pub struct Shell {
     /// Covers of tracks by their address; `None` while they are read or when they cannot be.
     pub load: std::cell::RefCell<crate::system::monitor::Load>,
     pub polkit: tokio::sync::mpsc::UnboundedSender<crate::system::polkit::Ask>,
+    pub tools: std::cell::RefCell<crate::system::tools::Tools>,
+    /// Keeps the computer from going idle.
+    pub awake: std::cell::Cell<bool>,
     /// The polkit agent of the session is this shell.
     pub asks_passwords: bool,
     /// Keeps the timer of the load going while it is above zero.
@@ -157,6 +160,8 @@ impl Shell {
                 crate::system::polkit::spawn(&runtime, move |told| post(Message::Polkit(told)))
             },
             asks_passwords: false,
+            tools: Default::default(),
+            awake: Default::default(),
             watching: Default::default(),
             trays: {
                 let post = post.clone();

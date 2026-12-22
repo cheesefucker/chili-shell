@@ -1,6 +1,7 @@
 pub mod host;
 pub mod hyprland;
 pub mod time;
+pub mod tools;
 pub mod tray;
 pub mod apps;
 pub mod audio;

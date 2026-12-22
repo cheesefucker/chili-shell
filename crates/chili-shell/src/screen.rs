@@ -162,6 +162,11 @@ impl Screen {
         }
     }
 
+    /// The surface that is always there, under everything.
+    pub fn wl(&self) -> &smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface {
+        self.back.surface.wl()
+    }
+
     pub fn owns(&self, wl: &WlSurface) -> bool {
         self.overlay.surface.is(wl) || self.back.surface.is(wl) || self.reserves.iter().any(|r| r.layer.wl_surface() == wl)
     }

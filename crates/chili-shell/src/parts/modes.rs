@@ -42,11 +42,19 @@ pub fn names(shell: &Shell) -> Vec<&'static str> {
     if shell.system.bluetooth.is_some() {
         all.push("bluetooth");
     }
-    all.extend(["silent", "rotation", "tablet", "keyboard"]);
+    let tools = shell.tools.borrow();
+    all.push("silent");
+    if tools.has_night {
+        all.push("night");
+    }
+    all.extend(["awake", "rotation", "tablet", "keyboard"]);
     if !shell.system.profiles.is_empty() {
         all.push("power");
     }
     all.push("screenshot");
+    if tools.has_recorder {
+        all.push("recording");
+    }
     all
 }
 
@@ -120,6 +128,12 @@ fn tile(shell: &Shell, name: &'static str) -> Tile {
             state.mode == Mode::Tablet,
         ),
         "keyboard" => t("keyboard", "Keys", state.keyboard_visible),
+        "night" => t("bedtime", "Night", shell.tools.borrow_mut().night()),
+        "awake" => t("coffee", "Awake", shell.awake.get()),
+        "recording" => {
+            let on = shell.tools.borrow_mut().recording().is_some();
+            t(if on { "stop_circle" } else { "screen_record" }, "Record", on)
+        }
         "power" => match system.profile.as_str() {
             "power-saver" => t("energy_savings_leaf", "Saver", true),
             "performance" => t("bolt", "Turbo", true),
@@ -157,6 +171,19 @@ fn run(shell: &Shell, name: &str) {
             }
             let at = order.iter().position(|p| *p == system.profile).unwrap_or(0);
             set_profile(&shell.runtime, order[(at + 1) % order.len()].to_owned());
+        }
+        "night" => {
+            let mut tools = shell.tools.borrow_mut();
+            let on = tools.night();
+            tools.set_night(!on);
+        }
+        "awake" => shell.awake.set(!shell.awake.get()),
+        "recording" => {
+            let mut tools = shell.tools.borrow_mut();
+            if tools.recording().is_none() {
+                shell.panels.borrow_mut().close();
+            }
+            tools.toggle_recording(&shell.focused_screen());
         }
         "screenshot" => {
             shell.panels.borrow_mut().close();
