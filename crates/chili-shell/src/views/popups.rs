@@ -87,6 +87,66 @@ pub struct Popups {
     pub island: Option<([f32; 4], bool)>,
     /// The pointer, as a light for the wires.
     hand: Option<[f32; 2]>,
+    screen: String,
+    /// Where the blocks of the dashboard stand, by name.
+    homes: std::collections::HashMap<String, [f32; 4]>,
+    /// The room the blocks may be dropped in.
+    floor: [f32; 4],
+    grab: Option<Grab>,
+}
+
+/// A block of the dashboard held still for a moment is taken, and then goes with the hand.
+struct Grab {
+    name: String,
+    /// Where the hand went down, and where the block stood then.
+    from: [f32; 2],
+    base: [f32; 2],
+    since: Instant,
+    armed: bool,
+    /// The hand moved before it was taken: it is no grab.
+    stirred: bool,
+}
+
+const TAKE: std::time::Duration = std::time::Duration::from_millis(380);
+const GRID: f32 = 16.0;
+
+/// The nearest point of the grid where a block of this size stands inside the room and a cell
+/// away from the others: the wanted point itself, or one beside an edge of another block.
+fn clear(wanted: [f32; 2], size: [f32; 2], room: [f32; 4], taken: &[[f32; 4]]) -> [f32; 2] {
+    let right = room[0] + room[2];
+    let bottom = room[1] + room[3];
+    let most = [room[0].max(right - size[0]), room[1].max(bottom - size[1])];
+    let start = [
+        ((wanted[0] / GRID).round() * GRID).clamp(room[0], most[0]),
+        ((wanted[1] / GRID).round() * GRID).clamp(room[1], most[1]),
+    ];
+    if room[2] < size[0] || room[3] < size[1] {
+        return start;
+    }
+    let free = |x: f32, y: f32| {
+        taken.iter().all(|b| {
+            x + size[0] + GRID <= b[0] || b[0] + b[2] + GRID <= x || y + size[1] + GRID <= b[1] || b[1] + b[3] + GRID <= y
+        })
+    };
+    let mut xs = vec![start[0]];
+    let mut ys = vec![start[1]];
+    for b in taken {
+        xs.push(((b[0] - GRID - size[0]) / GRID).floor() * GRID);
+        xs.push(((b[0] + b[2] + GRID) / GRID).ceil() * GRID);
+        ys.push(((b[1] - GRID - size[1]) / GRID).floor() * GRID);
+        ys.push(((b[1] + b[3] + GRID) / GRID).ceil() * GRID);
+    }
+    let mut best: Option<([f32; 2], f32)> = None;
+    for &x in &xs {
+        for &y in &ys {
+            let far = (x - wanted[0]).hypot(y - wanted[1]);
+            let inside = x >= room[0] && x <= most[0] && y >= room[1] && y <= most[1];
+            if inside && best.is_none_or(|b| far < b.1) && free(x, y) {
+                best = Some(([x, y], far));
+            }
+        }
+    }
+    best.map_or(start, |b| b.0)
 }
 
 /// The blocks of the theme, each tied to the nearest one already hung, from the first one on.
@@ -128,11 +188,29 @@ impl Popups {
             leashes: Default::default(),
             island: None,
             hand: None,
+            screen: String::new(),
+            homes: Default::default(),
+            floor: [0.0; 4],
+            grab: None,
         }
     }
 
     /// Follows what is open; returns whether something moves.
     pub fn update(&mut self, shell: &Shell, screen: &str, dt: f32) -> bool {
+        self.screen = screen.to_owned();
+        // Held still for a moment, it is taken.
+        if let Some(grab) = self.grab.as_mut()
+            && !grab.armed
+            && !grab.stirred
+            && grab.since.elapsed() >= TAKE
+            && let Some(popup) = self.list.iter_mut().find(|p| p.name == grab.name)
+        {
+            grab.armed = true;
+            popup.block.carried = Some(grab.base);
+            popup.block.tube.fault = 0.5;
+            popup.block.tube.waves.tear(0.7, shell.theme.glitches());
+            shell.panels.borrow_mut().hold();
+        }
         let panels = shell.panels.borrow();
         let here = panels.parts_screen == screen;
         let tablet = shell.tablet();
@@ -177,7 +255,24 @@ impl Popups {
                 stack(theme.wide, x, left.max(right_end));
             }
             dash.insert("topics".into(), [x, upper]);
+            // Where the hand put them.
+            for (name, home) in dash.iter_mut() {
+                if name != "topics"
+                    && let Some(spot) = panels.spot(screen, name)
+                {
+                    *home = spot;
+                }
+            }
+            let left = if tablet { 16.0 } else { BAR_WIDTH + 16.0 };
+            self.floor = [left, upper, (end - left).max(0.0), (lower - upper).max(0.0)];
         }
+        self.homes = dash
+            .iter()
+            .filter_map(|(name, home)| {
+                let size = self.list.iter().find(|p| &p.name == name)?.block.size;
+                Some((name.clone(), [home[0], home[1], size[0], size[1]]))
+            })
+            .collect();
         let hub = {
             let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
             for popup in self.list.iter().filter(|p| p.name != "topics") {
@@ -310,7 +405,47 @@ impl Popups {
         seen && (shell.theme.motion() || self.wires.iter().any(Wire::coming))
     }
 
+    /// Where the block would stand if it was dropped at `at`.
+    fn landing(&self, name: &str, at: [f32; 2]) -> [f32; 2] {
+        let size = self.homes.get(name).map_or([0.0; 2], |r| [r[2], r[3]]);
+        let theme = crate::panels::THEMES.iter().find(|t| t.left.contains(&name) || t.right.contains(&name) || t.wide.contains(&name));
+        let mut taken: Vec<[f32; 4]> = theme
+            .map(|t| {
+                t.left
+                    .iter()
+                    .chain(t.right)
+                    .chain(t.wide)
+                    .filter(|n| **n != name)
+                    .filter_map(|n| self.homes.get(*n).copied())
+                    .collect()
+            })
+            .unwrap_or_default();
+        taken.extend(self.homes.get("topics").copied());
+        clear(at, size, self.floor, &taken)
+    }
+
+    /// The block in the hand is put down: it lands on the grid away from the others, and they
+    /// give way for a moment.
+    fn drop_grab(&mut self, shell: &Shell, grab: Grab) {
+        let Some(popup) = self.list.iter_mut().find(|p| p.name == grab.name) else { return };
+        let Some(held) = popup.block.carried.take() else { return };
+        let size = popup.block.size;
+        if (held[0] - grab.base[0]).hypot(held[1] - grab.base[1]) < 8.0 {
+            return;
+        }
+        popup.block.tube.waves.tear(0.6, shell.theme.glitches());
+        let at = self.landing(&grab.name, held);
+        shell.panels.borrow_mut().place(&self.screen, &grab.name, at);
+        let middle = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
+        for other in self.list.iter_mut().filter(|p| p.name != grab.name) {
+            other.block.bump(middle, 0.6);
+        }
+    }
+
     pub fn deadline(&self) -> Option<Instant> {
+        if let Some(grab) = self.grab.as_ref().filter(|g| !g.armed && !g.stirred) {
+            return Some(grab.since + TAKE);
+        }
         self.list
             .iter()
             .filter(|p| p.block.started)
@@ -340,7 +475,33 @@ impl Popups {
             }
             _ => {}
         }
+        // What is in the hand goes with it, and nothing under it is touched.
+        if let Some(grab) = self.grab.as_mut() {
+            match input {
+                Input::Move(p) => {
+                    if grab.armed {
+                        let at = [grab.base[0] + p[0] - grab.from[0], grab.base[1] + p[1] - grab.from[1]];
+                        if let Some(popup) = self.list.iter_mut().find(|q| q.name == grab.name) {
+                            popup.block.carried = Some(at);
+                        }
+                        return true;
+                    }
+                    if (p[0] - grab.from[0]).hypot(p[1] - grab.from[1]) > 8.0 {
+                        grab.stirred = true;
+                    }
+                }
+                Input::Release(LEFT) | Input::Leave => {
+                    let grab = self.grab.take().expect("it is there");
+                    if grab.armed {
+                        self.drop_grab(shell, grab);
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
         let mut over = false;
+        let mut taken: Option<Grab> = None;
         for popup in self.list.iter_mut().rev() {
             let block = &mut popup.block;
             let rect = block.rect();
@@ -355,9 +516,16 @@ impl Popups {
             if inside {
                 if let Input::Press(LEFT) = input {
                     shell.panels.borrow_mut().hold();
+                    let movable = popup.name != "topics" && self.homes.contains_key(&popup.name) && !shell.panels.borrow().beside.contains_key(&popup.name);
+                    if movable && let Some(at) = self.hand {
+                        taken = Some(Grab { name: popup.name.clone(), from: at, base: [rect[0], rect[1]], since: Instant::now(), armed: false, stirred: false });
+                    }
                 }
                 changed |= popup.part.input(shell, local);
             }
+        }
+        if taken.is_some() {
+            self.grab = taken;
         }
         self.hovered = over;
         changed
@@ -388,6 +556,23 @@ impl Popups {
             popup
                 .block
                 .draw(shell, paint, passes, |paint, passes| part.draw(shell, paint, passes, size));
+        }
+        // Where what is held would land, and its edges over the whole screen.
+        if let Some(grab) = self.grab.as_ref().filter(|g| g.armed)
+            && let Some(popup) = self.list.iter().find(|p| p.name == grab.name)
+            && let Some(held) = popup.block.carried
+        {
+            let theme = &shell.theme;
+            let size = popup.block.size;
+            let at = self.landing(&grab.name, held);
+            let ghost = [at[0], at[1], size[0], size[1]];
+            paint.outline(ghost, crate::ui::theme::alpha(theme.accent, 0.08 * 0.7), crate::ui::theme::alpha(theme.accent, 0.7), 2.0, shell.rounding());
+            let line = crate::ui::theme::alpha(theme.accent, 0.25);
+            let [w, h] = [self.room.width, self.room.height];
+            paint.rect([held[0], 0.0, 1.0, h], line, 0.0);
+            paint.rect([held[0] + size[0] - 1.0, 0.0, 1.0, h], line, 0.0);
+            paint.rect([0.0, held[1], w, 1.0], line, 0.0);
+            paint.rect([0.0, held[1] + size[1] - 1.0, w, 1.0], line, 0.0);
         }
         for wire in &mut self.wires {
             let find = |name: &str| self.list.iter().find(|p| p.name == name);

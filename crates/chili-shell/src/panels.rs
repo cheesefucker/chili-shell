@@ -302,13 +302,11 @@ impl Panels {
         self.changed = true;
     }
 
-    #[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
     /// Where a block of the dashboard was dragged to on a screen.
     pub fn spot(&self, screen: &str, name: &str) -> Option<[f32; 2]> {
         self.saved.spots.get(&format!("{screen}/{name}")).copied()
     }
 
-    #[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
     pub fn place(&mut self, screen: &str, name: &str, at: [f32; 2]) {
         self.saved.spots.insert(format!("{screen}/{name}"), at);
         write_state("dashboard.json", &self.saved);

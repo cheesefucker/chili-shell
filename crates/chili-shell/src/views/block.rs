@@ -51,6 +51,8 @@ pub struct Block {
     pushed: bool,
     /// Counts down to the moment it comes.
     waiting: Option<f32>,
+    /// It goes with the hand, to this place.
+    pub carried: Option<[f32; 2]>,
 }
 
 impl Block {
@@ -75,7 +77,22 @@ impl Block {
             leaving: false,
             pushed: false,
             waiting: None,
+            carried: None,
         }
+    }
+
+    /// Pushed away from what has landed at `at`, and back.
+    pub fn bump(&mut self, at: [f32; 2], power: f32) {
+        let r = self.rect();
+        let (x, y) = (r[0] + r[2] / 2.0 - at[0], r[1] + r[3] / 2.0 - at[1]);
+        let far = x.hypot(y).max(1.0);
+        let push = 1700.0 * power * (-far / 520.0).exp();
+        if push < 60.0 {
+            return;
+        }
+        self.pushed = true;
+        self.across.kick(x / far * push);
+        self.down.kick(y / far * push);
     }
 
     fn jumps(&self) -> bool {
@@ -172,7 +189,16 @@ impl Block {
                 self.appear(shell);
             }
         }
-        let goal = if self.started || self.leaving { self.home } else { self.off() };
+        let goal = if let Some(at) = self.carried.filter(|_| self.started) {
+            at
+        } else if self.started || self.leaving {
+            self.home
+        } else {
+            self.off()
+        };
+        let held = self.carried.is_some() && self.started;
+        self.across.hold(held);
+        self.down.hold(held);
         let damping = if self.pushed {
             if self.jumps() { 26.0 } else { 17.0 }
         } else {
