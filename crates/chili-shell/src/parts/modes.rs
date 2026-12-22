@@ -236,8 +236,15 @@ impl Modes {
     }
 
     fn open(shell: &Shell, page: &str) {
-        let screen = shell.panels.borrow().parts_screen.clone();
-        shell.panels.borrow_mut().part(page, &screen);
+        let mut panels = shell.panels.borrow_mut();
+        // In the shade of a tablet the page opens inside it.
+        if panels.open == "shade" {
+            panels.shade_page = if panels.shade_page.as_deref() == Some(page) { None } else { Some(page.to_owned()) };
+            panels.changed = true;
+            return;
+        }
+        let screen = panels.parts_screen.clone();
+        panels.part(page, &screen);
     }
 }
 

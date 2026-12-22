@@ -114,6 +114,10 @@ impl Shade {
             all.push("player".into());
         }
         let panels = shell.panels.borrow();
+        if let Some(page) = &panels.shade_page {
+            all.push(page.clone());
+            return all;
+        }
         match panels.themes().find(|t| t.name == self.tab) {
             Some(theme) => all.extend(
                 theme.left.iter().chain(theme.right).chain(theme.wide).filter(|n| panels.exists(n)).map(|n| (*n).to_owned()),
@@ -267,6 +271,7 @@ impl Shade {
                             }
                         },
                         Some(Hit::Tab(name)) => {
+                            shell.panels.borrow_mut().shade_page = None;
                             self.tab = name;
                             self.scroll = 0.0;
                         }
@@ -326,12 +331,14 @@ impl Shade {
         let left = rest_x + ((rest_w - 929.0) / 2.0).max(0.0);
         let panels = shell.panels.borrow();
         let theme = panels.themes().find(|t| t.name == self.tab);
+        let page = panels.shade_page.clone();
         let mut columns = [content_y - self.scroll; 2];
         let mut tall: f32 = 0.0;
         for held in &mut self.held {
             match held.name.as_str() {
                 "modes" | "player" => {}
                 "news" => held.rect = [rest_x, content_y, rest_w, content_h],
+                name if page.as_deref() == Some(name) => held.rect = [rest_x, content_y, rest_w, content_h],
                 name => {
                     let Some(theme) = theme else { continue };
                     let column = if theme.left.contains(&name) {
@@ -437,7 +444,7 @@ impl Shade {
             let width = paint.measure(&words, font)[0] + 2.0 * 26.0_f32.min(tabs[2] / 30.0);
             let rect = [x, tabs[1] + 6.0, width, 48.0];
             let mut button = Button::words(&words);
-            button.active = self.tab == name;
+            button.active = self.tab == name && shell.panels.borrow().shade_page.is_none();
             let hit = Hit::Tab(name);
             button.hovered = over.as_ref() == Some(&hit);
             button.draw(paint, theme, rect);
@@ -452,7 +459,8 @@ impl Shade {
             if r[2] <= 0.0 {
                 continue;
             }
-            let scrolled = !matches!(held.name.as_str(), "modes" | "player" | "news");
+            let page = shell.panels.borrow().shade_page.clone();
+            let scrolled = !matches!(held.name.as_str(), "modes" | "player" | "news") && page.as_deref() != Some(held.name.as_str());
             let clip = if scrolled { [r[0] - 4.0, content_top, r[2] + 8.0, h - content_top] } else { [0.0, 0.0, w, h] };
             paint.with_clip(clip, |paint| {
                 if held.name != "modes" {

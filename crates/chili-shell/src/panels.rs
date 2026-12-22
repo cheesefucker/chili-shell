@@ -83,6 +83,8 @@ pub struct Panels {
     pub has_sink: bool,
     pub has_gpu: bool,
     pub wallpapers: bool,
+    /// The page of a mode shown inside the shade of a tablet, in place of the news.
+    pub shade_page: Option<String>,
     saved: Saved,
     /// Something changed that the screens have to see.
     pub changed: bool,
@@ -107,6 +109,7 @@ impl Panels {
             has_sink: true,
             has_gpu: false,
             wallpapers: true,
+            shade_page: None,
             saved: read_state("dashboard.json").unwrap_or_default(),
             changed: true,
         }
@@ -174,7 +177,7 @@ impl Panels {
     }
 
     pub fn part_open(&self, part: &str) -> bool {
-        self.parts.iter().any(|p| p == part)
+        self.parts.iter().any(|p| p == part) || self.shade_page.as_deref() == Some(part)
     }
 
     #[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
@@ -359,6 +362,7 @@ impl Panels {
 
     pub fn close(&mut self) {
         self.open.clear();
+        self.shade_page = None;
         self.parts.clear();
         self.forget();
         self.hovering = false;
