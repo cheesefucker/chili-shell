@@ -27,6 +27,7 @@ pub enum Message {
     Auth(crate::system::pam::Outcome, bool),
     Tray(crate::system::tray::Told),
     Players(Vec<crate::system::mpris::Player>),
+    Polkit(crate::system::polkit::Told),
     /// Time to measure the load again.
     Measure,
     /// A cover was read, by its address.
@@ -56,6 +57,9 @@ pub struct Shell {
     pub music: tokio::sync::mpsc::UnboundedSender<crate::system::mpris::Ask>,
     /// Covers of tracks by their address; `None` while they are read or when they cannot be.
     pub load: std::cell::RefCell<crate::system::monitor::Load>,
+    pub polkit: tokio::sync::mpsc::UnboundedSender<crate::system::polkit::Ask>,
+    /// The polkit agent of the session is this shell.
+    pub asks_passwords: bool,
     /// Keeps the timer of the load going while it is above zero.
     watching: std::sync::Arc<std::sync::atomic::AtomicU32>,
     /// How many want the peak of the output.
@@ -148,6 +152,11 @@ impl Shell {
             covers: Default::default(),
             listeners: Default::default(),
             load: Default::default(),
+            polkit: {
+                let post = post.clone();
+                crate::system::polkit::spawn(&runtime, move |told| post(Message::Polkit(told)))
+            },
+            asks_passwords: false,
             watching: Default::default(),
             trays: {
                 let post = post.clone();

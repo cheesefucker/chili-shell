@@ -143,7 +143,7 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
       каталогом PAM (`CHILI_PAM_DIR`, `pam_deny`/`pam_permit`); настоящий замок — при переключении.
       Ещё нет: фона Backdrop, плеера, экранной клавиатуры на замке, перехвата брошенного замка
       (`misc:allow_session_lock_restore`), idle.
-- [ ] Polkit.
+- [x] Polkit (`system/polkit.rs`, `asker.rs`): агент сессии на системной шине, helper через `/run/polkit/agent-helper.socket` (или setuid helper), пароль в `Secret`; окно поверх всего на выходе в фокусе. Проверено: запрос, ввод, отмена. Не проверено: верный пароль (на переходе).
 - [x] Меню питания: плитки снизу, стрелки и Enter, выход, перезагрузка и выключение — двойным нажатием.
 - [ ] Экранная клавиатура.
 - [ ] Планшет: строка статуса, шторка, жесты краёв, пальцы.
@@ -182,6 +182,7 @@ grim -g "0,0 110x300" shot.png
 `CHILI_ABOVE` поднимает поверхности в слой Overlay, чтобы указатель шёл новому шеллу, а не `qs`.
 `hyprctl dispatch movecursor` событий указателя клиентам не даёт — только `poke`.
 
+Polkit: агент только для одного процесса — `CHILI_POLKIT_PROCESS=<pid bash>`, затем из этого bash `pkexec --disable-internal-agent true`; запускать pkexec только после строки «the polkit agent is registered», иначе запрос уйдёт агенту старого шелла. Отменять Escape (`poke key esc`), неверный пароль не вводить (faillock).
 Плеер: `target/debug/examples/mpris_player 15 <картинка>` и `chili open player`.
 Трей: `target/debug/examples/tray_item 15` — элемент с меню (он виден и в трее `qs`).
 Замок: `CHILI_LOCK_PREVIEW=1 CHILI_PAM_DIR=<каталог с файлом password: auth required pam_permit.so>` и `chili lock`.

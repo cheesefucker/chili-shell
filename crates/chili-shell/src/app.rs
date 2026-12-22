@@ -81,6 +81,7 @@ pub struct App {
     pub qh: Option<QueueHandle<App>>,
     pub loop_handle: Option<calloop::LoopHandle<'static, App>>,
     pub locker: crate::lock::Locker,
+    pub asker: crate::asker::Asker,
 }
 
 /// Remembers which surface a fractional scale belongs to.
@@ -128,6 +129,7 @@ impl App {
             wake: None,
             loop_handle: None,
             qh: Some(qh.clone()),
+            asker: crate::asker::Asker::new(),
             locker: crate::lock::Locker::new(smithay_client_toolkit::session_lock::SessionLockState::new(globals, qh)),
         })
     }
@@ -161,6 +163,9 @@ impl App {
         if self.locker.owns(wl) {
             return self.locker.surface_mut(wl);
         }
+        if self.asker.owns(wl) {
+            return self.asker.surface_mut(wl);
+        }
         self.screens.iter_mut().find_map(|s| s.surface_mut(wl))
     }
 
@@ -192,6 +197,7 @@ impl App {
             }
         }
         self.locker.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
+        self.asker.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         self.text.trim();
         self.schedule();
     }
@@ -264,6 +270,11 @@ impl App {
                 }
                 for screen in &mut self.screens {
                     screen.changed(&self.shell);
+                }
+            }
+            Message::Polkit(told) => {
+                if let Some(qh) = self.qh.clone() {
+                    crate::asker::Asker::told(self, &qh, told);
                 }
             }
             Message::Measure => {
@@ -464,6 +475,8 @@ impl LayerShellHandler for App {
     ) {
         if self.locker.owns(layer.wl_surface()) {
             self.locker.configure(layer.wl_surface(), configure.new_size);
+        } else if self.asker.owns(layer.wl_surface()) {
+            self.asker.configure(layer.wl_surface(), configure.new_size);
         } else if let Some(screen) = self
             .screens
             .iter_mut()
@@ -560,6 +573,9 @@ impl App {
         };
         if self.locker.owns(&focus) {
             self.locker.key(&self.shell, &focus, &key);
+        }
+        if self.asker.owns(&focus) {
+            self.asker.key(&self.shell, &key);
         }
         for screen in &mut self.screens {
             if screen.owns(&focus) {
@@ -658,6 +674,10 @@ impl PointerHandler for App {
         for event in events {
             if self.locker.owns(&event.surface) {
                 self.locker.pointer(&self.shell, event);
+                continue;
+            }
+            if self.asker.owns(&event.surface) {
+                self.asker.pointer(&self.shell, event);
                 continue;
             }
             for screen in &mut self.screens {
