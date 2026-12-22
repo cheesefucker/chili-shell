@@ -54,6 +54,8 @@ pub struct Client {
     pub focus: i64,
     pub floating: bool,
     pub fullscreen: bool,
+    /// It takes the whole screen, and not only the room between the panels.
+    pub covers: bool,
     pub pid: i64,
     pub monitor: i64,
 }
@@ -254,6 +256,40 @@ pub fn run(what: Do) {
     });
 }
 
+/// Does something with the window that has the focus, or with another once it has it.
+pub fn after(window: Option<String>, work: impl FnOnce() + Send + 'static) {
+    later(move || {
+        if let Some(window) = window {
+            let what = Do::Focus(window);
+            tell(&format!("dispatch {}", if lua() { what.lua() } else { what.legacy() }));
+            // The program hears of it a little later.
+            thread::sleep(Duration::from_millis(60));
+        }
+        work();
+    });
+}
+
+/// Where the pointer is, over all the screens.
+pub fn pointer() -> Option<[f32; 2]> {
+    let answer = request("cursorpos").inspect_err(|error| log::warn!("hyprland: {error:#}")).ok()?;
+    let (x, y) = answer.trim().split_once(',')?;
+    Some([x.trim().parse().ok()?, y.trim().parse().ok()?])
+}
+
+/// The part of the pressure of a pen that the programs get, from the lightest to the full one.
+pub fn press(light: f64, hard: f64) {
+    // What was not changed is left to the pen.
+    let light = if light <= 0.0 { -1.0 } else { light };
+    let hard = if hard >= 1.0 { -1.0 } else { hard };
+    later(move || {
+        tell(&if lua() {
+            format!("eval hl.config({{ input = {{ tablettool = {{ pressure_range_min = {light:.2}, pressure_range_max = {hard:.2} }} }} }})")
+        } else {
+            format!("[[BATCH]]keyword input:tablettool:pressure_range_min {light:.2}; keyword input:tablettool:pressure_range_max {hard:.2}")
+        });
+    });
+}
+
 /// The shell moves its own layers. Hyprland would fade and slide them on top of that.
 pub fn still() {
     later(|| {
@@ -439,6 +475,7 @@ fn clients() -> Result<Vec<Client>> {
                 focus: int(c, "focusHistoryID"),
                 floating: c["floating"].as_bool().unwrap_or(false),
                 fullscreen: int(c, "fullscreen") > 0,
+                covers: int(c, "fullscreen") & 2 != 0,
                 pid: int(c, "pid"),
                 monitor: int(c, "monitor"),
             }

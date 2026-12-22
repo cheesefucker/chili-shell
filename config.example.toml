@@ -104,7 +104,31 @@ show = ["layout", "locks", "sound", "power", "connections", "modes"]
 [pen]
 # Command for handwritten notes.
 notes = "xournalpp"
+# Fingers touch only the shell, and only the pen touches the programs. Needs the group input.
+only = false
+# What opens the menu around the pen: "first", "second", "eraser" or "none".
+button = "first"
+# Two fingers that rest on the screen open it as well.
+fingers = true
+# The pressure that draws at all, and the one that draws in full.
+light = 0.0
+hard = 1.0
 
 [nia]
 # Where the launcher searches for music.
 server = "http://127.0.0.1:8765"
+
+# The menu around the pen has items for some programs already. This replaces them, up to eight:
+# "programs" are parts of the names of the windows, "shell" is the shell itself, "*" is any other
+# program. An item has "keys", a command in "run", or one of these in "shell": launcher, overview,
+# control, keyboard, clipboard, settings, pen, power, note, draw, region, only, lock, back, close.
+# The names of the icons are in fonts/icons.txt.
+#
+# [[menu]]
+# programs = ["krita"]
+# items = [
+#     { icon = "undo", title = "Undo", keys = "ctrl+z" },
+#     { icon = "brush", title = "Brush", keys = "b" },
+#     { icon = "folder", title = "Files", run = "xdg-open ~" },
+#     { icon = "keyboard", title = "Keys", shell = "keyboard" },
+# ]

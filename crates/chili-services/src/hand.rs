@@ -1,0 +1,544 @@
+//! Pens and touchscreens, read from the devices themselves: when a pen is near and which of its
+//! buttons is held, and two fingers that rest on the screen. When only the pen may touch the
+//! programs, the touchscreen is taken from the compositor, and the fingers are told to the shell.
+//! The kernel gives it back by itself if the shell falls.
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    io::{self, Read, Write},
+    os::{
+        fd::{AsRawFd, RawFd},
+        unix::net::UnixStream,
+    },
+    path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc::Sender},
+    time::{Duration, Instant},
+};
+
+use anyhow::Result;
+use evdev::{AbsoluteAxisCode, Device, EventSummary, KeyCode, PropType};
+use inotify::{Inotify, WatchMask};
+
+use crate::hub::Hub;
+
+/// Two fingers have to rest this long.
+const HOLD: Duration = Duration::from_millis(450);
+/// The second finger comes not later than this after the first.
+const TOGETHER: Duration = Duration::from_millis(250);
+/// How far a finger that rests may slip, in millimetres.
+const SLIP: f32 = 3.0;
+/// How far apart the two fingers are, in millimetres. A palm is closer or wider.
+const APART: std::ops::Range<f32> = 8.0..110.0;
+/// A hand that has just drawn still lies on the screen.
+const PALM: Duration = Duration::from_millis(500);
+
+/// A button at the side of a pen, or its other end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    First,
+    Second,
+    Eraser,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Down,
+    Move,
+    Up,
+}
+
+/// Places are parts of the touchscreen as it was built, from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Told {
+    Button { button: Button, down: bool },
+    /// A finger that the compositor does not see.
+    Finger { id: i32, phase: Phase, at: [f32; 2] },
+    /// Two fingers rest, with this point between them.
+    Rest([f32; 2]),
+}
+
+/// What the shell wants of the hands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Want {
+    /// Only the pen touches the programs.
+    pub only: bool,
+    /// Two resting fingers are told.
+    pub rest: bool,
+}
+
+type Listener = Box<dyn Fn(Told) + Send + Sync>;
+
+#[derive(Default)]
+struct Shared {
+    want: Want,
+    wake: Option<UnixStream>,
+    pens: Vec<String>,
+}
+
+static LISTENER: OnceLock<Listener> = OnceLock::new();
+static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
+
+fn shared() -> MutexGuard<'static, Option<Shared>> {
+    SHARED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Hears the hands. There is one listener: the shell.
+pub fn listen(listener: impl Fn(Told) + Send + Sync + 'static) {
+    let _ = LISTENER.set(Box::new(listener));
+}
+
+fn tell(told: Told) {
+    if let Some(listener) = LISTENER.get() {
+        listener(told);
+    }
+}
+
+pub fn want(want: Want) {
+    let mut shared = shared();
+    let shared = shared.get_or_insert_default();
+    if shared.want != want {
+        shared.want = want;
+        if let Some(wake) = &mut shared.wake {
+            let _ = wake.write_all(&[1]);
+        }
+    }
+}
+
+/// The names of the pens that are here.
+pub fn pens() -> Vec<String> {
+    shared().as_ref().map(|s| s.pens.clone()).unwrap_or_default()
+}
+
+pub fn spawn(hub: &Arc<Hub>) {
+    let near = crate::pen::spawn(hub);
+    crate::keep::thread("hand", move || {
+        if let Err(error) = follow(&near) {
+            log::error!("the pen and the fingers are not followed: {error:#}");
+        }
+    });
+}
+
+struct Pen {
+    device: Device,
+    name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Contact {
+    id: i32,
+    at: [f32; 2],
+    from: [f32; 2],
+    since: Instant,
+    /// It was told that it is down.
+    told: bool,
+    /// It is a palm, or came before the touchscreen was taken.
+    dead: bool,
+    moved: bool,
+}
+
+struct Panel {
+    device: Device,
+    name: String,
+    grabbed: bool,
+    /// The smallest value and the length of each axis.
+    axes: [(f32, f32); 2],
+    fingers: Fingers,
+}
+
+/// The fingers on one touchscreen.
+struct Fingers {
+    /// Its size in millimetres.
+    size: [f32; 2],
+    slot: i32,
+    slots: BTreeMap<i32, Contact>,
+    /// Where the last finger of each slot was. The kernel does not tell what did not change, so a
+    /// new finger on the same line begins from there.
+    places: BTreeMap<i32, [f32; 2]>,
+    /// The device says that something touches it.
+    touched: bool,
+    /// The fingers that lie there have been told to rest, or have gone.
+    done: bool,
+}
+
+impl Fingers {
+    fn new(size: [f32; 2]) -> Self {
+        Self { size, slot: 0, slots: BTreeMap::new(), places: BTreeMap::new(), touched: false, done: false }
+    }
+
+    fn idle(&self) -> bool {
+        self.slots.is_empty() && !self.touched
+    }
+
+    fn far(&self, a: [f32; 2], b: [f32; 2]) -> f32 {
+        ((a[0] - b[0]) * self.size[0]).hypot((a[1] - b[1]) * self.size[1])
+    }
+
+    /// A finger begins in the slot, or the one that was there is gone.
+    fn track(&mut self, id: i32, now: Instant, dead: bool, tell: &mut impl FnMut(Told)) {
+        if let Some(old) = self.slots.remove(&self.slot)
+            && old.told
+        {
+            tell(Told::Finger { id: old.id, phase: Phase::Up, at: old.at });
+        }
+        if id < 0 {
+            self.done = !self.slots.is_empty();
+        } else {
+            let at = self.places.get(&self.slot).copied().unwrap_or_default();
+            let contact = Contact { id, at, from: [f32::NAN; 2], since: now, told: false, dead, moved: true };
+            self.slots.insert(self.slot, contact);
+        }
+    }
+
+    fn go(&mut self, axis: usize, part: f32) {
+        self.places.entry(self.slot).or_default()[axis] = part;
+        if let Some(contact) = self.slots.get_mut(&self.slot) {
+            contact.at[axis] = part;
+            contact.moved = true;
+        }
+    }
+
+    /// Everything of one moment has come.
+    fn frame(&mut self, grabbed: bool, tell: &mut impl FnMut(Told)) {
+        for contact in self.slots.values_mut().filter(|c| c.moved) {
+            contact.moved = false;
+            if contact.from[0].is_nan() {
+                contact.from = contact.at;
+            }
+            if grabbed && !contact.dead {
+                let phase = if contact.told { Phase::Move } else { Phase::Down };
+                contact.told = true;
+                tell(Told::Finger { id: contact.id, phase, at: contact.at });
+            }
+        }
+    }
+
+    /// When the two fingers that rest have rested enough.
+    fn rest_at(&self) -> Option<Instant> {
+        if self.done || self.slots.len() != 2 {
+            return None;
+        }
+        let mut both = self.slots.values();
+        let (a, b) = (both.next()?, both.next()?);
+        let still = |c: &Contact| !c.dead && self.far(c.at, c.from) < SLIP;
+        let (first, last) = (a.since.min(b.since), a.since.max(b.since));
+        (still(a) && still(b) && last - first < TOGETHER && APART.contains(&self.far(a.at, b.at))).then(|| last + HOLD)
+    }
+
+    fn rested(&mut self) -> Option<[f32; 2]> {
+        self.done = true;
+        let mut both = self.slots.values();
+        let (a, b) = (both.next()?, both.next()?);
+        Some([(a.at[0] + b.at[0]) / 2.0, (a.at[1] + b.at[1]) / 2.0])
+    }
+
+    /// Nothing is on the screen, whatever was known before.
+    fn clear(&mut self, tell: &mut impl FnMut(Told)) {
+        for contact in std::mem::take(&mut self.slots).into_values().filter(|c| c.told) {
+            tell(Told::Finger { id: contact.id, phase: Phase::Up, at: contact.at });
+        }
+        self.done = false;
+    }
+}
+
+/// What the kernel knows of an axis in each slot.
+fn slots(device: &Device, code: AbsoluteAxisCode, count: usize) -> Vec<i32> {
+    let mut told = vec![0_i32; count + 1];
+    told[0] = i32::from(code.0);
+    let size = std::mem::size_of_val(told.as_slice());
+    // EVIOCGMTSLOTS, which takes the size of what it fills.
+    let request = (2_u64 << 30) | ((size as u64) << 16) | (u64::from(b'E') << 8) | 0x0a;
+    // SAFETY: the kernel writes no more than the size in the request, and the memory is that long.
+    if unsafe { libc::ioctl(device.as_raw_fd(), request as _, told.as_mut_ptr()) } < 0 {
+        log::warn!("the fingers cannot be asked for: {}", io::Error::last_os_error());
+    }
+    told.split_off(1)
+}
+
+impl Panel {
+    fn open(device: Device) -> Option<Self> {
+        let axis = |wanted: AbsoluteAxisCode| device.get_absinfo().ok()?.find(|(code, _)| *code == wanted).map(|(_, info)| info);
+        let x = axis(AbsoluteAxisCode::ABS_MT_POSITION_X)?;
+        let y = axis(AbsoluteAxisCode::ABS_MT_POSITION_Y)?;
+        let slot = axis(AbsoluteAxisCode::ABS_MT_SLOT)?;
+        let long = [&x, &y].map(|a| ((a.maximum() - a.minimum()) as f32).max(1.0));
+        // Without a resolution it is taken for a common laptop.
+        let size = if x.resolution() > 0 && y.resolution() > 0 {
+            [long[0] / x.resolution() as f32, long[1] / y.resolution() as f32]
+        } else {
+            [290.0, 290.0 * long[1] / long[0]]
+        };
+        let axes = [(x.minimum() as f32, long[0]), (y.minimum() as f32, long[1])];
+        let mut fingers = Fingers::new(size);
+        fingers.slot = slot.value();
+        let count = slot.maximum().clamp(0, 63) as usize + 1;
+        let places = [AbsoluteAxisCode::ABS_MT_POSITION_X, AbsoluteAxisCode::ABS_MT_POSITION_Y].map(|code| slots(&device, code, count));
+        for (index, (x, y)) in places[0].iter().zip(&places[1]).enumerate() {
+            fingers.places.insert(index as i32, [(*x as f32 - axes[0].0) / axes[0].1, (*y as f32 - axes[1].0) / axes[1].1]);
+        }
+        fingers.touched = device.get_key_state().is_ok_and(|keys| keys.contains(KeyCode::BTN_TOUCH));
+        let name = device.name().unwrap_or("unnamed").to_owned();
+        Some(Self { device, name, grabbed: false, axes, fingers })
+    }
+
+    /// Takes the touchscreen from the compositor or gives it back, while nothing touches it: a
+    /// finger that lies there would stay down for the programs.
+    fn settle(&mut self, only: bool) {
+        if self.grabbed == only || !self.fingers.idle() {
+            return;
+        }
+        let done = if only { self.device.grab() } else { self.device.ungrab() };
+        match done {
+            Ok(()) => log::info!("{}: {}", self.name, if only { "only for the shell" } else { "for everything" }),
+            Err(error) => log::warn!("{} cannot be taken: {error}", self.name),
+        }
+        self.grabbed = only;
+    }
+
+    fn read(&mut self, palm: bool) -> io::Result<()> {
+        let now = Instant::now();
+        let events: Vec<EventSummary> = match self.device.fetch_events() {
+            Ok(events) => events.map(|e| e.destructure()).collect(),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        for event in events {
+            match event {
+                EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_MT_SLOT, slot) => self.fingers.slot = slot,
+                EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_MT_TRACKING_ID, id) => self.fingers.track(id, now, palm, &mut tell),
+                EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_MT_POSITION_X, x) => {
+                    self.fingers.go(0, (x as f32 - self.axes[0].0) / self.axes[0].1);
+                }
+                EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_MT_POSITION_Y, y) => {
+                    self.fingers.go(1, (y as f32 - self.axes[1].0) / self.axes[1].1);
+                }
+                EventSummary::Key(_, KeyCode::BTN_TOUCH, down) => {
+                    self.fingers.touched = down != 0;
+                    if down == 0 {
+                        self.fingers.clear(&mut tell);
+                    }
+                }
+                EventSummary::Synchronization(..) => self.fingers.frame(self.grabbed, &mut tell),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The devices by their files.
+#[derive(Default)]
+struct Devices {
+    pens: HashMap<PathBuf, Pen>,
+    panels: HashMap<PathBuf, Panel>,
+}
+
+impl Devices {
+    /// Finds those that came. What has gone fails when it is read.
+    fn find(&mut self) {
+        for (path, device) in evdev::enumerate() {
+            if self.pens.contains_key(&path) || self.panels.contains_key(&path) || device.set_nonblocking(true).is_err() {
+                continue;
+            }
+            let name = device.name().unwrap_or("unnamed").to_owned();
+            if device.supported_keys().is_some_and(|keys| keys.contains(KeyCode::BTN_TOOL_PEN)) {
+                log::info!("pen: {name} ({})", path.display());
+                self.pens.insert(path, Pen { device, name });
+            } else if device.properties().contains(PropType::DIRECT)
+                && let Some(panel) = Panel::open(device)
+            {
+                log::info!("touchscreen: {name} ({})", path.display());
+                self.panels.insert(path, panel);
+            }
+        }
+        self.report();
+    }
+
+    fn report(&self) {
+        shared().get_or_insert_default().pens = self.pens.values().map(|p| p.name.clone()).collect();
+    }
+}
+
+fn follow(near: &Sender<bool>) -> Result<()> {
+    let (ours, mut woken) = UnixStream::pair()?;
+    ours.set_nonblocking(true)?;
+    woken.set_nonblocking(true)?;
+    shared().get_or_insert_default().wake = Some(ours);
+    let mut inotify = Inotify::init()?;
+    // The rights to a new device come a little after it.
+    inotify.watches().add("/dev/input", WatchMask::CREATE | WatchMask::ATTRIB)?;
+    let mut devices = Devices::default();
+    devices.find();
+    let mut buffer = [0; 4096];
+    let mut close = false;
+    let mut left: Option<Instant> = None;
+    loop {
+        let want = shared().as_ref().map(|s| s.want).unwrap_or_default();
+        // Without a pen the fingers are all there is.
+        let only = want.only && !devices.pens.is_empty();
+        for panel in devices.panels.values_mut() {
+            panel.settle(only);
+        }
+        let palm = close || left.is_some_and(|at| at.elapsed() < PALM);
+        let rest = devices.panels.values().filter(|_| want.rest && !palm).filter_map(|p| p.fingers.rest_at()).min();
+        let mut files: Vec<libc::pollfd> = [woken.as_raw_fd(), inotify.as_raw_fd()]
+            .into_iter()
+            .chain(devices.pens.values().map(|p| p.device.as_raw_fd()))
+            .chain(devices.panels.values().map(|p| p.device.as_raw_fd()))
+            .map(|fd: RawFd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 })
+            .collect();
+        let wait = rest.map_or(-1, |at| at.saturating_duration_since(Instant::now()).as_millis() as i32 + 1);
+        // SAFETY: the array lives through the call, and the files are open.
+        if unsafe { libc::poll(files.as_mut_ptr(), files.len() as libc::nfds_t, wait) } < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error.into());
+        }
+        let ready = |fd: RawFd| files.iter().any(|f| f.fd == fd && f.revents != 0);
+        if ready(woken.as_raw_fd()) {
+            let _ = woken.read(&mut buffer);
+        }
+        let mut lost = Vec::new();
+        for (path, pen) in &mut devices.pens {
+            if !ready(pen.device.as_raw_fd()) {
+                continue;
+            }
+            match read_pen(&mut pen.device, near) {
+                Ok(Some(now)) => {
+                    left = (close && !now).then(Instant::now);
+                    close = now;
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    log::info!("the pen {} is gone: {error}", pen.name);
+                    close = false;
+                    lost.push(path.clone());
+                }
+            }
+        }
+        let palm = close || left.is_some_and(|at| at.elapsed() < PALM);
+        for (path, panel) in &mut devices.panels {
+            if ready(panel.device.as_raw_fd())
+                && let Err(error) = panel.read(palm)
+            {
+                log::info!("the touchscreen {} is gone: {error}", panel.name);
+                panel.fingers.clear(&mut tell);
+                lost.push(path.clone());
+            }
+            if want.rest
+                && !palm
+                && panel.fingers.rest_at().is_some_and(|at| at <= Instant::now())
+                && let Some(at) = panel.fingers.rested()
+            {
+                tell(Told::Rest(at));
+            }
+        }
+        for path in lost {
+            devices.pens.remove(&path);
+            devices.panels.remove(&path);
+            devices.report();
+        }
+        if ready(inotify.as_raw_fd()) {
+            let _ = inotify.read_events(&mut buffer).map(Iterator::count);
+            devices.find();
+        }
+    }
+}
+
+/// Tells the buttons; returns whether the pen has come near, or has gone.
+fn read_pen(device: &mut Device, near: &Sender<bool>) -> io::Result<Option<bool>> {
+    let mut close = None;
+    let events = match device.fetch_events() {
+        Ok(events) => events,
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    for event in events {
+        let EventSummary::Key(_, key, value) = event.destructure() else { continue };
+        let down = value != 0;
+        if matches!(key, KeyCode::BTN_TOOL_PEN | KeyCode::BTN_TOOL_RUBBER) {
+            close = Some(down);
+            let _ = near.send(down);
+        }
+        let button = match key {
+            KeyCode::BTN_STYLUS => Button::First,
+            KeyCode::BTN_STYLUS2 => Button::Second,
+            KeyCode::BTN_TOOL_RUBBER => Button::Eraser,
+            _ => continue,
+        };
+        tell(Told::Button { button, down });
+    }
+    Ok(close)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn down(fingers: &mut Fingers, slot: i32, id: i32, at: [f32; 2], now: Instant, told: &mut Vec<Told>) {
+        fingers.slot = slot;
+        fingers.track(id, now, false, &mut |t| told.push(t));
+        fingers.go(0, at[0]);
+        fingers.go(1, at[1]);
+        fingers.frame(true, &mut |t| told.push(t));
+    }
+
+    #[test]
+    fn two_fingers_rest_until_one_moves() {
+        let mut fingers = Fingers::new([300.0, 170.0]);
+        let (now, mut told) = (Instant::now(), Vec::new());
+        down(&mut fingers, 0, 1, [0.5, 0.5], now, &mut told);
+        assert_eq!(fingers.rest_at(), None);
+        down(&mut fingers, 1, 2, [0.6, 0.5], now, &mut told);
+        assert_eq!(fingers.rest_at(), Some(now + HOLD));
+        fingers.go(0, 0.7);
+        assert_eq!(fingers.rest_at(), None);
+        fingers.go(0, 0.6);
+        assert!(fingers.rested().is_some_and(|p| (p[0] - 0.55).abs() < 1e-4));
+        assert_eq!(fingers.rest_at(), None, "told once");
+    }
+
+    #[test]
+    fn three_fingers_and_late_ones_do_not_rest() {
+        let mut fingers = Fingers::new([300.0, 170.0]);
+        let (now, mut told) = (Instant::now(), Vec::new());
+        down(&mut fingers, 0, 1, [0.5, 0.5], now, &mut told);
+        down(&mut fingers, 1, 2, [0.6, 0.5], now + TOGETHER * 2, &mut told);
+        assert_eq!(fingers.rest_at(), None);
+        down(&mut fingers, 1, 3, [0.6, 0.5], now, &mut told);
+        down(&mut fingers, 2, 4, [0.7, 0.5], now, &mut told);
+        assert_eq!(fingers.rest_at(), None);
+    }
+
+    #[test]
+    fn a_finger_on_the_line_of_the_last_one_is_not_lost() {
+        let mut fingers = Fingers::new([300.0, 170.0]);
+        let mut told = Vec::new();
+        down(&mut fingers, 0, 1, [0.1, 0.2], Instant::now(), &mut told);
+        fingers.track(-1, Instant::now(), false, &mut |t| told.push(t));
+        fingers.track(2, Instant::now(), false, &mut |t| told.push(t));
+        fingers.go(0, 0.6);
+        fingers.frame(true, &mut |t| told.push(t));
+        assert_eq!(told.last(), Some(&Told::Finger { id: 2, phase: Phase::Down, at: [0.6, 0.2] }));
+    }
+
+    #[test]
+    fn a_taken_finger_is_told_from_its_beginning_to_its_end() {
+        let mut fingers = Fingers::new([300.0, 170.0]);
+        let mut told = Vec::new();
+        down(&mut fingers, 0, 7, [0.1, 0.2], Instant::now(), &mut told);
+        fingers.go(0, 0.3);
+        fingers.frame(true, &mut |t| told.push(t));
+        fingers.track(-1, Instant::now(), false, &mut |t| told.push(t));
+        let phases: Vec<Phase> = told
+            .iter()
+            .filter_map(|t| match t {
+                Told::Finger { id: 7, phase, .. } => Some(*phase),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(phases, [Phase::Down, Phase::Move, Phase::Up]);
+        assert!(fingers.idle());
+    }
+}

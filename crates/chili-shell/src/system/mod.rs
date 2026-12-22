@@ -2,6 +2,7 @@ pub mod host;
 pub mod gpu;
 pub mod hyprland;
 pub mod llama;
+pub mod menus;
 pub mod time;
 pub mod tools;
 pub mod tray;

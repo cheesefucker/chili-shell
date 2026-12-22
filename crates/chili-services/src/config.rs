@@ -27,6 +27,9 @@ pub struct Config {
     pub toasts: Toasts,
     pub pen: Pen,
     pub nia: Nia,
+    /// Around the pen or the fingers, by the program under them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub menu: Vec<Menu>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -202,6 +205,48 @@ pub struct Notifications {
 pub struct Pen {
     /// Command for handwritten notes.
     pub notes: String,
+    /// Fingers touch the shell, and only the pen touches the programs.
+    pub only: bool,
+    /// The button that opens the menu.
+    pub button: PenButton,
+    /// Two resting fingers open the menu.
+    pub fingers: bool,
+    /// The pressure that draws at all, and the one that draws in full, from 0 to 1.
+    pub light: f64,
+    pub hard: f64,
+}
+
+/// A button at the side of the pen, or its eraser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PenButton {
+    First,
+    Second,
+    Eraser,
+    None,
+}
+
+/// What is around the pen or the fingers over some programs, instead of what the shell offers.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Menu {
+    /// Parts of the names of the windows. `shell` stands for the shell, `*` for any program.
+    pub programs: Vec<String>,
+    pub items: Vec<MenuItem>,
+}
+
+/// It has one of `keys`, `run` and `shell`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MenuItem {
+    pub icon: String,
+    pub title: String,
+    /// Keys for the program, like `ctrl+shift+z`.
+    pub keys: String,
+    /// A command.
+    pub run: String,
+    /// Something of the shell, like `overview`.
+    pub shell: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -256,6 +301,11 @@ impl Default for Pen {
     fn default() -> Self {
         Self {
             notes: "xournalpp".into(),
+            only: false,
+            button: PenButton::First,
+            fingers: true,
+            light: 0.0,
+            hard: 1.0,
         }
     }
 }
@@ -380,6 +430,8 @@ impl Config {
         let mut config: Self = toml::from_str(text).map_err(|error| explain(&error, text))?;
         config.bar.workspaces = config.bar.workspaces.clamp(1, 10);
         config.keyboard.scale = config.keyboard.scale.clamp(0.6, 1.6);
+        config.pen.light = config.pen.light.clamp(0.0, 0.5);
+        config.pen.hard = config.pen.hard.clamp(config.pen.light + 0.1, 1.0);
         if config.keyboard.layouts.is_empty() {
             config.keyboard.layouts = Keyboard::default().layouts;
         }
@@ -454,6 +506,14 @@ mod tests {
                 .to_string()
                 .starts_with("line 2: unknown field `autohid`")
         );
+    }
+
+    #[test]
+    fn menus_are_read() {
+        let text = "[[menu]]\nprograms = [\"krita\"]\nitems = [{ icon = \"undo\", title = \"Undo\", keys = \"ctrl+z\" }]";
+        let config = Config::parse(text).unwrap();
+        assert_eq!(config.menu[0].programs, ["krita"]);
+        assert_eq!(config.menu[0].items[0].keys, "ctrl+z");
     }
 
     #[test]

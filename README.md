@@ -119,6 +119,24 @@ On an empty workspace the swipes up and from the status work anywhere. The keybo
 
 Windows that share a workspace have a handle between them. Pull it to make one of them larger and the other smaller.
 
+### Pen
+
+The tip of the pen presses the panels of the shell, and its other button is the right one. The page Pen of the settings has a piece of paper to try the pressure on, and the pressure that all the programs get.
+
+With `pen.only` fingers do nothing in the programs, so the hand can lie on the screen while you draw. They still work on the panels, on the keyboard, at the edges and on the lock screen. The switch is on the page Pen, among the tools of the pen and in the menu around it. For this the shell takes the touchscreen from Hyprland, which needs the group `input`; if there is no pen, nothing is taken.
+
+A menu opens around the hand over any program: hold the first button of the pen, point at an item and let go. If you let go at once, the menu stays and waits for a tap. Two fingers that rest on the screen for half a second open it as well. It has items for browsers, terminals, Xournal++, GIMP and Krita, and common ones for the rest; the middle goes to the menu of the shell. `pen.button` and `pen.fingers` choose what opens it, and `[[menu]]` in the config replaces the items, by program:
+
+```toml
+[[menu]]
+programs = ["krita"]
+items = [
+    { icon = "undo", title = "Undo", keys = "ctrl+z" },
+    { icon = "folder", title = "Files", run = "xdg-open ~" },
+    { icon = "select_window", title = "Windows", shell = "overview" },
+]
+```
+
 ### Toasts
 
 Short messages in the bottom right corner tell about the keyboard layout, Caps Lock and Num Lock, the microphone, the charger and a low battery, Wi-Fi and Bluetooth, and the modes. `toasts.show` chooses which. The locks are read from the keyboard lights, which needs the `input` group; the kernel keeps the keys themselves from the shell.

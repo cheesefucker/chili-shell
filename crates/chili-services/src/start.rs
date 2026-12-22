@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::{
-    config, leds, palette, pen, sensors, session, tablet, wallpaper, watch,
+    config, hand, leds, palette, sensors, session, tablet, wallpaper, watch,
     backlight::Backlight, clipboard::Clipboard, config::Config, ddc::Ddc, folders::Folders,
     hub::Hub, projects::Projects, server::Services, stats::Monitor, typing::Typist,
 };
@@ -22,7 +22,7 @@ pub fn start() -> Result<Services> {
     hub.set_wallpaper(wallpaper::current());
     palette::refresh(&hub);
     tablet::spawn(&hub);
-    pen::spawn(&hub);
+    hand::spawn(&hub);
     leds::spawn(&hub);
     crate::keep::thread("config", {
         let hub = hub.clone();

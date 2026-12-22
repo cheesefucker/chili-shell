@@ -29,6 +29,8 @@ pub enum Message {
     Players(Vec<crate::system::mpris::Player>),
     Polkit(crate::system::polkit::Told),
     Llama(serde_json::Value),
+    /// A pen or the fingers did something, and where the pointer was.
+    Hand(chili_services::hand::Told, Option<[f32; 2]>),
     /// Time to measure the load again.
     Measure,
     /// A cover was read, by its address.
@@ -68,6 +70,8 @@ pub struct Shell {
     panel_before: std::cell::RefCell<String>,
     /// The keyboard was there before a panel covered the program.
     pub keyboard_before: std::cell::Cell<bool>,
+    /// What the pen does over the shell.
+    pub pen: std::cell::Cell<crate::parts::pad::Touch>,
     /// How the keys of the screen stand.
     pub keys_form: std::cell::Cell<crate::keyboard::Form>,
     /// A finger pulls the keyboard out of a corner: on which screen, and how much of it is there.
@@ -197,6 +201,7 @@ impl Shell {
             panel_before: Default::default(),
             keyboard_before: Default::default(),
             keyboard_pulled: Default::default(),
+            pen: Default::default(),
             keys_form: std::cell::Cell::new(crate::keyboard::Form::load()),
             sender,
             state,

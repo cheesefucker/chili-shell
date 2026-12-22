@@ -170,7 +170,7 @@ pub struct Group {
 pub const GROUPS: &[Group] = &[
     Group { title: "Look", pages: &["appearance", "wallpaper", "effects"] },
     Group { title: "Desktop", pages: &["frame", "messages", "launcher", "defaults"] },
-    Group { title: "Devices", pages: &["wifi", "bluetooth", "sound", "display", "input"] },
+    Group { title: "Devices", pages: &["wifi", "bluetooth", "sound", "display", "input", "pen"] },
     Group { title: "System", pages: &["power", "lock", "health", "about"] },
 ];
 
@@ -238,6 +238,10 @@ fn span(seconds: f64) -> String {
     } else {
         format!("{} h", (minutes / 6.0).round() / 10.0)
     }
+}
+
+fn percent(part: f64) -> String {
+    format!("{}%", (part * 100.0).round())
 }
 
 pub fn summary() -> Row {
@@ -397,7 +401,7 @@ pub fn pages() -> Vec<Page> {
                 text("rotation.output", "Screen to rotate", "", "The built-in one"),
             ]),
         ]),
-        page("input", "Keys and pen", "keyboard", vec![
+        page("input", "Keys and tablet", "keyboard", vec![
             section("Tablet mode", vec![Row::new(Kind::Choice(&[("auto", "Auto"), ("laptop", "Laptop"), ("tablet", "Tablet")]), "Mode")
                 .detail("Auto follows the hinge")
                 .own(
@@ -438,8 +442,41 @@ pub fn pages() -> Vec<Page> {
                     .key("keyboard.layouts")
                     .detail("After the next login"),
             ]),
-            section("Pen", vec![text("pen.notes", "Notes", "A command for handwriting", "")]),
         ]),
+        Page {
+            words: "stylus wacom eraser finger touch radial",
+            ..page("pen", "Pen", "stylus", vec![
+                section("Try it", vec![Row::new(Kind::Part("pad", |_| 240.0), "Paper").words("test pressure eraser")]),
+                section("Touch", vec![{
+                    let mut row = switch("pen.only", "Only the pen in programs", "").words("palm fingers touchscreen draw");
+                    row.detail_of = Some(|_| {
+                        if chili_services::hand::pens().is_empty() {
+                            "No pen is found, so the fingers work everywhere".into()
+                        } else {
+                            "Fingers touch the panels, the keyboard and the edges of the shell".into()
+                        }
+                    });
+                    row
+                }]),
+                section("Menu around the hand", vec![
+                    Row::new(Kind::Choice(&[("first", "First"), ("second", "Second"), ("eraser", "Eraser"), ("none", "None")]), "Button of the pen")
+                        .key("pen.button")
+                        .detail("Hold it, point and let go. Let go at once, the menu waits for a tap")
+                        .words("radial menu stylus")
+                        .wide(),
+                    switch("pen.fingers", "Two fingers", "Rest them on the screen for half a second").words("radial menu touch"),
+                ]),
+                section("Pressure", vec![
+                    Row::new(Kind::Slider(Range { from: 0.0, to: 0.5, step: 0.05, unit: "", stops: &[], show: Some(percent) }), "Lightest touch")
+                        .key("pen.light")
+                        .detail("What is lighter does not draw"),
+                    Row::new(Kind::Slider(Range { from: 0.3, to: 1.0, step: 0.05, unit: "", stops: &[], show: Some(percent) }), "Full pressure")
+                        .key("pen.hard")
+                        .detail("Less for a light hand"),
+                ]),
+                section("Notes", vec![text("pen.notes", "Notes", "A command for handwriting", "")]),
+            ])
+        },
         page("power", "Power", "bolt", vec![
             section("Now", vec![
                 Row::new(Kind::Choice(&[("power-saver", "Saver"), ("balanced", "Normal"), ("performance", "Turbo")]), "Profile")

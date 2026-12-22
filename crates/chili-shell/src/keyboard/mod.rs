@@ -246,6 +246,11 @@ impl Keyboard {
         self.surface.as_ref().is_some_and(|s| s.is(wl))
     }
 
+    /// On which screen it is, if it is there.
+    pub fn whereabouts(&self) -> Option<(&str, &Surface)> {
+        self.surface.as_ref().map(|s| (self.output.as_str(), s))
+    }
+
     pub fn surface_mut(&mut self, wl: &WlSurface) -> Option<&mut Surface> {
         self.surface.as_mut().filter(|s| s.is(wl))
     }

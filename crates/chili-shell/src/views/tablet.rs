@@ -152,7 +152,7 @@ pub struct Tablet {
 }
 
 /// Shows the keyboard or puts it away. A card goes first, for the keys belong to the program.
-fn keys(shell: &Shell) {
+pub fn keys(shell: &Shell) {
     if shell.state.keyboard_visible {
         shell.ask(Request::Keyboard { keyboard: Visibility::Hide });
         return;

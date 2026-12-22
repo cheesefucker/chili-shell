@@ -28,8 +28,14 @@ const POWER: [Action; 5] = [
     ("reboot", "restart_alt", "Restart"),
     ("poweroff", "power_settings_new", "Off"),
 ];
-/// Notes and drawing on the screen.
-const PEN: [Action; 3] = [("note", "stylus_note", "Note"), ("draw", "draw", "Draw"), ("region", "ink_selection", "Region")];
+/// Notes and drawing on the screen, and how the pen works.
+const PEN: [Action; 5] = [
+    ("note", "stylus_note", "Note"),
+    ("draw", "draw", "Draw"),
+    ("region", "ink_selection", "Region"),
+    ("only", "stylus", "Only pen"),
+    ("settings", "tune", "Settings"),
+];
 const TILE: f32 = 112.0;
 const SPACING: f32 = 8.0;
 
@@ -136,6 +142,11 @@ impl Power {
             return;
         }
         self.armed = None;
+        // It stays, to show what has changed.
+        if action == "only" {
+            crate::system::menus::only(shell);
+            return;
+        }
         shell.panels.borrow_mut().close();
         let systemctl = |verb: &str| apps::start(&["systemctl".into(), verb.into()], None);
         match action {
@@ -144,6 +155,12 @@ impl Power {
             "logout" => hyprland::run(hyprland::Do::Exit),
             "reboot" => systemctl("reboot"),
             "poweroff" => systemctl("poweroff"),
+            "settings" => {
+                let screen = shell.focused_screen();
+                let mut panels = shell.panels.borrow_mut();
+                panels.page = "pen".into();
+                panels.show("settings", &screen, shell.tablet());
+            }
             "note" => apps::start(&["sh".into(), "-c".into(), shell.config.pen.notes.clone()], None),
             "draw" => crate::system::tools::screenshot(chili_ipc::Area::Screen, shell.focused_screen()),
             "region" => crate::system::tools::screenshot(chili_ipc::Area::Region, shell.focused_screen()),
@@ -192,16 +209,18 @@ impl Power {
         let current = self.current;
         let armed = self.armed;
         let (actions, spacing) = (self.actions, self.spacing);
+        // One of the tiles of the pen is a switch: what is lit is what is on.
+        let (pen, only) = (self.name == "pen", shell.config.pen.only);
         let blink = armed.is_some_and(|(_, at)| (at.elapsed().as_millis() / 600) % 2 == 1);
         self.tube.draw(paint, passes, theme, &shell.look, rect, |paint, _| {
             Plate::default().draw(paint, theme, shell.look.drift, [0.0, 0.0, rect[2], rect[3]]);
-            for (i, (_, icon, title)) in actions.iter().enumerate() {
+            for (i, (action, icon, title)) in actions.iter().enumerate() {
                 let is_armed = armed.map(|a| a.0) == Some(i);
                 Tile {
                     icon,
                     title,
-                    active: (i == current || is_armed) && !(is_armed && blink),
-                    hovered: false,
+                    active: if pen { *action == "only" && only } else { (i == current || is_armed) && !(is_armed && blink) },
+                    hovered: pen && i == current,
                     paged: false,
                     tone: is_armed.then_some(theme.error),
                 }

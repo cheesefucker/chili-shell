@@ -1,4 +1,5 @@
 # The icons of the shell, as Material Symbols call them. After a colon: what it is called there.
+add
 album
 apps
 arrow_back
@@ -22,6 +23,7 @@ bluetooth
 bluetooth_connected
 bluetooth_disabled
 bolt
+brush
 calculate
 calendar_month
 check
@@ -34,20 +36,24 @@ close
 code
 code_blocks
 coffee
+colorize
 computer
 content_copy
+content_cut
 content_paste
 crt: tv
 delete
 deployed_code
 dialpad
 download
+drag_pan
 draw
 energy_savings_leaf
 error
 expand_less
 expand_more
 fingerprint
+fit_screen
 folder
 folder_code
 folder_open
@@ -58,6 +64,9 @@ headset_mic
 health: monitor_heart
 hourglass_top
 image
+ink_eraser
+ink_highlighter
+ink_pen
 ink_selection
 key
 keyboard
@@ -68,6 +77,7 @@ keyboard_tab
 lan
 language
 laptop_windows
+lasso_select
 light_mode
 link
 lock
@@ -93,6 +103,8 @@ priority_high
 public
 radio_button_checked
 radio_button_unchecked
+redo
+refresh
 repeat
 repeat_one
 restart_alt
@@ -103,6 +115,7 @@ screen_rotation
 screenshot
 screenshot_region
 search
+select_all
 select_window
 send
 settings
@@ -123,9 +136,12 @@ sports_esports
 stop_circle
 stylus
 stylus_note
+swap_horiz
 tablet
 terminal
+touch_app
 tune
+undo
 view_in_ar
 visibility
 vision: center_focus_strong
@@ -139,3 +155,5 @@ wifi
 wifi_1_bar
 wifi_2_bar
 wifi_off
+zoom_in
+zoom_out

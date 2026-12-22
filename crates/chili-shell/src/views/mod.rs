@@ -11,6 +11,7 @@ pub mod board;
 pub mod briefs;
 pub mod popups;
 pub mod power;
+pub mod radial;
 pub mod shade;
 pub mod splits;
 pub mod tablet;

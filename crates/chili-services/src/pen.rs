@@ -1,59 +1,28 @@
 //! Tells when a pen is in use, so that the shell can offer tools for it.
 
 use std::{
-    io,
     sync::{
         Arc,
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
-    thread,
     time::Duration,
 };
-
-use evdev::{Device, EventSummary, KeyCode};
 
 use crate::hub::Hub;
 
 /// The pen counts as put away after this long.
 const AWAY: Duration = Duration::from_secs(120);
 
-pub fn spawn(hub: &Arc<Hub>) {
+/// Takes whether the pen is near the screen.
+pub fn spawn(hub: &Arc<Hub>) -> Sender<bool> {
     let (sender, receiver) = mpsc::channel();
-    for (path, device) in evdev::enumerate() {
-        let is_pen = device
-            .supported_keys()
-            .is_some_and(|keys| keys.contains(KeyCode::BTN_TOOL_PEN));
-        if is_pen {
-            let name = device.name().unwrap_or("unnamed").to_owned();
-            log::info!("pen: {name} ({})", path.display());
-            let sender = sender.clone();
-            thread::spawn(move || {
-                if let Err(error) = follow(device, &sender) {
-                    log::error!("pen {name}: {error}");
-                }
-            });
-        }
-    }
     let hub = hub.clone();
     crate::keep::thread("pen", move || {
         watch(&receiver, AWAY, |used| {
             hub.set_pen(used);
         });
     });
-}
-
-/// Sends whether the pen is near the screen.
-fn follow(mut device: Device, sender: &Sender<bool>) -> io::Result<()> {
-    loop {
-        for event in device.fetch_events()? {
-            if let EventSummary::Key(_, KeyCode::BTN_TOOL_PEN | KeyCode::BTN_TOOL_RUBBER, near) =
-                event.destructure()
-                && sender.send(near != 0).is_err()
-            {
-                return Ok(());
-            }
-        }
-    }
+    sender
 }
 
 /// Reports a pen as soon as it comes near, and its absence only after a while.
@@ -81,6 +50,8 @@ fn watch(receiver: &Receiver<bool>, away: Duration, mut report: impl FnMut(bool)
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
 
     #[test]

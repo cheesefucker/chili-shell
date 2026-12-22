@@ -409,13 +409,26 @@ impl Settings {
     /// Whether there is something to scroll at this point.
     pub fn scrolls(&self, p: [f32; 2]) -> bool {
         let plate = self.plate_rect();
-        self.content_height > self.view_height && inside(self.view, [p[0] - plate[0], p[1] - plate[1]])
+        let paper = self.part_under(self.to_content(p)).is_some_and(|(name, _)| name == "pad");
+        !paper && self.content_height > self.view_height && inside(self.view, [p[0] - plate[0], p[1] - plate[1]])
     }
 
     pub fn input(&mut self, shell: &Shell, input: Input) -> bool {
         self.pointer.feed(input);
         // The parts of popups take what falls on them.
         let content = self.pointer.at.map(|p| self.to_content(p));
+        // A line on the paper stays on it until the pen is lifted.
+        if let Some(content) = content
+            && let Some(rect) = self.placed.iter().find(|p| p.name == "pad").map(|p| p.rect)
+            && let Some(pad) = self.parts.get_mut("pad").filter(|p| p.busy())
+        {
+            let inner = match input {
+                Input::Move(_) => Input::Move([content[0] - rect[0], content[1] - rect[1]]),
+                other => other,
+            };
+            pad.input(shell, inner);
+            return true;
+        }
         let plate = self.plate_rect();
         let in_view = self.pointer.at.is_some_and(|p| inside(self.view, [p[0] - plate[0], p[1] - plate[1]]));
         if let Some(content) = content.filter(|_| in_view)

@@ -23,8 +23,10 @@ use smithay_client_toolkit::{
                 wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
                 wp_fractional_scale_v1,
             },
+            tablet::zv2::client::{zwp_tablet_manager_v2::ZwpTabletManagerV2, zwp_tablet_seat_v2::ZwpTabletSeatV2},
             viewporter::client::wp_viewporter::WpViewporter,
         },
+        protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1,
     },
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
@@ -81,6 +83,11 @@ pub struct App {
     pub keyboard_focus: Option<wl_surface::WlSurface>,
     pub modifiers: Modifiers,
     pub touch: Option<wl_touch::WlTouch>,
+    /// The pens, once there is a seat.
+    tablets: Option<ZwpTabletManagerV2>,
+    pens: Option<ZwpTabletSeatV2>,
+    pub pointers: Option<ZwlrVirtualPointerManagerV1>,
+    pub presence: crate::hands::Presence,
     /// The finger that acts as the pointer: its number, surface and place.
     pub finger: Option<(i32, wl_surface::WlSurface, (f64, f64))>,
     pub started: Instant,
@@ -113,11 +120,28 @@ pub struct Dresser {
     dressed: bool,
     /// The windows go from edge to edge, and after which reload of the config.
     bare: Option<u32>,
+    /// The pressure of the pen the programs get, and after which reload of the config.
+    pressed: Option<(f64, f64, u32)>,
     /// A panel took the screen when it was looked at last.
     open: bool,
 }
 
 impl Dresser {
+    fn press(&mut self, shell: &Shell) {
+        let pen = &shell.config.pen;
+        let wanted = (pen.light, pen.hard, shell.hypr.reloads);
+        let usual = pen.light <= 0.0 && pen.hard >= 1.0;
+        // The config of Hyprland has its say until something is changed here.
+        let told = self.pressed.is_some_and(|p| p.0 > 0.0 || p.1 < 1.0);
+        if self.pressed == Some(wanted) || std::env::var_os("CHILI_KEEP_PROGRAMS").is_some() {
+            return;
+        }
+        self.pressed = Some(wanted);
+        if !usual || told {
+            hyprland::press(pen.light, pen.hard);
+        }
+    }
+
     fn update(&mut self, shell: &Shell, now: Instant) {
         let open = !shell.panels.borrow().open.is_empty();
         if open && !self.open {
@@ -128,6 +152,7 @@ impl Dresser {
             });
         }
         self.open = open;
+        self.press(shell);
         // The windows of a tablet have nothing around them. Back on the laptop they are dressed.
         let bare = shell.tablet().then_some(shell.hypr.reloads);
         if bare != self.bare {
@@ -219,6 +244,10 @@ impl App {
             keyboard_focus: None,
             modifiers: Modifiers::default(),
             touch: None,
+            tablets: globals.bind(qh, 1..=1, Ignore).ok(),
+            pens: None,
+            pointers: globals.bind(qh, 1..=2, Ignore).ok(),
+            presence: Default::default(),
             finger: None,
             started: Instant::now(),
             woke: None,
@@ -252,7 +281,7 @@ impl App {
         Surface::new(self, qh, surface)
     }
 
-    fn surface_mut(&mut self, wl: &wl_surface::WlSurface) -> Option<&mut Surface> {
+    pub fn surface_mut(&mut self, wl: &wl_surface::WlSurface) -> Option<&mut Surface> {
         if self.locker.owns(wl) {
             return self.locker.surface_mut(wl);
         }
@@ -285,6 +314,8 @@ impl App {
         }
         let now = Instant::now();
         self.dresser.update(&self.shell, now);
+        let pen = &self.shell.config.pen;
+        chili_services::hand::want(chili_services::hand::Want { only: pen.only, rest: pen.fingers });
         let dt = now.saturating_duration_since(self.degauss_at).as_secs_f32();
         self.degauss_at = now;
         if self.shell.look.degauss > 0.0 {
@@ -513,6 +544,10 @@ impl App {
                 for screen in &mut self.screens {
                     screen.changed(&self.shell);
                 }
+            }
+            Message::Hand(told, pointer) => {
+                self.hand(qh, told, pointer);
+                return;
             }
             Message::Quit => self.exit = true,
             Message::Health(output) => self.shell.health.get_mut().read(&output),
@@ -813,6 +848,9 @@ impl SeatHandler for App {
         capability: Capability,
     ) {
         log::debug!("seat has {capability:?}");
+        if self.pens.is_none() {
+            self.pens = self.tablets.as_ref().map(|t| t.get_tablet_seat(&seat, qh, crate::pen::Tablets));
+        }
         if capability == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self
                 .seats
@@ -988,7 +1026,7 @@ impl PointerHandler for App {
 
 impl App {
     /// Pointer events to whatever surface they are on: those of the touches as well.
-    fn route_pointer(&mut self, events: &[PointerEvent]) {
+    pub fn route_pointer(&mut self, events: &[PointerEvent]) {
         for event in events {
             if self.locker.owns(&event.surface) {
                 self.locker.pointer(&self.shell, event);
@@ -1017,20 +1055,8 @@ impl App {
         self.route_pointer(&events);
         self.draw(qh);
     }
-}
 
-impl TouchHandler for App {
-    fn down(
-        &mut self,
-        _: &Connection,
-        qh: &QueueHandle<Self>,
-        _: &wl_touch::WlTouch,
-        serial: u32,
-        time: u32,
-        surface: wl_surface::WlSurface,
-        id: i32,
-        position: (f64, f64),
-    ) {
+    pub fn finger_down(&mut self, qh: &QueueHandle<Self>, surface: wl_surface::WlSurface, id: i32, position: (f64, f64), time: u32, serial: u32) {
         // Two thumbs type one after the other: the first key is done when the second is touched.
         if let Some((_, old, at)) = self.finger.take()
             && old == surface
@@ -1047,7 +1073,16 @@ impl TouchHandler for App {
         self.touch_events(qh, surface, position, kinds);
     }
 
-    fn up(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_touch::WlTouch, serial: u32, time: u32, id: i32) {
+    pub fn finger_moved(&mut self, qh: &QueueHandle<Self>, id: i32, position: (f64, f64), time: u32) {
+        let Some(finger) = self.finger.as_mut().filter(|f| f.0 == id) else {
+            return;
+        };
+        finger.2 = position;
+        let surface = finger.1.clone();
+        self.touch_events(qh, surface, position, vec![PointerEventKind::Motion { time }]);
+    }
+
+    pub fn finger_up(&mut self, qh: &QueueHandle<Self>, id: i32, time: u32, serial: u32) {
         let Some((_, surface, position)) = self.finger.take_if(|f| f.0 == id) else {
             return;
         };
@@ -1056,6 +1091,26 @@ impl TouchHandler for App {
             PointerEventKind::Leave { serial },
         ];
         self.touch_events(qh, surface, position, kinds);
+    }
+}
+
+impl TouchHandler for App {
+    fn down(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        serial: u32,
+        time: u32,
+        surface: wl_surface::WlSurface,
+        id: i32,
+        position: (f64, f64),
+    ) {
+        self.finger_down(qh, surface, id, position, time, serial);
+    }
+
+    fn up(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_touch::WlTouch, serial: u32, time: u32, id: i32) {
+        self.finger_up(qh, id, time, serial);
     }
 
     fn motion(
@@ -1067,12 +1122,7 @@ impl TouchHandler for App {
         id: i32,
         position: (f64, f64),
     ) {
-        let Some(finger) = self.finger.as_mut().filter(|f| f.0 == id) else {
-            return;
-        };
-        finger.2 = position;
-        let surface = finger.1.clone();
-        self.touch_events(qh, surface, position, vec![PointerEventKind::Motion { time }]);
+        self.finger_moved(qh, id, position, time);
     }
 
     fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64, _: f64) {}

@@ -94,6 +94,8 @@ pub struct Screen {
     back_input: bool,
     briefs: crate::views::briefs::BriefsView,
     tray_menu: crate::views::traymenu::TrayMenu,
+    /// Around the pen or the fingers, over everything.
+    radial: crate::views::radial::Radial,
     /// Clicks beside the popups close them.
     grab: Option<crate::protocols::focus_grab::hyprland_focus_grab_v1::HyprlandFocusGrabV1>,
     reserves: Vec<Reserve>,
@@ -176,6 +178,7 @@ impl Screen {
             back_input: false,
             briefs: crate::views::briefs::BriefsView::new(),
             tray_menu: crate::views::traymenu::TrayMenu::new(),
+            radial: crate::views::radial::Radial::new(),
             grab: None,
             reserves,
             pointer: None,
@@ -343,6 +346,45 @@ impl Screen {
         }
     }
 
+    /// The surface of this screen a finger at this point is for.
+    pub fn touched(&self, shell: &Shell, p: [f32; 2]) -> Option<&WlSurface> {
+        // A window over the whole screen hides what is under it.
+        let hidden = !self.raised
+            && shell.hypr.monitor(&self.name).is_some_and(|m| shell.hypr.clients.iter().any(|c| c.workspace == m.workspace && c.covers));
+        if !hidden && self.overlay.surface.takes(p) {
+            return Some(self.overlay.surface.wl());
+        }
+        (self.back_input && self.empty(shell)).then(|| self.back.surface.wl())
+    }
+
+    /// The menu around the hand is open.
+    pub fn calling(&self) -> bool {
+        self.radial.open()
+    }
+
+    pub fn call_menu(&mut self, shell: &Shell, at: [f32; 2], under: Option<crate::views::radial::Under>, held: bool) {
+        // Nothing under it stays pressed or lit.
+        if self.pointer.is_some() && !self.radial.open() {
+            let surface = self.overlay.surface.wl().clone();
+            for kind in [PointerEventKind::Leave { serial: 0 }, PointerEventKind::Release { time: 0, button: crate::ui::input::LEFT, serial: 0 }] {
+                self.pointer(shell, &PointerEvent { surface: surface.clone(), position: (at[0] as f64, at[1] as f64), kind });
+            }
+        }
+        self.radial.call(shell, at, self.size(), under, held);
+        self.overlay.surface.damage_all();
+    }
+
+    /// The button that called the menu was let go.
+    pub fn menu_let_go(&mut self, shell: &Shell) {
+        self.radial.let_go(shell, &self.name);
+        self.overlay.surface.damage_all();
+    }
+
+    pub fn close_menu(&mut self) {
+        self.radial.close();
+        self.overlay.surface.damage_all();
+    }
+
     pub fn pointer(&mut self, shell: &Shell, event: &PointerEvent) {
         if self.back.surface.is(&event.surface) {
             let at = [event.position.0 as f32, event.position.1 as f32];
@@ -390,6 +432,17 @@ impl Screen {
                 fingers: touchpad(&vertical, source),
             },
         };
+        // Nothing turned: it only tells that somebody is here.
+        if let PointerEventKind::Axis { horizontal, vertical, .. } = &event.kind
+            && [horizontal, vertical].iter().all(|a| a.absolute == 0.0 && a.discrete == 0 && a.value120 == 0)
+        {
+            return;
+        }
+        if self.radial.open() {
+            self.radial.input(shell, &self.name, input);
+            self.overlay.surface.damage_all();
+            return;
+        }
         // Two fingers turn what is under them; the lists scroll as with a wheel.
         if let PointerEventKind::Axis { horizontal, vertical, .. } = &event.kind
             && matches!(input, Input::Scroll { fingers: true, .. })
@@ -638,7 +691,7 @@ impl Screen {
         }
         // A window over the whole screen hides what is on the layer below, and what is hidden
         // gets no frames. The overview comes by such windows on its way.
-        let raised = self.overview.seen() || {
+        let raised = self.radial.seen() || self.overview.seen() || {
             let panels = shell.panels.borrow();
             panels.open == "overview" && panels.screen == self.name || panels.pulled("overview", &self.name).is_some()
         };
@@ -695,6 +748,10 @@ impl Screen {
         moving |= self.overview.update(shell, &self.name, [w, h], dt);
         moving |= self.splits.update(shell, &self.name, dt);
         moving |= self.briefs.update(shell, &self.name, dt);
+        if shell.state.locked {
+            self.radial.close();
+        }
+        moving |= self.radial.update(dt);
         moving |= self.levels.update(
             shell,
             &self.name,
@@ -767,6 +824,7 @@ impl Screen {
             }
             self.shade.draw(shell, &mut paint, &mut passes);
             self.tablet.draw(shell, &mut paint);
+            self.radial.draw(shell, &mut paint);
         }
         let mut region = self.frame.input_region(shell, w, h);
         region.extend(self.popups.input_region(shell));
@@ -778,7 +836,7 @@ impl Screen {
             region.extend(self.tray_menu.input_region());
         }
         region.extend(self.toasts.input_region());
-        if self.launcher.open() || self.power.open() || self.pen.open() || self.shade.open() || self.settings.open() || self.overview.open() {
+        if self.launcher.open() || self.power.open() || self.pen.open() || self.shade.open() || self.settings.open() || self.overview.open() || self.radial.open() {
             region = vec![[0, 0, w as i32, h as i32]];
         }
         region.extend(self.tablet.input_region(shell, &self.name));
@@ -860,6 +918,7 @@ impl Screen {
             || self.settings.seen()
             || self.shade.seen()
             || self.overview.seen()
+            || self.radial.open()
     }
 
     /// The clock of moving things ticked: what follows it draws again.

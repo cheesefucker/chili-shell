@@ -44,6 +44,8 @@ enum Hit {
 
 pub struct Asker {
     surface: Option<Surface>,
+    /// The screen it is on.
+    output: String,
     request: Option<Request>,
     secret: Secret,
     prompt: String,
@@ -71,6 +73,7 @@ impl Asker {
     pub fn new() -> Self {
         Self {
             surface: None,
+            output: String::new(),
             request: None,
             secret: Secret::default(),
             prompt: String::new(),
@@ -94,6 +97,11 @@ impl Asker {
 
     pub fn owns(&self, wl: &WlSurface) -> bool {
         self.surface.as_ref().is_some_and(|s| s.is(wl))
+    }
+
+    /// Its surface, if it asks on this screen.
+    pub fn on(&self, screen: &str) -> Option<&Surface> {
+        self.surface.as_ref().filter(|_| self.output == screen)
     }
 
     pub fn surface_mut(&mut self, wl: &WlSurface) -> Option<&mut Surface> {
@@ -188,12 +196,12 @@ impl Asker {
 
     fn open(app: &mut App, qh: &QueueHandle<App>) {
         let focused = app.shell.focused_screen();
-        let Some(output) = app
+        let Some((output, name)) = app
             .screens
             .iter()
             .find(|s| s.name == focused)
             .or(app.screens.first())
-            .map(|s| s.output.clone())
+            .map(|s| (s.output.clone(), s.name.clone()))
         else {
             return;
         };
@@ -204,6 +212,7 @@ impl Asker {
         layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
         layer.commit();
         app.asker.surface = Some(Surface::new(app, qh, layer));
+        app.asker.output = name;
     }
 
     pub fn key(&mut self, shell: &Shell, key: &Key) {

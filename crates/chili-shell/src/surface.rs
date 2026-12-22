@@ -44,6 +44,8 @@ pub struct Surface {
     pub dirty: bool,
     /// What changed since the last frame; `None` for everything.
     pub damage: Damage,
+    /// Where it feels the pointer and fingers; `None` for everywhere.
+    felt: std::cell::RefCell<Option<Vec<[i32; 4]>>>,
 }
 
 impl Surface {
@@ -74,6 +76,7 @@ impl Surface {
             waiting: false,
             dirty: true,
             damage: None,
+            felt: Default::default(),
         }
     }
 
@@ -130,6 +133,7 @@ impl Surface {
 
     /// Where the pointer and fingers are felt; `None` for everywhere.
     pub fn set_input(&self, compositor: &smithay_client_toolkit::compositor::CompositorState, rects: Option<&[[i32; 4]]>) {
+        *self.felt.borrow_mut() = rects.map(<[_]>::to_vec);
         match rects {
             None => self.wl().set_input_region(None),
             Some(rects) => {
@@ -141,6 +145,13 @@ impl Surface {
                 }
             }
         }
+    }
+
+    /// Whether a finger at this point is for it.
+    pub fn takes(&self, [x, y]: [f32; 2]) -> bool {
+        let rects = self.felt.borrow();
+        let within = |r: &[i32; 4]| x >= r[0] as f32 && y >= r[1] as f32 && x < (r[0] + r[2]) as f32 && y < (r[1] + r[3]) as f32;
+        self.configured && within(&[0, 0, self.width as i32, self.height as i32]) && rects.as_ref().is_none_or(|rects| rects.iter().any(within))
     }
 
     pub fn ready(&self) -> bool {

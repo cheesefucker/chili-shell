@@ -2,11 +2,13 @@
 mod app;
 mod capture;
 mod asker;
+mod hands;
 mod idle;
 mod keyboard;
 mod lock;
 mod panels;
 mod parts;
+mod pen;
 mod protocols;
 mod screen;
 mod settings;
@@ -122,6 +124,7 @@ fn main() -> Result<()> {
             },
         )
         .map_err(|error| anyhow::anyhow!("{error}"))?;
+    hands::follow(&shell);
     let text = Text::new(FONTS);
     let mut app = App::new(&conn, &globals, &qh, shell, text)?;
     if lock::was_locked() {

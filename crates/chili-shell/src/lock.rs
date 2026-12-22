@@ -35,7 +35,7 @@ use crate::{
 pub struct LockScreen {
     pub output: WlOutput,
     /// The name of the output.
-    name: String,
+    pub name: String,
     wallpaper: crate::views::wallpaper::Wallpaper,
     pub surface: Surface,
     view: LockView,
