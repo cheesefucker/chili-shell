@@ -8,6 +8,7 @@ mod panels;
 mod parts;
 mod protocols;
 mod screen;
+mod settings;
 mod shell;
 mod surface;
 mod system;

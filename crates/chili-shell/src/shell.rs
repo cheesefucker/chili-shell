@@ -39,6 +39,12 @@ pub enum Message {
     Look(LookChange),
     /// Time to tell the other programs the colours, if nothing changed since this count.
     Inks(u32),
+    /// The shell ends; the script that started it starts it again.
+    Quit,
+    /// What the probe of health printed.
+    Health(String),
+    /// An installation ended: its code and its last lines.
+    Mended(i32, Vec<String>),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -78,6 +84,11 @@ pub struct Shell {
     pub has_llama: bool,
     /// Keeps the computer from going idle.
     pub awake: std::cell::Cell<bool>,
+    /// What the shell works with, for the settings.
+    pub health: std::cell::RefCell<crate::settings::health::Health>,
+    /// Which programs open which kinds of things, and all the programs.
+    pub openers: Vec<chili_ipc::Opener>,
+    pub programs: Vec<chili_ipc::Application>,
     /// The polkit agent of the session is this shell.
     pub asks_passwords: bool,
     /// Keeps the timer of the load going while it is above zero.
@@ -181,6 +192,9 @@ impl Shell {
             llama: Default::default(),
             has_llama: crate::system::llama::found(),
             awake: Default::default(),
+            health: Default::default(),
+            openers: Vec::new(),
+            programs: Vec::new(),
             watching: Default::default(),
             trays: {
                 let post = post.clone();

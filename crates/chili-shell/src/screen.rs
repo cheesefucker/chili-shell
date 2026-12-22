@@ -88,6 +88,7 @@ pub struct Screen {
     shade: crate::views::shade::Shade,
     levels: crate::views::levels::Levels,
     power: crate::views::power::Power,
+    settings: crate::settings::Settings,
     tray_menu: crate::views::traymenu::TrayMenu,
     /// Clicks beside the popups close them.
     grab: Option<crate::protocols::focus_grab::hyprland_focus_grab_v1::HyprlandFocusGrabV1>,
@@ -159,6 +160,7 @@ impl Screen {
             shade: crate::views::shade::Shade::new(),
             levels: crate::views::levels::Levels::new(),
             power: crate::views::power::Power::new(),
+            settings: crate::settings::Settings::new(),
             tray_menu: crate::views::traymenu::TrayMenu::new(),
             grab: None,
             reserves,
@@ -335,6 +337,12 @@ impl Screen {
             }
             return;
         }
+        if self.settings.open() {
+            if self.settings.input(shell, input) {
+                self.overlay.surface.damage_all();
+            }
+            return;
+        }
         if self.launcher.open() {
             if self.launcher.input(shell, input) {
                 self.overlay.surface.damage_all();
@@ -381,6 +389,8 @@ impl Screen {
     pub fn key(&mut self, shell: &Shell, key: &crate::ui::input::Key) {
         let changed = if self.toasts.typing() {
             self.toasts.key(shell, key)
+        } else if self.settings.open() {
+            self.settings.key(shell, key)
         } else if key.sym == crate::ui::input::Keysym::Escape {
             shell.panels.borrow_mut().close();
             true
@@ -450,6 +460,7 @@ impl Screen {
         moving |= self.popups.update(shell, &self.name, dt);
         moving |= self.launcher.update(shell, &self.name, [w, h], dt);
         moving |= self.power.update(shell, &self.name, [w, h], self.frame.bottom_inset().max(shell.thickness()), dt);
+        moving |= self.settings.update(shell, &self.name, [w, h], self.frame.top_inset(), self.frame.bottom_inset().max(shell.thickness()), dt);
         moving |= self.tray_menu.update(
             shell,
             &self.name,
@@ -468,7 +479,7 @@ impl Screen {
         );
         let grabbed = self.popups.open() && !shell.panels.borrow().hovering;
         // The keys come here only while something here may want them.
-        let keys = if self.launcher.open() || self.power.open() || self.toasts.typing() {
+        let keys = if self.launcher.open() || self.power.open() || self.settings.open() || self.toasts.typing() {
             KeyboardInteractivity::Exclusive
         } else if self.popups.open() {
             KeyboardInteractivity::OnDemand
@@ -511,6 +522,9 @@ impl Screen {
             if self.power.seen() {
                 self.power.draw(shell, &mut paint, &mut passes);
             }
+            if self.settings.seen() {
+                self.settings.draw(shell, &mut paint, &mut passes, [w, h], self.frame.top_inset());
+            }
             self.shade.draw(shell, &mut paint, &mut passes);
             self.tablet.draw(shell, &mut paint, [w, h]);
         }
@@ -519,7 +533,7 @@ impl Screen {
         region.extend(self.toasts.input_region());
         region.extend(self.levels.input_region(shell, &self.name));
         region.extend(self.tray_menu.input_region());
-        if self.launcher.open() || self.power.open() || self.shade.open() {
+        if self.launcher.open() || self.power.open() || self.shade.open() || self.settings.open() {
             region = vec![[0, 0, w as i32, h as i32]];
         }
         region.extend(self.tablet.input_region(shell));
@@ -551,6 +565,7 @@ impl Screen {
             self.toasts.deadline(),
             self.levels.deadline(),
             self.power.deadline(),
+            self.settings.deadline(),
             self.tray_menu.deadline(),
             self.shade.deadline(),
         ]
@@ -581,6 +596,7 @@ impl Screen {
             || self.launcher.open()
             || self.toasts.any()
             || self.power.open()
+            || self.settings.seen()
             || self.shade.seen()
     }
 
@@ -601,6 +617,7 @@ impl Screen {
         self.shade.free(renderer);
         self.levels.free(renderer);
         self.power.free(renderer);
+        self.settings.free(renderer);
         self.tray_menu.free(renderer);
         self.wallpaper.free(renderer);
         self.back.surface.destroy(renderer);

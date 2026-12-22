@@ -1,0 +1,550 @@
+//! What can be set, by pages and their parts. A row with a key belongs to the file of the config,
+//! the others know themselves how to read and write.
+
+use chili_ipc::{ModeRequest, Request};
+use toml::Value;
+
+use crate::shell::{LookChange, Message, Shell};
+
+pub type Options = &'static [(&'static str, &'static str)];
+
+#[derive(Clone, Copy)]
+pub struct Range {
+    pub from: f64,
+    pub to: f64,
+    pub step: f64,
+    pub unit: &'static str,
+    /// Instead of an even scale: the values it stops at.
+    pub stops: &'static [f64],
+    pub show: Option<fn(f64) -> String>,
+}
+
+pub enum Kind {
+    Switch,
+    Slider(Range),
+    Choice(Options),
+    Text(&'static str),
+    List(&'static str),
+    Checks(Options, usize),
+    Button(&'static str, fn(&Shell)),
+    /// A part of a popup, by its name, and how tall it is.
+    Part(&'static str, fn(&Shell) -> f32),
+    /// The program that opens a kind of things.
+    Opener(&'static str),
+    /// The colours of the tube.
+    Tubes,
+    /// Whether something the shell needs is here.
+    Need(&'static str),
+    /// What is missing of all of them, and a key that gets the rest.
+    Summary,
+}
+
+pub struct Row {
+    pub kind: Kind,
+    pub title: &'static str,
+    pub detail: &'static str,
+    pub detail_of: Option<fn(&Shell) -> String>,
+    pub words: &'static str,
+    /// In the file of the config, like `frame.thickness`.
+    pub key: &'static str,
+    pub read: Option<fn(&Shell) -> Value>,
+    pub write: Option<fn(&Shell, Value)>,
+    pub shown: Option<fn(&Shell) -> bool>,
+    pub live: Option<fn(&Shell) -> bool>,
+    pub wide: bool,
+    /// An effect of the look, by its name.
+    pub look: Option<&'static str>,
+}
+
+impl Row {
+    fn new(kind: Kind, title: &'static str) -> Self {
+        Self {
+            kind,
+            title,
+            detail: "",
+            detail_of: None,
+            words: "",
+            key: "",
+            read: None,
+            write: None,
+            shown: None,
+            live: None,
+            wide: false,
+            look: None,
+        }
+    }
+
+    fn key(mut self, key: &'static str) -> Self {
+        self.key = key;
+        self
+    }
+
+    fn detail(mut self, detail: &'static str) -> Self {
+        self.detail = detail;
+        self
+    }
+
+    fn words(mut self, words: &'static str) -> Self {
+        self.words = words;
+        self
+    }
+
+    fn own(mut self, read: fn(&Shell) -> Value, write: fn(&Shell, Value)) -> Self {
+        self.read = Some(read);
+        self.write = Some(write);
+        self
+    }
+
+    fn shown(mut self, shown: fn(&Shell) -> bool) -> Self {
+        self.shown = Some(shown);
+        self
+    }
+
+    fn wide(mut self) -> Self {
+        self.wide = true;
+        self
+    }
+
+    pub fn is_shown(&self, shell: &Shell) -> bool {
+        if let Kind::Need(name) = self.kind {
+            return shell.health.borrow().here(name);
+        }
+        self.shown.is_none_or(|f| f(shell))
+    }
+
+    pub fn is_live(&self, shell: &Shell) -> bool {
+        self.live.is_none_or(|f| f(shell))
+    }
+
+    pub fn detail_text(&self, shell: &Shell) -> String {
+        self.detail_of.map_or_else(|| self.detail.to_owned(), |f| f(shell))
+    }
+
+    /// Whether it takes a line of its own under its name.
+    pub fn below(&self, narrow: bool) -> bool {
+        matches!(self.kind, Kind::List(_) | Kind::Checks(..) | Kind::Tubes)
+            || narrow && !matches!(self.kind, Kind::Switch | Kind::Button(..) | Kind::Need(_))
+    }
+}
+
+pub struct Section {
+    pub title: &'static str,
+    pub rows: Vec<Row>,
+    pub shown: Option<fn(&Shell) -> bool>,
+}
+
+pub struct Page {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub icon: &'static str,
+    pub sections: Vec<Section>,
+    /// A whole part instead of rows.
+    pub source: Option<&'static str>,
+    pub words: &'static str,
+    pub shown: Option<fn(&Shell) -> bool>,
+    pub badge: Option<fn(&Shell) -> usize>,
+}
+
+impl Page {
+    pub fn is_shown(&self, shell: &Shell) -> bool {
+        self.shown.is_none_or(|f| f(shell))
+    }
+
+    /// Sections that have something to show, with the rows they show.
+    pub fn visible<'a>(&'a self, shell: &'a Shell) -> impl Iterator<Item = (&'a Section, Vec<&'a Row>)> + 'a {
+        self.sections.iter().filter(|s| s.shown.is_none_or(|f| f(shell))).filter_map(move |s| {
+            let rows: Vec<&Row> = s.rows.iter().filter(|r| r.is_shown(shell)).collect();
+            (!rows.is_empty()).then_some((s, rows))
+        })
+    }
+}
+
+pub struct Group {
+    pub title: &'static str,
+    pub pages: &'static [&'static str],
+}
+
+pub const GROUPS: &[Group] = &[
+    Group { title: "Look", pages: &["appearance", "wallpaper", "effects"] },
+    Group { title: "Desktop", pages: &["frame", "messages", "launcher", "defaults"] },
+    Group { title: "Devices", pages: &["wifi", "bluetooth", "sound", "display", "input"] },
+    Group { title: "System", pages: &["power", "lock", "health", "about"] },
+];
+
+fn section(title: &'static str, rows: Vec<Row>) -> Section {
+    Section { title, rows, shown: None }
+}
+
+fn page(name: &'static str, title: &'static str, icon: &'static str, sections: Vec<Section>) -> Page {
+    Page { name, title, icon, sections, source: None, words: "", shown: None, badge: None }
+}
+
+fn switch(key: &'static str, title: &'static str, detail: &'static str) -> Row {
+    Row::new(Kind::Switch, title).key(key).detail(detail)
+}
+
+fn slider(key: &'static str, title: &'static str, from: f64, to: f64, unit: &'static str) -> Row {
+    Row::new(Kind::Slider(Range { from, to, step: 1.0, unit, stops: &[], show: None }), title).key(key)
+}
+
+fn text(key: &'static str, title: &'static str, detail: &'static str, hint: &'static str) -> Row {
+    Row::new(Kind::Text(hint), title).key(key).detail(detail)
+}
+
+fn list(key: &'static str, title: &'static str, detail: &'static str, hint: &'static str) -> Row {
+    Row::new(Kind::List(hint), title).key(key).detail(detail)
+}
+
+fn effect(name: &'static str, title: &'static str, detail: &'static str) -> Row {
+    let mut row = Row::new(Kind::Switch, title).detail(detail);
+    row.look = Some(name);
+    row.live = Some(|shell| shell.theme.saved.effects);
+    row
+}
+
+fn wait(key: &'static str, title: &'static str) -> Row {
+    const STOPS: &[f64] = &[0.0, 60.0, 120.0, 180.0, 300.0, 600.0, 900.0, 1200.0, 1800.0, 2700.0, 3600.0, 7200.0];
+    Row::new(
+        Kind::Slider(Range { from: 0.0, to: 7200.0, step: 1.0, unit: "", stops: STOPS, show: Some(span) }),
+        title,
+    )
+    .key(key)
+}
+
+fn span(seconds: f64) -> String {
+    if seconds == 0.0 {
+        return "Never".into();
+    }
+    if seconds < 60.0 {
+        return format!("{seconds} s");
+    }
+    let minutes = (seconds / 60.0).round();
+    if minutes < 60.0 {
+        format!("{minutes} min")
+    } else {
+        format!("{} h", (minutes / 6.0).round() / 10.0)
+    }
+}
+
+pub fn summary() -> Row {
+    Row::new(Kind::Summary, "What is missing").words("dependencies packages install health")
+}
+
+pub fn need(name: &'static str) -> Row {
+    let about = super::health::about(name);
+    Row::new(Kind::Need(name), about.title).words(about.words)
+}
+
+pub fn pages() -> Vec<Page> {
+    vec![
+        page("appearance", "Appearance", "palette", vec![
+            section("Phosphor", vec![Row::new(Kind::Tubes, "Colours of the tube").words("palette theme")]),
+            section("From the wallpaper", vec![
+                Row::new(Kind::Choice(&[("dark", "Dark"), ("light", "Light")]), "Ground")
+                    .key("theme.mode")
+                    .detail("For other programs"),
+                Row::new(
+                    Kind::Choice(&[("calm", "Calm"), ("accents", "Accents"), ("vibrant", "Vibrant"), ("expressive", "Expressive"), ("neutral", "Neutral"), ("monochrome", "Mono")]),
+                    "Mood",
+                )
+                .key("theme.style")
+                .detail("How bold the colours of Wall and of other programs are")
+                .wide(),
+            ]),
+            section("Other programs", vec![
+                text("theme.scheme", "Palette file", "A scheme.json to use instead of the wallpaper", "From the wallpaper"),
+                Row::new(
+                    Kind::Checks(
+                        &[("terminals", "Open terminals"), ("kitty", "kitty"), ("gtk", "GTK"), ("qt", "Qt"), ("hyprland", "Hyprland"), ("firefox", "Firefox"), ("telegram", "Telegram"), ("neovim", "Neovim"), ("btop", "btop"), ("cava", "cava"), ("fuzzel", "fuzzel"), ("hyprfm", "HyprFM"), ("kamina", "Kamina")],
+                        0,
+                    ),
+                    "Colours of the shell",
+                )
+                .key("theme.programs")
+                .detail("Who takes them. Some need a line in their own settings, README tells which")
+                .words("theme palette programs apps"),
+                text("theme.hook", "After a change", "A command. It gets the colours in $CHILI_SCHEME", "Nothing"),
+            ]),
+        ]),
+        page("wallpaper", "Wallpaper", "image", vec![
+            section("Source", vec![
+                switch("wallpaper.enabled", "Draw the wallpaper", "Turn off if another program does it"),
+                list("wallpaper.dirs", "Folders with pictures", "", "Add a folder, like ~/Pictures"),
+            ]),
+        ]),
+        page("effects", "Effects", "crt", vec![
+            section("Everything", vec![Row::new(Kind::Switch, "Effects")
+                .detail("All of them at once. The choice below is kept")
+                .own(|shell| Value::Boolean(shell.theme.saved.effects), |shell, _| shell.change_look(LookChange::Toggle("effects")))]),
+            section("Screen", vec![
+                effect("crt", "CRT", "Lines and colours of an old screen"),
+                effect("glow", "Light", "Around what shines"),
+                effect("motion", "Motion", "Grain, waves and streams. Costs the most"),
+            ]),
+            section("Life", vec![
+                effect("trails", "Trails", "The hand bends the colours, panels leave a trail"),
+                effect("glitches", "Glitch", "A fault now and then, and under a press"),
+                effect("vision", "Vision", "Frames around the things on the wallpaper"),
+            ]),
+        ]),
+        page("frame", "Frame and bar", "select_window", vec![
+            section("Frame", vec![
+                slider("frame.thickness", "Thickness", 0.0, 30.0, "px").detail("Around the screen"),
+                slider("frame.rounding", "Corners", 0.0, 48.0, "px"),
+                switch("frame.windows", "Windows like panels", "Hyprland draws their edges in the colours, width and corners of the panels"),
+            ]),
+            section("Bar", vec![
+                switch("bar.autohide", "Hide by itself", "Until the pointer touches the left edge"),
+                slider("bar.workspaces", "Workspaces", 1.0, 10.0, "").detail("That are always on the bar"),
+            ]),
+            section("Overview", vec![list("overview.special", "Special workspaces", "That are shown even when they are empty", "Add a name, like music")]),
+            section("Favourites", vec![list("dock.apps", "Apps that come first", "In the menu of apps in tablet mode. Names of their desktop files", "Add an app, like firefox")]),
+        ]),
+        page("messages", "Notifications", "notifications", vec![
+            section("Notifications", vec![
+                Row::new(Kind::Switch, "Silent")
+                    .detail("They only go to the list. Until the shell restarts")
+                    .own(|shell| Value::Boolean(shell.notes.borrow().silent), |shell, next| shell.notes.borrow_mut().silent = next.as_bool().unwrap_or(false)),
+                slider("notifications.timeout", "Stay on the screen", 1.0, 30.0, "s"),
+            ]),
+            section("Short messages", vec![Row::new(
+                Kind::Checks(&[("layout", "Layout"), ("locks", "Caps and Num"), ("sound", "Sound"), ("power", "Power"), ("connections", "Connections"), ("modes", "Modes")], 0),
+                "Tell about",
+            )
+            .key("toasts.show")
+            .detail("In the bottom right corner")]),
+        ]),
+        page("launcher", "Launcher", "apps", vec![
+            section("Projects", vec![
+                list("projects.dirs", "Folders with projects", "Every folder inside is a project", "Add a folder"),
+                text("projects.open", "Open with", "A command. It starts in the folder of the project", ""),
+            ]),
+            section("Search", vec![
+                switch("clipboard.history", "Clipboard history", "Needs wl-clipboard and cliphist"),
+                text("nia.server", "Music server", "Where nia is", "").shown(|_| crate::system::tools::found("nia")),
+            ]),
+        ]),
+        page("defaults", "Default programs", "open_in_new", vec![section(
+            "What opens",
+            [
+                ("browser", "Browser", "default programs open with web links internet"),
+                ("files", "Folders", "default programs open with file manager"),
+                ("terminal", "Terminal", "default programs open with console"),
+                ("text", "Text", "default programs open with editor code"),
+                ("image", "Pictures", "default programs open with images photos viewer"),
+                ("video", "Video", "default programs open with player films"),
+                ("audio", "Music", "default programs open with player sound"),
+                ("documents", "PDF and books", "default programs open with reader documents"),
+                ("archives", "Archives", "default programs open with zip"),
+                ("mail", "Mail", "default programs open with letters"),
+                ("torrents", "Torrents", "default programs open with magnet"),
+            ]
+            .into_iter()
+            .map(|(name, title, words)| Row::new(Kind::Opener(name), title).words(words))
+            .collect(),
+        )]),
+        Page {
+            source: Some("wifi"),
+            words: "network internet password",
+            shown: Some(|shell| shell.system.network.has_wifi),
+            ..page("wifi", "Wi-Fi", "wifi", vec![])
+        },
+        Page {
+            source: Some("bluetooth"),
+            words: "headphones mouse pair",
+            shown: Some(|shell| shell.system.bluetooth.is_some()),
+            ..page("bluetooth", "Bluetooth", "bluetooth", vec![])
+        },
+        Page {
+            shown: Some(|shell| !shell.audio.sinks.is_empty()),
+            ..page("sound", "Sound", "volume_up", vec![
+                section("Volume", vec![Row::new(Kind::Part("sound", |_| 148.0), "Volume").words("mute loud")]),
+                section("Devices", vec![Row::new(
+                    Kind::Part("devices", |shell| 92.0 + crate::parts::devices::rows(shell) as f32 * 38.0),
+                    "Output and input",
+                )
+                .words("speaker microphone headphones")]),
+                section("Programs", vec![Row::new(Kind::Part("mixer", |_| 170.0), "Mixer").words("volume of programs")]),
+            ])
+        },
+        page("display", "Screen", "light_mode", vec![
+            section("Light", vec![
+                Row::new(Kind::Slider(Range { from: 1.0, to: 100.0, step: 1.0, unit: "%", stops: &[], show: None }), "Brightness")
+                    .shown(|shell| shell.state.brightness.is_some())
+                    .own(
+                        |shell| Value::Integer(shell.state.brightness.unwrap_or(0) as i64),
+                        |shell, next| shell.ask(Request::Brightness { percent: number(&next).clamp(1.0, 100.0) as u8 }),
+                    ),
+                Row::new(Kind::Switch, "Night light")
+                    .detail("Warm colours for the evening")
+                    .shown(|shell| shell.tools.borrow().has_night)
+                    .own(|shell| Value::Boolean(shell.tools.borrow_mut().night()), |shell, next| shell.tools.borrow_mut().set_night(next.as_bool().unwrap_or(false))),
+            ]),
+            section("Rotation", vec![
+                switch("rotation.auto", "Rotate by itself", "In tablet mode. Needs iio-sensor-proxy"),
+                text("rotation.output", "Screen to rotate", "", "The built-in one"),
+            ]),
+        ]),
+        page("input", "Keys and pen", "keyboard", vec![
+            section("Tablet mode", vec![Row::new(Kind::Choice(&[("auto", "Auto"), ("laptop", "Laptop"), ("tablet", "Tablet")]), "Mode")
+                .detail("Auto follows the hinge")
+                .own(
+                    |shell| {
+                        Value::String(match shell.state.forced {
+                            None => "auto".into(),
+                            Some(chili_ipc::Mode::Laptop) => "laptop".into(),
+                            Some(chili_ipc::Mode::Tablet) => "tablet".into(),
+                        })
+                    },
+                    |shell, next| {
+                        let mode = match next.as_str() {
+                            Some("laptop") => ModeRequest::Laptop,
+                            Some("tablet") => ModeRequest::Tablet,
+                            _ => ModeRequest::Auto,
+                        };
+                        shell.ask(Request::Mode { mode });
+                    },
+                )]),
+            section("On-screen keyboard", vec![
+                switch("keyboard.auto", "Open for text", "In tablet mode"),
+                switch("keyboard.split", "Split", "Halves at the sides, for thumbs"),
+                Row::new(
+                    Kind::Slider(Range { from: 0.6, to: 1.6, step: 0.05, unit: "", stops: &[], show: Some(|size| format!("{}%", (size * 100.0).round())) }),
+                    "Size",
+                )
+                .key("keyboard.scale"),
+                Row::new(Kind::Checks(&[("us", "English"), ("ru", "Russian")], 1), "Layouts")
+                    .key("keyboard.layouts")
+                    .detail("After the next login"),
+            ]),
+            section("Pen", vec![text("pen.notes", "Notes", "A command for handwriting", "")]),
+        ]),
+        page("power", "Power", "bolt", vec![
+            section("Now", vec![
+                Row::new(Kind::Choice(&[("power-saver", "Saver"), ("balanced", "Normal"), ("performance", "Turbo")]), "Profile")
+                    .shown(|shell| !shell.system.profiles.is_empty())
+                    .own(
+                        |shell| Value::String(shell.system.profile.clone()),
+                        |shell, next| {
+                            if let Some(profile) = next.as_str() {
+                                crate::system::status::set_profile(&shell.runtime, profile.to_owned());
+                            }
+                        },
+                    ),
+                Row::new(Kind::Switch, "Stay awake")
+                    .detail("Nothing below happens. Until the shell restarts")
+                    .own(|shell| Value::Boolean(shell.awake.get()), |shell, next| shell.awake.set(next.as_bool().unwrap_or(false))),
+            ]),
+            section("When nobody is here", vec![
+                wait("idle.lock", "Lock"),
+                wait("idle.screen_off", "Turn the screen off"),
+                wait("idle.sleep", "Sleep"),
+                wait("idle.sleep_on_battery", "Sleep on battery"),
+            ]),
+        ]),
+        page("lock", "Lock screen", "lock", vec![section("Lock", vec![
+            switch("lock.before_sleep", "Before sleep", "So that it wakes up locked"),
+            switch("lock.fingerprint", "Fingerprint", "Besides the password. Needs fprintd"),
+            Row::new(Kind::Button("lock", |shell| shell.ask(Request::Lock)), "Lock now"),
+        ])]),
+        Page {
+            badge: Some(|shell| shell.health.borrow().lacking()),
+            ..page("health", "Health", "health", super::health::sections())
+        },
+        page("about", "About", "computer", vec![
+            section("Computer", vec![Row::new(Kind::Part("host", |_| 110.0), "Computer").words("kernel uptime linux")]),
+            section("Shell", vec![Row::new(
+                Kind::Button("restart_alt", |shell| {
+                    shell.panels.borrow_mut().close();
+                    (shell.post())(Message::Quit);
+                }),
+                "Restart",
+            )
+            .detail("The shell starts anew, after an update or when something hangs")
+            .words("restart reload daemon")]),
+            section("Settings", vec![
+                {
+                    let mut row = Row::new(
+                        Kind::Button("folder_open", |shell| {
+                            shell.panels.borrow_mut().close();
+                            if let Ok(path) = chili_services::config::path() {
+                                crate::system::apps::start(&["xdg-open".into(), path.display().to_string()], None);
+                            }
+                        }),
+                        "File",
+                    );
+                    row.detail_of = Some(|_| super::prefs::Prefs::new().short_path());
+                    row
+                },
+                Row::new(Kind::Button("restart_alt", |shell| shell.panels.borrow_mut().tidy()), "Arrange the dashboard anew")
+                    .detail("Its blocks go back to where they were at first"),
+            ]),
+        ]),
+    ]
+}
+
+/// Any number as f64.
+pub fn number(value: &Value) -> f64 {
+    match value {
+        Value::Integer(i) => *i as f64,
+        Value::Float(f) => *f,
+        _ => 0.0,
+    }
+}
+
+/// The names of a list or of checks.
+pub fn names(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default()
+}
+
+/// Rows with all the words, by their parts: the title of the page and the part, then the rows.
+pub fn find<'a>(pages: &'a [Page], shell: &'a Shell, query: &str) -> Vec<(&'a Page, String, Vec<&'a Row>)> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let fits = |texts: &[&str]| {
+        let all = texts.join(" ").to_lowercase();
+        words.iter().all(|w| all.contains(w.as_str()))
+    };
+    let mut found = Vec::new();
+    for page in order(pages, shell) {
+        if page.source.is_some() {
+            if fits(&[page.title, page.words]) {
+                found.push((page, page.title.to_owned(), Vec::new()));
+            }
+            continue;
+        }
+        for (section, rows) in page.visible(shell) {
+            let some: Vec<&Row> = rows
+                .into_iter()
+                .filter(|row| {
+                    let options: Vec<&str> = match &row.kind {
+                        Kind::Choice(o) | Kind::Checks(o, _) => o.iter().map(|(_, t)| *t).collect(),
+                        _ => Vec::new(),
+                    };
+                    let detail = row.detail_text(shell);
+                    let mut texts = vec![page.title, section.title, row.title, detail.as_str(), row.words];
+                    texts.extend(options);
+                    fits(&texts)
+                })
+                .collect();
+            if !some.is_empty() {
+                found.push((page, format!("{} / {}", page.title, section.title), some));
+            }
+        }
+    }
+    found
+}
+
+/// The pages that are shown, in the order of their groups.
+pub fn order<'a>(pages: &'a [Page], shell: &'a Shell) -> impl Iterator<Item = &'a Page> + 'a {
+    GROUPS
+        .iter()
+        .flat_map(|g| g.pages.iter())
+        .filter_map(move |name| pages.iter().find(|p| p.name == *name))
+        .filter(move |p| p.is_shown(shell))
+}

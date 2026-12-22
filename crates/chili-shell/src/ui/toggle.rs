@@ -12,6 +12,8 @@ pub const SIZE: [f32; 2] = [38.0, 19.0];
 pub struct Toggle {
     knob: Spring,
     started: bool,
+    /// What it shows, for those that step it apart from the drawing.
+    goal: bool,
 }
 
 impl Toggle {
@@ -19,7 +21,23 @@ impl Toggle {
         Self {
             knob: Spring::new(0.0, 620.0, 27.0).precision(0.002),
             started: false,
+            goal: false,
         }
+    }
+
+    /// Remembers what it shows; `step_kept` goes there.
+    pub fn keep(&mut self, checked: bool) {
+        if !self.started {
+            self.started = true;
+            self.knob.jump(if checked { 1.0 } else { 0.0 });
+        }
+        self.goal = checked;
+    }
+
+    pub fn step_kept(&mut self, dt: f32) -> bool {
+        let goal = self.goal;
+        self.knob.set(if goal { 1.0 } else { 0.0 });
+        self.knob.step(dt)
     }
 
     pub fn step(&mut self, checked: bool, dt: f32) -> bool {

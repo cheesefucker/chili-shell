@@ -415,6 +415,12 @@ impl App {
                     screen.changed(&self.shell);
                 }
             }
+            Message::Quit => self.exit = true,
+            Message::Health(output) => self.shell.health.get_mut().read(&output),
+            Message::Mended(code, lines) => {
+                let shell = &self.shell;
+                shell.health.borrow_mut().finish(shell, code, &lines);
+            }
             Message::Inks(count) => {
                 // A shell under test leaves the colours of the programs alone.
                 if std::env::var_os("CHILI_KEEP_PROGRAMS").is_some() {
@@ -510,6 +516,10 @@ impl App {
                     chili_ipc::Visibility::Hide => panels.close(),
                 }
                 self.shell.report_panels();
+            }
+            Event::Defaults { openers, programs } => {
+                self.shell.openers = openers;
+                self.shell.programs = programs;
             }
             Event::Lock { locked } => {
                 if let Some(qh) = self.qh.clone() {
