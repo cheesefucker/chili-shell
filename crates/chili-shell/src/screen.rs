@@ -78,6 +78,7 @@ pub struct Screen {
     launcher: crate::views::launcher::Launcher,
     toasts: crate::views::toasts::Toasts,
     tablet: crate::views::tablet::Tablet,
+    splits: crate::views::splits::Splits,
     shade: crate::views::shade::Shade,
     levels: crate::views::levels::Levels,
     power: crate::views::power::Power,
@@ -162,6 +163,7 @@ impl Screen {
             launcher: crate::views::launcher::Launcher::new(),
             toasts: crate::views::toasts::Toasts::new(),
             tablet: crate::views::tablet::Tablet::new(),
+            splits: crate::views::splits::Splits::new(),
             shade: crate::views::shade::Shade::new(),
             levels: crate::views::levels::Levels::new(),
             power: crate::views::power::Power::new(),
@@ -491,9 +493,9 @@ impl Screen {
             }
             return;
         }
-        // A tablet has nothing at its sides but the way back.
+        // A tablet has nothing at its sides but the way back, and the handles between the windows.
         if shell.tablet() {
-            if toasts {
+            if self.splits.input(shell, input) || toasts {
                 self.overlay.surface.damage_all();
             }
             return;
@@ -691,6 +693,7 @@ impl Screen {
         let bare = self.launcher.covers() || self.overview.seen() || shell.deserted(&self.name);
         moving |= self.tablet.update(shell, &self.name, [w, h], bare, dt);
         moving |= self.overview.update(shell, &self.name, [w, h], dt);
+        moving |= self.splits.update(shell, &self.name, dt);
         moving |= self.briefs.update(shell, &self.name, dt);
         moving |= self.levels.update(
             shell,
@@ -734,6 +737,7 @@ impl Screen {
                 origin: [0.0, 0.0],
             };
             self.frame.draw(shell, &mut paint, &mut passes, w, h, &self.name);
+            self.splits.draw(shell, &self.name, &mut paint);
             if self.overview.seen() {
                 let wallpaper = self.wallpaper.texture().filter(|_| shell.config.wallpaper.enabled);
                 self.overview.draw(shell, &self.name, &mut paint, &mut passes, wallpaper);
@@ -768,6 +772,7 @@ impl Screen {
         region.extend(self.popups.input_region(shell));
         if shell.tablet() {
             region.clear();
+            region.extend(self.splits.input_region(shell, &self.name, [w, h]));
         } else {
             region.extend(self.levels.input_region(shell, &self.name));
             region.extend(self.tray_menu.input_region());
@@ -811,6 +816,7 @@ impl Screen {
             self.shade.deadline(),
             self.overview.deadline(),
             self.tablet.deadline(),
+            self.splits.deadline(),
             self.settle_at,
             self.wallpaper.deadline(),
         ]
@@ -820,7 +826,7 @@ impl Screen {
     }
 
     pub fn wake(&mut self, now: Instant) {
-        let popups = [self.popups.deadline(), self.launcher.deadline(), self.toasts.deadline(), self.levels.deadline(), self.tray_menu.deadline(), self.shade.deadline(), self.overview.deadline(), self.tablet.deadline()]
+        let popups = [self.popups.deadline(), self.launcher.deadline(), self.toasts.deadline(), self.levels.deadline(), self.tray_menu.deadline(), self.shade.deadline(), self.overview.deadline(), self.tablet.deadline(), self.splits.deadline()]
             .into_iter()
             .flatten()
             .any(|at| at <= now);

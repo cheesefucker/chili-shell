@@ -1,7 +1,7 @@
 //! The desktop taken apart: the camera goes back, and the windows rise over their workspace.
 //! The other workspaces stand at the sides, the special ones above and below. The desktop goes
 //! along to the one the camera stands before. A window that is held for a moment can be dragged
-//! to another workspace; a flick up closes it.
+//! to another workspace; a flick down closes it.
 
 use std::{
     collections::HashMap,
@@ -33,6 +33,9 @@ const SLIP: f32 = 10.0;
 const EDGE: Duration = Duration::from_millis(480);
 /// So long after a command the workspaces may not be known yet as they are.
 const ECHO: Duration = Duration::from_millis(500);
+
+/// So long after it closed Hyprland may still go back to the window that had the keys before.
+const BOUNCE: Duration = Duration::from_millis(700);
 
 /// A matrix of four rows, as Qt writes them.
 type M = [[f32; 4]; 4];
@@ -299,7 +302,7 @@ struct Drag {
     lift: f32,
     /// Where it was taken, until the hand has moved away from there.
     still: Option<[f32; 2]>,
-    /// A finger throws it up out of the room.
+    /// A finger throws it down out of the room.
     toss: bool,
     trail: Vec<(Instant, [f32; 2])>,
 }
@@ -334,6 +337,14 @@ struct Told {
     at: Instant,
     special: Option<String>,
     column: i64,
+}
+
+/// The workspace that was chosen when the overview closed.
+struct Chosen {
+    id: i64,
+    at: Instant,
+    /// Hyprland was seen on it.
+    reached: bool,
 }
 
 /// The hand turns everything, along the row or across the rows.
@@ -379,12 +390,13 @@ pub struct Overview {
     told: Option<Told>,
     /// The window to focus once it has left the screen.
     focus: Option<String>,
+    chosen: Option<Chosen>,
     turned: f32,
     size: [f32; 2],
     /// How often the pictures of the windows are taken again.
     every: Duration,
-    /// In a tablet fingers close windows on the bin, which comes down when a window is taken.
-    fall: Spring,
+    /// In a tablet fingers close windows on the bin, which comes up when a window is taken.
+    rising: Spring,
     /// A dragged window is over the bin.
     binned: bool,
     /// The hand turns the room to the next workspaces.
@@ -392,7 +404,7 @@ pub struct Overview {
     fingers: Fingers,
     /// Where a window was taken, from the top.
     tossed: f32,
-    /// A window that was taken under the bin has to leave it first.
+    /// A window that was taken over the bin has to leave it first.
     bin_armed: bool,
 }
 
@@ -425,10 +437,11 @@ impl Overview {
             active: 1,
             told: None,
             focus: None,
+            chosen: None,
             turned: 0.0,
             size: [1.0; 2],
             every: Duration::from_millis(125),
-            fall: Spring::new(0.0, 260.0, 22.0).precision(0.002),
+            rising: Spring::new(0.0, 260.0, 22.0).precision(0.002),
             binned: false,
             bin_armed: false,
             tossed: 0.0,
@@ -612,6 +625,20 @@ impl Overview {
         }
     }
 
+    /// Once the overview gives the keys back, Hyprland gives them to the window that had them
+    /// before, and goes to its workspace with that. It is sent back to the one that was chosen.
+    fn insist(&mut self, room: &Room) {
+        let Some(chosen) = &mut self.chosen else { return };
+        if chosen.at.elapsed() > BOUNCE || room.elsewhere.contains(&chosen.id) {
+            self.chosen = None;
+        } else if room.active == chosen.id {
+            chosen.reached = true;
+        } else if chosen.reached || chosen.at.elapsed() > BOUNCE / 3 {
+            hyprland::run(Do::Workspace(chosen.id));
+            self.chosen = None;
+        }
+    }
+
     fn offset_of(&self, id: i64) -> [f32; 2] {
         let part = self.part().min(1.0);
         let place_x = self.column as f32 + (self.slide.value - self.column as f32) * part;
@@ -676,6 +703,7 @@ impl Overview {
             self.slide.hold(false);
             self.rise.hold(false);
             self.focus = None;
+            self.chosen = None;
             self.waiting = Some(Instant::now() + Duration::from_millis(220));
             // Where the pointer is when it opens, before it has moved.
             if let Ok(answer) = hyprland::request("cursorpos")
@@ -704,6 +732,9 @@ impl Overview {
             if self.current != self.stands {
                 self.tell(&Room::read(shell, screen), self.current);
             }
+            if self.focus.is_none() && self.current >= 1 {
+                self.chosen = Some(Chosen { id: self.current, at: Instant::now(), reached: false });
+            }
         }
         self.open = open;
         self.shown = shown;
@@ -729,8 +760,8 @@ impl Overview {
             self.take();
         }
         self.aim(shell, &room);
-        self.fall.set(if shell.tablet() && self.drag.as_ref().is_some_and(|d| !d.toss) { 1.0 } else { 0.0 });
-        let mut busy = self.away.step(dt) | self.fall.step(dt);
+        self.rising.set(if shell.tablet() && self.drag.as_ref().is_some_and(|d| !d.toss) { 1.0 } else { 0.0 });
+        let mut busy = self.away.step(dt) | self.rising.step(dt);
         if let Some(stroke) = self.fingers.rest() {
             self.stroke(&room, stroke);
         }
@@ -775,6 +806,7 @@ impl Overview {
                 busy |= win.across.step(dt) | win.down.step(dt) | win.raised.step(dt) | win.grab.step(dt);
             }
         }
+        self.insist(&room);
         if !self.seen() && self.focus.is_some() {
             self.arrive();
         }
@@ -901,7 +933,7 @@ impl Overview {
                     if self.turn.is_none() && dx.abs().max(dy.abs()) > SLIP {
                         // As a card of the recent programs of a phone.
                         let card = matches!(&self.press, Some(Press { hit: Hit::Window(id, _), .. }) if *id == self.current);
-                        if shell.tablet() && card && -dy > dx.abs() {
+                        if shell.tablet() && card && dy > dx.abs() {
                             self.take();
                             if let Some(drag) = &mut self.drag {
                                 drag.toss = true;
@@ -1003,20 +1035,20 @@ impl Overview {
         Some((texture, [(1.0 - x) / 2.0, (1.0 - y) / 2.0, x, y]))
     }
 
-    /// Where the bin is when it is down.
+    /// Where the bin is when it is up, over the row of the workspaces.
     fn bin(&self) -> [f32; 4] {
-        [((self.size[0] - 260.0) / 2.0).round(), crate::ui::theme::STATUS_HEIGHT + 26.0, 260.0, 110.0]
+        [((self.size[0] - 260.0) / 2.0).round(), self.size[1] - 196.0, 260.0, 110.0]
     }
 
     fn draw_bin(&self, shell: &Shell, paint: &mut Paint) {
-        let fall = self.fall.value;
-        if fall <= 0.01 {
+        let up = self.rising.value;
+        if up <= 0.01 {
             return;
         }
         let theme = &shell.theme;
         let mut rect = self.bin();
-        rect[1] += (fall - 1.0) * (rect[3] + rect[1]);
-        let fade = fall.clamp(0.0, 1.0);
+        rect[1] += (1.0 - up) * (self.size[1] - rect[1]);
+        let fade = up.clamp(0.0, 1.0);
         let fill = if self.binned { theme.error } else { theme.surface };
         paint.outline(rect, alpha(fill, fade), alpha(theme.error, fade), 2.0, RADIUS);
         let zoom = if self.binned { 3.0 } else { 2.0 };
@@ -1024,7 +1056,7 @@ impl Overview {
         paint.centered("delete", Font::icons(18.0 * zoom), rect, alpha(ink, fade));
     }
 
-    /// The window is put down: on another workspace, back home, or thrown away up.
+    /// The window is put down: on another workspace, back home, or thrown away down.
     fn drop(&mut self, shell: &Shell, room: &Room, drag: Drag) {
         let target = self.hovered.take();
         if std::mem::take(&mut self.binned) {
@@ -1035,7 +1067,7 @@ impl Overview {
             let (Some((t0, a)), Some((t1, b))) = (drag.trail.first(), drag.trail.last()) else { return };
             let speed = (b[1] - a[1]) / t1.duration_since(*t0).as_secs_f32().max(0.016);
             let far = b[1] - self.tossed;
-            if speed < 300.0 && (speed < -900.0 || far < -self.size[1] * 0.2) {
+            if speed > -300.0 && (speed > 900.0 || far > self.size[1] * 0.2) {
                 hyprland::run(Do::Close(format!("address:{}", drag.address)));
                 self.onward(shell, room, &drag);
             }
@@ -1043,7 +1075,7 @@ impl Overview {
         }
         let flick = drag.trail.first().zip(drag.trail.last()).is_some_and(|((t0, a), (t1, b))| {
             let dt = t1.duration_since(*t0).as_secs_f32().max(0.016);
-            (b[1] - a[1]) / dt < -1800.0 && b[1] - a[1] < -60.0
+            (b[1] - a[1]) / dt > 1800.0 && b[1] - a[1] > 60.0
         });
         if flick && !shell.tablet() {
             hyprland::run(Do::Close(format!("address:{}", drag.address)));

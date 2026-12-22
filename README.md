@@ -115,7 +115,9 @@ Swipes start at the edge of the screen:
 
 Drag the keyboard by the bar above its keys, and pull its upper corners to make it larger or smaller. At the lower edge the windows make room for it; lifted higher, it lies over them. A narrow one has the keys of a phone. The key at the right of the bar gives it the whole width and brings your shape back; it is kept for each orientation. Hold a letter of the first row for a digit, and slide over the space to move the caret. `keyboard.sound` is how loud the keys click.
 
-On an empty workspace the swipes up and from the status work anywhere. The keyboard goes away when you change the program. In the overview throw a window up to close it, or hold it and drag it to a workspace at the side, to the edge or to a number below; drop it on the bin at the top to close it.
+On an empty workspace the swipes up and from the status work anywhere. The keyboard goes away when you change the program. In the overview throw a window down to close it, or hold it and drag it to a workspace at the side, to the edge or to a number; drop it on the bin at the bottom to close it.
+
+Windows that share a workspace have a handle between them. Pull it to make one of them larger and the other smaller.
 
 ### Toasts
 

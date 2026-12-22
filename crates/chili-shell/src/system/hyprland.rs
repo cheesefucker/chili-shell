@@ -138,6 +138,10 @@ pub enum Do {
     Close(String),
     /// Takes a window to a workspace and stays here.
     Move { window: String, workspace: String },
+    /// Makes a window so much wider and taller. Its neighbours give way.
+    Resize { window: String, by: [i32; 2] },
+    /// Whether a window slides to its new place and size, or is there at once.
+    Glide(String, bool),
     /// The key that browsers and file managers know.
     Back,
     Screens(bool),
@@ -170,6 +174,13 @@ impl Do {
             Self::Move { window, workspace } => {
                 format!("window.move({{ window = {}, workspace = {}, follow = false }})", quoted(window), quoted(workspace))
             }
+            Self::Resize { window, by: [x, y] } => {
+                format!("window.resize({{ x = {x}, y = {y}, relative = true, window = {} }})", quoted(window))
+            }
+            Self::Glide(window, on) => {
+                let still = if *on { "unset" } else { "1" };
+                format!("window.set_prop({{ window = {}, prop = \"no_anim\", value = \"{still}\" }})", quoted(window))
+            }
             Self::Back => "send_shortcut({ mods = \"\", key = \"XF86Back\", window = \"activewindow\" })".into(),
             Self::Screens(on) => format!("dpms({{ action = \"{}\" }})", if *on { "enable" } else { "disable" }),
             Self::Exit => "exit()".into(),
@@ -185,6 +196,8 @@ impl Do {
             Self::Focus(window) => format!("focuswindow {window}"),
             Self::Close(window) => format!("closewindow {window}"),
             Self::Move { window, workspace } => format!("movetoworkspacesilent {workspace},{window}"),
+            Self::Resize { window, by: [x, y] } => format!("resizewindowpixel {x} {y},{window}"),
+            Self::Glide(window, on) => format!("setprop {window} noanim {}", if *on { "unset" } else { "1" }),
             Self::Back => "sendshortcut ,XF86Back,activewindow".into(),
             Self::Screens(on) => format!("dpms {}", if *on { "on" } else { "off" }),
             Self::Exit => "exit".into(),

@@ -1,7 +1,5 @@
 //! The battery: the charge, a scope of it, and the facts.
 
-use std::time::{Duration, Instant};
-
 use chili_gfx::Pass;
 
 use super::{Part, words};
@@ -11,13 +9,12 @@ use crate::{
     ui::{marks::Marks, paint::Paint, text::Font, theme::{LETTERS, mix}},
 };
 
-pub struct Battery {
-    health: Option<f64>,
-}
+pub struct Battery;
 
 impl Battery {
     pub fn new() -> Self {
-        Self { health: host::health() }
+        host::look_at_health();
+        Self
     }
 }
 
@@ -31,14 +28,6 @@ fn fact(paint: &mut Paint, shell: &Shell, title: &str, text: &str, tone: crate::
 }
 
 impl Part for Battery {
-    fn update(&mut self, _shell: &Shell, _dt: f32) -> bool {
-        true
-    }
-
-    fn deadline(&self) -> Option<Instant> {
-        Some(Instant::now() + Duration::from_secs(5))
-    }
-
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, _passes: &mut Vec<Pass>, size: [f32; 2]) {
         let theme = &shell.theme;
         let [w, h] = size;
@@ -74,14 +63,15 @@ impl Part for Battery {
         } else {
             "0 W".to_owned()
         };
+        let health = host::health();
         let facts = [
             (if charging { "Full in" } else { "Empty in" }, if left > 0 { host::span(left as f64) } else { "–".to_owned() }, theme.text),
             ("Flow", flow, theme.accent),
             ("Energy", format!("{:.1} / {:.1} Wh", battery.energy, battery.capacity), theme.text),
             (
                 "Health",
-                self.health.map_or("–".to_owned(), |h| format!("{}%", h.round())),
-                if self.health.is_some_and(|h| h < 50.0) { theme.error } else { theme.text },
+                health.map_or("–".to_owned(), |h| format!("{}%", h.round())),
+                if health.is_some_and(|h| h < 50.0) { theme.error } else { theme.text },
             ),
         ];
         for (i, (title, text, tone)) in facts.iter().enumerate() {

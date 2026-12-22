@@ -7,6 +7,7 @@ use chili_gfx::{Pass, renderer::Renderer};
 use chili_ipc::Request;
 
 use crate::{
+    panels::CARDS,
     shell::Shell,
     system::audio::Ask,
     ui::{
@@ -283,6 +284,13 @@ impl Levels {
             }
         }
         self.seen = Some(seen);
+        // The cards of a tablet have levels of their own.
+        if shell.tablet() && {
+            let open = &shell.panels.borrow().open;
+            open == "settings" || CARDS.contains(&open.as_str())
+        } {
+            self.flash_until = None;
+        }
         if self.flash_until.is_some_and(|t| now >= t) {
             self.flash_until = None;
         }

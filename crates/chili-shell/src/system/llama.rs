@@ -4,6 +4,7 @@
 use std::{
     io::{BufRead, BufReader},
     process::{Child, Command, Stdio},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -62,7 +63,15 @@ pub struct Llama {
     pub waiting: String,
     asked: Option<Instant>,
     pub watchers: u32,
+    watch: Option<Arc<Mutex<Watch>>>,
+}
+
+/// `llamactl watch`, which is started beside the screen.
+#[derive(Default)]
+struct Watch {
     child: Option<Child>,
+    /// Nobody needs it any more.
+    over: bool,
 }
 
 impl Llama {
@@ -156,43 +165,69 @@ impl Llama {
 
     /// Starts or stops `llamactl watch`; its lines go to `post`.
     pub fn watch(&mut self, on: bool, post: impl Fn(Value) + Send + 'static) {
-        if on && self.child.is_none() {
-            let child = Command::new("llamactl")
-                .args(["watch", "--interval", "1"])
-                .env("PATH", path())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn();
-            match child {
-                Ok(mut child) => {
-                    let out = child.stdout.take().expect("piped");
-                    std::thread::Builder::new()
-                        .name("chili-llama".into())
-                        .spawn(move || {
-                            for line in BufReader::new(out).lines().map_while(Result::ok) {
-                                match serde_json::from_str::<Value>(&line) {
-                                    Ok(value) => post(value),
-                                    Err(error) => log::warn!("llamactl: {error}"),
-                                }
-                            }
-                        })
-                        .ok();
-                    self.child = Some(child);
-                }
-                Err(error) => log::warn!("cannot watch llamactl: {error}"),
+        if !on {
+            self.rest();
+            return;
+        }
+        if self.watch.is_some() {
+            return;
+        }
+        let watch = Arc::new(Mutex::new(Watch::default()));
+        self.watch = Some(watch.clone());
+        std::thread::Builder::new()
+            .name("chili-llama".into())
+            .spawn(move || follow(&watch, post))
+            .ok();
+    }
+
+    fn rest(&mut self) {
+        if let Some(watch) = self.watch.take()
+            && let Ok(mut watch) = watch.lock()
+        {
+            watch.over = true;
+            if let Some(child) = &mut watch.child {
+                let _ = child.kill();
             }
-        } else if !on && let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
         }
     }
 }
 
 impl Drop for Llama {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+        self.rest();
+    }
+}
+
+/// Reads the lines until the program ends, or until it is told to.
+fn follow(watch: &Mutex<Watch>, post: impl Fn(Value)) {
+    let child = Command::new("llamactl")
+        .args(["watch", "--interval", "1"])
+        .env("PATH", path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let mut child = match child {
+        Ok(child) => child,
+        Err(error) => {
+            log::warn!("cannot watch llamactl: {error}");
+            return;
         }
+    };
+    let out = child.stdout.take().expect("piped");
+    if let Ok(mut watch) = watch.lock() {
+        if watch.over {
+            let _ = child.kill();
+        }
+        watch.child = Some(child);
+    }
+    for line in BufReader::new(out).lines().map_while(Result::ok) {
+        match serde_json::from_str::<Value>(&line) {
+            Ok(value) => post(value),
+            Err(error) => log::warn!("llamactl: {error}"),
+        }
+    }
+    let child = watch.lock().ok().and_then(|mut watch| watch.child.take());
+    if let Some(mut child) = child {
+        let _ = child.wait();
     }
 }

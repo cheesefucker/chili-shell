@@ -14,6 +14,7 @@ use crate::{
         input::{Input, LEFT, inside, offset, scrolled},
         leaf::Leaf,
         paint::Paint,
+        still::Still,
         theme::RADIUS,
     },
 };
@@ -53,6 +54,8 @@ struct Page {
     slabs: Vec<Slab>,
     tall: f32,
     scroll: f32,
+    /// Its picture while the pages turn.
+    still: Still,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -73,7 +76,11 @@ struct Press {
 pub struct Board {
     tabs: Topics,
     pages: Vec<Page>,
+    /// The pictures of pages that are gone, to be freed.
+    gone: Vec<Still>,
     leaf: Leaf,
+    /// The pages turn: they go over the card as pictures.
+    turning: bool,
     current: usize,
     at: Option<[f32; 2]>,
     press: Option<Press>,
@@ -132,7 +139,18 @@ impl Page {
                 }
             }
         }
-        Self { name: theme.name, slabs, tall: 0.0, scroll: 0.0 }
+        Self { name: theme.name, slabs, tall: 0.0, scroll: 0.0, still: Still::default() }
+    }
+
+    fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>) {
+        let theme = &shell.theme;
+        for slab in &mut self.slabs {
+            let [x, y, w, h] = slab.rect;
+            paint.outline(slab.rect, theme.surface, theme.edge(), 1.0, RADIUS + 4.0);
+            paint.with_clip(slab.rect, |paint| {
+                paint.with_origin([x, y], |paint| slab.part.draw(shell, paint, passes, [w, h]));
+            });
+        }
     }
 
     fn place(&mut self, shell: &Shell, inner: f32) {
@@ -153,7 +171,9 @@ impl Board {
         Self {
             tabs: Topics::new(),
             pages: Vec::new(),
+            gone: Vec::new(),
             leaf: Leaf::new(0, WIDE),
+            turning: false,
             current: 0,
             at: None,
             press: None,
@@ -171,7 +191,8 @@ impl Board {
         if self.pages.is_empty() {
             self.leaf.jump(self.current as i32);
         }
-        let mut busy = self.leaf.step(self.current as i32, dt);
+        self.turning = self.leaf.step(self.current as i32, dt) || self.press.as_ref().is_some_and(|p| p.way == Way::Turns);
+        let mut busy = self.turning;
         let leaf = self.leaf.value();
         shell.panels.borrow_mut().leaf = leaf;
         // Only what is seen lives.
@@ -184,7 +205,8 @@ impl Board {
         let (kept, gone): (Vec<Page>, Vec<Page>) =
             self.pages.drain(..).partition(|p| wanted.iter().any(|t| t.name == p.name));
         self.pages = kept;
-        for page in gone {
+        for mut page in gone {
+            self.gone.push(std::mem::take(&mut page.still));
             Self::drop_page(shell, page, dropped);
         }
         for theme in wanted {
@@ -211,7 +233,8 @@ impl Board {
 
     /// The card is gone, and what was in it rests.
     pub fn clear(&mut self, shell: &Shell, dropped: &mut Vec<Box<dyn Part>>) {
-        for page in self.pages.drain(..) {
+        for mut page in self.pages.drain(..) {
+            self.gone.push(std::mem::take(&mut page.still));
             Self::drop_page(shell, page, dropped);
         }
         self.press = None;
@@ -350,7 +373,6 @@ impl Board {
     }
 
     pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, [w, h]: [f32; 2]) {
-        let theme = &shell.theme;
         self.size = [w, h];
         for at in 0..self.pages.len() {
             let most = self.most(at);
@@ -358,28 +380,41 @@ impl Board {
             page.scroll = page.scroll.min(most);
         }
         paint.with_origin([PAD, 8.0], |paint| self.tabs.draw(shell, paint, passes, [w - 2.0 * PAD, TABS]));
-        let leaf = self.leaf.value();
+        let (leaf, turning) = (self.leaf.value(), self.turning);
         let names: Vec<&'static str> = shell.panels.borrow().themes().map(|t| t.name).collect();
         paint.with_clip([2.0, HEAD, w - 4.0, (h - HEAD - 2.0).max(0.0)], |paint| {
             for page in &mut self.pages {
                 let at = names.iter().position(|n| *n == page.name).unwrap_or(0) as f32;
                 let origin = [((at - leaf) * w).round(), HEAD - page.scroll.round()];
-                if origin[0].abs() < w {
-                    paint.with_origin(origin, |paint| {
-                        for slab in &mut page.slabs {
-                            let [x, y, w, h] = slab.rect;
-                            paint.outline(slab.rect, theme.surface, theme.edge(), 1.0, RADIUS + 4.0);
-                            paint.with_clip(slab.rect, |paint| {
-                                paint.with_origin([x, y], |paint| slab.part.draw(shell, paint, passes, [w, h]));
-                            });
-                        }
-                    });
+                if origin[0].abs() >= w {
+                    continue;
                 }
+                let mut still = std::mem::take(&mut page.still);
+                if turning {
+                    let scroll = page.scroll.round();
+                    still.draw(paint, passes, [origin[0], HEAD, w, h - HEAD], 0.0, |paint, passes| {
+                        paint.with_origin([0.0, -scroll], |paint| page.draw(shell, paint, passes));
+                    });
+                } else {
+                    still.free(paint.renderer);
+                    paint.with_origin(origin, |paint| page.draw(shell, paint, passes));
+                }
+                page.still = still;
             }
         });
     }
 
+    /// Frees the pictures of the pages that are gone.
+    pub fn sweep(&mut self, renderer: &mut Renderer) {
+        for mut still in self.gone.drain(..) {
+            still.free(renderer);
+        }
+    }
+
     pub fn free(&mut self, renderer: &mut Renderer) {
+        for still in self.pages.iter_mut().map(|p| &mut p.still).chain(&mut self.gone) {
+            still.free(renderer);
+        }
         for slab in self.pages.iter_mut().flat_map(|p| &mut p.slabs) {
             slab.part.free(renderer);
         }

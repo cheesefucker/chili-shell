@@ -127,7 +127,7 @@ pub enum Output {
     Texture(TextureId),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Pass {
     pub output: Output,
     /// Logical size and the origin of the area that is drawn.

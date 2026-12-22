@@ -12,6 +12,7 @@ pub mod briefs;
 pub mod popups;
 pub mod power;
 pub mod shade;
+pub mod splits;
 pub mod tablet;
 pub mod programs;
 pub mod toasts;

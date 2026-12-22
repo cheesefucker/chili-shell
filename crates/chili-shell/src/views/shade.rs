@@ -21,6 +21,7 @@ use crate::{
         motion::{Spring, crisp},
         paint::Paint,
         slider::{Slid, Slider},
+        still::Still,
         text::Font,
         theme::{LETTERS, RADIUS, Theme, alpha},
     },
@@ -57,6 +58,9 @@ enum Hit {
     Clear,
 }
 
+/// How far the shadow of a card goes.
+const SHADOW: f32 = 48.0;
+
 /// One card: how far it is out, how tall it is, and what is in it.
 struct Card {
     name: &'static str,
@@ -67,6 +71,8 @@ struct Card {
     /// Where it was drawn.
     rect: [f32; 4],
     hits: Vec<(Hit, [f32; 4])>,
+    /// Its picture while it slides.
+    still: Still,
 }
 
 impl Card {
@@ -79,6 +85,7 @@ impl Card {
             tall: Spring::new(200.0, 420.0, 38.0).precision(0.2),
             rect: [0.0; 4],
             hits: Vec::new(),
+            still: Still::default(),
         }
     }
 
@@ -124,6 +131,11 @@ impl Card {
             Rail::Right => [crisp(w - right - (wide + DROP) * out, moves), y],
         };
         self.rect = [x, y, wide, tall];
+    }
+
+    /// It is on its way, or in the hand.
+    fn slides(&self) -> bool {
+        self.slide.moving() || self.slide.held
     }
 
     fn hit(&self, p: Option<[f32; 2]>) -> Option<Hit> {
@@ -567,6 +579,12 @@ impl Shade {
         for mut part in self.dropped.drain(..) {
             part.free(paint.renderer);
         }
+        self.board.sweep(paint.renderer);
+        for card in [&mut self.notes, &mut self.middle, &mut self.control] {
+            if !card.seen() {
+                card.still.free(paint.renderer);
+            }
+        }
         if !self.seen() {
             return;
         }
@@ -579,22 +597,31 @@ impl Shade {
         // The cards come from behind the status.
         paint.with_clip(under, |paint| {
             if self.notes.slide.value > 0.001 {
-                self.draw_notes(shell, paint, passes);
+                let slides = self.notes.slides();
+                let rect = self.notes.rect;
+                let mut still = std::mem::take(&mut self.notes.still);
+                sliding(&mut still, slides, paint, passes, rect, |paint, passes, rect| self.draw_notes(shell, paint, passes, rect));
+                self.notes.still = still;
             }
             if self.middle.slide.value > 0.001 {
-                let rect = self.middle.rect;
-                Plate::default().draw(paint, theme, shell.look.drift, rect);
-                paint.with_origin([rect[0], rect[1]], |paint| self.board.draw(shell, paint, passes, [rect[2], rect[3]]));
+                let (slides, rect) = (self.middle.slides(), self.middle.rect);
+                sliding(&mut self.middle.still, slides, paint, passes, rect, |paint, passes, rect| {
+                    Plate::default().draw(paint, theme, shell.look.drift, rect);
+                    paint.with_origin([rect[0], rect[1]], |paint| self.board.draw(shell, paint, passes, [rect[2], rect[3]]));
+                });
             }
             if self.control.slide.value > 0.001 {
-                self.draw_control(shell, paint, passes);
+                let slides = self.control.slides();
+                let rect = self.control.rect;
+                let mut still = std::mem::take(&mut self.control.still);
+                sliding(&mut still, slides, paint, passes, rect, |paint, passes, rect| self.draw_control(shell, paint, passes, rect));
+                self.control.still = still;
             }
         });
     }
 
-    fn draw_notes(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>) {
+    fn draw_notes(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, rect: [f32; 4]) {
         let theme = &shell.theme;
-        let rect = self.notes.rect;
         let [_, _, w, h] = rect;
         Plate::default().draw(paint, theme, shell.look.drift, rect);
         let (silent, count) = {
@@ -636,9 +663,8 @@ impl Shade {
         self.notes.hits = hits;
     }
 
-    fn draw_control(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>) {
+    fn draw_control(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, rect: [f32; 4]) {
         let theme = &shell.theme;
-        let rect = self.control.rect;
         let [_, _, w, h] = rect;
         Plate::default().draw(paint, theme, shell.look.drift, rect);
         let turn = self.turn.value.clamp(0.0, 1.0);
@@ -828,10 +854,30 @@ impl Shade {
 
     pub fn free(&mut self, renderer: &mut Renderer) {
         self.board.free(renderer);
+        for card in [&mut self.notes, &mut self.middle, &mut self.control] {
+            card.still.free(renderer);
+        }
         let leaf = self.leaf.as_mut().map(|l| &mut l.part);
         for part in self.news.iter_mut().chain(leaf).chain(&mut self.dropped) {
             part.free(renderer);
         }
+    }
+}
+
+/// Draws a card, through a picture of it while it slides. `content` is told where to draw it.
+fn sliding(
+    still: &mut Still,
+    slides: bool,
+    paint: &mut Paint,
+    passes: &mut Vec<Pass>,
+    rect: [f32; 4],
+    content: impl FnOnce(&mut Paint, &mut Vec<Pass>, [f32; 4]),
+) {
+    if slides {
+        still.draw(paint, passes, rect, SHADOW, |paint, passes| content(paint, passes, [0.0, 0.0, rect[2], rect[3]]));
+    } else {
+        still.rest();
+        content(paint, passes, rect);
     }
 }
 

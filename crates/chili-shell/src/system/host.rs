@@ -1,6 +1,9 @@
 //! What the computer is: its name, its kernel, how long it is up, how worn its battery is.
 
-use std::fs;
+use std::{
+    fs,
+    sync::atomic::{AtomicU32, Ordering},
+};
 
 pub fn name() -> String {
     fs::read_to_string("/proc/sys/kernel/hostname").map(|s| s.trim().to_owned()).unwrap_or_default()
@@ -18,8 +21,25 @@ pub fn uptime() -> f64 {
         .unwrap_or(0.0)
 }
 
-/// How much of its first capacity the battery keeps, in percent.
+/// In hundredths of a percent; 0 while nobody knows it.
+static HEALTH: AtomicU32 = AtomicU32::new(0);
+
+/// How much of its first capacity the battery keeps, in percent, as it was read last.
 pub fn health() -> Option<f64> {
+    let known = HEALTH.load(Ordering::Relaxed);
+    (known > 0).then(|| known as f64 / 100.0)
+}
+
+/// Reads it again beside the screen: the battery takes a tenth of a second to answer.
+pub fn look_at_health() {
+    std::thread::spawn(|| {
+        if let Some(health) = read_health() {
+            HEALTH.store((health * 100.0).round() as u32, Ordering::Relaxed);
+        }
+    });
+}
+
+fn read_health() -> Option<f64> {
     let read = |path: std::path::PathBuf| fs::read_to_string(path).ok()?.trim().parse::<f64>().ok();
     for entry in fs::read_dir("/sys/class/power_supply").ok()?.flatten() {
         let path = entry.path();
