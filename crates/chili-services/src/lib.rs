@@ -13,6 +13,7 @@ pub mod nia;
 pub mod palette;
 pub mod hand;
 pub mod pen;
+pub mod power;
 pub mod programs;
 pub mod projects;
 pub mod regions;

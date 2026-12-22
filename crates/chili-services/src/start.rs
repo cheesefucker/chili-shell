@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::{
-    config, hand, leds, palette, sensors, session, tablet, wallpaper, watch,
+    config, hand, leds, palette, power, sensors, session, tablet, wallpaper, watch,
     backlight::Backlight, clipboard::Clipboard, config::Config, ddc::Ddc, folders::Folders,
     hub::Hub, projects::Projects, server::Services, stats::Monitor, typing::Typist,
 };
@@ -75,8 +75,9 @@ fn watch_system(hub: Arc<Hub>, brightness: &mut UnboundedReceiver<u8>) {
             ),
             report(
                 "session",
-                session::follow_session(bus.clone(), hub.clone(), state)
+                session::follow_session(bus.clone(), hub.clone(), state.clone())
             ),
+            report("power button", power::follow(bus.clone(), hub.clone(), state)),
         );
         anyhow::Ok(())
     };

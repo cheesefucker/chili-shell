@@ -18,9 +18,10 @@ const LOCK_TIMEOUT: Duration = Duration::from_secs(4);
     default_service = "org.freedesktop.login1",
     default_path = "/org/freedesktop/login1"
 )]
-trait Manager {
+pub trait Manager {
     fn get_session(&self, id: &str) -> zbus::Result<OwnedObjectPath>;
     fn inhibit(&self, what: &str, who: &str, why: &str, mode: &str) -> zbus::Result<OwnedFd>;
+    fn suspend(&self, interactive: bool) -> zbus::Result<()>;
     #[zbus(signal)]
     fn prepare_for_sleep(&self, start: bool) -> zbus::Result<()>;
 }
@@ -39,6 +40,19 @@ trait Session {
     fn unlock(&self) -> zbus::Result<()>;
 }
 
+/// Locks the screen and waits until it is, but not for long.
+pub async fn lock(hub: &Hub, state: &mut Receiver<chili_ipc::State>) {
+    match hub.send(&Event::Lock { locked: true }) {
+        Ok(()) => {
+            let locked = state.wait_for(|state| state.locked);
+            if timeout(LOCK_TIMEOUT, locked).await.is_err() {
+                log::error!("the screen is not locked in time");
+            }
+        }
+        Err(error) => log::error!("cannot lock: {error:#}"),
+    }
+}
+
 /// Locks the screen before the computer falls asleep.
 pub async fn guard_sleep(
     bus: Connection,
@@ -55,15 +69,7 @@ pub async fn guard_sleep(
             continue;
         }
         if hub.config().lock.before_sleep {
-            match hub.send(&Event::Lock { locked: true }) {
-                Ok(()) => {
-                    let locked = state.wait_for(|state| state.locked);
-                    if timeout(LOCK_TIMEOUT, locked).await.is_err() {
-                        log::error!("falling asleep before the screen is locked");
-                    }
-                }
-                Err(error) => log::error!("cannot lock before sleep: {error:#}"),
-            }
+            lock(&hub, &mut state).await;
         }
         // Letting go of the descriptor lets the computer sleep.
         inhibitor.take();

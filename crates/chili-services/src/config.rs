@@ -23,6 +23,7 @@ pub struct Config {
     pub wallpaper: Wallpaper,
     pub lock: Lock,
     pub idle: Idle,
+    pub power: Power,
     pub notifications: Notifications,
     pub toasts: Toasts,
     pub pen: Pen,
@@ -191,6 +192,26 @@ pub struct Idle {
     pub screen_off: u32,
     pub sleep: u32,
     pub sleep_on_battery: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Power {
+    /// What the power button of the computer does.
+    pub button: PowerButton,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PowerButton {
+    /// Locks the screen and falls asleep.
+    #[default]
+    Sleep,
+    Lock,
+    /// The power menu.
+    Menu,
+    /// What logind is told to do.
+    System,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

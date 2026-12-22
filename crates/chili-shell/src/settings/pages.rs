@@ -493,6 +493,13 @@ pub fn pages() -> Vec<Page> {
                     .detail("Nothing below happens. Until the shell restarts")
                     .own(|shell| Value::Boolean(shell.awake.get()), |shell, next| shell.awake.set(next.as_bool().unwrap_or(false))),
             ]),
+            section("Power button", vec![
+                Row::new(Kind::Choice(&[("sleep", "Sleep"), ("lock", "Lock"), ("menu", "Menu"), ("system", "System")]), "When pressed")
+                    .key("power.button")
+                    .detail("Sleep locks the screen first. System leaves it to logind")
+                    .words("power key hardware suspend turn off")
+                    .wide(),
+            ]),
             section("When nobody is here", vec![
                 wait("idle.lock", "Lock"),
                 wait("idle.screen_off", "Turn the screen off"),

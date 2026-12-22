@@ -117,6 +117,7 @@ impl smithay_client_toolkit::dispatch2::Dispatch2<ExtIdleNotificationV1, App> fo
             Kind::Screens => {
                 if idle != app.idle_watch.dark {
                     app.idle_watch.dark = idle;
+                    chili_services::power::screens(idle);
                     hyprland::run(hyprland::Do::Screens(!idle));
                 }
             }

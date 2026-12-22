@@ -92,6 +92,11 @@ screen_off = 660
 sleep = 0
 sleep_on_battery = 1200
 
+[power]
+# What the power button of the computer does: "sleep" locks the screen and falls asleep, "lock"
+# only locks, "menu" opens the power menu, "system" leaves it to logind. Needs the group input.
+button = "sleep"
+
 [notifications]
 # Seconds a notification stays on the screen unless it asks for other.
 timeout = 5
