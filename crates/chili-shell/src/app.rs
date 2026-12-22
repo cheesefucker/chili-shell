@@ -21,9 +21,9 @@ use smithay_client_toolkit::{
         protocols::wp::{
             fractional_scale::v1::client::{
                 wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
-                wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+                wp_fractional_scale_v1,
             },
-            viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
+            viewporter::client::wp_viewporter::WpViewporter,
         },
     },
     registry::{ProvidesRegistryState, RegistryState},
@@ -222,7 +222,7 @@ impl App {
         })
     }
 
-    /// A layer surface on an output, with its viewport and fractional scale.
+    /// A layer surface on an output.
     pub fn layer_surface(
         &self,
         qh: &QueueHandle<Self>,
@@ -230,21 +230,11 @@ impl App {
         layer: Layer,
         namespace: &str,
         anchor: Anchor,
-    ) -> (Surface, Option<WpViewport>, Option<WpFractionalScaleV1>) {
+    ) -> Surface {
         let wl = self.compositor.create_surface(qh);
-        let viewport = self
-            .viewporter
-            .as_ref()
-            .map(|v| v.get_viewport(&wl, qh, Ignore));
-        let scale = self
-            .fractional
-            .as_ref()
-            .map(|f| f.get_fractional_scale(&wl, qh, ScaleOf(wl.clone())));
-        let surface = self
-            .layers
-            .create_layer_surface(qh, wl, layer, Some(namespace), Some(output));
+        let surface = self.layers.create_layer_surface(qh, wl, layer, Some(namespace), Some(output));
         surface.set_anchor(anchor);
-        (Surface::new(surface), viewport, scale)
+        Surface::new(self, qh, surface)
     }
 
     fn surface_mut(&mut self, wl: &wl_surface::WlSurface) -> Option<&mut Surface> {

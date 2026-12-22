@@ -14,7 +14,6 @@ use chili_gfx::{Output, Pass, Renderer, Scene};
 use smithay_client_toolkit::{
     reexports::{
         client::{QueueHandle, protocol::{wl_output::WlOutput, wl_surface::WlSurface}},
-        protocols::wp::{fractional_scale::v1::client::wp_fractional_scale_v1::WpFractionalScaleV1, viewporter::client::wp_viewport::WpViewport},
     },
     seat::pointer::{PointerEvent, PointerEventKind},
     session_lock::{SessionLock, SessionLockState},
@@ -39,8 +38,6 @@ pub struct LockScreen {
     name: String,
     wallpaper: crate::views::wallpaper::Wallpaper,
     pub surface: Surface,
-    viewport: Option<WpViewport>,
-    _scale: Option<WpFractionalScaleV1>,
     view: LockView,
     scene: Scene,
     last: Option<Instant>,
@@ -144,13 +141,7 @@ impl Locker {
 
     pub fn configure(&mut self, wl: &WlSurface, size: (u32, u32)) {
         if let Some(screen) = self.screens.iter_mut().find(|s| s.surface.is(wl)) {
-            screen.surface.width = size.0;
-            screen.surface.height = size.1;
-            screen.surface.configured = true;
-            screen.surface.damage_all();
-            if let Some(viewport) = &screen.viewport {
-                viewport.set_destination(size.0 as i32, size.1 as i32);
-            }
+            screen.surface.configure(size);
         }
     }
 
@@ -225,21 +216,13 @@ impl Locker {
         }
     }
 
-    fn screen(app: &App, qh: &QueueHandle<App>, output: &WlOutput, surface: Surface, wl: &WlSurface) -> LockScreen {
-        let _ = app;
-        let viewport = app.viewporter.as_ref().map(|v| v.get_viewport(wl, qh, crate::app::Ignore));
-        let scale = app
-            .fractional
-            .as_ref()
-            .map(|f| f.get_fractional_scale(wl, qh, crate::app::ScaleOf(wl.clone())));
+    fn screen(app: &App, output: &WlOutput, surface: Surface) -> LockScreen {
         let name = app.screens.iter().find(|s| &s.output == output).map(|s| s.name.clone()).unwrap_or_default();
         LockScreen {
             output: output.clone(),
             name,
             wallpaper: crate::views::wallpaper::Wallpaper::new(),
             surface,
-            viewport,
-            _scale: scale,
             view: LockView::new(),
             scene: Scene::default(),
             last: None,
@@ -264,7 +247,7 @@ impl Locker {
                 layer.set_exclusive_zone(-1);
                 layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
                 layer.commit();
-                let screen = Self::screen(app, qh, &output, Surface::new(layer), &wl);
+                let screen = Self::screen(app, &output, Surface::new(app, qh, layer));
                 app.locker.screens.push(screen);
             }
             Self::secured(app);
@@ -294,7 +277,7 @@ impl Locker {
         };
         let wl = app.compositor.create_surface(qh);
         let surface = lock.create_lock_surface(wl.clone(), output, qh);
-        let screen = Self::screen(app, qh, output, Surface::lock(surface), &wl);
+        let screen = Self::screen(app, output, Surface::lock(app, qh, surface));
         app.locker.screens.push(screen);
     }
 

@@ -4,7 +4,13 @@ use anyhow::Result;
 use chili_gfx::{Damage, Pass, Renderer, Target};
 use smithay_client_toolkit::{
     compositor::{FrameCallbackData, Region},
-    reexports::client::{Proxy, QueueHandle, protocol::wl_surface::WlSurface},
+    reexports::{
+        client::{Proxy, QueueHandle, protocol::wl_surface::WlSurface},
+        protocols::wp::{
+            fractional_scale::v1::client::wp_fractional_scale_v1::WpFractionalScaleV1,
+            viewporter::client::wp_viewport::WpViewport,
+        },
+    },
     session_lock::SessionLockSurface,
     shell::{WaylandSurface, wlr_layer::LayerSurface},
 };
@@ -16,7 +22,7 @@ pub enum Role {
     Lock(SessionLockSurface),
 }
 
-use crate::app::App;
+use crate::app::{App, Ignore, ScaleOf};
 
 /// A layer surface drawn by Vulkan, which draws only when asked and only as fast as the
 /// compositor shows the frames.
@@ -27,6 +33,10 @@ pub struct Surface {
     pub width: u32,
     pub height: u32,
     pub scale: f64,
+    /// Puts the pixels of its buffer into its logical size.
+    viewport: Option<WpViewport>,
+    /// Tells the scale of its output.
+    fraction: Option<WpFractionalScaleV1>,
     pub configured: bool,
     /// A frame callback is on its way: the next frame waits for it.
     pub waiting: bool,
@@ -37,16 +47,24 @@ pub struct Surface {
 }
 
 impl Surface {
-    pub fn new(layer: LayerSurface) -> Self {
-        Self::with_role(Role::Layer(layer))
+    pub fn new(app: &App, qh: &QueueHandle<App>, layer: LayerSurface) -> Self {
+        Self::with_role(app, qh, Role::Layer(layer))
     }
 
-    pub fn lock(surface: SessionLockSurface) -> Self {
-        Self::with_role(Role::Lock(surface))
+    pub fn lock(app: &App, qh: &QueueHandle<App>, surface: SessionLockSurface) -> Self {
+        Self::with_role(app, qh, Role::Lock(surface))
     }
 
-    fn with_role(role: Role) -> Self {
+    fn with_role(app: &App, qh: &QueueHandle<App>, role: Role) -> Self {
+        let wl = match &role {
+            Role::Layer(layer) => layer.wl_surface(),
+            Role::Lock(lock) => lock.wl_surface(),
+        };
+        let viewport = app.viewporter.as_ref().map(|v| v.get_viewport(wl, qh, Ignore));
+        let fraction = app.fractional.as_ref().map(|f| f.get_fractional_scale(wl, qh, ScaleOf(wl.clone())));
         Self {
+            viewport,
+            fraction,
             role,
             target: None,
             width: 0,
@@ -76,6 +94,17 @@ impl Surface {
 
     pub fn is(&self, surface: &WlSurface) -> bool {
         self.wl() == surface
+    }
+
+    /// The compositor gave it this size.
+    pub fn configure(&mut self, size: (u32, u32)) {
+        self.width = size.0;
+        self.height = size.1;
+        self.configured = true;
+        self.damage_all();
+        if let Some(viewport) = self.viewport.as_ref().filter(|_| size.0 > 0 && size.1 > 0) {
+            viewport.set_destination(size.0 as i32, size.1 as i32);
+        }
     }
 
     pub fn buffer_size(&self) -> (u32, u32) {
@@ -152,6 +181,12 @@ impl Surface {
     pub fn destroy(&mut self, renderer: &mut Renderer) {
         if let Some(target) = self.target.take() {
             target.destroy(renderer);
+        }
+        if let Some(viewport) = self.viewport.take() {
+            viewport.destroy();
+        }
+        if let Some(fraction) = self.fraction.take() {
+            fraction.destroy();
         }
     }
 }

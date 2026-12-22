@@ -9,10 +9,6 @@ use smithay_client_toolkit::{
             QueueHandle,
             protocol::{wl_buffer::WlBuffer, wl_output::WlOutput, wl_pointer::AxisSource, wl_surface::WlSurface},
         },
-        protocols::wp::{
-            fractional_scale::v1::client::wp_fractional_scale_v1::WpFractionalScaleV1,
-            viewporter::client::wp_viewport::WpViewport,
-        },
     },
     seat::pointer::{AxisScroll, PointerEvent, PointerEventKind},
     shell::{
@@ -29,11 +25,9 @@ use crate::{
     views::frame::Frame,
 };
 
-/// A surface drawn by Vulkan with its viewport and scale.
+/// A surface drawn by Vulkan.
 pub struct Drawn {
     pub surface: Surface,
-    viewport: Option<WpViewport>,
-    _scale: Option<WpFractionalScaleV1>,
     scene: Scene,
     last: Option<Instant>,
     /// How it takes the keyboard.
@@ -42,11 +36,9 @@ pub struct Drawn {
 
 impl Drawn {
     fn new(app: &App, qh: &QueueHandle<App>, output: &WlOutput, layer: Layer, namespace: &str, anchor: Anchor) -> Self {
-        let (surface, viewport, scale) = app.layer_surface(qh, output, layer, namespace, anchor);
+        let surface = app.layer_surface(qh, output, layer, namespace, anchor);
         Self {
             surface,
-            viewport,
-            _scale: scale,
             scene: Scene::default(),
             last: None,
             keys: KeyboardInteractivity::None,
@@ -317,15 +309,8 @@ impl Screen {
             }
             return;
         }
-        let viewport = self.overlay.viewport.clone();
         if let Some(surface) = self.surface_mut(wl) {
-            surface.width = size.0;
-            surface.height = size.1;
-            surface.configured = true;
-            surface.damage_all();
-            if let Some(viewport) = viewport {
-                viewport.set_destination(size.0 as i32, size.1 as i32);
-            }
+            surface.configure(size);
         }
     }
 

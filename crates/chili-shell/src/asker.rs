@@ -94,10 +94,7 @@ impl Asker {
 
     pub fn configure(&mut self, wl: &WlSurface, size: (u32, u32)) {
         if let Some(surface) = self.surface_mut(wl) {
-            surface.width = size.0;
-            surface.height = size.1;
-            surface.configured = true;
-            surface.damage_all();
+            surface.configure(size);
         }
     }
 
@@ -197,7 +194,7 @@ impl Asker {
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
         layer.commit();
-        app.asker.surface = Some(Surface::new(layer));
+        app.asker.surface = Some(Surface::new(app, qh, layer));
     }
 
     pub fn key(&mut self, shell: &Shell, key: &Key) {

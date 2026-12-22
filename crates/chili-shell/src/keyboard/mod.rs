@@ -217,10 +217,7 @@ impl Keyboard {
 
     pub fn configure(&mut self, wl: &WlSurface, size: (u32, u32)) {
         if let Some(surface) = self.surface_mut(wl) {
-            surface.width = size.0;
-            surface.height = size.1;
-            surface.configured = true;
-            surface.damage_all();
+            surface.configure(size);
         }
     }
 
@@ -320,8 +317,9 @@ impl Keyboard {
         layer.set_exclusive_zone(tall as i32);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.commit();
+        let surface = Surface::new(app, qh, layer);
         let board = &mut app.board;
-        board.surface = Some(Surface::new(layer));
+        board.surface = Some(surface);
         board.region = [0; 4];
         board.output = name;
         board.slide.jump(1.0);
