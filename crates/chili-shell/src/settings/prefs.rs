@@ -133,8 +133,19 @@ impl Prefs {
                     if !document.contains_table(table) {
                         document.insert(table, toml_edit::Item::Table(toml_edit::Table::new()));
                     }
-                    if let Some(item) = document.get_mut(table).and_then(|t| t.as_table_like_mut()) {
-                        item.insert(name, toml_edit::value(edit_value(&next)));
+                    if let Some(table) = document.get_mut(table).and_then(|t| t.as_table_like_mut()) {
+                        let fresh = edit_value(&next);
+                        // A key that is there keeps its comments and spaces.
+                        match table.get_mut(name).and_then(|item| item.as_value_mut()) {
+                            Some(old) => {
+                                let decor = old.decor().clone();
+                                *old = fresh;
+                                *old.decor_mut() = decor;
+                            }
+                            None => {
+                                table.insert(name, toml_edit::value(fresh));
+                            }
+                        }
                     }
                 }
                 None => {
@@ -239,12 +250,12 @@ mod tests {
         };
         let config = Config::default();
         prefs.write(&config, "frame.thickness", Value::Integer(9));
-        prefs.write(&config, "bar.autohide", Value::Boolean(true));
+        prefs.write(&config, "bar.autohide", Value::Boolean(false));
         prefs.save();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("# mine") && text.contains("# thin"), "{text}");
         assert!(text.contains("thickness = 9"), "{text}");
-        assert!(text.contains("[bar]") && text.contains("autohide = true"), "{text}");
+        assert!(text.contains("[bar]") && text.contains("autohide = false"), "{text}");
         assert!(prefs.changed("bar.autohide"));
         prefs.reset("bar.autohide");
         prefs.save();
