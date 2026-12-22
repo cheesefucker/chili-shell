@@ -266,7 +266,7 @@ impl Panels {
             .any(|p| (p == "news" || p == "modes") && !self.beside.contains_key(p))
     }
 
-    #[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
+    /// Something hangs beside the bar.
     pub fn beside_open(&self) -> bool {
         self.parts.iter().any(|p| self.beside.contains_key(p))
     }

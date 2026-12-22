@@ -51,6 +51,8 @@ pub struct TrayMenu {
     at: Option<[f32; 2]>,
     close_at: Option<Instant>,
     rect: [f32; 4],
+    /// Where the bar ends.
+    edge: f32,
     hits: Vec<(Hit, [f32; 4])>,
     shown: bool,
 }
@@ -66,6 +68,7 @@ impl TrayMenu {
             at: None,
             close_at: None,
             rect: [0.0; 4],
+            edge: 0.0,
             hits: Vec::new(),
             shown: false,
         }
@@ -94,9 +97,11 @@ impl TrayMenu {
         self.out.value > 0.01 && self.at.is_some_and(|p| inside(self.grown(), p))
     }
 
+    /// The room of the menu for the pointer, from the bar on. It comes out from under the bar,
+    /// but the bar keeps its own pointer.
     fn grown(&self) -> [f32; 4] {
         let [x, y, w, h] = self.rect;
-        [x - GAP, y - GAP, w + 2.0 * GAP, h + 2.0 * GAP]
+        [self.edge, y - GAP, (x + w + GAP - self.edge).max(0.0), h + 2.0 * GAP]
     }
 
     pub fn deadline(&self) -> Option<Instant> {
@@ -149,6 +154,7 @@ impl TrayMenu {
         let w = WIDTH + 12.0;
         let p = self.out.value;
         let edge = shell.bar_edge();
+        self.edge = edge;
         let upper = insets[0] + shell.rounding();
         let lower = area[1] - insets[1] - shell.rounding();
         self.rect = [

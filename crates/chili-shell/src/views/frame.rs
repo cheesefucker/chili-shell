@@ -117,6 +117,13 @@ impl Frame {
     fn retarget(&mut self, shell: &Shell) {
         self.unpinned &= shell.state.bar_visible;
         self.settle(shell);
+        // What hangs on the bar holds it: the menu of the tray and the popups beside it.
+        let held = shell.tray_menu.borrow().open || shell.panels.borrow().beside_open();
+        if !self.revealed || self.hovered || self.taken || held {
+            self.hide_at = None;
+        } else if self.hide_at.is_none() {
+            self.hide_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(400));
+        }
         let open = self.bar_open(shell);
         // It swings when it comes. On its way out it would look in again.
         self.left.stiffness = if open { 210.0 } else { 260.0 };
@@ -311,9 +318,6 @@ impl Frame {
         if self.hovered && !self.thrown && !shell.tablet() {
             self.revealed = true;
             self.hide_at = None;
-        }
-        if was && !self.hovered && self.revealed {
-            self.hide_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(400));
         }
         if self.taken {
             return true;
