@@ -11,7 +11,8 @@ use crate::{
         time,
     },
     ui::{
-        input::{Input, LEFT, MIDDLE, inside},
+        field::{Edit, Field},
+        input::{Input, Key, Keysym, LEFT, MIDDLE, inside},
         marks::Plate,
         motion::Spring,
         paint::Paint,
@@ -28,6 +29,10 @@ pub enum Hit {
     Card,
     Close,
     Action(String),
+    /// The field of a written answer.
+    Reply,
+    /// Sends the answer.
+    Send,
 }
 
 struct Card {
@@ -91,6 +96,8 @@ pub struct Toasts {
     grab: Option<(u32, f32, bool)>,
     last_move: Option<(Instant, f32)>,
     speed: f32,
+    /// The card an answer is written in.
+    typing: Option<(u32, Field)>,
 }
 
 impl Toasts {
@@ -104,6 +111,7 @@ impl Toasts {
             grab: None,
             last_move: None,
             speed: 0.0,
+            typing: None,
         }
     }
 
@@ -169,9 +177,11 @@ impl Toasts {
             card.tube.moving = card.out.moving() || card.side.moving() || card.y.moving();
             card.tube.place = [card.x(self.right, width), card.y.value];
             busy |= card.tube.step(dt, &shell.theme);
+            let typed = self.typing.as_ref().is_some_and(|(id, _)| *id == card.id);
             if !card.leaving
                 && !card.hovered
                 && !held
+                && !typed
                 && let Some(left) = card.left.as_mut()
             {
                 *left -= dt;
@@ -179,6 +189,9 @@ impl Toasts {
                     expired.push(card.id);
                 }
             }
+        }
+        if self.typing.as_ref().is_some_and(|(id, _)| !self.cards.iter().any(|c| c.id == *id && !c.leaving)) {
+            self.typing = None;
         }
         if !expired.is_empty() {
             let mut notes = shell.notes.borrow_mut();
@@ -189,12 +202,41 @@ impl Toasts {
         busy
     }
 
+    /// An answer is written in one of the cards: the keys come here.
+    pub fn typing(&self) -> bool {
+        self.typing.is_some()
+    }
+
+    pub fn key(&mut self, shell: &Shell, key: &Key) -> bool {
+        let Some((id, field)) = self.typing.as_mut() else {
+            return false;
+        };
+        if key.sym == Keysym::Escape {
+            self.typing = None;
+            return true;
+        }
+        match field.key(key) {
+            Edit::Accepted => {
+                let (id, text) = (*id, field.text.trim().to_owned());
+                if !text.is_empty() {
+                    self.typing = None;
+                    shell.notes.borrow_mut().reply(id, &text);
+                }
+                true
+            }
+            Edit::Nothing => false,
+            _ => true,
+        }
+    }
+
     pub fn deadline(&self) -> Option<Instant> {
+        let blink = self.typing.as_ref().and_then(|(_, f)| f.deadline(true));
         self.cards
             .iter()
             .filter(|c| !c.leaving && !c.hovered)
             .filter_map(|c| c.left)
             .map(|left| Instant::now() + Duration::from_secs_f32(left.max(0.0)))
+            .chain(blink)
             .min()
     }
 
@@ -287,6 +329,18 @@ impl Toasts {
                             Hit::Close => notes.dismiss(id),
                             Hit::Action(key) => notes.invoke(id, &key),
                             Hit::Card => notes.activate(id),
+                            Hit::Reply => {
+                                if self.typing.as_ref().is_none_or(|t| t.0 != id) {
+                                    self.typing = Some((id, Field::default()));
+                                }
+                            }
+                            Hit::Send => {
+                                let text = self.typing.as_ref().filter(|t| t.0 == id).map(|t| t.1.text.trim().to_owned());
+                                if let Some(text) = text.filter(|t| !t.is_empty()) {
+                                    self.typing = None;
+                                    notes.reply(id, &text);
+                                }
+                            }
                         }
                     }
                 }
@@ -332,8 +386,9 @@ impl Toasts {
             let hovered = card.hovered;
             let picture = card.picture;
             let mut hits = Vec::new();
+            let typing = self.typing.as_mut().filter(|t| t.0 == card.id).map(|t| &mut t.1);
             card.tube.draw(paint, passes, theme, &shell.look, rect, |paint, _| {
-                face(shell, paint, &note, [width, rect[3]], Face { hovered, plain: false, divided: false, lines: 3 }, picture, &mut hits);
+                face(shell, paint, &note, [width, rect[3]], Face { hovered, plain: false, divided: false, lines: 3 }, picture, &mut hits, typing);
             });
             card.hits = hits;
         }
@@ -392,8 +447,11 @@ pub fn height(paint: &mut Paint, note: &Note, width: f32, lines: u32) -> f32 {
         let body = paint.layout(&note.body, Font::mono(LETTERS), Some(body_width(width)));
         content += 2.0 + body.height.min(line * lines as f32);
     }
-    if note.actions.iter().any(|(key, label)| key != "default" && !label.is_empty()) {
+    if note.buttons().next().is_some() {
         content += 6.0 + 32.0 + 4.0;
+    }
+    if note.reply.is_some() {
+        content += 6.0 + 34.0 + 4.0;
     }
     (content + 26.0).max(72.0)
 }
@@ -406,6 +464,7 @@ pub fn face(
     look: Face,
     picture: Option<TextureId>,
     hits: &mut Vec<(Hit, [f32; 4])>,
+    typing: Option<&mut Field>,
 ) {
     let theme = &shell.theme;
     let [w, h] = size;
@@ -482,11 +541,7 @@ pub fn face(
         });
         y += tall;
     }
-    let buttons: Vec<&(String, String)> = note
-        .actions
-        .iter()
-        .filter(|(key, label)| key != "default" && !label.is_empty())
-        .collect();
+    let buttons: Vec<&(String, String)> = note.buttons().collect();
     if !buttons.is_empty() {
         y += 6.0;
         let mut bx = x;
@@ -503,5 +558,31 @@ pub fn face(
             hits.push((Hit::Action(key.clone()), rect));
             bx += bw + 12.0;
         }
+        y += 32.0;
+    }
+    if let Some(hint) = &note.reply {
+        y += 6.0;
+        let send = [right - 34.0, y, 34.0, 34.0];
+        let field = [x, y, send[0] - 8.0 - x, 34.0];
+        let focused = typing.is_some();
+        paint.rect(field, theme.field(), RADIUS);
+        if focused {
+            paint.outline(field, [0.0; 4], theme.accent, 1.0, RADIUS);
+        }
+        let inner = [field[0] + 10.0, field[1], field[2] - 20.0, field[3]];
+        let empty = typing.as_ref().is_none_or(|f| f.text.is_empty());
+        match typing {
+            Some(typing) => typing.draw(paint, theme, inner, 1.0, hint, true),
+            None => {
+                let size = paint.measure(hint, font);
+                paint.with_clip(inner, |paint| {
+                    paint.label(hint, font, inner[0], inner[1] + (inner[3] - size[1]) / 2.0, theme.text_dim);
+                });
+            }
+        }
+        paint.outline(send, [0.0; 4], theme.edge(), 1.0, RADIUS);
+        paint.centered("send", Font::icons(18.0), send, if empty { theme.text_dim } else { theme.accent });
+        hits.push((Hit::Reply, field));
+        hits.push((Hit::Send, send));
     }
 }

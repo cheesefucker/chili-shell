@@ -111,7 +111,7 @@ impl Part for News {
                         Some(Hit::Clear) => notes.dismiss_all(),
                         Some(Hit::Card(id, CardHit::Close)) => notes.dismiss(id),
                         Some(Hit::Card(id, CardHit::Action(key))) => notes.invoke(id, &key),
-                        Some(Hit::Card(id, CardHit::Card)) => notes.activate(id),
+                        Some(Hit::Card(id, CardHit::Card | CardHit::Reply | CardHit::Send)) => notes.activate(id),
                         None => {}
                     }
                 }
@@ -225,6 +225,7 @@ impl Part for News {
                             Face { hovered: over, plain: true, divided: index > 0, lines: 12 },
                             self.pictures.get(&note.id).copied(),
                             &mut card_hits,
+                            None,
                         );
                     });
                     let mut taken: Vec<(Hit, [f32; 4])> = card_hits

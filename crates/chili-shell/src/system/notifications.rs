@@ -53,6 +53,20 @@ pub struct Note {
     pub arrived: SystemTime,
     /// It replaced an older one with the same number.
     pub replaced: bool,
+    /// It takes a written answer, with this hint in the empty field.
+    pub reply: Option<String>,
+}
+
+/// The key of the action that takes a written answer.
+pub const REPLY: &str = "inline-reply";
+
+impl Note {
+    /// The actions that are buttons.
+    pub fn buttons(&self) -> impl Iterator<Item = &(String, String)> {
+        self.actions
+            .iter()
+            .filter(|(key, label)| key != "default" && key != REPLY && !label.is_empty())
+    }
 }
 
 /// What the shell tells the applications.
@@ -61,6 +75,8 @@ pub enum Reply {
     /// Reasons: 1 expired, 2 dismissed, 3 closed by a call.
     Closed(u32, u32),
     Action(u32, String),
+    /// A written answer.
+    Replied(u32, String),
 }
 
 /// What the server tells the shell.
@@ -122,7 +138,7 @@ fn image_data(value: &OwnedValue) -> Option<Picture> {
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Server {
     fn get_capabilities(&self) -> Vec<&'static str> {
-        vec!["actions", "body", "body-markup", "body-hyperlinks", "icon-static", "persistence"]
+        vec!["actions", "body", "body-markup", "body-hyperlinks", "icon-static", "persistence", "inline-reply"]
     }
 
     #[zbus(out_args("name", "vendor", "version", "spec_version"))]
@@ -179,7 +195,12 @@ impl Server {
         if image_path.is_empty() {
             image_path = hint_str("image_path");
         }
+        let reply = actions.chunks_exact(2).any(|pair| pair[0] == REPLY).then(|| {
+            let hint = hint_str("x-kde-reply-placeholder-text");
+            if hint.is_empty() { "Reply".to_owned() } else { hint }
+        });
         let note = Note {
+            reply,
             id,
             app: app_name,
             icon: app_icon,
@@ -254,9 +275,19 @@ pub fn spawn(
                     conn.emit_signal(None::<&str>, PATH, NAME, "ActionInvoked", &(*id, key.as_str()))
                         .await
                 }
+                Reply::Replied(id, text) => {
+                    conn.emit_signal(None::<&str>, PATH, NAME, "NotificationReplied", &(*id, text.as_str()))
+                        .await
+                }
             };
             if let Err(error) = sent {
-                log::warn!("cannot tell {reply:?}: {error}");
+                // What was written stays out of the log.
+                let what = match &reply {
+                    Reply::Closed(..) => "a close",
+                    Reply::Action(..) => "an action",
+                    Reply::Replied(..) => "a reply",
+                };
+                log::warn!("cannot tell {what}: {error}");
             }
         }
         let _ = Value::from(0u8);
@@ -345,6 +376,14 @@ impl Notes {
 
     pub fn invoke(&mut self, id: u32, key: &str) {
         let _ = self.reply.send(Reply::Action(id, key.to_owned()));
+        if !self.get(id).is_some_and(|n| n.resident) {
+            self.dismiss(id);
+        }
+    }
+
+    /// Sends a written answer, and it goes.
+    pub fn reply(&mut self, id: u32, text: &str) {
+        let _ = self.reply.send(Reply::Replied(id, text.to_owned()));
         if !self.get(id).is_some_and(|n| n.resident) {
             self.dismiss(id);
         }

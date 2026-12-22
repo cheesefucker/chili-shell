@@ -364,7 +364,9 @@ impl Screen {
 
     /// A key for this screen.
     pub fn key(&mut self, shell: &Shell, key: &crate::ui::input::Key) {
-        let changed = if key.sym == crate::ui::input::Keysym::Escape {
+        let changed = if self.toasts.typing() {
+            self.toasts.key(shell, key)
+        } else if key.sym == crate::ui::input::Keysym::Escape {
             shell.panels.borrow_mut().close();
             true
         } else {
@@ -450,7 +452,7 @@ impl Screen {
         );
         let grabbed = self.popups.open() && !shell.panels.borrow().hovering;
         // The keys come here only while something here may want them.
-        let keys = if self.launcher.open() || self.power.open() {
+        let keys = if self.launcher.open() || self.power.open() || self.toasts.typing() {
             KeyboardInteractivity::Exclusive
         } else if self.popups.open() {
             KeyboardInteractivity::OnDemand

@@ -135,8 +135,8 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
 - [~] Попапы на пружинах (`views/block.rs`, `views/popups.rs`, модель `panels.rs`): часы, Wi‑Fi, Bluetooth у бара; закрытие кликом мимо и Esc; раскладка дашборда (стопки тем, вылет из общего центра). Части дашборда: topics, clock, passed, calendar, host, battery (не проверена: на этом компьютере нет батареи), player, sound, mixer, devices, processor, memory, network, graphics, storage, processes (`system/monitor.rs`: /proc и статистика сервисов раз в секунду, пока часть открыта; программы — из /proc/<pid>, без top). Ещё нет: провода, topics, перетаскивание блоков, остальные части.
 - [~] Правый ящик: уровни, новости, режимы (Wi‑Fi, Bluetooth, тишина, поворот, планшет, клавиатура, профиль,
       снимок). Режимы night (hyprsunset), awake (idle-inhibit на задней поверхности), recording (gpu-screen-recorder, SIGINT) — `system/tools.rs`. Режим и тема models (`system/llama.rs`: `llamactl watch`, пока часть открыта; части model, engine, shelf, events и список models с карточкой). Ещё нет режимов phosphor, effects и провода к спискам.
-- [~] Уведомления: сервер, карточки сверху справа (действия, смахивание, таймеры с паузой под указателем);
-      нет ответа в строке.
+- [x] Уведомления: сервер, карточки сверху справа (действия, смахивание, таймеры с паузой под указателем,
+      ответ в строке: `inline-reply`, подсказка `x-kde-reply-placeholder-text`, сигнал `NotificationReplied`; в ленте новостей клик по полю пока открывает приложение).
 - [~] Лок: ext-session-lock на каждом выходе, PAM (`system/pam.rs`, свой conv, пароль в затираемых
       буферах), отпечаток через сервис `fingerprint`, часы, строка состояния, полоска вместо пароля,
       тряска при отказе, меню питания на замке. Проверено в превью (`CHILI_LOCK_PREVIEW=1`) с тестовым
