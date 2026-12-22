@@ -5,6 +5,7 @@ pub mod levels;
 pub mod lock;
 pub mod bar;
 pub mod block;
+pub mod briefs;
 pub mod popups;
 pub mod power;
 pub mod shade;

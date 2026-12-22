@@ -86,6 +86,8 @@ pub struct Shell {
     pub awake: std::cell::Cell<bool>,
     /// What the shell works with, for the settings.
     pub health: std::cell::RefCell<crate::settings::health::Health>,
+    /// Short messages about changes in the system.
+    pub briefs: std::cell::RefCell<crate::views::briefs::Briefs>,
     /// Which programs open which kinds of things, and all the programs.
     pub openers: Vec<chili_ipc::Opener>,
     pub programs: Vec<chili_ipc::Application>,
@@ -193,6 +195,7 @@ impl Shell {
             has_llama: crate::system::llama::found(),
             awake: Default::default(),
             health: Default::default(),
+            briefs: Default::default(),
             openers: Vec::new(),
             programs: Vec::new(),
             watching: Default::default(),

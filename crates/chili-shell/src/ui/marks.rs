@@ -104,6 +104,7 @@ pub struct Plate {
     /// Without the lattice and the waves.
     pub quiet: bool,
     pub corner: Option<f32>,
+    pub opacity: f32,
 }
 
 impl Default for Plate {
@@ -113,6 +114,7 @@ impl Default for Plate {
             raised: true,
             quiet: false,
             corner: None,
+            opacity: 1.0,
         }
     }
 }
@@ -129,7 +131,7 @@ impl Plate {
         let corner = self.corner.unwrap_or(super::theme::CORNER.min(rect[3] / 3.0));
         if self.raised {
             let room = 44.0;
-            Marks::new(theme, "shade").dot(1.0).draw(
+            Marks::new(theme, "shade").dot(1.0).opacity(self.opacity).draw(
                 paint,
                 [rect[0] - room, rect[1] - room, rect[2] + 2.0 * room, rect[3] + 2.0 * room],
                 |u| {
@@ -137,7 +139,7 @@ impl Plate {
                 },
             );
         }
-        Marks::new(theme, "plate").dot(1.0).draw(paint, rect, |u| {
+        Marks::new(theme, "plate").dot(1.0).opacity(self.opacity).draw(paint, rect, |u| {
             u.float(if self.quiet { 0.0 } else { drift })
                 .float(if self.bright { 1.0 } else { 0.0 })
                 .float(corner)

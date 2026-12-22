@@ -13,7 +13,13 @@ const MOST: usize = 5;
 
 /// Writes panics into the log, with the thread they happened in.
 pub fn hook() {
-    panic::set_hook(Box::new(|info| {
+    let default = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        // Where the log does not take it, it is printed as always.
+        if !log::log_enabled!(target: "panic", log::Level::Error) {
+            default(info);
+            return;
+        }
         let thread = thread::current();
         let name = thread.name().unwrap_or("unnamed");
         let message = info
@@ -23,10 +29,10 @@ pub fn hook() {
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_default();
         let place = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
-        log::error!("{name} panicked at {place}: {message}");
+        log::error!(target: "panic", "{name} panicked at {place}: {message}");
         let trace = std::backtrace::Backtrace::capture();
         if trace.status() == std::backtrace::BacktraceStatus::Captured {
-            log::error!("{trace}");
+            log::error!(target: "panic", "{trace}");
         }
     }));
 }

@@ -304,6 +304,7 @@ impl App {
             .filter_map(|s| s.deadline())
             .chain(self.locker.deadline())
             .chain(self.board.deadline())
+            .chain(self.shell.briefs.borrow().deadline())
             .chain(look)
             .chain(degauss)
             .min();
@@ -322,8 +323,12 @@ impl App {
         let token = handle.insert_source(calloop::timer::Timer::from_deadline(at), |_, _, app| {
             app.wake = None;
             let now = Instant::now();
+            let briefs = app.shell.briefs.borrow().deadline().is_some_and(|at| at <= now);
             for screen in &mut app.screens {
                 screen.wake(now);
+                if briefs {
+                    screen.changed(&app.shell);
+                }
             }
             app.locker.wake();
             app.board.tick(&app.shell, now);
@@ -495,7 +500,11 @@ impl App {
                 self.shell.state = state;
             }
             Event::Config { config } => self.shell.config = config,
-            Event::Error { message } => log::warn!("{message}"),
+            Event::Error { message } => {
+                log::warn!("{message}");
+                let shell = &self.shell;
+                shell.briefs.borrow_mut().error(shell, &message);
+            }
             Event::Stats(stats) => {
                 self.shell.load.get_mut().take(stats);
             }

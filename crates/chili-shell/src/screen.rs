@@ -89,6 +89,7 @@ pub struct Screen {
     levels: crate::views::levels::Levels,
     power: crate::views::power::Power,
     settings: crate::settings::Settings,
+    briefs: crate::views::briefs::BriefsView,
     tray_menu: crate::views::traymenu::TrayMenu,
     /// Clicks beside the popups close them.
     grab: Option<crate::protocols::focus_grab::hyprland_focus_grab_v1::HyprlandFocusGrabV1>,
@@ -161,6 +162,7 @@ impl Screen {
             levels: crate::views::levels::Levels::new(),
             power: crate::views::power::Power::new(),
             settings: crate::settings::Settings::new(),
+            briefs: crate::views::briefs::BriefsView::new(),
             tray_menu: crate::views::traymenu::TrayMenu::new(),
             grab: None,
             reserves,
@@ -470,6 +472,7 @@ impl Screen {
         );
         moving |= self.toasts.update(shell, &self.name, [w, h], self.frame.top_inset(), dt);
         moving |= self.shade.update(shell, &self.name, [w, h], dt);
+        moving |= self.briefs.update(shell, &self.name, dt);
         moving |= self.levels.update(
             shell,
             &self.name,
@@ -516,6 +519,7 @@ impl Screen {
             self.levels.draw(shell, &self.name, &mut paint, &mut passes);
             self.tray_menu.draw(shell, &mut paint, &mut passes);
             self.toasts.draw(shell, &mut paint, &mut passes);
+            self.briefs.draw(shell, &mut paint, [w, h], self.frame.bottom_inset().max(shell.thickness()));
             if self.launcher.seen() {
                 self.launcher.draw(shell, &mut paint, &mut passes, [w, h]);
             }
