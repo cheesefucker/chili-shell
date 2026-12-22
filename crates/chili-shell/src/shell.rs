@@ -53,8 +53,10 @@ pub enum LookChange {
     Next,
     #[allow(dead_code)] // for the tube choice of the settings, still to come
     Pick(usize),
-    /// All the effects, or one of them by its name.
-    Toggle(&'static str),
+    /// All the effects on or off.
+    Effects,
+    /// How strong one of them is, in percent.
+    Strength(&'static str, u32),
 }
 
 /// The state every part of the screen reads.

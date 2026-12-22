@@ -21,7 +21,7 @@ layout(std140, binding = 0) uniform buf {
     float time;
     // How fast it moves.
     float rush;
-    // Whether there is light around what shines.
+    // How much light there is around what shines.
     float lit;
     // Where the magnet is, and how strong.
     vec4 touch;
@@ -38,4 +38,9 @@ layout(std140, binding = 0) uniform buf {
     mat4 trail;
     // How much of the oil film there is on black.
     float oil;
+    // How strong the grain is.
+    float rough_;
+    // It is turned this far, in radians, about this point from its middle.
+    vec2 tilt;
+    vec2 pivot;
 };

@@ -12,7 +12,7 @@ use crate::{
         marks::Marks,
         paint::{Paint, Uniforms},
         text::Font,
-        theme::{DOT, Theme},
+        theme::{DOT, Theme, alpha},
     },
 };
 
@@ -127,7 +127,7 @@ impl Backdrop {
 
     /// The frames run now.
     fn running(&self, shell: &Shell, alive: bool) -> bool {
-        shell.theme.vision() && ((alive && self.awake()) || self.bursting())
+        shell.theme.vision() > 0.0 && ((alive && self.awake()) || self.bursting())
     }
 
     /// Finds the things of the picture on a screen of this size.
@@ -293,7 +293,12 @@ impl Backdrop {
     }
 
     /// The colours run out of some of the things: not too large, and not one over another.
-    pub fn spill(&mut self, count: usize) {
+    /// The stronger, the more of them.
+    pub fn spill(&mut self, power: f32) {
+        if power <= 0.0 {
+            return;
+        }
+        let count = (power * 2.0).round().max(1.0) as usize;
         let all = self.size[0] * self.size[1];
         let mut found: Vec<[f32; 4]> = self
             .things
@@ -346,7 +351,7 @@ impl Backdrop {
                 self.step();
                 self.next_tick = now + TICK;
             }
-        } else if !shell.theme.vision() {
+        } else if shell.theme.vision() == 0.0 {
             for frame in &mut self.frames {
                 frame.shown = None;
             }
@@ -361,8 +366,8 @@ impl Backdrop {
         let theme = &shell.theme;
         if now >= self.glitch_at {
             self.glitch_at = now + Duration::from_secs_f32(9.0 + self.dice.next() * 20.0);
-            if alive && self.watched() && theme.glitches() && theme.crt() {
-                self.spill(2);
+            if alive && self.watched() {
+                self.spill(theme.wall_glitches());
             }
         }
         self.due = self.deadline(shell, alive);
@@ -378,7 +383,7 @@ impl Backdrop {
         if !self.spots.is_empty() {
             take(now + Duration::from_millis(33));
         }
-        if alive && self.watched() && shell.theme.glitches() {
+        if alive && self.watched() && shell.theme.wall_glitches() > 0.0 {
             take(self.glitch_at);
         }
         // The frames stand still, so the last one is drawn once more.
@@ -395,11 +400,12 @@ impl Backdrop {
         let [width, height] = self.size;
         let time = self.age;
         let spread = 1.0 - (1.0 - (time / LIFE * 1.4).min(1.0)).powf(2.6);
-        let fade = ((LIFE - time) / 0.9).min(1.0);
+        let power = theme.wall_glitches();
+        let fade = ((LIFE - time) / 0.9).min(1.0) * power.min(1.0);
         for spot in &self.spots {
             let wide = spot.edges[2] - spot.edges[0];
             let high = spot.edges[3] - spot.edges[1];
-            let reach = (wide.max(high) * 0.8).clamp(90.0, 240.0);
+            let reach = (wide.max(high) * 0.8).clamp(90.0, 240.0) * (0.5 + 0.5 * power);
             let rect = [spot.edges[0] - reach * 1.5, spot.edges[1] - reach * 1.5, wide + reach * 3.0, high + reach * 3.0];
             let mut u = Uniforms::new(1.0);
             u.float(time)
@@ -412,7 +418,8 @@ impl Backdrop {
                 .vec4([rect[2] / 2.0, rect[3] / 2.0, wide / 2.0, high / 2.0]);
             paint.effect("stain", shaders::STAIN_FRAG, rect, &mut u, [Some(texture), None, None, None]);
         }
-        if !theme.vision() {
+        let seen = theme.vision().min(1.0);
+        if seen <= 0.0 {
             return;
         }
         for (i, frame) in self.frames.iter().enumerate() {
@@ -424,7 +431,7 @@ impl Backdrop {
             let h = (b - t).max(24.0);
             let rect = [l - ROOM, t - ROOM, w + 2.0 * ROOM, h + 2.0 * ROOM];
             let lit = if i == FRAMES || i % 5 == 0 { 1.0 } else { 0.0 };
-            Marks::new(theme, "vision").texture(1, texture).draw(paint, rect, |u| {
+            Marks::new(theme, "vision").opacity(seen).texture(1, texture).draw(paint, rect, |u| {
                 u.vec4([l / width, t / height, w / width, h / height]).float(frame.kind as f32).float(lit).float(ROOM).float(16.0);
             });
             // Its number sits in the edge.
@@ -436,8 +443,8 @@ impl Backdrop {
                 let font = Font::mono(14.0);
                 let size = paint.measure(&label, font);
                 let tag = [rect[0] + ROOM + 18.0, rect[1] + ROOM + 1.0 - 10.0, size[0] + 14.0, 20.0];
-                paint.outline(tag, theme.surface, tone, 1.0, 7.0);
-                paint.label(&label, font, tag[0] + 7.0, tag[1] + (20.0 - size[1]) / 2.0, tone);
+                paint.outline(tag, alpha(theme.surface, seen), alpha(tone, seen), 1.0, 7.0);
+                paint.label(&label, font, tag[0] + 7.0, tag[1] + (20.0 - size[1]) / 2.0, alpha(tone, seen));
             }
         }
     }

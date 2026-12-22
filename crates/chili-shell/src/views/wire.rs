@@ -229,7 +229,7 @@ pub fn draw(shell: &Shell, paint: &mut Paint, path: &Path, tone: Color, opacity:
     }
     let packet = match light {
         Some(light) => Some(shine(path, light)).filter(|(_, power)| *power > 0.03),
-        None if theme.motion() && !shell.system.on_battery => {
+        None if theme.motion() > 0.0 && !shell.system.on_battery => {
             Some(((shell.look.time * 1000.0 / (700.0 + path.bend * 8.0)).rem_euclid(1.0), 1.0))
         }
         None => None,

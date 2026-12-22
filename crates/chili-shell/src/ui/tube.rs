@@ -29,10 +29,9 @@ impl Waves {
     }
 
     /// Tears the picture for a moment.
-    pub fn tear(&mut self, power: f32, glitches: bool) {
-        if glitches {
-            self.jolt = self.jolt.max(power);
-        }
+    /// `glitches` is how strong the faults are.
+    pub fn tear(&mut self, power: f32, glitches: f32) {
+        self.jolt = self.jolt.max((power * glitches).min(2.0));
     }
 
     pub fn step(&mut self, dt: f32) -> bool {
@@ -94,10 +93,16 @@ impl Canvas {
 /// Shows what is inside of it as a picture on an old screen.
 /// Seconds from one row of the trail to the next.
 const LAG: f32 = 0.016;
-/// The row of the trail where the streak behind a moving picture ends, as in the shader.
-const STREAK: usize = 5;
-/// How long the streak is at most.
-const REACH: f32 = 72.0;
+/// The row of the trail where the streak behind a moving picture ends.
+const STREAK: usize = 7;
+/// Where the shader looks for that end.
+const END: usize = 5;
+/// How long the streak is at most, and how much further every row of the trail may stay behind
+/// than the one before it.
+const REACH: f32 = 180.0;
+const BEND: f32 = 13.0;
+/// How far the eye is from a picture that is turned.
+const EYE: f32 = 1024.0;
 
 /// As long as it is up to there, and never longer than `most`.
 fn soft([x, y]: [f32; 2], most: f32) -> [f32; 2] {
@@ -139,6 +144,12 @@ pub struct Tube {
     pub old: bool,
     /// How strong the lines and stripes of the screen are.
     pub lines: f32,
+    /// It is the wallpaper, which has effects of its own.
+    pub wall: bool,
+    /// It is turned to something, in radians: its right side goes away, and its lower one. The
+    /// point it is turned about stays where it is, counted from the middle.
+    pub tilt: [f32; 2],
+    pub pivot: [f32; 2],
     /// The room around the picture for its light.
     pub margin: f32,
     pub rush: f32,
@@ -180,6 +191,9 @@ impl Tube {
             psy: 0.4,
             old: true,
             lines: 1.0,
+            wall: false,
+            tilt: [0.0; 2],
+            pivot: [0.0; 2],
             margin: 46.0,
             rush: 0.0,
             waves: Waves::default(),
@@ -253,10 +267,24 @@ impl Tube {
         self.following = false;
     }
 
+    fn row(&self, i: usize) -> [f32; 2] {
+        let (col, row) = (i % 4, i / 4);
+        [self.trail[col * 4 + row], self.trail[col * 4 + row + 2]]
+    }
+
     /// Where the streak behind it ends.
-    fn streak(&self) -> [f32; 2] {
-        let (col, row) = (STREAK % 4, STREAK / 4);
-        soft([self.trail[col * 4 + row], self.trail[col * 4 + row + 2]], REACH)
+    fn streak(&self, power: f32) -> [f32; 2] {
+        if power <= 0.0 {
+            return [0.0; 2];
+        }
+        soft(self.row(STREAK).map(|v| v * power), REACH * power)
+    }
+
+    /// Where a point of a turned picture is seen, both counted from its middle.
+    pub fn seen(&self, p: [f32; 2]) -> [f32; 2] {
+        let v = [p[0] - self.pivot[0], p[1] - self.pivot[1]];
+        let deep = (EYE + v[0] * self.tilt[0].sin() + v[1] * self.tilt[1].sin()) / EYE;
+        std::array::from_fn(|i| self.pivot[i] + v[i] * self.tilt[i].cos() / deep)
     }
 
     #[allow(dead_code)] // for the waves of taps on the wallpaper, still to come
@@ -287,7 +315,7 @@ impl Tube {
         if self.warm <= 0.0 {
             // What nobody sees leaves nothing behind.
             self.forget();
-        } else if self.moving && theme.trails() {
+        } else if self.moving && (theme.trails() > 0.0 || theme.bend() > 0.0) {
             self.following = true;
         }
         if self.following {
@@ -343,7 +371,7 @@ impl Tube {
             self.glitch = look.glitch;
             let dice = ((look.time * 12.9898 + x * 0.071 + y * 0.013).sin() * 43758.547).fract().abs();
             if self.fault > 0.0 && dice < 0.3 {
-                self.waves.tear(0.5, theme.glitches() && theme.crt());
+                self.waves.tear(0.5, theme.glitches());
             }
         }
         let m = self.margin;
@@ -354,7 +382,7 @@ impl Tube {
             (full[0] * scale).ceil() as u32,
             (full[1] * scale).ceil() as u32,
         );
-        let glowing = self.psy > 0.0 && theme.glow();
+        let glowing = self.psy > 0.0 && theme.glow() > 0.0;
         let small = if glowing {
             self.small.ensure(
                 paint.renderer,
@@ -426,15 +454,16 @@ impl Tube {
         }
         let lamp = small;
         // The streak goes under the picture.
-        let streak = self.streak();
-        let ghosts: &[f32] = if self.following && theme.trails() && streak[0].hypot(streak[1]) > 1.0 {
+        let trails = theme.trails();
+        let streak = self.streak(trails);
+        let ghosts: &[f32] = if self.following && streak[0].hypot(streak[1]) > 1.0 {
             &[1.0, 0.0]
         } else {
             &[0.0]
         };
         for &ghost in ghosts {
             let mut u = self.uniforms(theme, look, ghost, glowing, scale, full, h);
-            let opacity = self.opacity * self.shown();
+            let opacity = self.opacity * self.shown() * if ghost > 0.0 { trails.min(1.0) } else { 1.0 };
             u.bytes[64..68].copy_from_slice(&opacity.to_ne_bytes());
             match paint
                 .renderer
@@ -469,22 +498,30 @@ impl Tube {
     ) -> Uniforms {
         let flash = if self.old { 0.16 * (1.0 - self.warm).max(0.0).powi(2) } else { 0.0 };
         let jolt = self.waves.jolt
-            + if self.psy > 0.0 && theme.glitches() {
-                self.fault * (1.0 - self.warm)
+            + if self.psy > 0.0 {
+                (self.fault * theme.glitches()).min(2.0) * (1.0 - self.warm)
             } else {
                 0.0
             };
         let seed = self.waves.seed + if self.psy > 0.0 { self.warm } else { 0.0 };
-        // The picture itself stays in one piece, only its light is late.
         let mut trail = [0.0; 16];
+        let mut put = |i: usize, [x, y]: [f32; 2]| {
+            let (col, row) = (i % 4, i / 4);
+            [trail[col * 4 + row], trail[col * 4 + row + 2]] = [x, y];
+        };
+        let bend = theme.bend();
         if ghost > 0.0 {
-            let (col, row) = (STREAK % 4, STREAK / 4);
-            [trail[col * 4 + row], trail[col * 4 + row + 2]] = self.streak();
+            put(END, self.streak(theme.trails()));
+        } else if self.following && bend > 0.0 {
+            for i in 0..8 {
+                put(i, soft(self.row(i).map(|v| v * bend), BEND * bend * i as f32));
+            }
         }
+        let crt = if self.wall { theme.wall_crt() } else { theme.crt() };
         let grip = self.grip.unwrap_or(height / 2.0) + self.margin;
         let mut u = Uniforms::new(1.0);
         u.float(DOT)
-            .float(if theme.crt() { self.lines } else { 0.0 })
+            .float(self.lines * crt)
             .float(look.degauss)
             .float(flash)
             .float(jolt)
@@ -498,8 +535,8 @@ impl Tube {
             .float(self.strong)
             .float(self.psy * theme.mood())
             .float(look.time)
-            .float(self.rush)
-            .float(if glowing { 1.0 } else { 0.0 })
+            .float(self.rush * bend)
+            .float(if glowing { theme.glow() } else { 0.0 })
             .vec4([self.hand_at[0], self.hand_at[1], self.press.value, 0.0])
             .vec2(full)
             .vec4(theme.text)
@@ -511,7 +548,10 @@ impl Tube {
             .vec4(self.waves.tone[1])
             .vec4(self.waves.tone[2])
             .mat4(trail)
-            .float(theme.film());
+            .float(theme.film())
+            .float(theme.motion())
+            .vec2(self.tilt)
+            .vec2(self.pivot);
         u
     }
 
@@ -605,5 +645,15 @@ mod tests {
         tube.past = VecDeque::from([([0.0, 0.0], 0.0), ([-10.0, 0.0], 0.01), ([-20.0, 0.0], 0.02)]);
         assert!((tube.was(0.015)[0] + 15.0).abs() < 0.01);
         assert_eq!(tube.was(1.0), [-20.0, 0.0]);
+    }
+
+    #[test]
+    fn a_turned_picture_goes_away_at_one_side_and_stands_at_its_pivot() {
+        let mut tube = Tube::new();
+        tube.tilt = [0.2, 0.0];
+        tube.pivot = [50.0, 0.0];
+        assert_eq!(tube.seen([50.0, 0.0]), [50.0, 0.0]);
+        let (near, far) = (tube.seen([-150.0, 100.0]), tube.seen([250.0, 100.0]));
+        assert!(near[1] > 100.0 && far[1] < 100.0);
     }
 }

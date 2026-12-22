@@ -234,9 +234,7 @@ impl Screen {
             self.settle_at = None;
             if self.empty(shell) {
                 self.wallpaper.backdrop.change();
-                if shell.theme.glitches() {
-                    self.wallpaper.backdrop.spill(2);
-                }
+                self.wallpaper.backdrop.spill(shell.theme.wall_glitches());
             }
         }
         let takes = shell.config.wallpaper.enabled && std::env::var_os("CHILI_WALLPAPER_ABOVE").is_none();
@@ -332,7 +330,7 @@ impl Screen {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } if empty => backdrop.pointer(Some(at)),
                 PointerEventKind::Leave { .. } | PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => backdrop.pointer(None),
                 PointerEventKind::Release { button: crate::ui::input::LEFT, .. } => {
-                    if shell.theme.glitches() {
+                    if shell.theme.wall_glitches() > 0.0 {
                         backdrop.touch(at);
                     }
                     backdrop.change();

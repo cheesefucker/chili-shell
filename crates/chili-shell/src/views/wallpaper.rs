@@ -24,8 +24,8 @@ pub struct Wallpaper {
     /// The file shown, and the one being read, with the size it is read for.
     shown: Option<String>,
     asked: Option<(String, [u32; 2])>,
-    /// The colours it was drawn with.
-    colors: [[f32; 4]; 2],
+    /// The colours it was drawn with, and how strong its lines and frames were.
+    drawn: ([[f32; 4]; 2], [f32; 2]),
     pub backdrop: super::backdrop::Backdrop,
     /// Somebody may see what lives on it, and it may spend the power.
     pub alive: bool,
@@ -39,6 +39,7 @@ impl Wallpaper {
         tube.strong = 1.0;
         tube.fault = 0.0;
         tube.old = false;
+        tube.wall = true;
         Self {
             tube,
             front: None,
@@ -46,7 +47,7 @@ impl Wallpaper {
             reveal: Tween::new(1.0, 1.1, IN_OUT_SINE),
             shown: None,
             asked: None,
-            colors: [[0.0; 4]; 2],
+            drawn: ([[0.0; 4]; 2], [0.0; 2]),
             backdrop: super::backdrop::Backdrop::new(),
             alive: false,
             size: [0.0; 2],
@@ -67,13 +68,13 @@ impl Wallpaper {
         Some(want)
     }
 
-    /// The palette changed since it was drawn.
+    /// The palette or the strength of what stands on it changed since it was drawn.
     pub fn recoloured(&mut self, shell: &Shell) -> bool {
-        let colors = [shell.theme.surface, shell.theme.accent];
-        if colors == self.colors {
+        let now = ([shell.theme.surface, shell.theme.accent], [shell.theme.wall_crt(), shell.theme.vision()]);
+        if now == self.drawn {
             return false;
         }
-        self.colors = colors;
+        self.drawn = now;
         true
     }
 

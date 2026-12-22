@@ -343,7 +343,7 @@ impl App {
     fn ticking(&self) -> Option<std::time::Duration> {
         let shell = &self.shell;
         let watched = self.screens.iter().any(|s| s.watching()) || self.locker.deadline().is_some();
-        if !watched || !shell.theme.motion() || shell.system.on_battery || self.idle_watch.resting {
+        if !watched || shell.theme.motion() == 0.0 || shell.system.on_battery || self.idle_watch.resting {
             return None;
         }
         // Everything is smooth with the performance profile.
@@ -479,12 +479,11 @@ impl App {
                 match change {
                     LookChange::Next => theme.pick((tube + 1) % crate::ui::theme::TUBES.len()),
                     LookChange::Pick(index) => theme.pick(index),
-                    LookChange::Toggle(name) => {
-                        theme.toggle(name);
-                        if matches!(name, "crt" | "effects") {
-                            self.shell.look.shake(0.5);
-                        }
+                    LookChange::Effects => {
+                        theme.toggle();
+                        self.shell.look.shake(0.5);
                     }
+                    LookChange::Strength(name, percent) => theme.strengthen(name, percent),
                 }
                 if self.shell.theme.saved.tube != tube {
                     self.shell.look.shake(1.0);

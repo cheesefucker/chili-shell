@@ -20,6 +20,13 @@ const OUT_QUAD: Curve = Curve([0.5, 1.0, 0.89, 1.0]);
 /// How long the way to its place is at most when it appears, and how small it is then.
 const RUN: f32 = 96.0;
 const SMALL: f32 = 0.88;
+/// How many degrees it turns to the pointer, and when it is in the hand; and how far the pointer
+/// is then.
+const TURN: f32 = 8.0;
+const CARRIED: f32 = 14.0;
+const FAR: f32 = 700.0;
+/// From this size on it turns less.
+const LARGE: f32 = 480.0;
 /// Seconds it takes to appear and to go.
 const COME: f32 = 0.24;
 const GO: f32 = 0.16;
@@ -79,6 +86,9 @@ pub struct Block {
     /// Two fingers push it to the side.
     pub pushed_by: Option<f32>,
     side: Spring,
+    /// What it turns to, on the screen.
+    pub gaze: Option<[f32; 2]>,
+    turn: [Spring; 2],
 }
 
 /// Further from its page than this, a block comes and goes with the page and not by itself.
@@ -122,6 +132,8 @@ impl Block {
             sag: 0.0,
             pushed_by: None,
             side: Spring::new(0.0, 420.0, 40.0).precision(0.05),
+            gaze: None,
+            turn: std::array::from_fn(|_| Spring::new(0.0, 120.0, 16.0).precision(0.01)),
         }
     }
 
@@ -164,6 +176,48 @@ impl Block {
             self.size[0],
             self.size[1],
         ]
+    }
+
+    /// The same with its sides where they are seen when it is turned, for what is tied to them.
+    pub fn seen_rect(&self) -> [f32; 4] {
+        let [x, y, w, h] = self.rect();
+        let at = |px: f32, py: f32| {
+            let p = self.tube.seen([px, py]);
+            [x + w / 2.0 + p[0], y + h / 2.0 + p[1]]
+        };
+        let (left, right) = (at(-w / 2.0, 0.0)[0], at(w / 2.0, 0.0)[0]);
+        let (top, bottom) = (at(0.0, -h / 2.0)[1], at(0.0, h / 2.0)[1]);
+        [left, top, right - left, bottom - top]
+    }
+
+    /// It turns to the pointer, as if it looked at it, and more so in the hand.
+    fn look(&mut self, depth: f32, held: bool, dt: f32) -> bool {
+        let [x, y, w, h] = self.rect();
+        let gaze = self.gaze.filter(|_| self.jumps() && self.pulled.is_none() && depth > 0.0);
+        // A large one turns less, or its corners would go too far.
+        let most = if held { CARRIED } else { TURN } * depth * (LARGE / w.max(h)).sqrt().min(1.0);
+        let half = [w / 2.0, h / 2.0];
+        let away = gaze.map_or([0.0; 2], |p| [p[0] - x - half[0], p[1] - y - half[1]]);
+        let mut busy = false;
+        for (i, turn) in self.turn.iter_mut().enumerate() {
+            turn.set(most * (away[i] / FAR).clamp(-1.0, 1.0));
+            busy |= turn.step(dt);
+            self.tube.tilt[i] = turn.value.to_radians();
+        }
+        // Under the pointer it stands still, or a button would slip away from it.
+        if gaze.is_some() {
+            let near: [f32; 2] = std::array::from_fn(|i| away[i].clamp(-half[i], half[i]));
+            let outside = (away[0] - near[0]).hypot(away[1] - near[1]);
+            let t = (1.0 - outside / 240.0).clamp(0.0, 1.0);
+            let share = t * t * (3.0 - 2.0 * t);
+            self.tube.pivot = near.map(|v| v * share);
+        }
+        if held && let Some(p) = gaze {
+            self.tube.grip = Some((p[1] - y).clamp(0.0, h));
+        } else if !self.tube.moving {
+            self.tube.grip = None;
+        }
+        busy
     }
 
     /// Opens or closes it.
@@ -374,6 +428,7 @@ impl Block {
         let rect = self.rect();
         self.tube.place = [rect[0], rect[1]];
         self.tube.moving = self.across.moving() || self.down.moving() || self.aside != 0.0 || self.side.moving();
+        busy |= self.look(shell.theme.depth(), held, dt);
         busy |= self.tube.step(dt, &shell.theme);
         busy || self.tube.alive() && self.tube.warm > 0.0
     }

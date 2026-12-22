@@ -4,7 +4,10 @@
 use chili_ipc::{ModeRequest, Request};
 use toml::Value;
 
-use crate::shell::{LookChange, Message, Shell};
+use crate::{
+    shell::{LookChange, Message, Shell},
+    ui::theme::{Effect, PANEL_EFFECTS, WALL_EFFECTS},
+};
 
 pub type Options = &'static [(&'static str, &'static str)];
 
@@ -165,7 +168,7 @@ pub struct Group {
 }
 
 pub const GROUPS: &[Group] = &[
-    Group { title: "Look", pages: &["appearance", "wallpaper", "effects"] },
+    Group { title: "Look", pages: &["appearance", "wallpaper", "effects", "scenery"] },
     Group { title: "Desktop", pages: &["frame", "messages", "launcher", "defaults"] },
     Group { title: "Devices", pages: &["wifi", "bluetooth", "sound", "display", "input"] },
     Group { title: "System", pages: &["power", "lock", "health", "about"] },
@@ -195,11 +198,22 @@ fn list(key: &'static str, title: &'static str, detail: &'static str, hint: &'st
     Row::new(Kind::List(hint), title).key(key).detail(detail)
 }
 
-fn effect(name: &'static str, title: &'static str, detail: &'static str) -> Row {
-    let mut row = Row::new(Kind::Switch, title).detail(detail);
-    row.look = Some(name);
-    row.live = Some(|shell| shell.theme.saved.effects);
-    row
+/// How strong the effects of a list are, those that are named.
+fn strengths(all: &'static [Effect], names: &[&str]) -> Vec<Row> {
+    let row = |effect: &'static Effect| {
+        let range = Range { from: 0.0, to: f64::from(effect.most), step: 5.0, unit: "%", stops: &[], show: None };
+        let mut row = Row::new(Kind::Slider(range), effect.title).detail(effect.detail).words("effect strength 3d turn tilt distortion");
+        row.look = Some(effect.name);
+        row.live = Some(|shell| shell.theme.saved.effects);
+        row
+    };
+    all.iter().filter(|e| names.contains(&e.name)).map(row).collect()
+}
+
+fn all_effects() -> Section {
+    section("Everything", vec![Row::new(Kind::Switch, "Effects")
+        .detail("Of the panels and of the wallpaper at once. How strong they are is kept")
+        .own(|shell| Value::Boolean(shell.theme.saved.effects), |shell, _| shell.change_look(LookChange::Effects))])
 }
 
 fn wait(key: &'static str, title: &'static str) -> Row {
@@ -277,20 +291,15 @@ pub fn pages() -> Vec<Page> {
                 list("wallpaper.dirs", "Folders with pictures", "", "Add a folder, like ~/Pictures"),
             ]),
         ]),
-        page("effects", "Effects", "crt", vec![
-            section("Everything", vec![Row::new(Kind::Switch, "Effects")
-                .detail("All of them at once. The choice below is kept")
-                .own(|shell| Value::Boolean(shell.theme.saved.effects), |shell, _| shell.change_look(LookChange::Toggle("effects")))]),
-            section("Screen", vec![
-                effect("crt", "CRT", "Lines and colours of an old screen"),
-                effect("glow", "Light", "Around what shines"),
-                effect("motion", "Motion", "Grain, waves and streams. Costs the most"),
-            ]),
-            section("Life", vec![
-                effect("trails", "Trails", "The hand bends the colours, panels leave a trail"),
-                effect("glitches", "Glitch", "A fault now and then, and under a press"),
-                effect("vision", "Vision", "Frames around the things on the wallpaper"),
-            ]),
+        page("effects", "Panel effects", "crt", vec![
+            all_effects(),
+            section("Screen", strengths(PANEL_EFFECTS, &["crt", "glow", "motion"])),
+            section("Movement", strengths(PANEL_EFFECTS, &["depth", "bend", "trails"])),
+            section("Faults", strengths(PANEL_EFFECTS, &["glitches"])),
+        ]),
+        page("scenery", "Wallpaper effects", "vision", vec![
+            all_effects(),
+            section("Picture", strengths(WALL_EFFECTS, &["wall_crt", "wall_glitches", "vision"])),
         ]),
         page("frame", "Frame and bar", "select_window", vec![
             section("Frame", vec![

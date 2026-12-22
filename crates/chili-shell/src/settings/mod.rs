@@ -219,7 +219,7 @@ impl Settings {
             return self.prefs.read(&shell.config, row.key);
         }
         if let Some(name) = row.look {
-            return Value::Boolean(shell.theme.chosen(name));
+            return Value::Integer(shell.theme.chosen(name).into());
         }
         row.read.map_or(Value::Boolean(false), |f| f(shell))
     }
@@ -230,7 +230,7 @@ impl Settings {
         if !key.is_empty() {
             self.prefs.write(&shell.config, key, next);
         } else if let Some(name) = look {
-            shell.change_look(LookChange::Toggle(name));
+            shell.change_look(LookChange::Strength(name, number(&next).round().max(0.0) as u32));
         } else if let Some(write) = write {
             write(shell, next);
         }
@@ -492,6 +492,9 @@ impl Settings {
     fn slide(&mut self, shell: &Shell, id: usize, slid: Slid) {
         let Some(row) = self.row(id) else { return };
         let Kind::Slider(range) = &row.kind else { return };
+        if !row.is_live(shell) {
+            return;
+        }
         let range = *range;
         let range = &range;
         let now = number(&self.read(shell, row));
@@ -746,6 +749,10 @@ impl Settings {
                 rule(paint, theme, 0.0, 58.0, w, false);
                 y = 60.0;
             }
+            // On a low screen the names stand closer.
+            let count = order.iter().filter(|n| GROUPS.iter().any(|g| g.pages.contains(n))).count().max(1);
+            let titles = if slim { 0 } else { GROUPS.iter().filter(|g| g.pages.iter().any(|n| order.contains(n))).count() };
+            let entry_h = ((rect[3] - y - 10.0 - titles as f32 * GROUP_TITLE) / count as f32).min(ENTRY);
             // Where the current one is, so that its light lies under its name.
             {
                 let mut at = y;
@@ -765,12 +772,12 @@ impl Settings {
                                 mark.jump(at);
                             }
                         }
-                        at += ENTRY;
+                        at += entry_h;
                     }
                 }
             }
             if !searching && order.contains(&current) {
-                charge(paint, theme, shell.look.drift, [8.0, mark.value, w - 16.0, ENTRY], RADIUS);
+                charge(paint, theme, shell.look.drift, [8.0, mark.value, w - 16.0, entry_h], RADIUS);
             }
             for (gi, group) in GROUPS.iter().enumerate() {
                 let shown: Vec<&Page> = group.pages.iter().filter(|n| order.contains(n)).filter_map(|n| pages.iter().find(|p| p.name == *n)).collect();
@@ -786,21 +793,21 @@ impl Settings {
                     y += GROUP_TITLE;
                 }
                 for page in shown {
-                    let entry = [0.0, y, w, ENTRY];
+                    let entry = [0.0, y, w, entry_h];
                     let active = page.name == current && !searching;
                     let hovered = local_pointer.is_some_and(|p| inside(entry, p));
                     // The light is there while it runs.
-                    let lit = !searching && (mark.value - y).abs() < ENTRY / 2.0;
+                    let lit = !searching && (mark.value - y).abs() < entry_h / 2.0;
                     if hovered && !active {
-                        paint.rect([8.0, y, w - 16.0, ENTRY], theme.hover(), RADIUS);
+                        paint.rect([8.0, y, w - 16.0, entry_h], theme.hover(), RADIUS);
                     }
                     let ink = if lit { theme.surface } else if active { theme.accent } else if hovered { theme.text } else { theme.dull() };
-                    paint.centered(page.icon, Font::icons(22.0), [20.0, y, 28.0, ENTRY], ink);
+                    paint.centered(page.icon, Font::icons(22.0), [20.0, y, 28.0, entry_h], ink);
                     if !slim {
                         let text = if lit { theme.surface } else if active || hovered { theme.text } else { theme.dull() };
-                        paint.with_clip([58.0, y, w - 58.0 - 44.0, ENTRY], |paint| {
+                        paint.with_clip([58.0, y, w - 58.0 - 44.0, entry_h], |paint| {
                             let size = paint.measure(&page.title.to_uppercase(), Font::mono(LETTERS));
-                            paint.label(&page.title.to_uppercase(), Font::mono(LETTERS), 58.0, y + (ENTRY - size[1]) / 2.0, text);
+                            paint.label(&page.title.to_uppercase(), Font::mono(LETTERS), 58.0, y + (entry_h - size[1]) / 2.0, text);
                         });
                     }
                     let count = if page.badge.is_some() { badge } else { 0 };
@@ -808,10 +815,10 @@ impl Settings {
                         let text = count.to_string();
                         let size = paint.measure(&text, Font::mono(if slim { 13.0 } else { LETTERS }));
                         let x = if slim { w - 22.0 } else { w - size[0] - 22.0 };
-                        paint.label(&text, Font::mono(if slim { 13.0 } else { LETTERS }), x, y + (if slim { 4.0 } else { (ENTRY - size[1]) / 2.0 }), theme.error);
+                        paint.label(&text, Font::mono(if slim { 13.0 } else { LETTERS }), x, y + (if slim { 4.0 } else { (entry_h - size[1]) / 2.0 }), theme.error);
                     }
                     hits.push((Hit::Page(page.name), entry));
-                    y += ENTRY;
+                    y += entry_h;
                 }
             }
         });
@@ -1278,7 +1285,7 @@ fn draw_row(
             if let Some((slider, held)) = sliders.get_mut(&key) {
                 let shown = if slider.held() { held.unwrap_or(now) } else { now };
                 let level = level(range, shown);
-                slider.draw(paint, theme, [c[0], c[1] + 6.0, c[2] - 84.0, 24.0], level as f32, theme.text, shell.look.time);
+                slider.draw(paint, theme, [c[0], c[1] + 6.0, c[2] - 84.0, 24.0], level as f32, dim(theme.text), shell.look.time);
                 let text = range.show.map_or_else(
                     || {
                         let n = if range.step < 1.0 { format!("{shown:.2}") } else { format!("{}", shown.round()) };
@@ -1287,7 +1294,7 @@ fn draw_row(
                     |show| show(shown),
                 );
                 let size = paint.measure(&text, Font::mono(LETTERS));
-                paint.label(&text, Font::mono(LETTERS), c[0] + c[2] - size[0], c[1] + (36.0 - size[1]) / 2.0, theme.text);
+                paint.label(&text, Font::mono(LETTERS), c[0] + c[2] - size[0], c[1] + (36.0 - size[1]) / 2.0, dim(theme.text));
             }
         }
         Kind::Choice(options) => {

@@ -519,6 +519,7 @@ impl Popups {
                 _ if block.source.is_some() => gather,
                 _ => 0.0,
             };
+            block.gaze = self.hand;
             block.set_open(shell, open);
             busy |= block.step(shell, dt);
             // What is inside does nothing more once it leaves.
@@ -620,7 +621,7 @@ impl Popups {
             let lit = |name: &str| name.is_empty() || name == "island" || self.list.iter().any(|p| p.name == name && p.block.tube.warm > 0.0);
             lit(&w.from) && lit(&w.to)
         });
-        seen && (shell.theme.motion() || self.wires.iter().any(Wire::coming))
+        seen && (shell.theme.motion() > 0.0 || self.wires.iter().any(Wire::coming))
     }
 
     /// Two fingers over the popups; returns whether they are for them.
@@ -971,13 +972,13 @@ impl Popups {
                 ([shell.bar_edge(), middle, 0.0, 0.0], true, true, 1.0)
             } else {
                 let Some(from) = find(&wire.from) else { continue };
-                (from.block.rect(), from.block.started, from.block.settled(), from.block.tube.warm)
+                (from.block.seen_rect(), from.block.started, from.block.settled(), from.block.tube.warm)
             };
             let open = from_open && to.block.started;
             let come = wire.come(open, from_settled && to.block.settled());
             let share = from_lit.min(to.block.tube.warm);
             let tone = if to.block.hovered { shell.theme.accent } else { shell.theme.text_dim };
-            let route = wire::path(from_rect, to.block.rect(), wire.style);
+            let route = wire::path(from_rect, to.block.seen_rect(), wire.style);
             wire::draw(shell, paint, &route, tone, share * come, self.hand);
         }
         // What is in the hand is over everything.

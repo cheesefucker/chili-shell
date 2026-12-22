@@ -51,15 +51,15 @@ void main() {
         float dice = random(floor(p * ratio));
         vec3 sum = vec3(0.0);
         float weight = 0.0;
-        for (int i = 0; i < 10; i++) {
-            float back = (float(i) + dice) / 10.0;
+        for (int i = 0; i < 16; i++) {
+            float back = (float(i) + dice) / 16.0;
             vec4 old = texture(source, (p + way * (0.5 - back)) / size);
             float much = (1.0 - back) * (1.0 - back);
             vec3 tone = psy > 0.0 ? mix(old.rgb, abs(turn(dim.rgb, back * 1.6)) * max(old.r, max(old.g, old.b)), 0.7) : old.rgb;
             sum += tone * much;
             weight += much;
         }
-        fragColor = vec4(sum / weight, 0.0) * smoothstep(1.0, 30.0, length(way)) * 0.75 * qt_Opacity;
+        fragColor = vec4(sum / weight, 0.0) * smoothstep(1.0, 30.0, length(way)) * 2.2 * qt_Opacity;
         return;
     }
     vec2 shift = vec2(0.0);
@@ -107,7 +107,7 @@ void main() {
     vec4 middle = texture(source, at), before = texture(source, at - off), after = texture(source, at + off);
     if (middle.a + before.a + after.a == 0.0) {
         // Beside the picture there is only its light.
-        vec3 around = psy > 0.0 && lit > 0.5 ? texture(lamp, at).rgb * 2.0 * psy : vec3(0.0);
+        vec3 around = psy > 0.0 && lit > 0.0 ? texture(lamp, at).rgb * 2.0 * psy * lit : vec3(0.0);
         fragColor = vec4(around, 0.0) * qt_Opacity;
         return;
     }
@@ -119,14 +119,14 @@ void main() {
     float there = max(middle.a, max(before.a, after.a) * step(0.5, apart));
     vec3 light_ = vec3(0.0);
     if (psy > 0.0) {
-        vec4 soft = lit > 0.5 ? texture(lamp, at) : vec4(0.0, 0.0, 0.0, 0.5);
+        vec4 soft = lit > 0.0 ? texture(lamp, at) : vec4(0.0, 0.0, 0.0, 0.5);
         float stream = soft.a * 2.0 - 1.0, much = rich(color);
         // Colours change along the streams, and black gets an oil film.
         color = max(turn(color, stream * 1.15 * much * psy), 0.0) * (1.0 + 0.3 * much * stream);
         vec3 film = 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + stream * 2.4 + p.y * 0.004 + time * 0.2);
         color += film * (0.035 + 0.06 * max(0.0, stream)) * oil * psy * psy * there * (1.0 - max(color.r, max(color.g, color.b)));
         // What shines does not blind itself, or nothing could be read on it.
-        light_ = soft.rgb * 2.0 * psy * mix(1.0, 0.12 + 0.3 * (1.0 - smoothstep(0.1, 0.5, much)), there);
+        light_ = soft.rgb * 2.0 * psy * lit * mix(1.0, 0.12 + 0.3 * (1.0 - smoothstep(0.1, 0.5, much)), there);
     }
     if (crt > 0.01) {
         vec2 d = vec2(3.4) / size, e = vec2(d.x, -d.y);
@@ -134,9 +134,11 @@ void main() {
         color += glow * 0.42 * crt;
         float light = max(color.r, max(color.g, color.b));
         // The dark line is the lower half of every dot.
-        float line = step(0.5, fract(p.y / dot_));
+        // The lines belong to the screen: a picture that is turned or moves goes behind them.
+        vec2 spot = floor(gl_FragCoord.xy);
+        float line = step(0.5, fract((spot.y + 0.5) / (dot_ * ratio)));
         color *= mix(1.0, 1.0 - line * (0.4 - 0.2 * light + 0.12 * strong - 0.1 * psy), crt * (1.0 - sharp));
-        float stripe = mod(floor(p.x * ratio), 3.0);
+        float stripe = mod(spot.x, 3.0);
         color *= mix(vec3(1.0), stripe < 1.0 ? vec3(1.09, 0.95, 0.95) : stripe < 2.0 ? vec3(0.95, 1.09, 0.95) : vec3(0.95, 0.95, 1.09), crt * 0.8 * (1.0 - sharp));
         color *= 1.0 + 0.14 * crt;
         vec2 far = qt_TexCoord0 * 2.0 - 1.0;
@@ -151,7 +153,7 @@ void main() {
     if (gauss > 0.001)
         color += gauss * 0.35 * there * (0.5 + 0.5 * sin(vec3(0.0, 2.0, 4.0) + p.xyx * 0.012 + gauss * 14.0));
     color = mix(color, ink.rgb * there, clamp(flash, 0.0, 1.0));
-    color = min(color, vec3(there));
+    color = clamp(color, 0.0, there);
     if (psy > 0.0) {
         // Grain that never stays. It changes ten times a second, however smooth the rest is.
         float beat = floor(time * 10.0) / 10.0;
@@ -159,7 +161,7 @@ void main() {
         float grain = random(bit + fract(beat * 7.13) * 91.0) - 0.5;
         float rough = random(floor(bit / 2.0) + fract(beat * 5.7) * 57.0) - 0.5;
         float bright = max(color.r, max(color.g, color.b));
-        color += (grain * 0.2 + rough * 0.12) * (0.35 + 0.65 * smoothstep(0.0, 0.25, bright)) * (1.0 - 0.6 * smoothstep(0.6, 1.0, bright)) * there * sqrt(psy) * (1.0 - sharp);
+        color += (grain * 0.2 + rough * 0.12) * (0.35 + 0.65 * smoothstep(0.0, 0.25, bright)) * (1.0 - 0.6 * smoothstep(0.6, 1.0, bright)) * there * sqrt(psy) * rough_ * (1.0 - sharp);
         color = clamp(color, 0.0, there);
         light_ *= 1.0 + grain * 1.1;
     }

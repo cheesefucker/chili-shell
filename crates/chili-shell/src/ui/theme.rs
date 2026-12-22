@@ -56,18 +56,50 @@ pub const TUBES: &[Tube] = &[
     Tube { name: "Nord", group: "known", colors: Some(["#242933", "#434c5e", "#98a2b5", "#e5e9f0", "#88c0d0", "#bf616a"]) },
 ];
 
+/// An effect that can be made weaker or stronger, in percent: 0 is none, 100 is how it is meant.
+pub struct Effect {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub detail: &'static str,
+    pub most: u32,
+}
+
+const fn effect(name: &'static str, title: &'static str, detail: &'static str, most: u32) -> Effect {
+    Effect { name, title, detail, most }
+}
+
+pub const PANEL_EFFECTS: &[Effect] = &[
+    effect("crt", "CRT", "Lines and colours of an old screen", 200),
+    effect("glow", "Light", "Around what shines", 200),
+    effect("motion", "Motion", "Grain, waves and streams. Costs the most", 200),
+    effect("depth", "Depth", "Panels turn to the pointer", 200),
+    effect("bend", "Bend", "Panels bend when they move", 200),
+    effect("trails", "Trails", "Panels leave light behind when they move", 200),
+    effect("glitches", "Glitch", "A fault now and then, and when a panel opens", 200),
+];
+
+pub const WALL_EFFECTS: &[Effect] = &[
+    effect("wall_crt", "CRT", "Lines, colours and dark corners of an old screen", 200),
+    effect("wall_glitches", "Glitch", "Colours run out of the things on the picture", 200),
+    effect("vision", "Vision", "Frames around the things on the picture", 100),
+];
+
 /// What is remembered of the look between sessions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Saved {
     pub tube: usize,
     pub effects: bool,
-    pub crt: bool,
-    pub glow: bool,
-    pub motion: bool,
-    pub trails: bool,
-    pub glitches: bool,
-    pub vision: bool,
+    pub crt: u32,
+    pub glow: u32,
+    pub motion: u32,
+    pub depth: u32,
+    pub bend: u32,
+    pub trails: u32,
+    pub glitches: u32,
+    pub wall_crt: u32,
+    pub wall_glitches: u32,
+    pub vision: u32,
 }
 
 impl Default for Saved {
@@ -75,13 +107,57 @@ impl Default for Saved {
         Self {
             tube: 0,
             effects: true,
-            crt: true,
-            glow: true,
-            motion: true,
-            trails: true,
-            glitches: true,
-            vision: true,
+            crt: 100,
+            glow: 100,
+            motion: 100,
+            depth: 100,
+            bend: 100,
+            trails: 100,
+            glitches: 100,
+            wall_crt: 100,
+            wall_glitches: 100,
+            vision: 100,
         }
+    }
+}
+
+impl Saved {
+    /// Before there were strengths, an effect was on or off, and some were one for the panels and
+    /// the wallpaper.
+    fn read(mut value: serde_json::Value) -> Self {
+        if let Some(map) = value.as_object_mut() {
+            for (old, new) in [("crt", "wall_crt"), ("glitches", "wall_glitches"), ("trails", "bend")] {
+                if !map.contains_key(new)
+                    && let Some(was) = map.get(old).filter(|v| v.is_boolean()).cloned()
+                {
+                    map.insert(new.into(), was);
+                }
+            }
+            for (name, value) in map.iter_mut() {
+                if name != "effects"
+                    && let Some(on) = value.as_bool()
+                {
+                    *value = if on { 100 } else { 0 }.into();
+                }
+            }
+        }
+        serde_json::from_value(value).unwrap_or_default()
+    }
+
+    fn strength(&mut self, name: &str) -> Option<&mut u32> {
+        Some(match name {
+            "crt" => &mut self.crt,
+            "glow" => &mut self.glow,
+            "motion" => &mut self.motion,
+            "depth" => &mut self.depth,
+            "bend" => &mut self.bend,
+            "trails" => &mut self.trails,
+            "glitches" => &mut self.glitches,
+            "wall_crt" => &mut self.wall_crt,
+            "wall_glitches" => &mut self.wall_glitches,
+            "vision" => &mut self.vision,
+            _ => return None,
+        })
     }
 }
 
@@ -129,7 +205,7 @@ pub const STATUS_HEIGHT: f32 = 44.0;
 
 impl Theme {
     pub fn load() -> Self {
-        let saved = read_state::<Saved>("look.json").unwrap_or_default();
+        let saved = read_state::<serde_json::Value>("look.json").map(Saved::read).unwrap_or_default();
         let mut theme = Self {
             saved,
             scheme: Scheme::default(),
@@ -202,35 +278,27 @@ impl Theme {
         }
     }
 
-    /// Turns all the effects, or one of them, on or off.
-    pub fn toggle(&mut self, name: &str) {
-        let saved = &mut self.saved;
-        let flag = match name {
-            "effects" => &mut saved.effects,
-            "crt" => &mut saved.crt,
-            "glow" => &mut saved.glow,
-            "motion" => &mut saved.motion,
-            "trails" => &mut saved.trails,
-            "glitches" => &mut saved.glitches,
-            "vision" => &mut saved.vision,
-            _ => return,
-        };
-        *flag = !*flag;
+    /// Turns all the effects on or off. How strong each of them is stays.
+    pub fn toggle(&mut self) {
+        self.saved.effects = !self.saved.effects;
         write_state("look.json", &self.saved);
     }
 
-    /// What was chosen of one effect, even while all of them are off.
-    pub fn chosen(&self, name: &str) -> bool {
-        let saved = &self.saved;
-        match name {
-            "crt" => saved.crt,
-            "glow" => saved.glow,
-            "motion" => saved.motion,
-            "trails" => saved.trails,
-            "glitches" => saved.glitches,
-            "vision" => saved.vision,
-            _ => saved.effects,
+    /// Makes one effect weaker or stronger.
+    pub fn strengthen(&mut self, name: &str, percent: u32) {
+        let most = PANEL_EFFECTS.iter().chain(WALL_EFFECTS).find(|e| e.name == name).map_or(100, |e| e.most);
+        let percent = percent.min(most);
+        if let Some(strength) = self.saved.strength(name)
+            && *strength != percent
+        {
+            *strength = percent;
+            write_state("look.json", &self.saved);
         }
+    }
+
+    /// What was chosen of one effect, even while all of them are off.
+    pub fn chosen(&self, name: &str) -> u32 {
+        self.saved.clone().strength(name).map_or(0, |s| *s)
     }
 
     pub fn edge(&self) -> Color {
@@ -264,29 +332,49 @@ impl Theme {
         (0.15 + 5.0 * (l[0].max(l[1]).max(l[2]) - l[0].min(l[1]).min(l[2]))).min(1.0)
     }
 
-    pub fn crt(&self) -> bool {
-        self.saved.effects && self.saved.crt
+    /// How strong an effect is now; 1 is how it is meant.
+    fn now(&self, percent: u32) -> f32 {
+        if self.saved.effects { percent.min(200) as f32 / 100.0 } else { 0.0 }
     }
 
-    pub fn glow(&self) -> bool {
-        self.saved.effects && self.saved.glow
+    pub fn crt(&self) -> f32 {
+        self.now(self.saved.crt)
     }
 
-    pub fn motion(&self) -> bool {
-        self.saved.effects && self.saved.motion
+    pub fn glow(&self) -> f32 {
+        self.now(self.saved.glow)
     }
 
-    pub fn trails(&self) -> bool {
-        self.saved.effects && self.saved.trails
+    pub fn motion(&self) -> f32 {
+        self.now(self.saved.motion)
     }
 
-    pub fn glitches(&self) -> bool {
-        self.saved.effects && self.saved.glitches
+    pub fn depth(&self) -> f32 {
+        self.now(self.saved.depth)
     }
 
-    #[allow(dead_code)] // for Vision and the settings, still to come
-    pub fn vision(&self) -> bool {
-        self.saved.effects && self.saved.vision
+    pub fn bend(&self) -> f32 {
+        self.now(self.saved.bend)
+    }
+
+    pub fn trails(&self) -> f32 {
+        self.now(self.saved.trails)
+    }
+
+    pub fn glitches(&self) -> f32 {
+        self.now(self.saved.glitches)
+    }
+
+    pub fn wall_crt(&self) -> f32 {
+        self.now(self.saved.wall_crt)
+    }
+
+    pub fn wall_glitches(&self) -> f32 {
+        self.now(self.saved.wall_glitches)
+    }
+
+    pub fn vision(&self) -> f32 {
+        self.now(self.saved.vision)
     }
 }
 
@@ -335,4 +423,20 @@ fn quickshell_state(name: &str) -> Option<PathBuf> {
         .map(|e| e.path().join(name))
         .filter(|p| p.exists())
         .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switches_of_an_older_look_become_strengths() {
+        let saved = Saved::read(serde_json::json!({ "tube": 3, "effects": true, "crt": false, "glitches": true, "trails": false }));
+        assert_eq!((saved.tube, saved.effects), (3, true));
+        assert_eq!((saved.crt, saved.wall_crt), (0, 0));
+        assert_eq!((saved.glitches, saved.wall_glitches), (100, 100));
+        assert_eq!((saved.trails, saved.bend, saved.depth), (0, 0, 100));
+        let again = Saved::read(serde_json::to_value(Saved { crt: 40, ..Saved::default() }).unwrap());
+        assert_eq!((again.crt, again.wall_crt), (40, 100));
+    }
 }

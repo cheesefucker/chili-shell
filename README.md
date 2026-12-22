@@ -126,15 +126,22 @@ Run only one shell at a time: notifications, polkit and the lock screen belong t
 
 ## Look
 
-The last tiles of the modes popup change the screen itself. One goes through the palettes: Wall, which is made from the wallpaper, the vivid Ice, Dogma, Seraph, Grove, Signal, the almost grey Graphite, Ash, Moss, Plum, Onyx, and the well known Mocha, Gruvbox, Rose Pine, One Dark, Everforest, Nord. All of them are also in the settings, under Appearance. The choice stays when the wallpaper changes. The greyer a palette is, the weaker are the light and the grain. The other, Effects, switches all of these off and on at once, and its right button opens the list:
+The last tiles of the modes popup change the screen itself. One goes through the palettes: Wall, which is made from the wallpaper, the vivid Ice, Dogma, Seraph, Grove, Signal, the almost grey Graphite, Ash, Moss, Plum, Onyx, and the well known Mocha, Gruvbox, Rose Pine, One Dark, Everforest, Nord. All of them are also in the settings, under Appearance. The choice stays when the wallpaper changes. The greyer a palette is, the weaker are the light and the grain. The other, Effects, switches all of these off and on at once, and its right button opens the list, with a page for the panels and one for the wallpaper. In the settings they are two pages under Look. Every effect has its strength in percent: 0 is none, 100 is how it is meant.
 
-| Switch | Does |
+| Panels | Does |
 |---|---|
+| CRT | lines and colours of an old screen |
 | Light | light around what shines |
 | Motion | grain, waves and streams. Costs the most; never on battery. The bar and the popups that were dragged to a place move only under the pointer |
-| Trails | the hand pulls the colours apart like a magnet, panels push each other when they are dropped and leave a short trail of light when they move, buttons sink when they are pressed |
-| CRT | lines and colours of an old screen |
-| Glitch | a button is torn for a moment when it is pressed, a fault of the panels now and then, and the colour of things on the wallpaper leaks out of them in torn rows over an empty workspace, or after a click on one; never on battery by itself |
+| Depth | the blocks of the dashboard, the launcher and the right drawer turn to the pointer, and more so in the hand |
+| Bend | the lines of a panel that moves come later the further they are from the hand |
+| Trails | a panel that moves leaves light behind |
+| Glitch | a panel is torn for a moment when it opens or is taken, and now and then by itself |
+
+| Wallpaper | Does |
+|---|---|
+| CRT | lines, colours and dark corners of an old screen |
+| Glitch | the colour of things on the wallpaper leaks out of them in torn rows over an empty workspace, or after a click on one; never on battery by itself |
 | Vision | a couple of frames around the things on the wallpaper, like a computer looks at it. They follow the pointer, and stand still a few seconds after it. They move only over an empty workspace; on battery only when you come to it |
 
 The choice is remembered. Other programs do not change.

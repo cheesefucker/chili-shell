@@ -474,8 +474,10 @@ impl Launcher {
         // Only the search goes with the fingers, the others jump out when it is let go.
         let hand = pulled.filter(|_| !self.tablet);
         let sag = -self.tug.value;
+        let at = self.at;
         for (i, block) in self.blocks().into_iter().enumerate() {
             block.area = area;
+            block.gaze = at;
             block.sag = sag;
             block.source = (i > 0).then_some(hub);
             block.pulled = hand.filter(|_| i == 0);
@@ -664,7 +666,7 @@ impl Launcher {
             let (from, to) = (blocks[a], blocks[b]);
             let come = wire.come(self.open && from.started && to.started, from.settled() && to.settled());
             let tone = if to.hovered { shell.theme.accent } else { shell.theme.text_dim };
-            let route = crate::views::wire::path(from.rect(), to.rect(), style);
+            let route = crate::views::wire::path(from.seen_rect(), to.seen_rect(), style);
             crate::views::wire::draw(shell, paint, &route, tone, come * from.tube.warm.min(to.tube.warm), self.at);
         }
     }

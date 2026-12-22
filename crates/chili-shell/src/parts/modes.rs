@@ -195,7 +195,7 @@ fn run(shell: &Shell, name: &str) {
         }
         "awake" => shell.awake.set(!shell.awake.get()),
         "phosphor" => shell.change_look(LookChange::Next),
-        "effects" => shell.change_look(LookChange::Toggle("effects")),
+        "effects" => shell.change_look(LookChange::Effects),
         "models" => {
             let screen = shell.panels.borrow().parts_screen.clone();
             shell.panels.borrow_mut().part("models", &screen);
