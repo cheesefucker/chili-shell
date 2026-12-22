@@ -35,6 +35,8 @@ pub enum Message {
     Art(String, Option<crate::system::icons::Picture>),
     /// The wallpaper of a screen was read.
     Wallpaper(String, String, Option<crate::system::icons::Picture>),
+    /// The wallpaper of a screen was taken apart.
+    Layers(String, String, Box<crate::system::layers::Layers>),
     /// The look changes: another phosphor or an effect.
     Look(LookChange),
     /// Time to tell the other programs the colours, if nothing changed since this count.

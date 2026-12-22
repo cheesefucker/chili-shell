@@ -4,7 +4,7 @@ use chili_gfx::{Pass, TextureId, renderer::Renderer, shaders};
 
 use crate::{
     shell::Shell,
-    system::icons::Picture,
+    system::{icons::Picture, layers::Layers},
     ui::{
         motion::{Curve, Tween},
         paint::{Paint, Uniforms},
@@ -21,6 +21,9 @@ pub struct Wallpaper {
     front: Option<TextureId>,
     old: Option<TextureId>,
     reveal: Tween,
+    /// The front one taken apart: its map and what is behind its things.
+    layers: Option<[TextureId; 2]>,
+    cut: Option<(String, [u32; 2])>,
     /// The file shown, and the one being read, with the size it is read for.
     shown: Option<String>,
     asked: Option<(String, [u32; 2])>,
@@ -44,6 +47,8 @@ impl Wallpaper {
             tube,
             front: None,
             old: None,
+            layers: None,
+            cut: None,
             reveal: Tween::new(1.0, 1.1, IN_OUT_SINE),
             shown: None,
             asked: None,
@@ -66,6 +71,56 @@ impl Wallpaper {
         }
         self.asked = Some(want.clone());
         Some(want)
+    }
+
+    /// The file to take apart, if an effect needs it.
+    pub fn uncut(&mut self, shell: &Shell, size: [u32; 2]) -> Option<(String, [u32; 2])> {
+        let theme = &shell.theme;
+        if theme.parallax() == 0.0 && theme.breaks() == 0.0 || size[0] == 0 || size[1] == 0 {
+            return None;
+        }
+        let want = (self.shown.clone()?, size);
+        if self.cut.as_ref() == Some(&want) {
+            return None;
+        }
+        self.cut = Some(want.clone());
+        Some(want)
+    }
+
+    /// It was taken apart.
+    pub fn cut(&mut self, renderer: &mut Renderer, path: String, layers: Layers) {
+        if self.shown.as_ref() != Some(&path) || self.cut.as_ref().map(|c| &c.0) != Some(&path) {
+            return;
+        }
+        let (width, height) = (layers.width as u32, layers.height as u32);
+        let mut load = |pixels: Vec<u8>| {
+            let texture = renderer.texture(width, height, chili_gfx::renderer::FORMAT, false).ok()?;
+            if renderer.write(texture, [0, 0, width, height], &pixels).is_err() {
+                renderer.remove(texture);
+                return None;
+            }
+            Some(texture)
+        };
+        let (map, rest) = (load(layers.map()), load(layers.rest()));
+        self.drop_layers(renderer);
+        match (map, rest) {
+            (Some(map), Some(rest)) => {
+                self.layers = Some([map, rest]);
+                self.backdrop.cut(layers);
+            }
+            (one, other) => {
+                for texture in [one, other].into_iter().flatten() {
+                    renderer.remove(texture);
+                }
+            }
+        }
+    }
+
+    fn drop_layers(&mut self, renderer: &mut Renderer) {
+        for texture in self.layers.take().into_iter().flatten() {
+            renderer.remove(texture);
+        }
+        self.backdrop.uncut();
     }
 
     /// The palette or the strength of what stands on it changed since it was drawn.
@@ -97,6 +152,9 @@ impl Wallpaper {
             renderer.remove(old);
         }
         let first = self.front.is_none();
+        if self.shown.as_ref() != Some(&path) {
+            self.drop_layers(renderer);
+        }
         self.old = self.front.replace(texture);
         let same = self.shown.as_ref() == Some(&path);
         self.shown = Some(path);
@@ -122,10 +180,10 @@ impl Wallpaper {
     }
 
     pub fn update(&mut self, shell: &Shell, dt: f32) -> bool {
+        let mut busy = self.reveal.step(dt);
         if self.size[0] > 0.0 {
-            self.backdrop.update(shell, self.size, self.alive, dt);
+            busy |= self.backdrop.update(shell, self.size, self.alive, dt);
         }
-        let busy = self.reveal.step(dt);
         self.tube.step(dt, &shell.theme) || busy
     }
 
@@ -142,6 +200,7 @@ impl Wallpaper {
         let moving = self.reveal.moving();
         self.size = size;
         let backdrop = &self.backdrop;
+        let layers = self.layers;
         self.tube.draw(paint, passes, theme, &shell.look, [0.0, 0.0, size[0], size[1]], |paint, _| {
             let all = [0.0, 0.0, size[0], size[1]];
             paint.rect(all, theme.surface, 0.0);
@@ -155,7 +214,10 @@ impl Wallpaper {
                     paint.effect("reveal", shaders::REVEAL_FRAG, all, &mut u, [Some(front), None, None, None]);
                 }
             } else if let Some(front) = front {
-                paint.image(front, all, 0.0, 1.0);
+                match layers.filter(|_| backdrop.apart()) {
+                    Some(layers) => backdrop.draw_layers(theme, paint, front, layers),
+                    None => paint.image(front, all, 0.0, 1.0),
+                }
             }
             if !moving {
                 backdrop.draw(theme, paint, front);
@@ -164,6 +226,7 @@ impl Wallpaper {
     }
 
     pub fn free(&mut self, renderer: &mut Renderer) {
+        self.drop_layers(renderer);
         for texture in [self.front.take(), self.old.take()].into_iter().flatten() {
             renderer.remove(texture);
         }

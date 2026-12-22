@@ -203,6 +203,12 @@ impl Screen {
         self.back.surface.damage_all();
     }
 
+    /// It was taken apart.
+    pub fn layers_arrived(&mut self, renderer: &mut Renderer, path: String, layers: crate::system::layers::Layers) {
+        self.wallpaper.cut(renderer, path, layers);
+        self.back.surface.damage_all();
+    }
+
     /// Nothing covers the wallpaper.
     fn empty(&self, shell: &Shell) -> bool {
         let Some(monitor) = shell.hypr.monitor(&self.name) else {
@@ -234,7 +240,6 @@ impl Screen {
             self.settle_at = None;
             if self.empty(shell) {
                 self.wallpaper.backdrop.change();
-                self.wallpaper.backdrop.spill(shell.theme.wall_glitches());
             }
         }
         let takes = shell.config.wallpaper.enabled && std::env::var_os("CHILI_WALLPAPER_ABOVE").is_none();
@@ -250,6 +255,14 @@ impl Screen {
             std::thread::spawn(move || {
                 let picture = crate::system::picture::cover(std::path::Path::new(&path), size[0], size[1]);
                 post(crate::shell::Message::Wallpaper(screen, path, picture));
+            });
+        }
+        if let Some((path, size)) = self.wallpaper.uncut(shell, [size.0, size.1]) {
+            let post = shell.post();
+            let screen = self.name.clone();
+            std::thread::spawn(move || match crate::system::layers::read(std::path::Path::new(&path), size) {
+                Ok(layers) => post(crate::shell::Message::Layers(screen, path, Box::new(layers))),
+                Err(error) => log::warn!("cannot take the wallpaper apart: {error:#}"),
             });
         }
         if self.wallpaper.recoloured(shell) {
@@ -330,9 +343,7 @@ impl Screen {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } if empty => backdrop.pointer(Some(at)),
                 PointerEventKind::Leave { .. } | PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => backdrop.pointer(None),
                 PointerEventKind::Release { button: crate::ui::input::LEFT, .. } => {
-                    if shell.theme.wall_glitches() > 0.0 {
-                        backdrop.touch(at);
-                    }
+                    backdrop.touch(at, shell.theme.breaks());
                     backdrop.change();
                 }
                 _ => return,

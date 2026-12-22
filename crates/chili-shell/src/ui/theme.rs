@@ -80,7 +80,8 @@ pub const PANEL_EFFECTS: &[Effect] = &[
 
 pub const WALL_EFFECTS: &[Effect] = &[
     effect("wall_crt", "CRT", "Lines and dark corners of an old screen", 200),
-    effect("wall_glitches", "Glitch", "Colours run out of things on the picture", 200),
+    effect("parallax", "Parallax", "Near things follow the pointer more", 200),
+    effect("breaks", "Glitch", "Things and layers break for a moment", 200),
     effect("vision", "Vision", "Frames around the things on the picture", 100),
 ];
 
@@ -98,7 +99,8 @@ pub struct Saved {
     pub trails: u32,
     pub glitches: u32,
     pub wall_crt: u32,
-    pub wall_glitches: u32,
+    pub parallax: u32,
+    pub breaks: u32,
     pub vision: u32,
 }
 
@@ -115,7 +117,8 @@ impl Default for Saved {
             trails: 100,
             glitches: 100,
             wall_crt: 100,
-            wall_glitches: 100,
+            parallax: 100,
+            breaks: 100,
             vision: 100,
         }
     }
@@ -126,7 +129,7 @@ impl Saved {
     /// the wallpaper.
     fn read(mut value: serde_json::Value) -> Self {
         if let Some(map) = value.as_object_mut() {
-            for (old, new) in [("crt", "wall_crt"), ("glitches", "wall_glitches"), ("trails", "bend")] {
+            for (old, new) in [("crt", "wall_crt"), ("trails", "bend")] {
                 if !map.contains_key(new)
                     && let Some(was) = map.get(old).filter(|v| v.is_boolean()).cloned()
                 {
@@ -154,7 +157,8 @@ impl Saved {
             "trails" => &mut self.trails,
             "glitches" => &mut self.glitches,
             "wall_crt" => &mut self.wall_crt,
-            "wall_glitches" => &mut self.wall_glitches,
+            "parallax" => &mut self.parallax,
+            "breaks" => &mut self.breaks,
             "vision" => &mut self.vision,
             _ => return None,
         })
@@ -369,8 +373,12 @@ impl Theme {
         self.now(self.saved.wall_crt)
     }
 
-    pub fn wall_glitches(&self) -> f32 {
-        self.now(self.saved.wall_glitches)
+    pub fn parallax(&self) -> f32 {
+        self.now(self.saved.parallax)
+    }
+
+    pub fn breaks(&self) -> f32 {
+        self.now(self.saved.breaks)
     }
 
     pub fn vision(&self) -> f32 {
@@ -434,7 +442,7 @@ mod tests {
         let saved = Saved::read(serde_json::json!({ "tube": 3, "effects": true, "crt": false, "glitches": true, "trails": false }));
         assert_eq!((saved.tube, saved.effects), (3, true));
         assert_eq!((saved.crt, saved.wall_crt), (0, 0));
-        assert_eq!((saved.glitches, saved.wall_glitches), (100, 100));
+        assert_eq!((saved.glitches, saved.breaks), (100, 100));
         assert_eq!((saved.trails, saved.bend, saved.depth), (0, 0, 100));
         let again = Saved::read(serde_json::to_value(Saved { crt: 40, ..Saved::default() }).unwrap());
         assert_eq!((again.crt, again.wall_crt), (40, 100));

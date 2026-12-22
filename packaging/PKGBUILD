@@ -45,6 +45,9 @@ provides=(chili-shell)
 conflicts=(chili-shell)
 source=("git+$url.git")
 sha256sums=(SKIP)
+# Depth Anything V2 Small, Apache-2.0: tells what is near and what is far on the wallpaper.
+source+=("chili-depth.onnx::https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_quantized.onnx")
+sha256sums+=(fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d)
 
 pkgver() {
     cd chili-shell
@@ -67,6 +70,7 @@ check() {
 }
 
 package() {
+    install -Dm644 chili-depth.onnx "$pkgdir/usr/share/chili-shell/depth.onnx"
     cd chili-shell
     install -Dm755 target/release/chili bin/chili-shell -t "$pkgdir/usr/bin"
     # The script of the same name starts it and brings it back.

@@ -141,7 +141,8 @@ The last tiles of the modes popup change the screen itself. One goes through the
 | Wallpaper | Does |
 |---|---|
 | CRT | lines, colours and dark corners of an old screen |
-| Glitch | the colour of things on the wallpaper leaks out of them in torn rows over an empty workspace, or after a click on one; never on battery by itself |
+| Parallax | near things on the picture go after the pointer more than far ones, over an empty workspace |
+| Glitch | single things of the picture, or a whole layer of it, break for a moment while the rest stands: now and then over an empty workspace, or after a click on one; never on battery by itself |
 | Vision | a couple of frames around the things on the wallpaper, like a computer looks at it. They follow the pointer, and stand still a few seconds after it. They move only over an empty workspace; on battery only when you come to it |
 
 The choice is remembered. Other programs do not change.
@@ -151,6 +152,8 @@ The choice is remembered. Other programs do not change.
 The right button on the palette, or `chili toggle wallpapers` opens a window in the middle of the screen with the pictures from `~/Pictures/Wallpapers`; the one under the pointer is shown larger beside them, and a click sets it. The buttons over them take any other picture and open the choice of the folders. The effects are in the same window. `wallpaper.dirs` chooses other directories. `chili wallpaper image.jpg` sets any file.
 
 ## Colours
+
+For the parallax and the glitches the picture is taken apart into layers and things. How near every point is comes from a small neural network, [Depth Anything V2](https://github.com/DepthAnything/Depth-Anything-V2) (Apache-2.0), which runs on the processor for about a second when a picture is set for the first time; nothing is sent anywhere. The package brings its model to `/usr/share/chili-shell/depth.onnx`. Without the package put [the file](https://huggingface.co/onnx-community/depth-anything-v2-small/blob/main/onnx/model_quantized.onnx) to `~/.local/share/chili-shell/depth.onnx`; without the file there are just no such effects.
 
 A new wallpaper makes a Material 3 palette from the picture and saves it to `~/.local/state/chili-shell/scheme.json`. The Wall palette of the shell comes from it. `theme.style` changes how bold both are: `accents` puts bold colours on black, `neutral` leaves black, grey and a small accent, `monochrome` no colour at all.
 

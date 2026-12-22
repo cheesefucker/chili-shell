@@ -18,7 +18,8 @@ pub fn cover(path: &Path, width: u32, height: u32) -> Option<Picture> {
     Some(fit(image, width.max(1), height.max(1)))
 }
 
-fn fit(image: DynamicImage, width: u32, height: u32) -> Picture {
+/// Scales and cuts it to cover `width` × `height`.
+pub fn cut(image: DynamicImage, width: u32, height: u32) -> DynamicImage {
     let (w, h) = (image.width().max(1), image.height().max(1));
     let scale = (width as f32 / w as f32).max(height as f32 / h as f32);
     let (sw, sh) = (
@@ -26,8 +27,11 @@ fn fit(image: DynamicImage, width: u32, height: u32) -> Picture {
         ((h as f32 * scale).round() as u32).max(height),
     );
     let scaled = image.resize_exact(sw, sh, FilterType::Triangle);
-    let cut = scaled.crop_imm((sw - width) / 2, (sh - height) / 2, width, height);
-    let mut pixels = cut.into_rgba8().into_raw();
+    scaled.crop_imm((sw - width) / 2, (sh - height) / 2, width, height)
+}
+
+fn fit(image: DynamicImage, width: u32, height: u32) -> Picture {
+    let mut pixels = cut(image, width, height).into_rgba8().into_raw();
     for px in pixels.chunks_exact_mut(4) {
         let a = px[3] as u32;
         let (r, g, b) = (px[0] as u32, px[1] as u32, px[2] as u32);

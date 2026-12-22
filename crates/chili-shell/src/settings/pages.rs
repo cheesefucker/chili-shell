@@ -287,7 +287,7 @@ pub fn pages() -> Vec<Page> {
                 shown: Some(|shell| shell.config.wallpaper.enabled),
             },
             all_effects(),
-            section("Effects", strengths(WALL_EFFECTS, &["wall_crt", "wall_glitches", "vision"])),
+            section("Effects", strengths(WALL_EFFECTS, &["wall_crt", "parallax", "breaks", "vision"])),
             section("Source", vec![
                 switch("wallpaper.enabled", "Draw the wallpaper", "Turn off if another program does it"),
                 list("wallpaper.dirs", "Folders with pictures", "", "Add a folder, like ~/Pictures"),

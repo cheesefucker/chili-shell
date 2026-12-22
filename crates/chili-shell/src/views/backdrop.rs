@@ -1,6 +1,7 @@
 //! What lives on the wallpaper: frames that look at the things on it like a computer, jump to
-//! them, follow them, let go and find others, one more that follows the pointer; and now and
-//! then the colour of a few things leaks out to the sides in torn rows.
+//! them, follow them, let go and find others, one more that follows the pointer; and what is done
+//! with the picture taken apart: near things go after the pointer more than far ones, and now and
+//! then a few things or a whole layer break for a moment.
 
 use std::time::{Duration, Instant};
 
@@ -8,8 +9,10 @@ use chili_gfx::{TextureId, shaders};
 
 use crate::{
     shell::Shell,
+    system::layers::Layers,
     ui::{
         marks::Marks,
+        motion::Spring,
         paint::{Paint, Uniforms},
         text::Font,
         theme::{DOT, Theme, alpha},
@@ -19,7 +22,15 @@ use crate::{
 /// Besides the one that follows the pointer.
 const FRAMES: usize = 2;
 const TICK: Duration = Duration::from_millis(50);
-const LIFE: f32 = 2.4;
+/// The shader breaks no more things at once.
+const BREAKS: usize = 4;
+/// How they break, see layers.frag.
+const KINDS: f32 = 5.0;
+/// Seconds of peace between two breaks, and how much longer it may last.
+const PEACE: f32 = 5.0;
+const MORE_PEACE: f32 = 11.0;
+/// How far the nearest things go after the pointer, in pixels.
+const PARALLAX: f32 = 22.0;
 const ROOM: f32 = 20.0;
 
 /// A small random source; nothing here needs more.
@@ -57,9 +68,29 @@ struct Frame {
     shown: Option<[f32; 4]>,
 }
 
-struct Spot {
-    edges: [f32; 4],
+/// A thing, or a layer between two depths, that is broken.
+struct Break {
+    thing: Option<usize>,
+    depths: [f32; 2],
+    kind: f32,
     seed: f32,
+    far: f32,
+    start: Instant,
+    /// In seconds.
+    life: f32,
+}
+
+impl Break {
+    /// How strong it is now: it comes at once, holds on in jerks and lets go.
+    fn power(&self) -> f32 {
+        let Some(age) = Instant::now().checked_duration_since(self.start) else { return 0.0 };
+        let t = age.as_secs_f32() / self.life;
+        if t >= 1.0 {
+            return 0.0;
+        }
+        let jerk = if (t * 7.0 + self.seed).fract() < 0.22 { 0.35 } else { 1.0 };
+        (1.0 - t).sqrt() * jerk
+    }
 }
 
 pub struct Backdrop {
@@ -78,9 +109,16 @@ pub struct Backdrop {
     /// Long enough to finish a change when it does not move otherwise.
     burst_until: Option<Instant>,
     next_tick: Instant,
-    spots: Vec<Spot>,
-    age: f32,
-    glitch_at: Instant,
+    /// The picture taken apart.
+    layers: Option<Layers>,
+    breaks: Vec<Break>,
+    /// The clock of the breaks.
+    began: Instant,
+    break_at: Instant,
+    /// Where the pointer pulls the layers, from -1 to 1.
+    lean: [Spring; 2],
+    /// How far that is now, in pixels.
+    shift: [f32; 2],
     /// When it has to be drawn again by itself.
     pub due: Option<Instant>,
 }
@@ -88,7 +126,7 @@ pub struct Backdrop {
 impl Backdrop {
     pub fn new() -> Self {
         let mut dice = Dice::new();
-        let glitch_at = Instant::now() + Duration::from_secs_f32(9.0 + dice.next() * 20.0);
+        let break_at = Instant::now() + Duration::from_secs_f32(PEACE + dice.next() * MORE_PEACE);
         Self {
             dice,
             size: [0.0; 2],
@@ -100,9 +138,12 @@ impl Backdrop {
             watched_until: None,
             burst_until: None,
             next_tick: Instant::now(),
-            spots: Vec::new(),
-            age: 0.0,
-            glitch_at,
+            layers: None,
+            breaks: Vec::new(),
+            began: Instant::now(),
+            break_at,
+            lean: std::array::from_fn(|_| Spring::new(0.0, 60.0, 15.0).precision(0.001)),
+            shift: [0.0; 2],
             due: None,
         }
     }
@@ -137,7 +178,16 @@ impl Backdrop {
         if width < 100.0 || height < 100.0 {
             return;
         }
-        if let Some(picture) = &shell.theme.scheme.picture
+        if let Some(layers) = &self.layers {
+            let mut things: Vec<_> = layers.things.iter().filter(|t| t.share < 0.3).collect();
+            things.sort_by(|a, b| b.depth.total_cmp(&a.depth));
+            for [l, t, r, b] in things.into_iter().map(|t| t.edges) {
+                let b = [(l * width).max(16.0), (t * height).max(16.0), (r * width).min(width - 16.0), (b * height).min(height - 16.0)];
+                if b[2] - b[0] > 24.0 && b[3] - b[1] > 24.0 {
+                    self.things.push(b);
+                }
+            }
+        } else if let Some(picture) = &shell.theme.scheme.picture
             && picture.size[0] > 0
             && picture.size[1] > 0
         {
@@ -292,52 +342,115 @@ impl Backdrop {
         self.track();
     }
 
-    /// The colours run out of some of the things: not too large, and not one over another.
-    /// The stronger, the more of them.
-    pub fn spill(&mut self, power: f32) {
+    /// The picture was taken apart: these are its things.
+    pub fn cut(&mut self, layers: Layers) {
+        self.layers = Some(layers);
+        self.known = None;
+    }
+
+    pub fn uncut(&mut self) {
+        if self.layers.take().is_some() {
+            self.known = None;
+        }
+        self.breaks.clear();
+    }
+
+    /// Breaks one thing, or a layer if there is none.
+    fn smash(&mut self, thing: Option<usize>, power: f32, wait: f32) {
+        if self.breaks.is_empty() {
+            self.began = Instant::now();
+        }
+        if self.breaks.len() >= BREAKS {
+            return;
+        }
+        let low = self.dice.next() * 0.75;
+        let depths = [low, low + 0.12 + 0.2 * self.dice.next()];
+        // A layer has no shape to be left alone with.
+        let kinds = if thing.is_some() { KINDS } else { KINDS - 1.0 };
+        self.breaks.push(Break {
+            thing,
+            depths,
+            kind: (self.dice.next() * kinds).floor().min(kinds - 1.0),
+            seed: (self.dice.next() * 90.0).floor(),
+            far: (34.0 + 60.0 * self.dice.next()) * (0.4 + 0.6 * power),
+            start: Instant::now() + Duration::from_secs_f32(wait),
+            life: 0.6 + 1.1 * self.dice.next(),
+        });
+    }
+
+    /// Something breaks by itself: a few things one after another, or a layer.
+    fn shatter(&mut self, power: f32) {
+        let Some(layers) = &self.layers else { return };
         if power <= 0.0 {
             return;
         }
-        let count = (power * 2.0).round().max(1.0) as usize;
-        let all = self.size[0] * self.size[1];
-        let mut found: Vec<[f32; 4]> = self
-            .things
-            .iter()
-            .copied()
-            .filter(|b| {
-                let share = (b[2] - b[0]) * (b[3] - b[1]) / all;
-                share > 0.003 && share < 0.09
-            })
-            .collect();
-        let mut taken: Vec<[f32; 4]> = Vec::new();
-        while !found.is_empty() && taken.len() < count {
-            let b = found.swap_remove((self.dice.next() * found.len() as f32) as usize % found.len());
-            if taken.iter().all(|o| b[0] > o[2] || b[2] < o[0] || b[1] > o[3] || b[3] < o[1]) {
-                taken.push(b);
-            }
+        // The ground is no thing.
+        let mut things: Vec<usize> = (0..layers.things.len()).filter(|i| layers.things[*i].share < 0.45).collect();
+        if things.is_empty() || self.dice.chance(0.25) {
+            self.smash(None, power, 0.0);
+            return;
         }
-        self.show(taken);
+        let count = 1 + (self.dice.next() * (0.8 + 1.4 * power)) as usize;
+        for n in 0..count.min(BREAKS) {
+            if things.is_empty() {
+                break;
+            }
+            let thing = things.swap_remove((self.dice.next() * things.len() as f32) as usize % things.len());
+            let wait = n as f32 * (0.1 + 0.4 * self.dice.next());
+            self.smash(Some(thing), power, wait);
+        }
     }
 
-    /// A tap: the smallest thing at this place, or the place itself.
-    pub fn touch(&mut self, [x, y]: [f32; 2]) {
-        let size = |b: &[f32; 4]| (b[2] - b[0]) * (b[3] - b[1]);
-        let here = self
-            .things
-            .iter()
-            .filter(|b| x > b[0] && x < b[2] && y > b[1] && y < b[3])
-            .min_by(|a, b| size(a).total_cmp(&size(b)))
-            .copied();
-        self.show(vec![here.unwrap_or([x - 50.0, y - 50.0, x + 50.0, y + 50.0])]);
+    /// A tap breaks what is at this place.
+    pub fn touch(&mut self, [x, y]: [f32; 2], power: f32) {
+        let thing = self.layers.as_ref().and_then(|l| l.at([x / self.size[0].max(1.0), y / self.size[1].max(1.0)]));
+        if power > 0.0 && thing.is_some() {
+            self.smash(thing, power, 0.0);
+        }
     }
 
-    fn show(&mut self, boxes: Vec<[f32; 4]>) {
-        self.age = 0.0;
-        self.spots = boxes.into_iter().map(|edges| Spot { edges, seed: self.dice.next() * 90.0 }).collect();
+    /// The picture is not drawn as it is.
+    pub fn apart(&self) -> bool {
+        self.layers.is_some() && (self.shift != [0.0; 2] || self.breaks.iter().any(|b| b.power() > 0.0))
     }
 
-    /// `alive`: somebody may see it, and it may spend the power.
-    pub fn update(&mut self, shell: &Shell, size: [f32; 2], alive: bool, dt: f32) {
+    pub fn draw_layers(&self, theme: &Theme, paint: &mut Paint, front: TextureId, [map, rest]: [TextureId; 2]) {
+        let mut what = [[0.0; 4]; BREAKS];
+        let mut how = [[0.0; 4]; BREAKS];
+        for (i, one) in self.breaks.iter().take(BREAKS).enumerate() {
+            what[i] = [one.thing.map_or(-1.0, |t| t as f32), one.depths[0], one.depths[1], one.kind];
+            how[i] = [one.seed, one.power() * theme.breaks().min(1.0), one.far, 0.0];
+        }
+        let mut u = Uniforms::new(1.0);
+        u.float(if self.breaks.is_empty() { 0.0 } else { self.began.elapsed().as_secs_f32() })
+            .vec2(self.size)
+            .vec4(theme.accent)
+            .vec2(self.shift)
+            .float(self.breaks.len() as f32)
+            .float(DOT);
+        for v in what.into_iter().chain(how) {
+            u.vec4(v);
+        }
+        let all = [0.0, 0.0, self.size[0], self.size[1]];
+        paint.effect("layers", shaders::LAYERS_FRAG, all, &mut u, [Some(front), Some(map), Some(rest), None]);
+    }
+
+    /// The layers go after the pointer; returns whether they move.
+    fn follow(&mut self, power: f32, dt: f32) -> bool {
+        let hand = self.hand.filter(|_| power > 0.0 && self.layers.is_some());
+        let mut busy = false;
+        for (i, lean) in self.lean.iter_mut().enumerate() {
+            // Near things go away from it, as if one looked around them.
+            lean.set(hand.map_or(0.0, |at| 1.0 - 2.0 * at[i] / self.size[i].max(1.0)));
+            busy |= lean.step(dt);
+            self.shift[i] = lean.value * PARALLAX * power * if i == 0 { 1.0 } else { 0.7 };
+        }
+        busy
+    }
+
+    /// `alive`: somebody may see it, and it may spend the power. Returns whether it moves evenly,
+    /// and not only at the time of `due`.
+    pub fn update(&mut self, shell: &Shell, size: [f32; 2], alive: bool, dt: f32) -> bool {
         let picture = shell.theme.scheme.picture.as_ref().map(|p| (p.regions.len(), p.size));
         if size != self.size || picture != self.known {
             self.size = size;
@@ -356,21 +469,17 @@ impl Backdrop {
                 frame.shown = None;
             }
         }
-        if !self.spots.is_empty() {
-            self.age += dt.min(0.1);
-            if self.age >= LIFE {
-                self.spots.clear();
-            }
-        }
+        self.breaks.retain(|one| now < one.start + Duration::from_secs_f32(one.life));
         // Now and then, while somebody is here to see it.
-        let theme = &shell.theme;
-        if now >= self.glitch_at {
-            self.glitch_at = now + Duration::from_secs_f32(9.0 + self.dice.next() * 20.0);
+        if now >= self.break_at {
+            self.break_at = now + Duration::from_secs_f32(PEACE + self.dice.next() * MORE_PEACE);
             if alive && self.watched() {
-                self.spill(theme.wall_glitches());
+                self.shatter(shell.theme.breaks());
             }
         }
+        let moving = self.follow(shell.theme.parallax(), dt);
         self.due = self.deadline(shell, alive);
+        moving
     }
 
     fn deadline(&self, shell: &Shell, alive: bool) -> Option<Instant> {
@@ -380,11 +489,11 @@ impl Backdrop {
         if self.running(shell, alive) {
             take(self.next_tick.max(now));
         }
-        if !self.spots.is_empty() {
+        if !self.breaks.is_empty() {
             take(now + Duration::from_millis(33));
         }
-        if alive && self.watched() && shell.theme.wall_glitches() > 0.0 {
-            take(self.glitch_at);
+        if alive && self.watched() && self.layers.is_some() && shell.theme.breaks() > 0.0 {
+            take(self.break_at);
         }
         // The frames stand still, so the last one is drawn once more.
         if let Some(t) = self.awake_until.filter(|t| *t > now) {
@@ -398,26 +507,6 @@ impl Backdrop {
             return;
         };
         let [width, height] = self.size;
-        let time = self.age;
-        let spread = 1.0 - (1.0 - (time / LIFE * 1.4).min(1.0)).powf(2.6);
-        let power = theme.wall_glitches();
-        let fade = ((LIFE - time) / 0.9).min(1.0) * power.min(1.0);
-        for spot in &self.spots {
-            let wide = spot.edges[2] - spot.edges[0];
-            let high = spot.edges[3] - spot.edges[1];
-            let reach = (wide.max(high) * 0.8).clamp(90.0, 240.0) * (0.5 + 0.5 * power);
-            let rect = [spot.edges[0] - reach * 1.5, spot.edges[1] - reach * 1.5, wide + reach * 3.0, high + reach * 3.0];
-            let mut u = Uniforms::new(1.0);
-            u.float(time)
-                .float(spot.seed)
-                .float(reach)
-                .float(spread)
-                .float(fade)
-                .vec2([rect[2], rect[3]])
-                .vec4([rect[0] / width, rect[1] / height, rect[2] / width, rect[3] / height])
-                .vec4([rect[2] / 2.0, rect[3] / 2.0, wide / 2.0, high / 2.0]);
-            paint.effect("stain", shaders::STAIN_FRAG, rect, &mut u, [Some(texture), None, None, None]);
-        }
         let seen = theme.vision().min(1.0);
         if seen <= 0.0 {
             return;

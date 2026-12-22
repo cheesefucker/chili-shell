@@ -14,6 +14,7 @@ pub mod monitor;
 pub mod mpris;
 pub mod notifications;
 pub mod pam;
+pub mod layers;
 pub mod picture;
 pub mod polkit;
 pub mod status;

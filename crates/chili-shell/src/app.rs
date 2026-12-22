@@ -434,6 +434,11 @@ impl App {
                 }
                 self.text.trim();
             }
+            Message::Layers(screen, path, layers) => {
+                if let Some(one) = self.screens.iter_mut().find(|one| one.name == screen) {
+                    one.layers_arrived(&mut self.renderer, path, *layers);
+                }
+            }
             Message::Audio(audio) => {
                 if audio != self.shell.audio {
                     self.shell.audio = audio;
