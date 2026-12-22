@@ -1,4 +1,4 @@
-// Telegram Desktop colors. chili-d packs them with a chat background into a theme file.
+// Telegram Desktop colors. chili-shell packs them with a chat background into a theme file.
 // All keys: https://github.com/desktop-app/lib_ui/blob/master/ui/colors.palette
 // Missing keys keep the colors of the default Telegram theme.
 

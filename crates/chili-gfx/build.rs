@@ -3,10 +3,7 @@ use std::{env, fmt::Write, fs, path::Path, process::Command};
 fn main() {
     let out = env::var("OUT_DIR").unwrap();
     let here = env::var("CARGO_MANIFEST_DIR").unwrap();
-    let dirs = [
-        Path::new(&here).join("shaders"),
-        Path::new(&here).join("../../shell/shaders"),
-    ];
+    let dirs = [Path::new(&here).join("shaders")];
     let mut table = String::new();
     let mut names = String::from("pub fn by_name(name: &str) -> Option<&'static [u8]> {\n    Some(match name {\n");
     for dir in &dirs {

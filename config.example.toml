@@ -42,7 +42,7 @@ apps = []
 [keyboard]
 # Show the on-screen keyboard in tablet mode when a text field gets focus.
 auto = true
-# The layouts need a restart of chili-d. Keys are drawn for "us" and "ru".
+# The layouts need a restart of the shell. Keys are drawn for "us" and "ru".
 layouts = ["us", "ru"]
 split = false
 scale = 1.0

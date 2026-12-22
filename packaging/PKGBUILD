@@ -13,9 +13,6 @@ depends=(
     libpulse
     libxkbcommon
     pam
-    qt6-declarative
-    qt6-svg
-    quickshell
     util-linux
     vulkan-icd-loader
     wayland
@@ -71,12 +68,11 @@ check() {
 
 package() {
     cd chili-shell
-    install -Dm755 target/release/chili target/release/chili-d bin/chili-shell -t "$pkgdir/usr/bin"
-    # The shell in Rust; the script of the same name starts it once it is chosen.
+    install -Dm755 target/release/chili bin/chili-shell -t "$pkgdir/usr/bin"
+    # The script of the same name starts it and brings it back.
     install -Dm755 target/release/chili-shell -t "$pkgdir/usr/lib/chili-shell"
-    install -d "$pkgdir/usr/share"
-    cp -r --no-preserve=ownership shell "$pkgdir/usr/share/chili-shell"
+    install -Dm644 crates/chili-shell/pam/* -t "$pkgdir/usr/share/chili-shell/lock/pam"
     install -Dm644 config.example.toml contrib/hyprland.lua README.md -t "$pkgdir/usr/share/doc/chili-shell"
     install -Dm644 contrib/firefox/* -t "$pkgdir/usr/share/doc/chili-shell/firefox"
-    install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+    install -Dm644 LICENSE fonts/JetBrainsMono-LICENSE.txt -t "$pkgdir/usr/share/licenses/$pkgname"
 }

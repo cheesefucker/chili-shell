@@ -34,8 +34,8 @@ use crate::{
 };
 
 const FONTS: &[(&str, &[u8])] = &[
-    ("Chili Mono", include_bytes!("../../../shell/fonts/ChiliMono.ttf")),
-    ("Chili Icons", include_bytes!("../../../shell/fonts/ChiliIcons.ttf")),
+    ("Chili Mono", include_bytes!("../../../fonts/ChiliMono.ttf")),
+    ("Chili Icons", include_bytes!("../../../fonts/ChiliIcons.ttf")),
 ];
 
 fn main() -> Result<()> {

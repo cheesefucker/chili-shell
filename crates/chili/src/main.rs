@@ -369,7 +369,7 @@ fn default_programs(kind: Option<String>, program: Option<String>, reset: bool) 
         _ => Request::Defaults,
     };
     let Event::Defaults { openers, .. } = ask(request)? else {
-        bail!("unexpected reply from chili-d");
+        bail!("unexpected reply from chili-shell");
     };
     let chosen = |opener: &Opener| {
         let name = opener.program.as_ref().map_or("-", |found| &found.name);
@@ -404,20 +404,20 @@ fn default_programs(kind: Option<String>, program: Option<String>, reset: bool) 
 fn send(request: Request) -> Result<State> {
     match ask(request)? {
         Event::State(state) => Ok(state),
-        _ => bail!("unexpected reply from chili-d"),
+        _ => bail!("unexpected reply from chili-shell"),
     }
 }
 
 fn ask(request: Request) -> Result<Event<serde_json::Value>> {
     let path = socket_path().context("neither CHILI_SOCKET nor XDG_RUNTIME_DIR is set")?;
     let mut stream = UnixStream::connect(&path)
-        .with_context(|| format!("chili-d is not reachable at {}", path.display()))?;
+        .with_context(|| format!("chili-shell is not reachable at {}", path.display()))?;
     writeln!(stream, "{}", serde_json::to_string(&request)?)?;
 
     let mut line = String::new();
     BufReader::new(stream).read_line(&mut line)?;
     match serde_json::from_str::<Event<serde_json::Value>>(&line)
-        .context("unexpected reply from chili-d")?
+        .context("unexpected reply from chili-shell")?
     {
         Event::Error { message } => bail!(message),
         event => Ok(event),

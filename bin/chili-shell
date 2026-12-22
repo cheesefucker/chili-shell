@@ -1,160 +1,44 @@
 #!/bin/sh
-# Starts the shell and brings back what stops, until Hyprland exits.
-#
-#   chili-shell        start the version that was chosen last, at first the old one
-#   chili-shell new    choose the shell in Rust, one process with everything in it
-#   chili-shell old    choose chili-d with the shell in Quickshell
-#   chili-shell which  print the chosen version
-#
-# A choice also changes the shell that runs. The new one gives way to the old one when it falls
-# three times in a row soon after its start; what it said is in new.log beside the choice.
+# Starts the shell and brings it back when it stops, until Hyprland exits.
 
 here=$(dirname "$(readlink -f "$0")")
 if [ -f "$here/../Cargo.toml" ]; then
     # From the source.
     root=$(dirname "$here")
     PATH="$root/target/release:$PATH"
-    dir=${CHILI_SHELL_DIR:-$root/shell}
-    new=${CHILI_SHELL_NEW:-$root/target/release/chili-shell}
+    shell=${CHILI_SHELL_BIN:-$root/target/release/chili-shell}
 else
-    dir=${CHILI_SHELL_DIR:-/usr/share/chili-shell}
-    new=${CHILI_SHELL_NEW:-/usr/lib/chili-shell/chili-shell}
+    shell=${CHILI_SHELL_BIN:-/usr/lib/chili-shell/chili-shell}
 fi
 display=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY
-lock=$XDG_RUNTIME_DIR/chili-shell.lock
-pid=$XDG_RUNTIME_DIR/chili-shell.pid
 state=${XDG_STATE_HOME:-$HOME/.local/state}/chili-shell
 
-say() {
-    echo "chili-shell: $*" >&2
-}
-
-chosen() {
-    if [ "$(cat "$state/version" 2>/dev/null)" = new ]; then
-        echo new
-    else
-        echo old
-    fi
-}
-
-choose() {
-    mkdir -p "$state" && echo "$1" > "$state/version"
-}
-
-case ${1-} in
-"") ;;
-which)
-    chosen
-    exit
-    ;;
-new | old)
-    if [ "$1" = new ] && [ ! -x "$new" ]; then
-        say "there is no $new"
-        exit 1
-    fi
-    # The lock screen would go with the shell that holds it.
-    case $(chili status --json 2>/dev/null | tr -d ' ') in
-    *'"locked":true'*)
-        say "the session is locked"
-        exit 1
-        ;;
-    esac
-    choose "$1" || exit 1
-    if flock -n "$lock" true; then
-        say "the $1 shell comes with the next start"
-    elif [ -f "$pid" ] && kill -USR1 "$(cat "$pid")" 2>/dev/null; then
-        say "changing to the $1 shell"
-    else
-        say "the $1 shell comes with the next start; the running chili-shell cannot change"
-    fi
-    exit
-    ;;
-*)
-    say "use new, old or which"
-    exit 2
-    ;;
-esac
-
 if [ ! -S "$display" ]; then
-    say "no Wayland session"
+    echo "chili-shell: no Wayland session" >&2
     exit 1
 fi
 
-exec 9>"$lock"
+exec 9>"$XDG_RUNTIME_DIR/chili-shell.lock"
 if ! flock -n 9; then
-    say "already running"
+    echo "chili-shell is already running" >&2
     exit 1
 fi
 
-children=
+child=
 ending=
-changed=
-stop() {
-    # The children are numbers without spaces.
-    # shellcheck disable=SC2086
-    [ -z "$children" ] || kill $children 2>/dev/null
-}
-trap 'changed=1; stop' USR1
-trap 'ending=1; stop' TERM INT HUP
-echo $$ > "$pid"
+trap 'ending=1; [ -z "$child" ] || kill "$child" 2>/dev/null' TERM INT HUP
 
-keep() {
-    trap 'kill "$child" 2>/dev/null; wait "$child"; exit' TERM INT HUP
-    trap - USR1
-    while [ -S "$display" ]; do
-        "$@" 9>&- &
-        child=$!
-        wait "$child"
-        sleep 1 9>&-
-    done
-}
-
-falls=0
+mkdir -p "$state"
 while [ -S "$display" ] && [ -z "$ending" ]; do
-    version=$(chosen)
-    if [ "$version" = new ] && [ ! -x "$new" ]; then
-        say "there is no $new, starting the old shell"
-        version=old
-    fi
-    changed=
-    began=$(date +%s)
-    if [ "$version" = new ]; then
-        mkdir -p "$state"
-        [ ! -f "$state/new.log" ] || mv -f "$state/new.log" "$state/new.log.1"
-        "$new" > "$state/new.log" 2>&1 9>&- &
-        children=$!
-    else
-        keep chili-d &
-        children=$!
-        keep qs -p "$dir" &
-        children="$children $!"
-    fi
-    # It was asked to change or to end while they were starting.
-    [ -z "$changed$ending" ] || stop
-    for child in $children; do
-        # A signal ends the waiting before the child is gone.
-        while kill -0 "$child" 2>/dev/null; do
-            wait "$child"
-        done
+    # What the last one said is kept: it tells why it fell.
+    [ ! -f "$state/shell.log" ] || mv -f "$state/shell.log" "$state/shell.log.1"
+    "$shell" > "$state/shell.log" 2>&1 9>&- &
+    child=$!
+    [ -z "$ending" ] || kill "$child" 2>/dev/null
+    # A signal ends the waiting before the child is gone.
+    while kill -0 "$child" 2>/dev/null; do
+        wait "$child"
     done
-    children=
-    [ -z "$changed$ending" ] || {
-        falls=0
-        continue
-    }
-    if [ "$version" = new ]; then
-        if [ $(($(date +%s) - began)) -lt 20 ]; then
-            falls=$((falls + 1))
-        else
-            falls=0
-        fi
-        # The old shell could not open a session that the new one has locked.
-        if [ "$falls" -ge 3 ] && [ -S "$display" ] && [ ! -e "$XDG_RUNTIME_DIR/chili-shell-locked" ]; then
-            say "the new shell falls again and again, returning to the old one: see $state/new.log"
-            choose old
-            falls=0
-        fi
-    fi
-    sleep 1 9>&-
+    child=
+    [ -n "$ending" ] || sleep 1 9>&-
 done
-rm -f "$pid"

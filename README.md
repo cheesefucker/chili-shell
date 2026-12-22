@@ -27,17 +27,7 @@ Then:
    dofile("/usr/share/doc/chili-shell/hyprland.lua")
    ```
 
-`chili-shell` starts the daemon and the shell, restarts them if they crash, and ends with Hyprland.
-
-There is also a new shell, written in Rust as one process. It is not finished, and the old one is the default:
-
-```sh
-chili-shell new      # change to it now and at every next start
-chili-shell old      # go back
-chili-shell which    # print the chosen one
-```
-
-If the new one falls three times in a row soon after its start, the old one comes back by itself. The log is in `~/.local/state/chili-shell/new.log`.
+`chili-shell` starts the shell, restarts it if it crashes, and ends with Hyprland. What the shell says is in `~/.local/state/chili-shell/shell.log`, and of the one before it in `shell.log.1`.
 
 Optional programs add more: `iio-sensor-proxy` rotates the screen, `wl-clipboard` and `cliphist` keep the clipboard history, `grim`, `slurp` and `satty` take screenshots and draw on them, `gpu-screen-recorder` records the screen, `hyprsunset` is the night light, `ddcutil` sets the brightness of external monitors through DDC/CI.
 
@@ -45,7 +35,7 @@ The page Health in the settings shows which of them are missing, what each is fo
 
 ### From source
 
-Needs Hyprland, Quickshell 0.3+, Qt 6.9+, Rust, and `glslc` from shaderc. The fonts are in `shell/fonts`; [fonts/build.py](fonts/build.py) makes them from JetBrains Mono and Material Symbols. `shell/shaders/build.sh` compiles the shaders after a change.
+Needs Hyprland, a graphics card with Vulkan 1.3, Rust, and `glslc` from shaderc. The fonts are in `fonts`; [fonts/build.py](fonts/build.py) makes them from JetBrains Mono and Material Symbols.
 
 ```sh
 cargo build --release
@@ -92,18 +82,12 @@ In laptop mode popups open when the pointer stays at an edge of the screen, and 
 
 The overview takes the desktop apart: the camera goes back, the windows rise over their workspace by how lately they were used, and the other workspaces stand at the sides. The room turns to the pointer. The wheel, Tab, the arrows or a drag of the empty room go to the next workspace; a click or Enter flies into it, Escape returns. A middle click closes a window. Special workspaces stand to the left of the first one while they have windows, and those named in `overview.special` always.
 
-Two fingers on a touchpad go further than the wheel, and what they move goes with them. Let go early and it returns:
+Two fingers on a touchpad go further than the wheel, and what they move goes with them:
 
 | Where | Swipe |
 |---|---|
-| overview | turns the room with the fingers |
-| right edge, or the island there | to the left pulls the notifications and modes out, to the right pushes them back |
-| bar | to the right pins it, to the left hides it; up and down on the workspaces moves the light over them |
-| dashboard | to the sides turns the themes like pages, which go out and light up on the way, and over the calendar the months |
-| popup beside the bar | to the left closes it |
-| notification | to the side throws it away |
-| launcher | to the sides turns the tabs like pages |
-| sliders | change with the fingers |
+| overview | turns the room with the fingers, to the sides and to the special workspaces above and below |
+| workspaces on the bar | up and down moves the light over them |
 
 A click on a notification goes to the window of its program, on whatever workspace it is.
 
@@ -126,7 +110,7 @@ In an open panel a swipe up from the bottom returns to the desktop. A tap on the
 
 ### Toasts
 
-Short messages in the bottom right corner tell about the keyboard layout, Caps Lock and Num Lock, the microphone, the charger and a low battery, Wi-Fi and Bluetooth, and the modes. `toasts.show` chooses which. The locks are read from the keyboard lights, which needs the `input` group; the kernel keeps the keys themselves from the daemon.
+Short messages in the bottom right corner tell about the keyboard layout, Caps Lock and Num Lock, the microphone, the charger and a low battery, Wi-Fi and Bluetooth, and the modes. `toasts.show` chooses which. The locks are read from the keyboard lights, which needs the `input` group; the kernel keeps the keys themselves from the shell.
 
 ### Hyprland
 
@@ -134,7 +118,7 @@ Short messages in the bottom right corner tell about the keyboard layout, Caps L
 
 ## Lock screen
 
-`chili lock`, `loginctl lock-session`, sleep and the idle timer lock the screen. The password is checked through PAM with `shell/lock/pam/password`. The first time keep another TTY logged in.
+`chili lock`, `loginctl lock-session`, sleep and the idle timer lock the screen. The password is checked through PAM with `crates/chili-shell/pam/password`. The first time keep another TTY logged in.
 
 If the shell dies while the screen is locked, Hyprland keeps it locked. Set `misc:allow_session_lock_restore` to let a restarted shell take the lock over.
 

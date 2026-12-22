@@ -1,6 +1,6 @@
 [package]
 name = "chili-ipc"
-description = "Messages exchanged between chili-d, chili and the QML shell"
+description = "Messages exchanged between chili and the shell"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

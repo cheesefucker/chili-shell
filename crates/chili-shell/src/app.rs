@@ -724,14 +724,16 @@ impl OutputHandler for App {
             .and_then(|i| i.name)
             .unwrap_or_default();
         log::info!("screen {name}");
-        let mut screen = Screen::new(self, qh, output, name);
+        let mut screen = Screen::new(self, qh, output.clone(), name);
         screen.changed(&self.shell);
         self.screens.push(screen);
+        crate::lock::Locker::cover(self, qh, &output);
     }
 
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
 
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        crate::lock::Locker::uncover(self, &output);
         if let Some(index) = self.screens.iter().position(|s| s.output == output) {
             let mut screen = self.screens.remove(index);
             screen.destroy(&mut self.renderer);
@@ -1120,8 +1122,8 @@ impl ProvidesRegistryState for App {
 smithay_client_toolkit::delegate_dispatch2!(App);
 
 impl smithay_client_toolkit::session_lock::SessionLockHandler for App {
-    fn locked(&mut self, _: &Connection, qh: &QueueHandle<Self>, lock: smithay_client_toolkit::session_lock::SessionLock) {
-        crate::lock::Locker::locked(self, qh, lock);
+    fn locked(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: smithay_client_toolkit::session_lock::SessionLock) {
+        crate::lock::Locker::locked(self);
         self.draw(qh);
     }
 

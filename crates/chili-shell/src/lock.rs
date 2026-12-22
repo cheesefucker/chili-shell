@@ -116,6 +116,8 @@ pub struct Locker {
     lock: Option<SessionLock>,
     pub screens: Vec<LockScreen>,
     preview: bool,
+    /// The password came before the compositor had locked.
+    opened: bool,
     /// The shell holds the lock, or asked for it.
     pub active: bool,
 }
@@ -127,6 +129,7 @@ impl Locker {
             lock: None,
             screens: Vec::new(),
             preview: std::env::var_os("CHILI_LOCK_PREVIEW").is_some(),
+            opened: false,
             active: false,
         }
     }
@@ -268,7 +271,15 @@ impl Locker {
             return;
         }
         match app.locker.state.lock(qh) {
-            Ok(lock) => app.locker.lock = Some(lock),
+            Ok(lock) => {
+                app.locker.lock = Some(lock);
+                app.locker.opened = false;
+                // The compositor says that it is locked only after the screens are there.
+                let outputs: Vec<WlOutput> = app.screens.iter().map(|s| s.output.clone()).collect();
+                for output in outputs {
+                    Self::cover(app, qh, &output);
+                }
+            }
             Err(error) => {
                 log::warn!("cannot lock: {error}");
                 app.locker.active = false;
@@ -276,17 +287,31 @@ impl Locker {
         }
     }
 
-    /// The compositor locked the session: every output gets its screen.
-    pub fn locked(app: &mut App, qh: &QueueHandle<App>, lock: SessionLock) {
-        let outputs: Vec<WlOutput> = app.screens.iter().map(|s| s.output.clone()).collect();
-        for output in outputs {
-            let wl = app.compositor.create_surface(qh);
-            let surface = lock.create_lock_surface(wl.clone(), &output, qh);
-            let screen = Self::screen(app, qh, &output, Surface::lock(surface), &wl);
-            app.locker.screens.push(screen);
+    /// Puts the lock on an output, also on one that comes while the session is locked.
+    pub fn cover(app: &mut App, qh: &QueueHandle<App>, output: &WlOutput) {
+        let Some(lock) = &app.locker.lock else {
+            return;
+        };
+        let wl = app.compositor.create_surface(qh);
+        let surface = lock.create_lock_surface(wl.clone(), output, qh);
+        let screen = Self::screen(app, qh, output, Surface::lock(surface), &wl);
+        app.locker.screens.push(screen);
+    }
+
+    /// The output is gone, and its screen with it.
+    pub fn uncover(app: &mut App, output: &WlOutput) {
+        if let Some(index) = app.locker.screens.iter().position(|s| &s.output == output) {
+            let mut screen = app.locker.screens.remove(index);
+            screen.free(&mut app.renderer);
         }
-        app.locker.lock = Some(lock);
+    }
+
+    /// The compositor locked the session.
+    pub fn locked(app: &mut App) {
         Self::secured(app);
+        if app.locker.opened {
+            Self::unlock(app);
+        }
     }
 
     fn secured(app: &mut App) {
@@ -323,6 +348,11 @@ impl Locker {
     }
 
     pub fn unlock(app: &mut App) {
+        if app.locker.lock.as_ref().is_some_and(|lock| !lock.is_locked()) {
+            // A lock cannot be opened before the compositor has closed it.
+            app.locker.opened = true;
+            return;
+        }
         if let Some(lock) = app.locker.lock.take() {
             lock.unlock();
         }

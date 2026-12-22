@@ -1,6 +1,6 @@
 #version 440
 #extension GL_GOOGLE_include_directive : require
-// The level of shell/shaders/level.frag standing up: it grows from the bottom.
+// The level of level.frag standing up: it grows from the bottom.
 layout(location = 0) in vec2 coord;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
@@ -20,7 +20,7 @@ layout(std140, binding = 0) uniform buf {
 };
 #define qt_TexCoord0 vec2(1.0 - coord.y, coord.x)
 #define size tall.yx
-#include "../../../shell/shaders/dots.glsl"
+#include "dots.glsl"
 void main() {
     vec2 p = here(), a = area();
     float count = floor((a.x + 1.0) / 3.0), i = floor(p.x / 3.0), at = floor(level * (a.x - 1.0));

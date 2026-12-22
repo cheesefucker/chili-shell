@@ -17,7 +17,7 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
 HERE = Path(__file__).parent
-OUT = HERE.parent / "shell/fonts"
+OUT = HERE
 EM = 960
 ARCH = 0xF303
 

@@ -32,7 +32,7 @@ pub fn bind(path: &Path) -> Result<UnixListener> {
     match UnixListener::bind(path) {
         Err(error) if error.kind() == ErrorKind::AddrInUse => {
             if UnixStream::connect(path).is_ok() {
-                bail!("another chili-d is listening on {}", path.display());
+                bail!("another chili-shell is listening on {}", path.display());
             }
             fs::remove_file(path)?;
             UnixListener::bind(path)

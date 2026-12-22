@@ -5,7 +5,7 @@ use super::{
     theme::{Color, DOT, Theme},
 };
 
-/// A field of dots drawn by a shader of `shell/shaders`, with the block every such shader has.
+/// A field of dots drawn by a shader of `chili-gfx/shaders`, with the block every such shader has.
 pub struct Marks {
     pub shader: &'static str,
     pub dot: f32,

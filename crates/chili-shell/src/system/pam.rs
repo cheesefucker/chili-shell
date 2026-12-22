@@ -208,7 +208,7 @@ pub fn directory() -> PathBuf {
     if installed.is_dir() {
         return installed;
     }
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../shell/lock/pam"))
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/pam"))
 }
 
 /// Asks a PAM service; `password` is `None` for one that asks for nothing, as the fingerprint.
