@@ -5,6 +5,10 @@ pub mod clock;
 pub mod list;
 pub mod modes;
 pub mod news;
+pub mod battery;
+pub mod calendar;
+pub mod host;
+pub mod passed;
 pub mod mixer;
 pub mod player;
 pub mod sound;
@@ -62,6 +66,10 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
     match name {
         "clock" => Some((Box::new(clock::Clock::new()), [530.0, 222.0])),
         "player" => Some((Box::new(player::Player::new()), [530.0, 342.0])),
+        "calendar" => Some((Box::new(calendar::Calendar::new()), [375.0, 322.0])),
+        "passed" => Some((Box::new(passed::Passed::new()), [530.0, 210.0])),
+        "host" => Some((Box::new(host::Host::new()), [375.0, 110.0])),
+        "battery" if shell.system.battery.is_some() => Some((Box::new(battery::Battery::new()), [929.0, 130.0])),
         "sound" => Some((Box::new(sound::Sound::new()), [375.0, 148.0])),
         "mixer" => Some((Box::new(mixer::Mixer::new()), [375.0, 170.0])),
         "topics" => Some((Box::new(topics::Topics::new(shell)), [929.0, 52.0])),

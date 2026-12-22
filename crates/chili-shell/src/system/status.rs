@@ -14,6 +14,9 @@ pub struct Battery {
     pub to_full: i64,
     /// Watts going in or out.
     pub rate: f64,
+    /// Watt hours now and when full.
+    pub energy: f64,
+    pub capacity: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -164,6 +167,8 @@ async fn battery(conn: &Connection) -> (Option<Battery>, bool) {
             to_empty: get::<i64>(&p, "TimeToEmpty").unwrap_or(0),
             to_full: get::<i64>(&p, "TimeToFull").unwrap_or(0),
             rate: get::<f64>(&p, "EnergyRate").unwrap_or(0.0),
+            energy: get::<f64>(&p, "Energy").unwrap_or(0.0),
+            capacity: get::<f64>(&p, "EnergyFull").unwrap_or(0.0),
         }),
         on_battery,
     )

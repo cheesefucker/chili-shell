@@ -1,3 +1,4 @@
+pub mod host;
 pub mod hyprland;
 pub mod time;
 pub mod tray;
