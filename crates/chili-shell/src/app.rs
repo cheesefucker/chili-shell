@@ -44,7 +44,7 @@ use smithay_client_toolkit::{
 
 use crate::{
     screen::Screen,
-    shell::{Message, Shell},
+    shell::{LookChange, Message, Shell},
     surface::Surface,
     ui::text::Text,
 };
@@ -84,6 +84,11 @@ pub struct App {
     pub loop_handle: Option<calloop::LoopHandle<'static, App>>,
     pub locker: crate::lock::Locker,
     pub asker: crate::asker::Asker,
+    /// When the clock of moving things last ticked, and the degauss last stepped.
+    pub look_at: Instant,
+    pub degauss_at: Instant,
+    /// The colours were told to the other programs this many times; a newer change waits.
+    pub inks: u32,
 }
 
 /// Remembers which surface a fractional scale belongs to.
@@ -129,6 +134,9 @@ impl App {
             modifiers: Modifiers::default(),
             touch: None,
             started: Instant::now(),
+            look_at: Instant::now(),
+            degauss_at: Instant::now(),
+            inks: 0,
             exit: false,
             wake: None,
             loop_handle: None,
@@ -191,6 +199,15 @@ impl App {
             panels.has_sink = shell.audio.sink.is_some();
             panels.has_gpu = has_gpu;
         }
+        let now = Instant::now();
+        let dt = now.saturating_duration_since(self.degauss_at).as_secs_f32();
+        self.degauss_at = now;
+        if self.shell.look.degauss > 0.0 {
+            self.shell.look.step(dt.min(0.1));
+            for screen in &mut self.screens {
+                screen.changed(&self.shell);
+            }
+        }
         if std::mem::take(&mut self.shell.panels.get_mut().changed) {
             self.shell.report_panels();
             for screen in &mut self.screens {
@@ -233,9 +250,49 @@ impl App {
         }
     }
 
+    /// How often the clock of moving things ticks, while somebody watches it.
+    fn ticking(&self) -> Option<std::time::Duration> {
+        let shell = &self.shell;
+        let watched = self.screens.iter().any(|s| s.watching()) || self.locker.deadline().is_some();
+        if !watched || !shell.theme.motion() || shell.system.on_battery {
+            return None;
+        }
+        // Everything is smooth with the performance profile.
+        let smooth = shell.system.profile == "performance";
+        Some(std::time::Duration::from_millis(if smooth { 33 } else { 100 }))
+    }
+
+    /// The clock of moving things, when it is time.
+    fn tick_look(&mut self, now: Instant) {
+        let Some(every) = self.ticking() else {
+            self.look_at = now;
+            return;
+        };
+        let since = now.saturating_duration_since(self.look_at);
+        // A little early is in time: the timer is not exact.
+        if since + std::time::Duration::from_millis(3) < every {
+            return;
+        }
+        let smooth = every.as_millis() < 50;
+        self.shell.look.tick(since.as_secs_f32(), smooth);
+        self.look_at = now;
+        for screen in &mut self.screens {
+            screen.ticked();
+        }
+    }
+
     /// Sets the timer to the nearest moment some view waits for.
     fn schedule(&mut self) {
-        let next = self.screens.iter().filter_map(|s| s.deadline()).chain(self.locker.deadline()).min();
+        let look = self.ticking().map(|every| self.look_at + every);
+        let degauss = (self.shell.look.degauss > 0.0).then(|| Instant::now() + std::time::Duration::from_millis(16));
+        let next = self
+            .screens
+            .iter()
+            .filter_map(|s| s.deadline())
+            .chain(self.locker.deadline())
+            .chain(look)
+            .chain(degauss)
+            .min();
         if self.wake.as_ref().map(|w| w.0) == next {
             return;
         }
@@ -255,6 +312,7 @@ impl App {
                 screen.wake(now);
             }
             app.locker.wake();
+            app.tick_look(now);
             if let Some(qh) = app.qh.clone() {
                 app.draw(&qh);
             }
@@ -312,6 +370,46 @@ impl App {
                 self.shell.llama.get_mut().receive(value);
                 for screen in &mut self.screens {
                     screen.changed(&self.shell);
+                }
+            }
+            Message::Look(change) => {
+                let theme = &mut self.shell.theme;
+                let tube = theme.saved.tube;
+                match change {
+                    LookChange::Next => theme.pick((tube + 1) % crate::ui::theme::TUBES.len()),
+                    LookChange::Pick(index) => theme.pick(index),
+                    LookChange::Toggle(name) => {
+                        theme.toggle(name);
+                        if matches!(name, "crt" | "effects") {
+                            self.shell.look.shake(0.5);
+                        }
+                    }
+                }
+                if self.shell.theme.saved.tube != tube {
+                    self.shell.look.shake(1.0);
+                    // Somebody who looks through the phosphors does not repaint everything at each.
+                    self.inks += 1;
+                    let (post, count) = (self.shell.post(), self.inks);
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        post(Message::Inks(count));
+                    });
+                }
+                self.degauss_at = Instant::now();
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
+            Message::Inks(count) => {
+                // A shell under test leaves the colours of the programs alone.
+                if std::env::var_os("CHILI_KEEP_PROGRAMS").is_some() {
+                    log::info!("the colours of the programs are kept");
+                } else if count == self.inks {
+                    let colours = self.shell.theme.colors().map(|c| {
+                        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                        format!("{:02x}{:02x}{:02x}", byte(c[0]), byte(c[1]), byte(c[2]))
+                    });
+                    self.shell.ask(chili_ipc::Request::Tube { colours });
                 }
             }
             Message::Measure => {

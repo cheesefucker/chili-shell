@@ -106,7 +106,7 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
 ### 2. Рендерер
 - [x] Uber-quad: прямоугольники, скругления, рамки, тени, клип.
 - [x] Текст: cosmic-text, атлас глифов (R8 + RGBA для эмодзи), ChiliMono, ChiliIcons (семейство задаётся явно: fontdb не читает имена ChiliIcons), запасные шрифты.
-- [~] Картинки: PNG и SVG (resvg) в своём потоке, кеш текстур по имени и размеру (`system/icons.rs`). Ещё нет: JPEG/WebP (обои, обложки).
+- [x] Картинки: PNG, SVG (resvg), JPEG и WebP (квадрат под размер) в своём потоке, кеш текстур по имени и размеру (`system/icons.rs`).
 - [x] Offscreen-цели и пайплайны эффектов (в т. ч. меш GridMesh со своим vert); damage/scissor с долгом каждого изображения swapchain.
 
 ### 3. Ядро UI
@@ -134,7 +134,7 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
 - [~] Лаунчер: поле, вкладки, результаты (приложения, проекты, папки, музыка nia с обложками, клипы, эмодзи сеткой 10×7, команды, калькулятор), Glance, запуск, ctrl+enter, del — `views/launcher.rs`, `views/found.rs`. Ещё нет: провода, свайп между вкладками, планшетный лаунчер.
 - [~] Попапы на пружинах (`views/block.rs`, `views/popups.rs`, модель `panels.rs`): часы, Wi‑Fi, Bluetooth у бара; закрытие кликом мимо и Esc; раскладка дашборда (стопки тем, вылет из общего центра). Части дашборда: topics, clock, passed, calendar, host, battery (не проверена: на этом компьютере нет батареи), player, sound, mixer, devices, processor, memory, network, graphics, storage, processes (`system/monitor.rs`: /proc и статистика сервисов раз в секунду, пока часть открыта; программы — из /proc/<pid>, без top). Ещё нет: провода, topics, перетаскивание блоков, остальные части.
 - [~] Правый ящик: уровни, новости, режимы (Wi‑Fi, Bluetooth, тишина, поворот, планшет, клавиатура, профиль,
-      снимок). Режимы night (hyprsunset), awake (idle-inhibit на задней поверхности), recording (gpu-screen-recorder, SIGINT) — `system/tools.rs`. Режим и тема models (`system/llama.rs`: `llamactl watch`, пока часть открыта; части model, engine, shelf, events и список models с карточкой). Ещё нет режимов phosphor, effects и провода к спискам.
+      снимок). Режимы night (hyprsunset), awake (idle-inhibit на задней поверхности), recording (gpu-screen-recorder, SIGINT) — `system/tools.rs`. Режим и тема models (`system/llama.rs`: `llamactl watch`, пока часть открыта; части model, engine, shelf, events и список models с карточкой). Режимы phosphor (следующая палитра трубки, через 500 мс цвета уходят программам) и effects (страница с переключателями всех эффектов и каждого, `parts/effects.rs`, `ui/toggle.rs`). Часы движения `Look` тикают в `App` (33 мс в профиле performance, иначе 100 мс), только пока что-то видимое смотрит на них, движение включено и нет батареи; degauss после смены. Ещё нет: покоя (idle 20 с), списка обоев.
 - [x] Уведомления: сервер, карточки сверху справа (действия, смахивание, таймеры с паузой под указателем,
       ответ в строке: `inline-reply`, подсказка `x-kde-reply-placeholder-text`, сигнал `NotificationReplied`; в ленте новостей клик по полю пока открывает приложение).
 - [~] Лок: ext-session-lock на каждом выходе, PAM (`system/pam.rs`, свой conv, пароль в затираемых
@@ -186,6 +186,8 @@ Polkit: агент только для одного процесса — `CHILI_
 Плеер: `target/debug/examples/mpris_player 15 <картинка>` и `chili open player`.
 Трей: `target/debug/examples/tray_item 15` — элемент с меню (он виден и в трее `qs`).
 Замок: `CHILI_LOCK_PREVIEW=1 CHILI_PAM_DIR=<каталог с файлом password: auth required pam_permit.so>` и `chili lock`.
+
+Палитра: тестовый шелл запускать с `CHILI_KEEP_PROGRAMS=1`, иначе смена phosphor перекрасит настоящие программы (kitty, nvim…) через встроенные сервисы; если это случилось — `chili reload` у настоящего `chili-d` возвращает их цвета. `~/.local/state/chili-shell/look.json` сохранять до теста и возвращать после.
 
 Уведомления: `CHILI_NOTIFICATIONS_NAME=org.chili.TestNotes` — имя на шине, пока `qs` держит настоящее;
 потом `gdbus call --session --dest org.chili.TestNotes --object-path /org/freedesktop/Notifications

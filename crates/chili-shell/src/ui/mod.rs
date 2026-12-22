@@ -1,6 +1,7 @@
 pub mod button;
 pub mod slider;
 pub mod tile;
+pub mod toggle;
 pub mod motion;
 pub mod paint;
 pub mod text;

@@ -1,6 +1,6 @@
 //! Moves a virtual pointer and types on a virtual keyboard, to try the shell without hands:
 //! `poke move X Y`, `poke click`, `poke press`, `poke release`, `poke drag X Y X2 Y2`,
-//! `poke scroll DY`, `poke key NAME` (esc, enter, backspace, tab, up, down, left, right),
+//! `poke rclick`, `poke scroll DY`, `poke key NAME` (esc, enter, backspace, tab, up, down, left, right),
 //! `poke type TEXT` (small letters, digits, space), `poke wait MS`, in any sequence.
 
 use std::{thread, time::Duration};
@@ -129,14 +129,15 @@ fn main() {
                 go(&pointer, at.0, at.1, &mut time);
                 i += 3;
             }
-            "press" | "release" | "click" => {
-                let button = 0x110;
+            "press" | "release" | "click" | "rclick" => {
+                let button = if args[i] == "rclick" { 0x111 } else { 0x110 };
+                let click = args[i] == "click" || args[i] == "rclick";
                 if args[i] != "release" {
                     time += 16;
                     pointer.button(time, button, wl_pointer::ButtonState::Pressed);
                     pointer.frame();
                 }
-                if args[i] == "click" {
+                if click {
                     flush(&mut queue);
                     thread::sleep(Duration::from_millis(60));
                 }

@@ -193,6 +193,37 @@ impl Theme {
         }
     }
 
+    /// Turns all the effects, or one of them, on or off.
+    pub fn toggle(&mut self, name: &str) {
+        let saved = &mut self.saved;
+        let flag = match name {
+            "effects" => &mut saved.effects,
+            "crt" => &mut saved.crt,
+            "glow" => &mut saved.glow,
+            "motion" => &mut saved.motion,
+            "trails" => &mut saved.trails,
+            "glitches" => &mut saved.glitches,
+            "vision" => &mut saved.vision,
+            _ => return,
+        };
+        *flag = !*flag;
+        write_state("look.json", &self.saved);
+    }
+
+    /// What was chosen of one effect, even while all of them are off.
+    pub fn chosen(&self, name: &str) -> bool {
+        let saved = &self.saved;
+        match name {
+            "crt" => saved.crt,
+            "glow" => saved.glow,
+            "motion" => saved.motion,
+            "trails" => saved.trails,
+            "glitches" => saved.glitches,
+            "vision" => saved.vision,
+            _ => saved.effects,
+        }
+    }
+
     pub fn edge(&self) -> Color {
         mix(self.surface, self.text_dim, 0.45)
     }

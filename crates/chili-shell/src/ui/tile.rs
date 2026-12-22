@@ -41,7 +41,7 @@ impl Tile<'_> {
         paint.centered(self.icon, Font::icons(icon), [rect[0], top, rect[2], icon], ink);
         paint.centered(&self.title.to_uppercase(), Font::mono(LETTERS), [rect[0], top + icon + gap, rect[2], line], ink);
         if self.paged {
-            paint.centered("chevron_right", Font::icons(14.0), [rect[0] + rect[2] - 18.0, rect[1] + 4.0, 14.0, 14.0], theme.dull());
+            paint.centered("chevron_right", Font::icons(14.0), [rect[0] + rect[2] - 18.0, rect[1] + 4.0, 14.0, 14.0], if self.active { theme.surface } else { theme.dull() });
         }
     }
 }

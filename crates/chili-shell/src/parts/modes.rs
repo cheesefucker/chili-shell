@@ -5,7 +5,7 @@ use chili_ipc::{Area, Mode, ModeRequest, Request, RotationRequest, Visibility};
 
 use super::{Part, words};
 use crate::{
-    shell::Shell,
+    shell::{LookChange, Shell},
     system::status::{Action, act, set_profile},
     ui::{
         button::Button,
@@ -58,6 +58,7 @@ pub fn names(shell: &Shell) -> Vec<&'static str> {
     if tools.has_recorder {
         all.push("recording");
     }
+    all.extend(["phosphor", "effects"]);
     all
 }
 
@@ -141,6 +142,11 @@ fn tile(shell: &Shell, name: &'static str) -> Tile {
             let on = shell.tools.borrow_mut().recording().is_some();
             t(if on { "stop_circle" } else { "screen_record" }, "Record", on)
         }
+        "phosphor" => t("palette", shell.theme.tube().name, false),
+        "effects" => Tile {
+            page: Some("effects"),
+            ..t("crt", "Effects", shell.theme.saved.effects)
+        },
         "power" => match system.profile.as_str() {
             "power-saver" => t("energy_savings_leaf", "Saver", true),
             "performance" => t("bolt", "Turbo", true),
@@ -185,6 +191,8 @@ fn run(shell: &Shell, name: &str) {
             tools.set_night(!on);
         }
         "awake" => shell.awake.set(!shell.awake.get()),
+        "phosphor" => shell.change_look(LookChange::Next),
+        "effects" => shell.change_look(LookChange::Toggle("effects")),
         "models" => {
             let screen = shell.panels.borrow().parts_screen.clone();
             shell.panels.borrow_mut().part("models", &screen);

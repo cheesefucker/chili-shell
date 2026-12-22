@@ -549,13 +549,18 @@ impl Screen {
         }
     }
 
+    /// Something here moves with the clock of moving things.
     pub fn watching(&self) -> bool {
         self.frame.watching()
+            || self.popups.any()
+            || self.launcher.open()
+            || self.toasts.any()
+            || self.power.open()
     }
 
     /// The clock of moving things ticked: what follows it draws again.
     pub fn ticked(&mut self) {
-        if self.frame.watching() {
+        if self.watching() {
             self.overlay.surface.damage_all();
         }
     }

@@ -35,6 +35,19 @@ pub enum Message {
     Art(String, Option<crate::system::icons::Picture>),
     /// The wallpaper of a screen was read.
     Wallpaper(String, String, Option<crate::system::icons::Picture>),
+    /// The look changes: another phosphor or an effect.
+    Look(LookChange),
+    /// Time to tell the other programs the colours, if nothing changed since this count.
+    Inks(u32),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum LookChange {
+    /// The next phosphor.
+    Next,
+    Pick(usize),
+    /// All the effects, or one of them by its name.
+    Toggle(&'static str),
 }
 
 /// The state every part of the screen reads.
@@ -282,6 +295,11 @@ impl Shell {
                 let _ = sender.send(message);
             }
         }
+    }
+
+    /// Changes the look on the UI thread.
+    pub fn change_look(&self, change: LookChange) {
+        (self.post())(Message::Look(change));
     }
 
     pub fn tablet(&self) -> bool {
