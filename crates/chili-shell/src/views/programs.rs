@@ -77,6 +77,8 @@ pub enum Spot {
     App(Found, bool),
     Way { icon: &'static str, title: &'static str, to: Ring },
     Search,
+    /// The way to the menu of the shell.
+    Shell,
 }
 
 /// The part of a list that a ring with this room shows, and whether more of it follows: then one

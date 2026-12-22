@@ -465,7 +465,7 @@ pub fn pages() -> Vec<Page> {
                 section("Menu around the hand", vec![
                     Row::new(Kind::Choice(&[("first", "First"), ("second", "Second"), ("eraser", "Eraser"), ("none", "None")]), "Button of the pen")
                         .key("pen.button")
-                        .detail("Hold it, point and let go. Let go at once, the menu waits for a tap")
+                        .detail("Hold it, point and let go. Let go at once, the menu stays")
                         .words("radial menu stylus")
                         .wide(),
                     switch("pen.fingers", "Two fingers", "Rest them on the screen for half a second").words("radial menu touch"),

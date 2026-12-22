@@ -1,7 +1,8 @@
-//! The menu around the pen or the fingers, ring after ring: what the program under them is asked
-//! for most, the shell itself, and on a tablet all the programs. The middle goes back. A button of
-//! the pen that is held chooses when it is let go, and opens the next ring where it rests; let go
-//! at once, or called by the fingers, the menu stays and takes taps.
+//! The menu around the pen or the fingers: what the program under them is asked for most, the shell
+//! itself, and on a tablet all the programs. Nothing has to be pressed in it. The hand goes to an
+//! item: a way opens its own ring there, where the hand rests or turns, and what is no way is done
+//! when the hand goes through it. A line leads back to the rings before, and so does the hand.
+//! While the button of the pen that called it is held, the choice is made when it is let go.
 
 use std::{
     f32::consts::TAU,
@@ -10,6 +11,7 @@ use std::{
 
 use super::{
     found,
+    found::Found,
     launcher::Launcher,
     programs::{self, HOLD, Ring, Spot},
 };
@@ -22,21 +24,34 @@ use crate::{
         motion::Spring,
         paint::Paint,
         text::Font,
-        theme::alpha,
+        theme::{Color, alpha},
     },
 };
 
 /// From the middle to the items, and the size of an item.
-const FAR: f32 = 142.0;
-const ITEM: f32 = 96.0;
-const MIDDLE: f32 = 72.0;
-/// The ground reaches this far.
-const REACH: f32 = FAR + ITEM / 2.0 + 14.0;
-const PICTURE: f32 = 44.0;
+const FAR: f32 = 128.0;
+const ITEM: f32 = 64.0;
+const MIDDLE: f32 = 104.0;
+/// The hand is at an item from here on, and here it has gone through it.
+const AT: f32 = FAR - ITEM / 2.0;
+const THROUGH: f32 = FAR + ITEM / 2.0 + 8.0;
+/// Taps farther than this are beside the menu.
+const REACH: f32 = THROUGH + 10.0;
+/// From the middle to the ring before, and the size of what is left of it.
+const LINK: f32 = 150.0;
+const KNOT: f32 = 52.0;
+const LINE: f32 = 5.0;
+const PICTURE: f32 = 36.0;
 /// A hand that went less than this with the button held has not chosen.
 const SLIP: f32 = 26.0;
-/// The held pen opens a ring where it rests this long.
-const REST: Duration = Duration::from_millis(320);
+/// A hand that came from elsewhere has to be this near to the middle first.
+const NEAR: f32 = 70.0;
+/// The hand rests when it goes less than `STILL` for this long.
+const REST: Duration = Duration::from_millis(70);
+const STILL: f32 = 5.0;
+/// A turn is seen over this way, when the direction is so much another one (a cosine).
+const BEND: f32 = 18.0;
+const TURNED: f32 = 0.77;
 
 /// The window under the hand.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +64,8 @@ pub struct Under {
 enum Hit {
     Middle,
     Item(usize),
+    /// So many rings back.
+    Back(usize),
 }
 
 /// What is shown around the hand.
@@ -59,8 +76,30 @@ enum Way {
     Programs(Ring),
 }
 
+/// A ring on the way of the hand.
+#[derive(Debug, Clone, PartialEq)]
+struct Level {
+    way: Way,
+    icon: String,
+    title: String,
+    /// The direction it lies in from the ring before it.
+    angle: f32,
+}
+
+/// The hand on its way over an item that leads to another ring.
+struct Stroke {
+    /// Where a turn is measured from.
+    corner: [f32; 2],
+    /// It came from the middle, and not along the ring.
+    straight: bool,
+    still: [f32; 2],
+    since: Instant,
+}
+
 struct Press {
     hit: Option<Hit>,
+    /// A ring has opened under it since.
+    went: bool,
     at: [f32; 2],
     since: Instant,
 }
@@ -73,16 +112,26 @@ pub struct Radial {
     ring: bool,
     under: Option<Under>,
     /// The rings that were gone through; the last one is seen.
-    ways: Vec<Way>,
+    ways: Vec<Level>,
     items: Vec<Spot>,
     middle: [f32; 2],
+    /// Where the ring comes out of, and how far it was from the ring before then.
+    start: [f32; 2],
+    link: f32,
     from: [f32; 2],
     /// The held hand has left the place where this ring opened.
     gone: bool,
     at: Option<[f32; 2]>,
-    /// What the held pen rests on, and since when.
-    rest: Option<(Hit, Instant)>,
+    /// Where it was before that.
+    last: Option<[f32; 2]>,
+    /// The hand was near the middle, so that where it goes means something.
+    armed: bool,
+    /// It has not come from elsewhere.
+    known: bool,
+    stroke: Option<Stroke>,
     pressed: Option<Press>,
+    /// The size of the screen.
+    size: [f32; 2],
     grow: Spring,
     /// The items of a new ring come out of the middle.
     turn: Spring,
@@ -99,11 +148,17 @@ impl Radial {
             ways: Vec::new(),
             items: Vec::new(),
             middle: [0.0; 2],
+            start: [0.0; 2],
+            link: LINK,
             from: [0.0; 2],
             gone: false,
             at: None,
-            rest: None,
+            last: None,
+            armed: false,
+            known: false,
+            stroke: None,
             pressed: None,
+            size: [0.0; 2],
             grow: Spring::new(0.0, 620.0, 40.0).precision(0.004),
             turn: Spring::new(1.0, 620.0, 40.0).precision(0.004),
             lit: Vec::new(),
@@ -137,12 +192,20 @@ impl Radial {
         self.open = true;
         self.held = held;
         self.from = at;
+        self.known = true;
+        self.armed = self.far(at) < AT;
         self.grow.jump(0.0);
     }
 
     fn place(&mut self, at: [f32; 2], size: [f32; 2]) {
         let room = |at: f32, long: f32| at.min(long - REACH - 8.0).max(REACH + 8.0);
         self.middle = [room(at[0], size[0]), room(at[1], size[1])];
+        self.start = self.middle;
+        self.size = size;
+    }
+
+    fn far(&self, p: [f32; 2]) -> f32 {
+        (p[0] - self.middle[0]).hypot(p[1] - self.middle[1])
     }
 
     fn begin(&mut self, shell: &Shell, way: Way, under: Option<Under>) {
@@ -150,30 +213,42 @@ impl Radial {
         self.gone = false;
         self.at = None;
         self.pressed = None;
+        self.armed = false;
+        self.known = false;
         self.under = under;
-        self.ways = vec![way];
+        self.ways = vec![Level { way, icon: "close".into(), title: String::new(), angle: 0.0 }];
         self.fill(shell);
         self.turn.jump(1.0);
     }
 
     fn fill(&mut self, shell: &Shell) {
         let of = |class: Option<&str>| menus::of(&shell.config.menu, class).into_iter().map(Spot::Item).collect();
-        self.items = match self.ways.last() {
-            Some(Way::Program) => of(self.under.as_ref().map(|u| u.class.as_str())),
-            Some(Way::Programs(ring)) => programs::ring(shell, *ring),
+        self.items = match self.ways.last().map(|l| l.way) {
+            Some(Way::Program) => {
+                let mut spots: Vec<Spot> = of(self.under.as_ref().map(|u| u.class.as_str()));
+                spots.push(Spot::Shell);
+                spots
+            }
+            Some(Way::Programs(ring)) => programs::ring(shell, ring),
             Some(Way::Shell) | None => of(None),
         };
-        self.rest = None;
+        self.stroke = None;
         self.lit = vec![Spring::new(0.0, 520.0, 34.0).precision(0.01); self.items.len()];
     }
 
-    /// The ring in sight is another one now. A held hand has to leave its place to choose there.
-    fn turned(&mut self, shell: &Shell) {
+    /// The ring in sight is another one now, and it opens at this point.
+    fn turned(&mut self, shell: &Shell, start: [f32; 2], link: f32, at: [f32; 2]) {
         self.fill(shell);
+        self.place(at, self.size);
+        self.start = start;
+        self.link = link;
         self.turn.jump(0.0);
         self.gone = false;
-        if let Some(at) = self.at {
-            self.from = at;
+        self.from = at;
+        self.known = true;
+        self.armed = self.far(at) < AT;
+        if let Some(pressed) = &mut self.pressed {
+            pressed.went = true;
         }
     }
 
@@ -181,7 +256,7 @@ impl Radial {
         self.open = false;
         self.held = false;
         self.pressed = None;
-        self.rest = None;
+        self.stroke = None;
     }
 
     /// Closes it, also for the panels.
@@ -200,63 +275,96 @@ impl Radial {
         if !std::mem::take(&mut self.held) || !self.open {
             return;
         }
-        self.rest = None;
-        if let Some(Hit::Item(index)) = self.at.filter(|_| self.gone).and_then(|p| self.hit(p, true)) {
-            self.choose(shell, screen, index);
+        self.stroke = None;
+        if let Some(p) = self.at.filter(|_| self.gone) {
+            match self.hit(p, true) {
+                Some(Hit::Item(index)) => self.choose(shell, screen, index, p),
+                Some(Hit::Back(count)) => self.back(shell, count, p),
+                _ => {}
+            }
         }
     }
 
-    /// What is under a point. While the button is held the direction is enough.
+    /// The directions of the ring: the first one belongs to the way back, if there is one.
+    fn slots(&self) -> (f32, usize) {
+        let back = self.ways.len() > 1;
+        let first = if back { self.ways.last().map_or(0.0, |l| l.angle) + TAU / 2.0 } else { 0.0 };
+        (first, self.items.len() + back as usize)
+    }
+
+    /// The direction of an item, from the top with the clock.
+    fn angle(&self, index: usize) -> f32 {
+        let (first, count) = self.slots();
+        let index = index + (self.ways.len() > 1) as usize;
+        (first + index as f32 / count.max(1) as f32 * TAU).rem_euclid(TAU)
+    }
+
+    /// The middles of the rings before, the nearest one first.
+    fn knots(&self, middle: [f32; 2], link: f32) -> Vec<[f32; 2]> {
+        let mut at = middle;
+        let mut long = link;
+        (1..self.ways.len())
+            .rev()
+            .map(|index| {
+                at = toward(at, self.ways[index].angle, -long);
+                long = LINK;
+                at
+            })
+            .collect()
+    }
+
+    /// What is under a point. While the hand draws, the direction is enough.
     fn hit(&self, p: [f32; 2], direction: bool) -> Option<Hit> {
         let (x, y) = (p[0] - self.middle[0], p[1] - self.middle[1]);
         let far = x.hypot(y);
         if far < MIDDLE / 2.0 + 4.0 {
             return Some(Hit::Middle);
         }
-        if self.items.is_empty() || !direction && far > REACH {
+        if !direction {
+            let knots = self.knots(self.middle, LINK);
+            if let Some(index) = knots.iter().position(|k| (p[0] - k[0]).hypot(p[1] - k[1]) < KNOT / 2.0 + 4.0) {
+                return Some(Hit::Back(index + 1));
+            }
+        }
+        let (first, count) = self.slots();
+        if count == 0 || !direction && far > REACH {
             return None;
         }
-        // From the top, with the clock.
-        let part = x.atan2(-y).rem_euclid(TAU) / TAU;
-        Some(Hit::Item((part * self.items.len() as f32).round() as usize % self.items.len()))
+        let part = (x.atan2(-y) - first).rem_euclid(TAU) / TAU;
+        let slot = (part * count as f32).round() as usize % count;
+        Some(match (self.ways.len() > 1, slot) {
+            (true, 0) => Hit::Back(1),
+            (true, slot) => Hit::Item(slot - 1),
+            (false, slot) => Hit::Item(slot),
+        })
     }
 
     /// Where this item leads, if it is not the end of the way.
-    fn leads(&self, shell: &Shell, index: usize) -> Option<Way> {
-        match self.items.get(index)? {
-            Spot::Way { to, .. } => Some(Way::Programs(*to)),
+    fn leads(&self, shell: &Shell, index: usize) -> Option<Level> {
+        let (way, icon, title) = match self.items.get(index)? {
+            Spot::Way { to, icon, title } => (Way::Programs(*to), *icon, *title),
+            Spot::Shell => (Way::Shell, SHELL.0, SHELL.1),
             // The programs of a tablet are around the hand already.
-            Spot::Item(Item { act: Act::Shell(name), .. }) if name == "launcher" && shell.tablet() => Some(Way::Programs(Ring::First(0))),
-            _ => None,
-        }
+            Spot::Item(Item { act: Act::Shell(name), icon, title }) if name == "launcher" && shell.tablet() => {
+                (Way::Programs(Ring::First(0)), icon.as_str(), title.as_str())
+            }
+            _ => return None,
+        };
+        Some(Level { way, icon: icon.into(), title: title.into(), angle: self.angle(index) })
     }
 
-    /// Where the middle leads from the first ring; from the others it goes back.
-    fn back(&self) -> Option<Way> {
-        (self.ways == [Way::Program]).then_some(Way::Shell)
+    fn back(&mut self, shell: &Shell, count: usize, at: [f32; 2]) {
+        let Some(start) = count.checked_sub(1).and_then(|index| self.knots(self.middle, LINK).get(index).copied()) else { return };
+        self.ways.truncate(self.ways.len() - count);
+        self.turned(shell, start, LINK, at);
     }
 
-    fn go(&mut self, shell: &Shell, way: Way) {
-        self.ways.push(way);
-        self.turned(shell);
-    }
-
-    /// The middle was chosen; returns whether another ring is there.
-    fn center(&mut self, shell: &Shell) -> bool {
-        if let Some(way) = self.back() {
-            self.go(shell, way);
-        } else if self.ways.len() > 1 {
-            self.ways.pop();
-            self.turned(shell);
-        } else {
-            return false;
-        }
-        true
-    }
-
-    fn choose(&mut self, shell: &Shell, screen: &str, index: usize) {
-        if let Some(way) = self.leads(shell, index) {
-            self.go(shell, way);
+    /// An item was chosen with the hand at this point.
+    fn choose(&mut self, shell: &Shell, screen: &str, index: usize, at: [f32; 2]) {
+        if let Some(level) = self.leads(shell, index) {
+            let start = toward(self.middle, level.angle, FAR);
+            self.ways.push(level);
+            self.turned(shell, start, FAR, at);
             return;
         }
         match self.items.get(index) {
@@ -274,7 +382,64 @@ impl Radial {
                 self.leave(shell);
                 shell.panels.borrow_mut().show("search", screen, shell.tablet());
             }
-            Some(Spot::Way { .. }) | None => {}
+            Some(Spot::Way { .. } | Spot::Shell) | None => {}
+        }
+    }
+
+    /// Opens the ring that the hand has come to.
+    fn arrive(&mut self, shell: &Shell, screen: &str, at: [f32; 2]) {
+        self.stroke = None;
+        match self.hit(at, true) {
+            Some(Hit::Item(index)) => self.choose(shell, screen, index, at),
+            Some(Hit::Back(count)) => self.back(shell, count, at),
+            _ => {}
+        }
+    }
+
+    /// The hand goes over the menu.
+    fn goes(&mut self, shell: &Shell, screen: &str, p: [f32; 2]) {
+        let far = self.far(p);
+        if !self.armed {
+            self.armed = far < if self.known { AT } else { NEAR };
+        }
+        if !self.open || !self.armed || far < AT {
+            self.stroke = None;
+            return;
+        }
+        let leads = match self.hit(p, true) {
+            Some(Hit::Back(_)) => true,
+            Some(Hit::Item(index)) => {
+                let leads = self.leads(shell, index).is_some();
+                if !leads && !self.held && far >= THROUGH {
+                    self.choose(shell, screen, index, p);
+                    return;
+                }
+                leads
+            }
+            _ => false,
+        };
+        let now = Instant::now();
+        let Some(stroke) = &mut self.stroke else {
+            if leads {
+                let straight = self.last.is_none_or(|last| (last[0] - self.middle[0]).hypot(last[1] - self.middle[1]) < AT);
+                self.stroke = Some(Stroke { corner: p, straight, still: p, since: now });
+            }
+            return;
+        };
+        let corner = stroke.corner;
+        let went = [p[0] - corner[0], p[1] - corner[1]];
+        if went[0].hypot(went[1]) >= BEND {
+            if stroke.straight && bends([corner[0] - self.middle[0], corner[1] - self.middle[1]], went) {
+                self.arrive(shell, screen, corner);
+                return;
+            }
+            stroke.corner = p;
+        }
+        if !leads {
+            self.stroke = None;
+        } else if (p[0] - stroke.still[0]).hypot(p[1] - stroke.still[1]) > STILL {
+            stroke.still = p;
+            stroke.since = now;
         }
     }
 
@@ -294,24 +459,27 @@ impl Radial {
     pub fn input(&mut self, shell: &Shell, screen: &str, input: Input) {
         match input {
             Input::Move(p) => {
-                self.at = Some(p);
+                self.last = self.at.replace(p);
                 self.gone |= (p[0] - self.from[0]).hypot(p[1] - self.from[1]) > SLIP;
+                self.goes(shell, screen, p);
             }
             Input::Leave => {
                 self.at = None;
                 self.pressed = None;
+                self.stroke = None;
             }
-            Input::Press(LEFT) => self.pressed = self.at.map(|p| Press { hit: self.hit(p, false), at: p, since: Instant::now() }),
+            Input::Press(LEFT) => self.pressed = self.at.map(|p| Press { hit: self.hit(p, false), went: false, at: p, since: Instant::now() }),
             Input::Release(LEFT) => {
-                // Only what began here ends here.
+                // Only what began here ends here, or what a finger has gone to from the middle.
                 let (Some(pressed), Some(p)) = (self.pressed.take(), self.at) else { return };
-                if self.hit(p, false) != pressed.hit {
-                    return;
-                }
-                match pressed.hit {
-                    Some(Hit::Item(index)) => self.choose(shell, screen, index),
-                    Some(Hit::Middle) if self.center(shell) => {}
-                    _ => self.leave(shell),
+                let hit = self.hit(p, false);
+                let same = hit == pressed.hit && !pressed.went;
+                match hit {
+                    Some(Hit::Item(index)) if same || pressed.went || pressed.hit == Some(Hit::Middle) => self.choose(shell, screen, index, p),
+                    Some(Hit::Back(count)) if same => self.back(shell, count, p),
+                    Some(Hit::Middle) if same && self.ways.len() > 1 => self.back(shell, 1, p),
+                    Some(Hit::Middle) | None if same => self.leave(shell),
+                    _ => {}
                 }
             }
             _ => {}
@@ -334,7 +502,7 @@ impl Radial {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        [self.holding().map(|h| h.1), self.rest.map(|(_, since)| since + REST)].into_iter().flatten().min()
+        [self.holding().map(|h| h.1), self.stroke.as_ref().map(|s| s.since + REST)].into_iter().flatten().min()
     }
 
     /// Goes after the panels: a swipe brings the programs, and what else opens takes them away.
@@ -372,26 +540,12 @@ impl Radial {
             shell.panels.borrow_mut().menu = Some((id, at));
             busy = true;
         }
-        // The held pen goes from ring to ring.
-        let on = self.current().filter(|hit| {
-            self.held
-                && match hit {
-                    Hit::Item(index) => self.leads(shell, *index).is_some(),
-                    Hit::Middle => self.back().is_some() || self.ways.len() > 1,
-                }
-        });
-        match (on, self.rest) {
-            (Some(hit), Some((rests, since))) if hit == rests => {
-                if since + REST <= now {
-                    match hit {
-                        Hit::Item(index) => self.choose(shell, screen, index),
-                        Hit::Middle => {
-                            self.center(shell);
-                        }
-                    }
-                }
-            }
-            _ => self.rest = on.map(|hit| (hit, now)),
+        // Where the hand rests, there is the next ring.
+        if self.stroke.as_ref().is_some_and(|s| s.since + REST <= now)
+            && let Some(at) = self.at
+        {
+            self.arrive(shell, screen, at);
+            busy = true;
         }
         self.grow.set(pulled.unwrap_or(if self.open { 1.0 } else { 0.0 }));
         self.turn.set(1.0);
@@ -407,7 +561,30 @@ impl Radial {
 
     fn current(&self) -> Option<Hit> {
         let p = self.at.filter(|_| self.open)?;
-        if self.held && !self.gone { None } else { self.hit(p, self.held) }
+        if self.held && !self.gone { None } else { self.hit(p, self.held || self.armed) }
+    }
+
+    /// A round item with its icon or picture. What waits for the hand is as the shell is, and
+    /// under the hand it is charged.
+    fn token(&self, shell: &Shell, paint: &mut Paint, [x, y]: [f32; 2], size: f32, lit: f32, shown: f32, face: Face) {
+        let theme = &shell.theme;
+        let rect = [x - size / 2.0, y - size / 2.0, size, size].map(f32::round);
+        paint.outline(rect, alpha(theme.surface, shown), alpha(if lit > 0.5 { theme.text } else { theme.text_dim }, shown), 1.0, size / 2.0);
+        if lit > 0.01 {
+            charge_with(paint, theme, alpha(theme.pick_color(), lit * shown), shell.look.drift, rect, size / 2.0);
+        }
+        let ink = alpha(theme.text, shown);
+        let zoom = size / ITEM;
+        match face {
+            Face::Icon(icon) => paint.centered(icon, Font::icons(28.0), rect, ink),
+            Face::App(found, runs) => {
+                let side = (PICTURE * zoom).round();
+                Launcher::emblem_as(shell, paint, [(x - side / 2.0).round(), (y - side / 2.0).round(), side, side], PICTURE, found, ink);
+                if runs {
+                    paint.rect([(x - 6.0).round(), (y + size / 2.0 - 9.0).round(), 12.0, 3.0], alpha(theme.accent, shown), 1.5);
+                }
+            }
+        }
     }
 
     pub fn draw(&self, shell: &Shell, paint: &mut Paint) {
@@ -417,62 +594,143 @@ impl Radial {
         }
         let theme = &shell.theme;
         let fade = grow.clamp(0.0, 1.0);
-        let [x, y] = self.middle;
-        let round = |x: f32, y: f32, size: f32| [x - size / 2.0, y - size / 2.0, size, size];
-        let ground = 2.0 * REACH * (0.6 + 0.4 * grow);
-        paint.outline(round(x, y, ground), alpha(theme.surface, 0.94 * fade), alpha(theme.text_dim, fade), 2.0, ground / 2.0);
         let turn = self.turn.value;
-        let shown = fade * turn.clamp(0.0, 1.0);
-        for (index, spot) in self.items.iter().enumerate() {
-            let way = index as f32 / self.items.len() as f32 * TAU;
-            let far = FAR * (0.55 + 0.45 * grow.min(turn));
-            let lit = self.lit.get(index).map_or(0.0, |l| l.value.clamp(0.0, 1.0));
-            let size = ITEM + 6.0 * lit;
-            let rect = round((x + far * way.sin()).round(), (y - far * way.cos()).round(), size);
-            let (cx, cy) = (rect[0] + size / 2.0, rect[1] + size / 2.0);
-            // The programs are their pictures, and what does something is a button.
-            if !matches!(spot, Spot::App(..)) {
-                paint.outline(rect, alpha(theme.low, shown), alpha(if lit > 0.5 { theme.text } else { theme.edge() }, shown), 1.0, size / 2.0);
-            }
-            if lit > 0.01 {
-                charge_with(paint, theme, alpha(theme.pick_color(), lit * shown), shell.look.drift, rect, size / 2.0);
-            }
-            let ink = alpha(theme.text, shown);
-            let font = Font::mono(14.0);
-            let (icon, title) = match spot {
-                Spot::Item(item) => (item.icon.as_str(), item.title.as_str()),
-                Spot::Way { icon, title, .. } => (*icon, *title),
-                Spot::Search => ("search", "Search"),
-                Spot::App(found, runs) => {
-                    let picture = [(cx - PICTURE / 2.0).round(), (cy - 38.0).round(), PICTURE, PICTURE];
-                    Launcher::emblem(shell, paint, picture, found, ink);
-                    let title = paint.elided(&found.title, font, size - 8.0);
-                    paint.centered(&title, font, [rect[0], cy + 10.0, size, 18.0], ink);
-                    if *runs {
-                        paint.rect([(cx - 8.0).round(), (cy + 32.0).round(), 16.0, 4.0], alpha(theme.accent, shown), 2.0);
-                    }
-                    continue;
-                }
-            };
-            paint.centered(icon, Font::icons(28.0), [rect[0], cy - 30.0, size, 28.0], ink);
-            let title = paint.elided(title, font, size - 14.0);
-            paint.centered(&title, font, [rect[0], cy + 4.0, size, 18.0], ink);
+        let part = turn.clamp(0.0, 1.0);
+        let shown = fade * part;
+        // The ring goes from its item to the place where the hand has stopped.
+        let middle: [f32; 2] = std::array::from_fn(|i| self.start[i] + (self.middle[i] - self.start[i]) * turn);
+        let wide = 2.0 * REACH * (0.6 + 0.4 * grow);
+        paint.shadow([middle[0] - wide / 2.0, middle[1] - wide / 2.0, wide, wide], alpha(theme.surface, 0.55 * fade), wide / 2.0, 60.0);
+
+        let knots = self.knots(middle, self.link + (LINK - self.link) * turn);
+        let current = self.current();
+        // An item goes along with the hand that takes it farther.
+        let reach = |at: usize, hit: Hit| -> f32 {
+            let lit = self.lit.get(at).map_or(0.0, |l| l.value.clamp(0.0, 1.0));
+            let pulled = self.at.filter(|_| current == Some(hit) && (self.armed || self.held)).map_or(0.0, |p| (self.far(p) - FAR).clamp(0.0, 400.0));
+            FAR * (0.45 + 0.55 * grow.min(turn)) + pulled * lit
+        };
+        let line = alpha(theme.text_dim, fade);
+        let mut from = middle;
+        for knot in &knots {
+            draw_line(paint, from, *knot, line);
+            from = *knot;
         }
-        let lit = self.current() == Some(Hit::Middle);
-        let rect = round(x, y, MIDDLE);
-        paint.outline(rect, alpha(if lit { theme.hover() } else { theme.surface }, fade), alpha(theme.text_dim, fade), 2.0, MIDDLE / 2.0);
-        // The program goes to the shell, the next rings go back, and the first one closes the menu.
+        if let Some(hit @ Hit::Item(index)) = current {
+            let lit = self.lit.get(index).map_or(0.0, |l| l.value.clamp(0.0, 1.0));
+            draw_line(paint, middle, toward(middle, self.angle(index), reach(index, hit)), alpha(theme.text_dim, shown * lit));
+        }
+        for (index, knot) in knots.iter().enumerate() {
+            let level = &self.ways[self.ways.len() - 2 - index];
+            let lit = if current == Some(Hit::Back(index + 1)) { 1.0 } else { 0.0 };
+            let icon = if level.icon == "close" { "arrow_back" } else { &level.icon };
+            self.token(shell, paint, *knot, KNOT, lit, fade, Face::Icon(icon));
+        }
+        for (index, spot) in self.items.iter().enumerate() {
+            let lit = self.lit.get(index).map_or(0.0, |l| l.value.clamp(0.0, 1.0));
+            let at = toward(middle, self.angle(index), reach(index, Hit::Item(index)));
+            let face = match spot {
+                Spot::App(found, runs) => Face::App(found, *runs),
+                other => Face::Icon(words(other).0),
+            };
+            self.token(shell, paint, at, ITEM + 8.0 * lit, lit, shown, face);
+        }
+
+        // The middle tells what the hand is at.
+        let size = ITEM + (MIDDLE - ITEM) * part;
+        let rect = [middle[0] - size / 2.0, middle[1] - size / 2.0, size, size].map(f32::round);
+        let lit = current == Some(Hit::Middle) && self.pressed.is_some();
+        paint.outline(rect, alpha(if lit { theme.hover() } else { theme.surface }, fade), alpha(theme.text_dim, fade), 2.0, size / 2.0);
+        let ink = alpha(theme.text, fade);
+        let name = match current {
+            Some(Hit::Item(index)) => self.items.get(index).map(|spot| words(spot).1),
+            Some(Hit::Back(_)) => Some("Back"),
+            _ => None,
+        };
+        if let Some(name) = name {
+            tell(paint, name, rect, ink);
+            return;
+        }
+        let level = self.ways.last();
         let picture = self
             .under
             .as_ref()
-            .filter(|_| self.ways == [Way::Program])
-            .and_then(|under| shell.icons.borrow_mut().get_or_any(&under.class.to_lowercase(), 40));
-        match picture {
-            Some(picture) => paint.image(picture, round(x, y, 40.0), 0.0, fade),
-            None => {
-                let icon = if self.ways.len() > 1 { "arrow_back" } else { "close" };
-                paint.centered(icon, Font::icons(28.0), rect, alpha(theme.text, fade));
+            .filter(|_| level.is_some_and(|l| l.way == Way::Program))
+            .and_then(|under| shell.icons.borrow_mut().get_or_any(&under.class.to_lowercase(), 48));
+        match (picture, level) {
+            (Some(picture), _) => paint.image(picture, [middle[0] - 24.0, middle[1] - 24.0, 48.0, 48.0].map(f32::round), 0.0, fade),
+            (None, Some(level)) if self.ways.len() > 1 => {
+                paint.centered(&level.icon, Font::icons(28.0), [rect[0], rect[1] + size / 2.0 - 30.0, size, 28.0], ink);
+                let title = paint.elided(&level.title, Font::mono(14.0), MIDDLE - 14.0);
+                paint.centered(&title, Font::mono(14.0), [rect[0], rect[1] + size / 2.0 + 4.0, size, 18.0], ink);
             }
+            _ => paint.centered("close", Font::icons(28.0), rect, ink),
+        }
+    }
+}
+
+enum Face<'a> {
+    Icon(&'a str),
+    App(&'a Found, bool),
+}
+
+/// The icon and the title of the way to the menu of the shell.
+const SHELL: (&str, &str) = ("chili", "Shell");
+
+fn words(spot: &Spot) -> (&str, &str) {
+    match spot {
+        Spot::Item(item) => (&item.icon, &item.title),
+        Spot::Way { icon, title, .. } => (icon, title),
+        Spot::App(found, _) => ("", &found.title),
+        Spot::Search => ("search", "Search"),
+        Spot::Shell => SHELL,
+    }
+}
+
+/// So far from a point, in a direction from the top with the clock.
+fn toward([x, y]: [f32; 2], angle: f32, far: f32) -> [f32; 2] {
+    [x + far * angle.sin(), y - far * angle.cos()]
+}
+
+/// Whether the hand does not go on as it went.
+fn bends(before: [f32; 2], now: [f32; 2]) -> bool {
+    let long = before[0].hypot(before[1]) * now[0].hypot(now[1]);
+    long > 0.0 && (before[0] * now[0] + before[1] * now[1]) / long < TURNED
+}
+
+/// A line is made of round touches, for the pipeline has no turned plates.
+fn draw_line(paint: &mut Paint, a: [f32; 2], b: [f32; 2], color: Color) {
+    let long = (b[0] - a[0]).hypot(b[1] - a[1]);
+    let count = (long / 1.25).ceil().max(1.0);
+    // They lie over each other, and together are as strong as the colour.
+    let strong = 1.0 - (1.0 - color[3].min(0.98)).powf(1.25 / LINE);
+    for n in 0..=count as usize {
+        let t = n as f32 / count;
+        let (x, y) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+        paint.rect([x - LINE / 2.0, y - LINE / 2.0, LINE, LINE], alpha(color, strong), LINE / 2.0);
+    }
+}
+
+/// A name in the middle, on two lines if one is not enough.
+fn tell(paint: &mut Paint, name: &str, rect: [f32; 4], ink: Color) {
+    let font = Font::mono(14.0);
+    let room = MIDDLE - 14.0;
+    let first = name
+        .match_indices(' ')
+        .map(|(at, _)| at)
+        .filter(|at| paint.measure(&name[..*at], font)[0] <= room)
+        .last()
+        .filter(|_| paint.measure(name, font)[0] > room);
+    let half = rect[1] + rect[3] / 2.0;
+    match first {
+        Some(at) => {
+            paint.centered(&name[..at], font, [rect[0], half - 18.0, rect[2], 18.0], ink);
+            let rest = paint.elided(name[at..].trim(), font, room);
+            paint.centered(&rest, font, [rect[0], half, rect[2], 18.0], ink);
+        }
+        None => {
+            let name = paint.elided(name, font, room);
+            paint.centered(&name, font, rect, ink);
         }
     }
 }
@@ -508,15 +766,32 @@ mod tests {
         assert_eq!(open(0).hit([600.0, 500.0], true), None);
     }
 
+    fn deeper(radial: &mut Radial, angle: f32) {
+        for angle in [0.0, angle] {
+            radial.ways.push(Level { way: Way::Shell, icon: String::new(), title: String::new(), angle });
+        }
+    }
+
     #[test]
-    fn the_middle_goes_back() {
-        let mut radial = open(4);
-        radial.under = Some(Under { address: String::new(), class: String::new() });
-        radial.ways = vec![Way::Program];
-        assert_eq!(radial.back(), Some(Way::Shell));
-        radial.ways.push(Way::Shell);
-        assert_eq!(radial.back(), None);
-        radial.ways = vec![Way::Programs(Ring::First(0))];
-        assert_eq!(radial.back(), None);
+    fn the_way_back_has_a_direction_of_its_own() {
+        // The ring was opened to the right, so what was before is at the left.
+        let mut radial = open(3);
+        deeper(&mut radial, TAU / 4.0);
+        assert_eq!(radial.hit([380.0, 500.0], true), Some(Hit::Back(1)));
+        assert_eq!(radial.hit([500.0, 380.0], true), Some(Hit::Item(0)));
+        assert_eq!(radial.hit([620.0, 500.0], true), Some(Hit::Item(1)));
+        assert_eq!(radial.hit([500.0, 620.0], true), Some(Hit::Item(2)));
+        for index in 0..3 {
+            assert_eq!(radial.hit(toward(radial.middle, radial.angle(index), FAR), false), Some(Hit::Item(index)));
+        }
+        let knot = radial.knots(radial.middle, LINK)[0];
+        assert!((knot[0] - 350.0).abs() < 0.1 && (knot[1] - 500.0).abs() < 0.1, "{knot:?}");
+    }
+
+    #[test]
+    fn a_turn_is_not_a_slip() {
+        assert!(!bends([100.0, 0.0], [20.0, 6.0]));
+        assert!(bends([100.0, 0.0], [2.0, 20.0]));
+        assert!(bends([100.0, 0.0], [-20.0, 0.0]));
     }
 }
