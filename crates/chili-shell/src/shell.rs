@@ -26,6 +26,9 @@ pub enum Message {
     /// PAM answered; the flag tells that it was the finger.
     Auth(crate::system::pam::Outcome, bool),
     Tray(crate::system::tray::Told),
+    Players(Vec<crate::system::mpris::Player>),
+    /// A cover was read, by its address.
+    Art(String, Option<crate::system::icons::Picture>),
     /// The wallpaper of a screen was read.
     Wallpaper(String, String, Option<crate::system::icons::Picture>),
 }
@@ -47,6 +50,10 @@ pub struct Shell {
     pub audio: crate::system::audio::Audio,
     pub auth: std::cell::RefCell<crate::system::auth::Auth>,
     pub tray: Vec<crate::system::tray::TrayItem>,
+    pub players: std::cell::RefCell<crate::system::mpris::Players>,
+    pub music: tokio::sync::mpsc::UnboundedSender<crate::system::mpris::Ask>,
+    /// Covers of tracks by their address; `None` while they are read or when they cannot be.
+    pub covers: std::cell::RefCell<std::collections::HashMap<String, Option<chili_gfx::TextureId>>>,
     pub trays: tokio::sync::mpsc::UnboundedSender<crate::system::tray::Ask>,
     /// The menu of the tray that is wanted, and the one that came.
     pub tray_menu: std::cell::RefCell<crate::views::traymenu::Wanted>,
@@ -126,6 +133,12 @@ impl Shell {
             answers: std::collections::HashMap::new(),
             audio: Default::default(),
             tray: Vec::new(),
+            players: Default::default(),
+            music: {
+                let post = post.clone();
+                crate::system::mpris::spawn(&runtime, move |all| post(Message::Players(all)))
+            },
+            covers: Default::default(),
             trays: {
                 let post = post.clone();
                 crate::system::tray::spawn(&runtime, move |told| post(Message::Tray(told)))
@@ -148,6 +161,28 @@ impl Shell {
     }
 
     /// Sends a request to the services; what they answer comes back as a message.
+    /// The texture of a cover; it is read on a thread the first time.
+    pub fn art(&self, address: &str) -> Option<chili_gfx::TextureId> {
+        if address.is_empty() {
+            return None;
+        }
+        let mut covers = self.covers.borrow_mut();
+        if let Some(slot) = covers.get(address) {
+            return *slot;
+        }
+        covers.insert(address.to_owned(), None);
+        let address = address.to_owned();
+        let post = self.post();
+        std::thread::spawn(move || {
+            let picture = address
+                .strip_prefix("file://")
+                .map(|path| path.replace("%20", " "))
+                .and_then(|path| crate::system::picture::cover(std::path::Path::new(&path), 290, 290));
+            post(Message::Art(address, picture));
+        });
+        None
+    }
+
     pub fn ask(&self, request: Request) {
         let sender = self.sender.clone();
         self.services.ask(request, move |event| {

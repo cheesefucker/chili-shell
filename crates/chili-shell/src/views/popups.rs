@@ -50,10 +50,26 @@ impl Popup {
     fn new(shell: &Shell, name: &str, room: &Room) -> Option<Self> {
         let tall = room.lower() - room.upper(shell.tablet());
         let (part, size) = parts::make(shell, name, room.width, tall)?;
+        let edge = {
+            let panels = shell.panels.borrow();
+            if panels.beside.contains_key(name) {
+                Edge::Left
+            } else if name == "topics" {
+                Edge::Top
+            } else if crate::panels::THEMES.iter().any(|t| t.left.contains(&name)) {
+                Edge::Left
+            } else if crate::panels::THEMES.iter().any(|t| t.wide.contains(&name)) {
+                Edge::Bottom
+            } else if crate::panels::THEMES.iter().any(|t| t.right.contains(&name)) || matches!(name, "news" | "modes") {
+                Edge::Right
+            } else {
+                Edge::Left
+            }
+        };
         Some(Self {
             name: name.to_owned(),
             part,
-            block: Block::new(size, if matches!(name, "news" | "modes") { Edge::Right } else { Edge::Left }),
+            block: Block::new(size, edge),
         })
     }
 }
@@ -96,12 +112,60 @@ impl Popups {
         let modes_y = upper.max(lower - modes_tall);
         // The news and the modes jump out of their common middle.
         let dock = [right + drawer / 2.0, (upper + lower) / 2.0];
+        // The blocks of the dashboard: the left and the right stacks, and the wide ones under them.
+        let mut dash: std::collections::HashMap<String, [f32; 2]> = std::collections::HashMap::new();
+        {
+            let theme = ();
+            let start = if tablet { 24.0 } else { BAR_WIDTH + 28.0 };
+            let x = if start + 929.0 > end { 14.0_f32.max((room.width - 929.0) / 2.0) } else { start };
+            let size_of = |name: &str| self.list.iter().find(|p| p.name == name).map(|p| p.block.size);
+            let top = upper + 52.0 + 24.0;
+            let mut stack = |names: &[&str], x: f32, mut y: f32| {
+                for name in names {
+                    if let Some(size) = size_of(name) {
+                        dash.insert((*name).to_owned(), [x, y]);
+                        y += size[1] + 24.0;
+                    }
+                }
+                y
+            };
+            let _ = theme;
+            for theme in crate::panels::THEMES {
+                let left = stack(theme.left, x, top);
+                let right_end = stack(theme.right, x + 554.0, top);
+                stack(theme.wide, x, left.max(right_end));
+            }
+            dash.insert("topics".into(), [x, upper]);
+        }
+        let hub = {
+            let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+            for popup in self.list.iter().filter(|p| p.name != "topics") {
+                if let Some(home) = dash.get(&popup.name) {
+                    bounds = [
+                        bounds[0].min(home[0]),
+                        bounds[1].min(home[1]),
+                        bounds[2].max(home[0] + popup.block.size[0]),
+                        bounds[3].max(home[1] + popup.block.size[1]),
+                    ];
+                }
+            }
+            if bounds[2] > bounds[0] {
+                [(bounds[0] + bounds[2]) / 2.0, (bounds[1] + bounds[3]) / 2.0]
+            } else {
+                [room.width / 2.0, room.height / 2.0]
+            }
+        };
         let mut busy = false;
         for popup in &mut self.list {
             let open = here && panels.part_open(&popup.name);
             let block = &mut popup.block;
             block.area = [room.width, room.height];
-            if !panels.beside.contains_key(&popup.name) {
+            if !panels.beside.contains_key(&popup.name)
+                && let Some(home) = dash.get(&popup.name)
+            {
+                block.home = *home;
+                block.source = (popup.name != "topics").then_some(hub);
+            } else if !panels.beside.contains_key(&popup.name) {
                 match popup.name.as_str() {
                     "news" => {
                         block.home = [right, upper];

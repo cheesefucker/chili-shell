@@ -121,7 +121,7 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
 - [~] UPower, PowerProfiles, NetworkManager (сети вокруг, известные, вход с паролем), BlueZ (поиск,
       подключение) — `system/status.rs`; приложения (.desktop, счёт как в Apps.qml) — `system/apps.rs`;
       иконки темы — `system/icons.rs`, уведомления — `system/notifications.rs`, звук через libpulse
-      (pipewire-pulse) — `system/audio.rs`. Ещё нет: MPRIS, трей, idle.
+      (pipewire-pulse) — `system/audio.rs`, трей — `system/tray.rs`, MPRIS — `system/mpris.rs`. Ещё нет: idle, пиков звука.
 
 ### 5. Эффекты
 - [x] Tube (строки, свечение, волны, разрывы, призраки), Waves, Glow — `ui/tube.rs`. Ещё нет: Look-таймер (10/30 Гц), глитчи по таймеру, degauss при смене палитры.
@@ -132,7 +132,7 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
 - [x] Бар: обзор, воркспейсы с картами окон, профили питания, раскладка, сеть, bluetooth, батарея, часы, выезд по наведению, закрепление перетаскиванием, трей (`system/tray.rs`: свой watcher или host чужого, пиксмапы, dbusmenu) с меню и подменю. Ещё нет: свайп двумя пальцами.
 - [~] OSD/Levels (громкость и яркость у правого края, всплывают при изменении и под указателем); тостов ещё нет.
 - [~] Лаунчер: поле, вкладки, результаты (приложения, проекты, папки, клипы, эмодзи, команды, калькулятор), Glance, запуск, ctrl+enter, del — `views/launcher.rs`, `views/found.rs`. Ещё нет: провода, сетка эмодзи, музыка (nia), свайп между вкладками, планшетный лаунчер.
-- [~] Попапы на пружинах (`views/block.rs`, `views/popups.rs`, модель `panels.rs`): часы, Wi‑Fi, Bluetooth у бара; закрытие кликом мимо и Esc. Ещё нет: провода, дашборд, режимы, остальные части.
+- [~] Попапы на пружинах (`views/block.rs`, `views/popups.rs`, модель `panels.rs`): часы, Wi‑Fi, Bluetooth у бара; закрытие кликом мимо и Esc; раскладка дашборда (стопки тем, вылет из общего центра). Части дашборда: clock, player. Ещё нет: провода, topics, перетаскивание блоков, остальные части.
 - [~] Правый ящик: уровни, новости, режимы (Wi‑Fi, Bluetooth, тишина, поворот, планшет, клавиатура, профиль,
       снимок). Ещё нет режимов night, awake, recording, phosphor, effects, models и провода к спискам.
 - [~] Уведомления: сервер, карточки сверху справа (действия, смахивание, таймеры с паузой под указателем);
@@ -182,6 +182,7 @@ grim -g "0,0 110x300" shot.png
 `CHILI_ABOVE` поднимает поверхности в слой Overlay, чтобы указатель шёл новому шеллу, а не `qs`.
 `hyprctl dispatch movecursor` событий указателя клиентам не даёт — только `poke`.
 
+Плеер: `target/debug/examples/mpris_player 15 <картинка>` и `chili open player`.
 Трей: `target/debug/examples/tray_item 15` — элемент с меню (он виден и в трее `qs`).
 Замок: `CHILI_LOCK_PREVIEW=1 CHILI_PAM_DIR=<каталог с файлом password: auth required pam_permit.so>` и `chili lock`.
 

@@ -266,6 +266,23 @@ impl App {
                     screen.changed(&self.shell);
                 }
             }
+            Message::Players(all) => {
+                self.shell.players.get_mut().set(all);
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
+            Message::Art(address, picture) => {
+                let texture = picture.and_then(|p| {
+                    let texture = self.renderer.texture(p.width, p.height, chili_gfx::renderer::FORMAT, false).ok()?;
+                    self.renderer.write(texture, [0, 0, p.width, p.height], &p.pixels).ok()?;
+                    Some(texture)
+                });
+                self.shell.covers.get_mut().insert(address, texture);
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
             Message::Notes(told) => {
                 self.shell.notes.get_mut().told(told);
                 for screen in &mut self.screens {
