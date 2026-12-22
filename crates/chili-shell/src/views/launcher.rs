@@ -47,6 +47,7 @@ pub struct Launcher {
     kinds: Block,
     found: Block,
     glance: Block,
+    wires: [crate::views::wire::Wire; 3],
     canvas: Tween,
     open: bool,
     list: Vec<Found>,
@@ -79,6 +80,7 @@ impl Launcher {
             kinds,
             found,
             glance,
+            wires: std::array::from_fn(|_| crate::views::wire::Wire::new("", "", Default::default())),
             canvas: Tween::new(0.0, 0.28, OUT_CUBIC),
             open: false,
             list: Vec::new(),
@@ -271,7 +273,7 @@ impl Launcher {
             self.place.set((self.current.saturating_sub(self.first)) as f32 * ROW);
         }
         busy |= self.place.step(dt);
-        busy
+        busy || self.wires.iter().any(|w| w.coming())
     }
 
     pub fn deadline(&self) -> Option<Instant> {
@@ -397,6 +399,20 @@ impl Launcher {
     }
 
     pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, area: [f32; 2]) {
+        self.draw_blocks(shell, paint, passes, area);
+        // From the search through the blocks, once they stand.
+        let style = crate::views::wire::Style { spread: true, ..Default::default() };
+        let blocks = [&self.search, &self.found, &self.kinds, &self.glance];
+        for (wire, (a, b)) in self.wires.iter_mut().zip([(0, 1), (1, 2), (1, 3)]) {
+            let (from, to) = (blocks[a], blocks[b]);
+            let come = wire.come(self.open && from.started && to.started, from.settled() && to.settled());
+            let tone = if to.hovered { shell.theme.accent } else { shell.theme.text_dim };
+            let route = crate::views::wire::path(from.rect(), to.rect(), style);
+            crate::views::wire::draw(shell, paint, &route, tone, come * from.tube.warm.min(to.tube.warm));
+        }
+    }
+
+    fn draw_blocks(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, area: [f32; 2]) {
         let theme = &shell.theme;
         self.hits.clear();
         if self.canvas.value > 0.0 {

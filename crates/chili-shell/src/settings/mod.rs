@@ -708,6 +708,16 @@ impl Settings {
         paint.rect([edge, top, area[0] - 2.0 * edge, area[1] - top - edge], alpha(theme.surface, 0.6 * warm), shell.config.frame.rounding as f32);
         self.draw_side(shell, paint, passes);
         self.draw_plate(shell, paint, passes);
+        // A wire goes from the name of the page to its plate.
+        if warm > 0.4 {
+            let side = self.side_rect();
+            let y = if self.query().is_empty() { self.mark.value + ENTRY / 2.0 } else { 30.0 };
+            let y = y.clamp(20.0, side[3] - 20.0);
+            let from = [side[0] + side[2], side[1] + y, 0.0, 0.0];
+            let route = crate::views::wire::path(from, self.plate_rect(), crate::views::wire::Style { leash: true, ..Default::default() });
+            let tone = if self.pointer.at.is_some_and(|p| inside(self.plate_rect(), p)) { theme.accent } else { theme.text_dim };
+            crate::views::wire::draw(shell, paint, &route, tone, warm);
+        }
     }
 
     fn draw_side(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>) {
