@@ -88,6 +88,7 @@ pub struct Screen {
     shade: crate::views::shade::Shade,
     levels: crate::views::levels::Levels,
     power: crate::views::power::Power,
+    pen: crate::views::power::Power,
     settings: crate::settings::Settings,
     overview: crate::views::overview::Overview,
     /// The workspace shown, and when the wallpaper looks again after it changed.
@@ -167,6 +168,7 @@ impl Screen {
             shade: crate::views::shade::Shade::new(),
             levels: crate::views::levels::Levels::new(),
             power: crate::views::power::Power::new(),
+            pen: crate::views::power::Power::pen(),
             settings: crate::settings::Settings::new(),
             overview: crate::views::overview::Overview::new(),
             workspace: 0,
@@ -399,6 +401,12 @@ impl Screen {
             }
             return;
         }
+        if self.pen.open() {
+            if self.pen.input(shell, input) {
+                self.overlay.surface.damage_all();
+            }
+            return;
+        }
         if self.settings.open() {
             if self.settings.input(shell, input) {
                 self.overlay.surface.damage_all();
@@ -465,7 +473,7 @@ impl Screen {
             shell.panels.borrow_mut().close();
             true
         } else {
-            (self.power.open() && self.power.key(shell, key)) || self.launcher.key(shell, key) || self.popups.key(shell, key)
+            (self.power.open() && self.power.key(shell, key)) || (self.pen.open() && self.pen.key(shell, key)) || self.launcher.key(shell, key) || self.popups.key(shell, key)
         };
         if changed {
             self.overlay.surface.damage_all();
@@ -530,6 +538,7 @@ impl Screen {
         moving |= self.popups.update(shell, &self.name, dt);
         moving |= self.launcher.update(shell, &self.name, [w, h], dt);
         moving |= self.power.update(shell, &self.name, [w, h], self.frame.bottom_inset().max(shell.thickness()), dt);
+        moving |= self.pen.update(shell, &self.name, [w, h], self.frame.bottom_inset().max(shell.thickness()), dt);
         moving |= self.settings.update(shell, &self.name, [w, h], self.frame.top_inset(), self.frame.bottom_inset().max(shell.thickness()), dt);
         moving |= self.tray_menu.update(
             shell,
@@ -551,7 +560,7 @@ impl Screen {
         );
         let grabbed = self.popups.open() && !shell.panels.borrow().hovering;
         // The keys come here only while something here may want them.
-        let keys = if self.launcher.open() || self.power.open() || self.settings.open() || self.overview.open() || self.toasts.typing() {
+        let keys = if self.launcher.open() || self.power.open() || self.pen.open() || self.settings.open() || self.overview.open() || self.toasts.typing() {
             KeyboardInteractivity::Exclusive
         } else if self.popups.open() {
             KeyboardInteractivity::OnDemand
@@ -599,6 +608,9 @@ impl Screen {
             if self.power.seen() {
                 self.power.draw(shell, &mut paint, &mut passes);
             }
+            if self.pen.seen() {
+                self.pen.draw(shell, &mut paint, &mut passes);
+            }
             if self.settings.seen() {
                 self.settings.draw(shell, &mut paint, &mut passes, [w, h], self.frame.top_inset());
             }
@@ -610,7 +622,7 @@ impl Screen {
         region.extend(self.toasts.input_region());
         region.extend(self.levels.input_region(shell, &self.name));
         region.extend(self.tray_menu.input_region());
-        if self.launcher.open() || self.power.open() || self.shade.open() || self.settings.open() || self.overview.open() {
+        if self.launcher.open() || self.power.open() || self.pen.open() || self.shade.open() || self.settings.open() || self.overview.open() {
             region = vec![[0, 0, w as i32, h as i32]];
         }
         region.extend(self.tablet.input_region(shell));
@@ -642,6 +654,7 @@ impl Screen {
             self.toasts.deadline(),
             self.levels.deadline(),
             self.power.deadline(),
+            self.pen.deadline(),
             self.settings.deadline(),
             self.tray_menu.deadline(),
             self.shade.deadline(),
@@ -680,6 +693,7 @@ impl Screen {
             || self.launcher.open()
             || self.toasts.any()
             || self.power.open()
+            || self.pen.open()
             || self.settings.seen()
             || self.shade.seen()
             || self.overview.seen()
@@ -702,6 +716,7 @@ impl Screen {
         self.shade.free(renderer);
         self.levels.free(renderer);
         self.power.free(renderer);
+        self.pen.free(renderer);
         self.settings.free(renderer);
         self.tray_menu.free(renderer);
         self.wallpaper.free(renderer);

@@ -1,4 +1,5 @@
-//! The power menu: a row of tiles that rises from the bottom. What closes programs is pressed twice.
+//! A row of tiles that rises from the bottom: the power menu, where what closes programs is
+//! pressed twice, and what a pen is good for.
 
 use std::time::{Duration, Instant};
 
@@ -18,17 +19,25 @@ use crate::{
     },
 };
 
-const ACTIONS: [(&str, &str, &str); 5] = [
+type Action = (&'static str, &'static str, &'static str);
+
+const POWER: [Action; 5] = [
     ("lock", "lock", "Lock"),
     ("sleep", "bedtime", "Sleep"),
     ("logout", "logout", "Log out"),
     ("reboot", "restart_alt", "Restart"),
     ("poweroff", "power_settings_new", "Off"),
 ];
+/// Notes and drawing on the screen.
+const PEN: [Action; 3] = [("note", "stylus_note", "Note"), ("draw", "draw", "Draw"), ("region", "ink_selection", "Region")];
 const TILE: f32 = 112.0;
 const SPACING: f32 = 8.0;
 
 pub struct Power {
+    /// The name of the panel.
+    name: &'static str,
+    actions: &'static [Action],
+    spacing: f32,
     tube: Tube,
     progress: Spring,
     open: bool,
@@ -40,7 +49,19 @@ pub struct Power {
 
 impl Power {
     pub fn new() -> Self {
+        Self::of("power")
+    }
+
+    pub fn pen() -> Self {
+        Self::of("pen")
+    }
+
+    fn of(name: &'static str) -> Self {
+        let pen = name == "pen";
         Self {
+            name,
+            actions: if pen { &PEN } else { &POWER },
+            spacing: if pen { 2.0 } else { SPACING },
             tube: Tube::new(),
             progress: Spring::new(0.0, 420.0, 40.0).precision(0.002),
             open: false,
@@ -70,7 +91,7 @@ impl Power {
     pub fn update(&mut self, shell: &Shell, screen: &str, area: [f32; 2], bottom: f32, dt: f32) -> bool {
         let open = {
             let panels = shell.panels.borrow();
-            panels.open == "power" && panels.screen == screen
+            panels.open == self.name && panels.screen == screen
         };
         if open && !self.open {
             self.current = 0;
@@ -86,7 +107,8 @@ impl Power {
         self.progress.set(if open { 1.0 } else { 0.0 });
         let mut busy = self.progress.step(dt);
         let p = self.progress.value.max(0.0);
-        let w = ACTIONS.len() as f32 * TILE + (ACTIONS.len() - 1) as f32 * SPACING + 24.0;
+        let n = self.actions.len() as f32;
+        let w = n * TILE + (n - 1.0) * self.spacing + 24.0;
         let h = TILE + 24.0;
         let gap = 24.0 + bottom;
         self.rect = [
@@ -103,12 +125,12 @@ impl Power {
     }
 
     fn tile_rect(&self, i: usize) -> [f32; 4] {
-        [self.rect[0] + 12.0 + i as f32 * (TILE + SPACING), self.rect[1] + 12.0, TILE, TILE]
+        [self.rect[0] + 12.0 + i as f32 * (TILE + self.spacing), self.rect[1] + 12.0, TILE, TILE]
     }
 
     fn press(&mut self, shell: &Shell, i: usize) {
-        let (action, _, _) = ACTIONS[i];
-        let twice = !matches!(action, "lock" | "sleep");
+        let (action, _, _) = self.actions[i];
+        let twice = self.name == "power" && !matches!(action, "lock" | "sleep");
         if twice && self.armed.map(|a| a.0) != Some(i) {
             self.armed = Some((i, Instant::now()));
             return;
@@ -122,6 +144,9 @@ impl Power {
             "logout" => hyprland::dispatch("exit"),
             "reboot" => systemctl("reboot"),
             "poweroff" => systemctl("poweroff"),
+            "note" => apps::start(&["sh".into(), "-c".into(), shell.config.pen.notes.clone()], None),
+            "draw" => crate::system::tools::screenshot(chili_ipc::Area::Screen, shell.focused_screen()),
+            "region" => crate::system::tools::screenshot(chili_ipc::Area::Region, shell.focused_screen()),
             _ => {}
         }
     }
@@ -130,14 +155,14 @@ impl Power {
         match input {
             Input::Move(p) => {
                 self.at = Some(p);
-                if let Some(i) = (0..ACTIONS.len()).find(|&i| inside(self.tile_rect(i), p)) {
+                if let Some(i) = (0..self.actions.len()).find(|&i| inside(self.tile_rect(i), p)) {
                     self.current = i;
                 }
             }
             Input::Leave => self.at = None,
             Input::Release(LEFT) => {
                 if let Some(p) = self.at {
-                    if let Some(i) = (0..ACTIONS.len()).find(|&i| inside(self.tile_rect(i), p)) {
+                    if let Some(i) = (0..self.actions.len()).find(|&i| inside(self.tile_rect(i), p)) {
                         self.press(shell, i);
                     } else if !inside(self.rect, p) {
                         shell.panels.borrow_mut().close();
@@ -150,7 +175,7 @@ impl Power {
     }
 
     pub fn key(&mut self, shell: &Shell, key: &Key) -> bool {
-        let n = ACTIONS.len();
+        let n = self.actions.len();
         match key.sym {
             Keysym::Left => self.current = (self.current + n - 1) % n,
             Keysym::ISO_Left_Tab => self.current = (self.current + n - 1) % n,
@@ -166,10 +191,11 @@ impl Power {
         let rect = self.rect;
         let current = self.current;
         let armed = self.armed;
+        let (actions, spacing) = (self.actions, self.spacing);
         let blink = armed.is_some_and(|(_, at)| (at.elapsed().as_millis() / 600) % 2 == 1);
         self.tube.draw(paint, passes, theme, &shell.look, rect, |paint, _| {
             Plate::default().draw(paint, theme, shell.look.drift, [0.0, 0.0, rect[2], rect[3]]);
-            for (i, (_, icon, title)) in ACTIONS.iter().enumerate() {
+            for (i, (_, icon, title)) in actions.iter().enumerate() {
                 let is_armed = armed.map(|a| a.0) == Some(i);
                 Tile {
                     icon,
@@ -183,7 +209,7 @@ impl Power {
                     paint,
                     theme,
                     shell.look.drift,
-                    [12.0 + i as f32 * (TILE + SPACING), 12.0, TILE, TILE],
+                    [12.0 + i as f32 * (TILE + spacing), 12.0, TILE, TILE],
                 );
             }
         });
