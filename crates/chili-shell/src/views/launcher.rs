@@ -678,9 +678,10 @@ impl Launcher {
     }
 
     /// The picture behind the programs of a tablet.
-    pub fn behind(&mut self, wallpaper: Option<TextureId>, screen: [f32; 2]) {
+    pub fn behind(&mut self, wallpaper: Option<TextureId>, screen: [f32; 2], insets: [f32; 3]) {
         self.pad.wallpaper = wallpaper;
         self.pad.whole = screen;
+        self.pad.insets = insets;
     }
 
     pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, area: [f32; 2]) {

@@ -16,6 +16,7 @@ pub struct Config {
     pub overview: Overview,
     pub dock: Dock,
     pub keyboard: Keyboard,
+    pub tablet: Tablet,
     pub rotation: Rotation,
     pub projects: Projects,
     pub clipboard: Clipboard,
@@ -118,6 +119,21 @@ pub struct Keyboard {
     pub layouts: Vec<String>,
     pub split: bool,
     pub scale: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Tablet {
+    /// Where the status of a tablet is while its screen is wide. On a tall one it is at the top.
+    pub side: Side,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Left,
+    #[default]
+    Right,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

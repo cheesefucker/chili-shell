@@ -1,5 +1,6 @@
 use chili_gfx::{Pass, shaders};
 
+use super::tablet::Rail;
 use crate::{
     shell::Shell,
     views::bar::Bar,
@@ -8,7 +9,7 @@ use crate::{
         tube::Tube,
         motion::Spring,
         paint::{Paint, Uniforms},
-        theme::{BAR_REACH, BAR_WIDTH, STATUS_HEIGHT},
+        theme::{BAR_REACH, BAR_WIDTH},
     },
 };
 
@@ -137,7 +138,7 @@ impl Frame {
             BAR_AWAY
         });
         self.top.set(if shell.tablet() {
-            STATUS_HEIGHT
+            Rail::of(shell, self.size).insets()[1]
         } else {
             shell.thickness()
         });
@@ -145,7 +146,8 @@ impl Frame {
     }
 
     /// Moves the springs; returns whether anything still moves.
-    pub fn update(&mut self, shell: &Shell, screen: &str, dt: f32) -> bool {
+    pub fn update(&mut self, shell: &Shell, screen: &str, size: [f32; 2], dt: f32) -> bool {
+        self.size = size;
         self.retarget(shell);
         self.open_hot(shell, std::time::Instant::now());
         let a = self.left.step(dt);
@@ -356,11 +358,13 @@ impl Frame {
         let top = self.top_inset();
         let bottom = self.bottom_inset();
         let thickness = shell.thickness();
-        let left = thickness;
+        let [aside, _, beyond] = if shell.tablet() { Rail::of(shell, self.size).insets() } else { [0.0; 3] };
+        let left = thickness + aside;
+        let right = thickness + beyond;
         let radius = shell.rounding();
-        let inner = [left, top, width - thickness, height - bottom];
+        let inner = [left, top, width - right, height - bottom];
         let left_w = (left + radius).ceil();
-        let right_w = thickness + radius;
+        let right_w = right + radius;
         // The strips at the sides hold the corners.
         let strips = [
             [0.0, 0.0, left_w, height],

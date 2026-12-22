@@ -101,19 +101,19 @@ In tablet mode a program takes the whole screen, without gaps and borders, and h
 
 The menu of apps has the programs of `dock.apps` in its first row, or the ones used most, and then all of them; a line under a program tells that it runs. A tap goes to its window or starts it. Hold a program for its menu: a new window, a place beside the current program, pinning it to the first row, and closing. Pull the list down from its beginning to close the menu.
 
-The line at the top has three parts. Tap one or pull it down: the left one brings the notifications, the middle one the dashboard, the right one the controls. The tabs of the dashboard turn with a swipe to the side. The icon of Wi-Fi or Bluetooth switches it, and its name opens the list. While a pen is in use there is a button for its tools. The key with a keyboard beside the icons shows the keyboard and puts it away. Push a card up, or tap beside it, to put it away.
+While the screen is wide, the status stands at its right side, or at the left one with `tablet.side`, and takes nothing of the height. On a tall screen it is a line at the top. It has three parts. Tap one or pull it into the screen: the first one, with the time, brings the notifications, the middle one the dashboard, the last one the controls. The tabs of the dashboard turn with a swipe to the side. The icon of Wi-Fi or Bluetooth switches it, and its name opens the list. While a pen is in use there is a button for its tools. The key with a keyboard beside the icons shows the keyboard and puts it away. Tap beside a card to put it away, or push it back to where it came from; at a side take it by its head.
 
 Swipes start at the edge of the screen:
 
 | Swipe | Does |
 |---|---|
-| down from the top | opens the notifications on the left, the dashboard in the middle, the controls on the right |
+| from the status into the screen | opens the notifications, the dashboard or the controls |
 | up from the bottom | opens the menu of apps; over the menu or another panel it closes it |
 | up from a lower corner | pulls the keyboard out, or puts it away |
 | up from the bottom, and hold | opens the workspaces and their windows |
-| from the left or the right | goes back: closes a panel or the keyboard, or presses Back in the program |
+| from a side without the status | goes back: closes a panel or the keyboard, or presses Back in the program |
 
-On an empty workspace the swipes up and down work anywhere. The keyboard goes away when you change the program. In the overview throw a window up to close it, or hold it and drag it to a workspace at the side, to the edge or to a number below; drop it on the bin at the top to close it.
+On an empty workspace the swipes up and from the status work anywhere. The keyboard goes away when you change the program. In the overview throw a window up to close it, or hold it and drag it to a workspace at the side, to the edge or to a number below; drop it on the bin at the top to close it.
 
 ### Toasts
 

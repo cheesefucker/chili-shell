@@ -18,7 +18,7 @@ use crate::{
         motion::Spring,
         paint::Paint,
         text::Font,
-        theme::{LETTERS, RADIUS, STATUS_HEIGHT, alpha},
+        theme::{LETTERS, RADIUS, alpha},
     },
 };
 
@@ -66,6 +66,8 @@ pub(super) struct Pad {
     pub wallpaper: Option<TextureId>,
     /// The size of the screen, also under the keyboard.
     pub whole: [f32; 2],
+    /// What the status takes at the left, at the top and at the right.
+    pub insets: [f32; 3],
     fade: Option<Spring>,
     screen: String,
     high: f32,
@@ -348,8 +350,9 @@ impl Launcher {
         let portrait = h > w;
         let margin = if portrait { 32.0 } else { 64.0 };
         let mut hits = Vec::new();
-        let left = margin;
-        let wide = w - 2.0 * margin;
+        let [aside, top, beyond] = self.pad.insets;
+        let left = aside + margin;
+        let wide = w - aside - beyond - 2.0 * margin;
         let text = alpha(theme.text, fade);
         // The search and the tabs, in one row if there is room.
         let font = Font::mono(LETTERS);
@@ -364,7 +367,7 @@ impl Launcher {
         let tabs_w = tabs.iter().map(|t| t.2 + 4.0).sum::<f32>() + 8.0;
         let beside = wide - tabs_w > 360.0;
         let gap = if portrait { 24.0 } else { 12.0 };
-        let mut y = STATUS_HEIGHT + gap + rise;
+        let mut y = top + gap + rise;
         let tall = if beside { FIELD } else { FIELD + TABS };
         Plate { opacity: fade, ..Plate::default() }.draw(paint, theme, shell.look.drift, [left, y, wide, tall]);
         let tab = Self::tab(shell);

@@ -1,12 +1,13 @@
-//! The edges of a tablet. The line of the status at the top has three parts: the left one pulls
-//! the notifications, the middle one the dashboard, the right one the controls. A swipe
-//! up from the bottom brings all the programs, or the open ones if the finger rests. The sides go
-//! back, and the lower corners bring the keyboard and put it away. There is nothing to see at the bottom, and on an empty workspace the swipes up and down
+//! The edges of a tablet. The status is a line at the top of a tall screen, and stands at a side of
+//! a wide one, where the hands are and the height is dear. It has three parts: the first one pulls
+//! the notifications, the middle one the dashboard, the last one the controls. A swipe up from the bottom brings all the programs, or the open ones if the finger rests. The sides without
+//! the status go back, and the lower corners bring the keyboard and put it away. There is nothing to see at the bottom, and on an empty workspace the swipes up and down
 //! begin anywhere.
 
 use std::time::{Duration, Instant};
 
 use chili_ipc::{Request, Visibility};
+use chili_services::config;
 
 use super::programs::AppMenu;
 use crate::{
@@ -19,7 +20,7 @@ use crate::{
         motion::Spring,
         paint::Paint,
         text::Font,
-        theme::{LETTERS, STATUS_HEIGHT, alpha},
+        theme::{Color, LETTERS, STATUS_HEIGHT, alpha},
     },
     views::levels,
 };
@@ -36,9 +37,62 @@ const CORNER: f32 = 0.15;
 /// The finger has to rest so long to see the open programs.
 const REST: Duration = Duration::from_millis(280);
 
+/// The key of the keyboard keeps so far from the lower edge, which is for the swipes.
+const FOOT: f32 = GRIP + 2.0;
+
+/// Where the status is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Rail {
+    Top,
+    Left,
+    Right,
+}
+
+impl Rail {
+    pub fn of(shell: &Shell, [w, h]: [f32; 2]) -> Self {
+        match shell.config.tablet.side {
+            _ if w <= h => Self::Top,
+            config::Side::Left => Self::Left,
+            config::Side::Right => Self::Right,
+        }
+    }
+
+    /// What it takes at the left, at the top and at the right.
+    pub fn insets(self) -> [f32; 3] {
+        match self {
+            Self::Top => [0.0, STATUS_HEIGHT, 0.0],
+            Self::Left => [STATUS_HEIGHT, 0.0, 0.0],
+            Self::Right => [0.0, 0.0, STATUS_HEIGHT],
+        }
+    }
+
+    /// The way from it into the screen.
+    pub fn inward(self) -> [f32; 2] {
+        match self {
+            Self::Top => [0.0, 1.0],
+            Self::Left => [1.0, 0.0],
+            Self::Right => [-1.0, 0.0],
+        }
+    }
+
+    /// How far a point is from its inner edge.
+    fn far(self, p: [f32; 2], wide: f32) -> f32 {
+        match self {
+            Self::Top => p[1] - STATUS_HEIGHT,
+            Self::Left => p[0] - STATUS_HEIGHT,
+            Self::Right => wide - STATUS_HEIGHT - p[0],
+        }
+    }
+
+    /// The card that comes from here.
+    fn card(self, p: [f32; 2], [w, h]: [f32; 2]) -> &'static str {
+        if self == Self::Top { card_at(p[0], w) } else { card_at(p[1], h) }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Side {
-    Top(&'static str),
+    Status(&'static str),
     Bottom,
     /// An end of the bottom, where the thumbs are.
     Corner,
@@ -54,7 +108,9 @@ struct Swipe {
     at: [f32; 2],
     /// The finger has gone too far for a tap.
     gone: bool,
-    pace: Pace,
+    rail: Rail,
+    /// To the side and down.
+    pace: [Pace; 2],
     /// Where the finger was slow for the last time, and since when.
     rest: (f32, Instant),
 }
@@ -67,7 +123,10 @@ impl Swipe {
 
     fn along(&self, v: [f32; 2]) -> f32 {
         match self.side {
-            Side::Top(_) => v[1],
+            Side::Status(_) => {
+                let inward = self.rail.inward();
+                v[0] * inward[0] + v[1] * inward[1]
+            }
             Side::Free => 0.0,
             Side::Bottom | Side::Corner => -v[1],
             Side::Left => v[0],
@@ -79,6 +138,7 @@ impl Swipe {
 pub struct Tablet {
     swipe: Option<Swipe>,
     size: [f32; 2],
+    rail: Rail,
     pointer: Option<[f32; 2]>,
     menu: AppMenu,
     /// The status line is see-through over the wallpaper, the programs and the overview.
@@ -127,6 +187,7 @@ impl Tablet {
         Self {
             swipe: None,
             size: [0.0; 2],
+            rail: Rail::Top,
             pointer: None,
             menu: AppMenu::new(),
             ground: Spring::new(1.0, 260.0, 32.0).precision(0.004),
@@ -139,11 +200,14 @@ impl Tablet {
     /// The side whose edge is at this point.
     fn side_at(&self, p: [f32; 2], free: bool, corners: bool) -> Option<Side> {
         let [w, h] = self.size;
-        if p[1] < STATUS_HEIGHT {
-            Some(Side::Top(card_at(p[0], w)))
+        let status = self.rail.far(p, w) < 0.0;
+        if status && self.rail == Rail::Top {
+            Some(Side::Status(self.rail.card(p, [w, h])))
         } else if p[1] > h - GRIP {
             let corner = p[0] < w * CORNER || p[0] > w * (1.0 - CORNER);
             Some(if corners && corner { Side::Corner } else { Side::Bottom })
+        } else if status {
+            Some(Side::Status(self.rail.card(p, [w, h])))
         } else if p[0] < EDGE {
             Some(Side::Left)
         } else if p[0] > w - EDGE {
@@ -183,13 +247,14 @@ impl Tablet {
         let high = self.size[1];
         let mut panels = shell.panels.borrow_mut();
         match swipe.side {
-            Side::Top(name) => {
+            Side::Status(name) => {
                 if !panels.open.is_empty() && !matches!(panels.open.as_str(), "launcher" | "overview") {
                     return;
                 }
-                // The lower edge of the card is under the finger.
+                // The far edge of the card is under the finger, if it did not begin far off.
                 let reach = panels.reach_of(name);
-                panels.drag(name, screen, (swipe.at[1] - STATUS_HEIGHT).max(0.0) / reach);
+                let from = swipe.rail.far(swipe.start, self.size[0]).max(0.0);
+                panels.drag(name, screen, (swipe.rail.far(swipe.at, self.size[0]) - from).max(0.0) / reach);
             }
             Side::Bottom if panels.open.is_empty() => panels.drag("launcher", screen, far / (high * 0.45)),
             Side::Corner if !shell.state.keyboard_visible => {
@@ -202,21 +267,21 @@ impl Tablet {
 
     fn done(&mut self, shell: &Shell, screen: &str) {
         let Some(swipe) = self.swipe.take() else { return };
-        let speed = swipe.along([0.0, swipe.pace.end()]);
+        let speed = swipe.along([swipe.pace[0].end(), swipe.pace[1].end()]);
         let far = swipe.pulled();
         shell.panels.borrow_mut().release();
         shell.keyboard_pulled.take();
         if !swipe.gone {
             if inside(self.key, swipe.start) {
                 keys(shell);
-            } else if let Side::Top(name) = swipe.side {
+            } else if let Side::Status(name) = swipe.side {
                 shell.panels.borrow_mut().toggle(name, screen, true);
             }
             return;
         }
         let enough = |least: f32| far > least && speed > -200.0 || far > 24.0 && speed > 500.0;
         match swipe.side {
-            Side::Top(name) if enough(110.0) => {
+            Side::Status(name) if enough(110.0) => {
                 let mut panels = shell.panels.borrow_mut();
                 if panels.open != name {
                     panels.show(name, screen, true);
@@ -255,7 +320,8 @@ impl Tablet {
             Input::Move(p) => {
                 let Some(swipe) = self.swipe.as_mut() else { return false };
                 swipe.at = p;
-                swipe.pace.go(p[1]);
+                swipe.pace[0].go(p[0]);
+                swipe.pace[1].go(p[1]);
                 let pulled = swipe.pulled();
                 if (pulled - swipe.rest.0).abs() > 10.0 {
                     swipe.rest = (pulled, Instant::now());
@@ -264,11 +330,16 @@ impl Tablet {
                     swipe.gone = true;
                     if swipe.side == Side::Free {
                         let far = [p[0] - swipe.start[0], p[1] - swipe.start[1]];
-                        if far[0].abs() > far[1].abs() {
+                        let aside = far[0].abs() > far[1].abs();
+                        let inward = swipe.rail.inward();
+                        swipe.side = if !aside && far[1] < 0.0 {
+                            Side::Bottom
+                        } else if aside == (inward[0] != 0.0) && far[0] * inward[0] + far[1] * inward[1] > 0.0 {
+                            Side::Status(swipe.rail.card(swipe.start, self.size))
+                        } else {
                             self.swipe = None;
                             return true;
-                        }
-                        swipe.side = if far[1] < 0.0 { Side::Bottom } else { Side::Top(card_at(swipe.start[0], self.size[0])) };
+                        };
                     }
                 }
                 self.follow(shell, screen);
@@ -279,7 +350,7 @@ impl Tablet {
                 let over = others.iter().any(|r| inside(r.map(|v| v as f32), p));
                 let Some(side) = self.side_at(p, !over && Self::free(shell, screen), Self::corners(shell)) else { return false };
                 let now = Instant::now();
-                self.swipe = Some(Swipe { side, start: p, at: p, gone: false, pace: Pace::new(p[1]), rest: (0.0, now) });
+                self.swipe = Some(Swipe { side, start: p, at: p, gone: false, rail: self.rail, pace: p.map(Pace::new), rest: (0.0, now) });
                 true
             }
             Input::Release(LEFT) => {
@@ -307,9 +378,10 @@ impl Tablet {
         self.recents_at()
     }
 
-    /// `bare` tells that there is no program under the status line.
+    /// `bare` tells that there is no program under the status.
     pub fn update(&mut self, shell: &Shell, screen: &str, size: [f32; 2], bare: bool, dt: f32) -> bool {
         self.size = size;
+        self.rail = Rail::of(shell, size);
         if !shell.tablet() {
             return false;
         }
@@ -330,7 +402,7 @@ impl Tablet {
         self.arrow.0.set(side.map_or(0.0, |s| (s.pulled() / BACK).clamp(0.0, 1.0)));
         busy |= self.arrow.0.step(dt);
         for (i, name) in CARDS.into_iter().enumerate() {
-            let on = self.swipe.as_ref().is_some_and(|s| s.side == Side::Top(name) && (s.gone || !inside(self.key, s.start))) || shell.panels.borrow().open == name;
+            let on = self.swipe.as_ref().is_some_and(|s| s.side == Side::Status(name) && (s.gone || !inside(self.key, s.start))) || shell.panels.borrow().open == name;
             self.lit[i].set(if on { 1.0 } else { 0.0 });
             busy |= self.lit[i].step(dt);
         }
@@ -341,8 +413,108 @@ impl Tablet {
         if !shell.tablet() {
             return;
         }
+        if self.rail == Rail::Top {
+            self.draw_line(shell, paint);
+        } else {
+            self.draw_column(shell, paint);
+        }
+        self.draw_arrow(shell, paint);
+        self.menu.draw(shell, paint, self.size);
+    }
+
+    /// The icons of the system, and the words and the colour of the battery.
+    fn system(shell: &Shell) -> (Vec<(String, Color)>, String, Color) {
+        let theme = &shell.theme;
+        let system = &shell.system;
+        let mut icons = vec![(system.network_icon().to_owned(), theme.text)];
+        if system.bluetooth.is_some() {
+            icons.push((system.bluetooth_icon().to_owned(), theme.text));
+        }
+        if let Some(sink) = &shell.audio.sink {
+            icons.push((levels::volume_icon(sink.volume, sink.muted).to_owned(), theme.text));
+        }
+        let mut words = String::new();
+        let mut tone = theme.text;
+        if let Some(battery) = &system.battery {
+            tone = if system.battery_low() { theme.error } else { theme.text };
+            icons.push((system.battery_icon(), tone));
+            words = format!("{}%", battery.percent);
+        }
+        (icons, words, tone)
+    }
+
+    fn draw_key(&self, shell: &Shell, paint: &mut Paint, plate: [f32; 4]) {
+        let theme = &shell.theme;
+        let on = shell.state.keyboard_visible || shell.keyboard_before.get();
+        let held = self.swipe.as_ref().is_some_and(|s| !s.gone && inside(self.key, s.start));
+        if on || held {
+            paint.rect(plate, if on { theme.text } else { alpha(theme.text, 0.16) }, plate[2].min(plate[3]) / 2.0);
+        }
+        paint.centered("keyboard", Font::icons(20.0), plate, if on { theme.surface } else { theme.text });
+    }
+
+    /// At a side of a wide screen: the time at the top, and what is wanted often at the bottom.
+    fn draw_column(&mut self, shell: &Shell, paint: &mut Paint) {
         let theme = &shell.theme;
         let [w, h] = self.size;
+        let wide = STATUS_HEIGHT;
+        let left = if self.rail == Rail::Left { 0.0 } else { w - wide };
+        let ground = 0.45 + 0.55 * self.ground.value.clamp(0.0, 1.0);
+        paint.rect([left, 0.0, wide, h], alpha(theme.surface, ground), 0.0);
+        let pill = |paint: &mut Paint, y: f32, high: f32, lit: f32| {
+            if lit > 0.01 {
+                paint.rect([left + 4.0, y, wide - 8.0, high], alpha(theme.text, 0.16 * lit.min(1.0)), (wide - 8.0) / 2.0);
+            }
+        };
+        let row = |paint: &mut Paint, words: &str, font: Font, y: f32, high: f32, color| {
+            paint.centered(words, font, [left, y, wide, high], color);
+        };
+        let small = Font::mono(LETTERS);
+        // From the top.
+        let now = time::now();
+        let (silent, count) = {
+            let notes = shell.notes.borrow();
+            (notes.silent, notes.list.len())
+        };
+        let bell = silent || count > 0;
+        let high = 104.0 + if bell { 34.0 } else { 0.0 } + if count > 0 { 20.0 } else { 0.0 };
+        pill(paint, 6.0, high + 16.0, self.lit[0].value);
+        row(paint, &now.hours(), Font::mono(20.0), 14.0, 24.0, theme.text);
+        row(paint, &now.minutes(), Font::mono(20.0), 38.0, 24.0, theme.text);
+        row(paint, &now.weekday_name()[..3], small, 72.0, 20.0, theme.text_dim);
+        row(paint, &now.day.to_string(), small, 92.0, 20.0, theme.text_dim);
+        if bell {
+            row(paint, if silent { "notifications_off" } else { "notifications" }, Font::icons(20.0), 122.0, 22.0, theme.accent);
+        }
+        if count > 0 {
+            row(paint, &count.min(999).to_string(), small, 146.0, 20.0, theme.accent);
+        }
+        // The handle of the dashboard.
+        let lit = self.lit[1].value.clamp(0.0, 1.0);
+        let long = 40.0 + 24.0 * lit;
+        paint.rect([left + wide / 2.0 - 2.0, ((h - long) / 2.0).round(), 4.0, long], alpha(theme.text, 0.4 + 0.6 * lit), 2.0);
+        // From the bottom, the key of the keyboard under the thumb.
+        self.key = [left, h - FOOT - 60.0, wide, 60.0];
+        self.draw_key(shell, paint, [left + 4.0, self.key[1] + 6.0, wide - 8.0, 48.0]);
+        let (icons, words, tone) = Self::system(shell);
+        let high = icons.len() as f32 * 34.0 - 12.0 + if words.is_empty() { 0.0 } else { 22.0 };
+        let mut y = self.key[1] - 16.0 - high;
+        pill(paint, y - 12.0, high + 24.0, self.lit[2].value);
+        for (name, tone) in &icons {
+            row(paint, name, Font::icons(20.0), y, 22.0, *tone);
+            y += 34.0;
+        }
+        if !words.is_empty() {
+            // A full battery has no room for the sign.
+            let fits = paint.measure(&words, small)[0] <= wide - 4.0;
+            row(paint, if fits { &words } else { words.trim_end_matches('%') }, small, y - 10.0, 20.0, tone);
+        }
+    }
+
+    /// At the top of a tall screen.
+    fn draw_line(&mut self, shell: &Shell, paint: &mut Paint) {
+        let theme = &shell.theme;
+        let [w, _] = self.size;
         let ground = 0.45 + 0.55 * self.ground.value.clamp(0.0, 1.0);
         paint.rect([0.0, 0.0, w, STATUS_HEIGHT], alpha(theme.surface, ground), 0.0);
         let middle = |paint: &mut Paint, text: &str, font: Font, x: f32, color| {
@@ -382,34 +554,14 @@ impl Tablet {
         let wide = 40.0 + 24.0 * lit;
         paint.rect([(w - wide) / 2.0, STATUS_HEIGHT / 2.0 - 2.0, wide, 4.0], alpha(theme.text, 0.4 + 0.6 * lit), 2.0);
         // From the right.
-        let system = &shell.system;
-        let mut icons: Vec<(String, [f32; 4])> = vec![(system.network_icon().to_owned(), theme.text)];
-        if system.bluetooth.is_some() {
-            icons.push((system.bluetooth_icon().to_owned(), theme.text));
-        }
-        if let Some(sink) = &shell.audio.sink {
-            icons.push((levels::volume_icon(sink.volume, sink.muted).to_owned(), theme.text));
-        }
-        let mut words = String::new();
-        let mut tone = theme.text;
-        if let Some(battery) = &system.battery {
-            tone = if system.battery_low() { theme.error } else { theme.text };
-            icons.push((system.battery_icon(), tone));
-            words = format!("{}%", battery.percent);
-        }
+        let (icons, words, tone) = Self::system(shell);
         let words_w = if words.is_empty() { 0.0 } else { paint.measure(&words, Font::mono(LETTERS))[0] };
         let right_w = icons.len() as f32 * 34.0 - 12.0 + if words.is_empty() { 0.0 } else { 6.0 + words_w };
         let mut x = w - 22.0 - right_w;
         pill(paint, x, right_w, self.lit[2].value);
         // Apart from the others: it is a key, and they are one door to the controls.
         self.key = [x - 78.0, 0.0, 60.0, STATUS_HEIGHT];
-        let on = shell.state.keyboard_visible || shell.keyboard_before.get();
-        let held = self.swipe.as_ref().is_some_and(|s| !s.gone && inside(self.key, s.start));
-        let plate = [self.key[0] + 6.0, 5.0, 48.0, STATUS_HEIGHT - 10.0];
-        if on || held {
-            paint.rect(plate, if on { theme.text } else { alpha(theme.text, 0.16) }, plate[3] / 2.0);
-        }
-        paint.centered("keyboard", Font::icons(20.0), plate, if on { theme.surface } else { theme.text });
+        self.draw_key(shell, paint, [self.key[0] + 6.0, 5.0, 48.0, STATUS_HEIGHT - 10.0]);
         for (name, tone) in &icons {
             paint.centered(name, Font::icons(20.0), [x, 0.0, 22.0, STATUS_HEIGHT], *tone);
             x += 34.0;
@@ -417,8 +569,6 @@ impl Tablet {
         if !words.is_empty() {
             middle(paint, &words, Font::mono(LETTERS), w - 22.0 - words_w, tone);
         }
-        self.draw_arrow(shell, paint);
-        self.menu.draw(shell, paint, [w, h]);
     }
 
     /// The way back, at a side.
@@ -447,6 +597,11 @@ impl Tablet {
             return vec![[0, 0, w, h]];
         }
         let (edge, floor) = (EDGE as i32, GRIP as i32);
-        vec![[0, 0, w, STATUS_HEIGHT as i32], [0, 0, edge, h], [w - edge, 0, edge, h], [0, h - floor, w, floor]]
+        let [left, top, right] = self.rail.insets().map(|v| v as i32);
+        let mut region = vec![[0, 0, left.max(edge), h], [w - right.max(edge), 0, right.max(edge), h], [0, h - floor, w, floor]];
+        if top > 0 {
+            region.push([0, 0, w, top]);
+        }
+        region
     }
 }

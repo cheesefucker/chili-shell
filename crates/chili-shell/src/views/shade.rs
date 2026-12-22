@@ -1,5 +1,5 @@
-//! What comes down from the top of a tablet, as on a phone: the notifications on the left, the
-//! dashboard in the middle and the controls on the right. Each is a card as tall as what is in it, and its lower edge goes with
+//! What comes from behind the status of a tablet, from the top or from a side: the notifications on the left, the
+//! dashboard in the middle and the controls on the right. Each is a card as tall as what is in it, and its far edge goes with
 //! the finger.
 
 use std::time::Instant;
@@ -7,7 +7,10 @@ use std::time::Instant;
 use chili_gfx::{Pass, renderer::Renderer};
 use chili_ipc::Request;
 
-use super::board::{self, Board};
+use super::{
+    board::{self, Board},
+    tablet::Rail,
+};
 use crate::{
     parts::{self, Part, modes},
     shell::Shell,
@@ -19,7 +22,7 @@ use crate::{
         paint::Paint,
         slider::{Slid, Slider},
         text::Font,
-        theme::{LETTERS, RADIUS, STATUS_HEIGHT, Theme, alpha},
+        theme::{LETTERS, RADIUS, Theme, alpha},
     },
 };
 
@@ -106,12 +109,21 @@ impl Card {
         self.tall.step(dt)
     }
 
-    fn place(&mut self, x: f32, wide: f32) {
+    /// `at` is its place along the status, from 0 to 1.
+    fn place(&mut self, rail: Rail, [w, h]: [f32; 2], wide: f32, at: f32) {
         let tall = self.tall.value;
         let out = self.slide.value;
+        let [left, top, right] = rail.insets();
+        let moves = self.slide.moving() || self.tall.moving();
+        let x = (DROP + (w - 2.0 * DROP - wide) * at).round();
+        let y = crisp(DROP + (h - 2.0 * DROP - tall) * at, self.tall.moving());
         // Pulled too far it only gives way a little.
-        let y = STATUS_HEIGHT - tall + (tall + DROP) * out;
-        self.rect = [x, crisp(y, self.slide.moving() || self.tall.moving()), wide, tall];
+        let [x, y] = match rail {
+            Rail::Top => [x, crisp(top - tall + (tall + DROP) * out, moves)],
+            Rail::Left => [crisp(left - wide + (wide + DROP) * out, moves), y],
+            Rail::Right => [crisp(w - right - (wide + DROP) * out, moves), y],
+        };
+        self.rect = [x, y, wide, tall];
     }
 
     fn hit(&self, p: Option<[f32; 2]>) -> Option<Hit> {
@@ -149,6 +161,7 @@ pub struct Shade {
     waiting: Option<[f32; 2]>,
     size: [f32; 2],
     floor: f32,
+    rail: Rail,
 }
 
 impl Shade {
@@ -171,6 +184,7 @@ impl Shade {
             waiting: None,
             size: [0.0; 2],
             floor: 0.0,
+            rail: Rail::Top,
         }
     }
 
@@ -200,7 +214,30 @@ impl Shade {
             "board" => &self.middle,
             _ => &self.control,
         };
-        card.tall.target + DROP
+        DROP + if self.rail == Rail::Top { card.tall.target } else { card.rect[2] }
+    }
+
+    /// Where a finger takes a card to put it away.
+    pub fn away(&self) -> [f32; 2] {
+        self.rail.inward().map(|v| -v)
+    }
+
+    /// Whether a finger from here may take the card with it. To the side it is also for the pages,
+    /// the levels and the notifications: there the card is taken by its head.
+    pub fn pushes(&self, p: [f32; 2]) -> bool {
+        if self.rail == Rail::Top {
+            return true;
+        }
+        let rect = match self.which() {
+            "notes" => self.notes.rect,
+            "board" => self.middle.rect,
+            _ => self.control.rect,
+        };
+        if !inside(rect, p) || p[1] < rect[1] + HEAD {
+            return true;
+        }
+        let at = [p[0] - rect[0], p[1] - rect[1]];
+        self.control.open && self.turn.target < 0.5 && !self.sliders.iter().any(|s| s.over(at))
     }
 
     fn levels(shell: &Shell) -> Vec<usize> {
@@ -237,7 +274,10 @@ impl Shade {
     pub fn update(&mut self, shell: &Shell, screen: &str, size: [f32; 2], floor: f32, dt: f32) -> bool {
         self.size = size;
         self.floor = floor;
-        let room = size[1] - floor - STATUS_HEIGHT - 2.0 * DROP;
+        self.rail = Rail::of(shell, size);
+        let [left, top, right] = self.rail.insets();
+        let room = size[1] - floor - top - 2.0 * DROP;
+        let across = size[0] - left - right - 2.0 * DROP;
         let mut busy = self.notes.step(shell, screen, dt) | self.middle.step(shell, screen, dt) | self.control.step(shell, screen, dt);
         // The notifications.
         if self.notes.shown && self.news.is_none() {
@@ -259,7 +299,7 @@ impl Shade {
             busy |= self.notes.stretch(tall.min(room), dt);
         }
         // The dashboard.
-        let broad = board::WIDE.min(size[0] - 2.0 * DROP);
+        let broad = board::WIDE.min(across);
         if self.middle.seen() {
             let (moves, tall) = self.board.update(shell, broad, &mut self.dropped, dt);
             busy |= moves | self.middle.stretch(tall.min(room), dt);
@@ -293,10 +333,11 @@ impl Shade {
         for slider in &mut self.sliders {
             busy |= slider.step(dt);
         }
-        let wide = WIDE.min(size[0] - 2.0 * DROP);
-        self.notes.place(DROP, wide);
-        self.middle.place(((size[0] - broad) / 2.0).round(), broad);
-        self.control.place(size[0] - DROP - wide, wide);
+        let wide = WIDE.min(across);
+        let area = [size[0], size[1] - floor];
+        self.notes.place(self.rail, area, wide, 0.0);
+        self.middle.place(self.rail, area, broad, 0.5);
+        self.control.place(self.rail, area, wide, 1.0);
         busy
     }
 
@@ -532,9 +573,10 @@ impl Shade {
         let theme = &shell.theme;
         let [w, h] = self.size;
         let veil = self.notes.slide.value.max(self.middle.slide.value).max(self.control.slide.value).clamp(0.0, 1.0);
-        let under = [0.0, STATUS_HEIGHT, w, h - STATUS_HEIGHT - self.floor];
+        let [left, top, right] = self.rail.insets();
+        let under = [left, top, w - left - right, h - top - self.floor];
         paint.rect(under, alpha(theme.surface, 0.6 * veil), 0.0);
-        // The cards come from behind the status line.
+        // The cards come from behind the status.
         paint.with_clip(under, |paint| {
             if self.notes.slide.value > 0.001 {
                 self.draw_notes(shell, paint, passes);

@@ -275,7 +275,7 @@ impl Settings {
         self.searching = false;
     }
 
-    pub fn update(&mut self, shell: &Shell, screen: &str, area: [f32; 2], top: f32, bottom: f32, dt: f32) -> bool {
+    pub fn update(&mut self, shell: &Shell, screen: &str, area: [f32; 2], [left, top]: [f32; 2], bottom: f32, dt: f32) -> bool {
         let open = {
             let panels = shell.panels.borrow();
             panels.open == "settings" && panels.screen == screen
@@ -329,7 +329,7 @@ impl Settings {
         let w = (room[0].min(1160.0) / 2.0).round() * 2.0;
         let h = (room[1].min(800.0) / 2.0).round() * 2.0;
         let y = top + (area[1] - top - bottom - h) / 2.0 + (1.0 - p) * 30.0;
-        self.rect = [((area[0] - w) / 2.0).round(), crisp(y, self.progress.moving()), w, h];
+        self.rect = [left + ((area[0] - w) / 2.0).round(), crisp(y, self.progress.moving()), w, h];
         let warm = |shift: f32| (p * 1.3 - shift).clamp(0.0, 1.0);
         self.side.warm = warm(0.0);
         self.plate.warm = warm(0.3);
@@ -709,12 +709,12 @@ impl Settings {
         true
     }
 
-    pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, area: [f32; 2], top: f32) {
+    pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, area: [f32; 2], [left, top]: [f32; 2]) {
         let theme = &shell.theme;
         let warm = self.progress.value.clamp(0.0, 1.0);
         // The windows step back behind the settings.
-        let edge = shell.config.frame.thickness as f32;
-        paint.rect([edge, top, area[0] - 2.0 * edge, area[1] - top - edge], alpha(theme.surface, 0.6 * warm), shell.config.frame.rounding as f32);
+        let edge = shell.thickness();
+        paint.rect([left + edge, top, area[0] - 2.0 * edge, area[1] - top - edge], alpha(theme.surface, 0.6 * warm), shell.config.frame.rounding as f32);
         self.draw_side(shell, paint, passes);
         self.draw_plate(shell, paint, passes);
         // A wire goes from the name of the page to its plate.

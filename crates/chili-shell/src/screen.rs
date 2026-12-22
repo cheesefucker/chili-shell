@@ -21,8 +21,8 @@ use crate::{
     app::App,
     shell::Shell,
     surface::Surface,
-    ui::{input::Input, paint::Paint, text::Text, theme::STATUS_HEIGHT},
-    views::frame::Frame,
+    ui::{input::Input, paint::Paint, text::Text},
+    views::{frame::Frame, tablet::Rail},
 };
 
 /// A surface drawn by Vulkan.
@@ -415,7 +415,12 @@ impl Screen {
         if shell.tablet() && (self.shade.open() || self.settings.open()) && !self.power.open() {
             let (shade, settings) = (&mut self.shade, &self.settings);
             let shaded = shade.open();
-            let told = self.flick.feed(input, |p| if shaded { shade.scrolls(shell, p) } else { settings.scrolls(p) });
+            let told = if shaded {
+                let (away, pushes) = (shade.away(), self.flick.from().is_some_and(|p| shade.pushes(p)));
+                self.flick.feed_to(input, away, |p| shade.scrolls(shell, p), |_| pushes)
+            } else {
+                self.flick.feed(input, |p| settings.scrolls(p))
+            };
             for told in told {
                 self.pushed(shell, told);
             }
@@ -588,19 +593,22 @@ impl Screen {
 
     /// The shell changed: everything that follows it looks again.
     pub fn changed(&mut self, shell: &Shell) {
+        self.reserve(shell);
+        self.overlay.surface.damage_all();
+    }
+
+    /// Keeps the windows off what stands at the edges.
+    fn reserve(&mut self, shell: &Shell) {
         let keyboard_open = shell.state.keyboard_visible && shell.focused_screen() == self.name;
+        let [left, top, right] = Rail::of(shell, self.size()).insets();
         let zones = [
             if !shell.tablet() && shell.state.bar_visible {
                 shell.bar_edge()
             } else {
-                shell.thickness()
+                shell.thickness().max(left)
             },
-            if shell.tablet() {
-                STATUS_HEIGHT
-            } else {
-                shell.thickness()
-            },
-            shell.thickness(),
+            shell.thickness().max(top),
+            shell.thickness().max(right),
             if keyboard_open { 0.0 } else { shell.floor() },
         ];
         for (reserve, zone) in self.reserves.iter_mut().zip(zones) {
@@ -611,7 +619,6 @@ impl Screen {
                 reserve.layer.commit();
             }
         }
-        self.overlay.surface.damage_all();
     }
 
     pub fn draw(
@@ -646,15 +653,19 @@ impl Screen {
         for input in self.flick.step(dt) {
             self.pushed(shell, crate::ui::flick::Told::Input(input));
         }
+        // The screen may have been turned.
+        self.reserve(shell);
         let drawn = &mut self.overlay;
         let w = drawn.surface.width as f32;
         let h = drawn.surface.height as f32;
         // The keys of the screen take the bottom: what lives there stands over them.
         let board = Self::board(&self.name, shell, [w, h]);
         let low = self.frame.bottom_inset().max(board);
+        let insets = Rail::of(shell, [w, h]).insets();
+        let [left, _, right] = insets;
         let mut moving = shell.panels.borrow_mut().follow(&self.name, dt);
         moving |= self.flick.moving();
-        moving |= self.frame.update(shell, &self.name, dt);
+        moving |= self.frame.update(shell, &self.name, [w, h], dt);
         self.popups.room = crate::views::popups::Room {
             width: w,
             height: h,
@@ -666,7 +677,7 @@ impl Screen {
         moving |= self.launcher.update(shell, &self.name, [w, h - if shell.tablet() { low } else { board }], dt);
         moving |= self.power.update(shell, &self.name, [w, h], low.max(shell.floor()), dt);
         moving |= self.pen.update(shell, &self.name, [w, h], low.max(shell.floor()), dt);
-        moving |= self.settings.update(shell, &self.name, [w, h], self.frame.top_inset(), low.max(shell.floor()), dt);
+        moving |= self.settings.update(shell, &self.name, [w - left - right, h], [left, self.frame.top_inset()], low.max(shell.floor()), dt);
         moving |= self.tray_menu.update(
             shell,
             &self.name,
@@ -674,7 +685,7 @@ impl Screen {
             [self.frame.top_inset().max(shell.thickness()), low.max(shell.floor())],
             dt,
         );
-        moving |= self.toasts.update(shell, &self.name, [w, h], self.frame.top_inset(), dt);
+        moving |= self.toasts.update(shell, &self.name, [w - right, h], self.frame.top_inset(), dt);
         moving |= self.shade.update(shell, &self.name, [w, h], low, dt);
         shell.panels.borrow_mut().reach = crate::panels::CARDS.map(|name| self.shade.reach(name));
         let bare = self.launcher.covers() || self.overview.seen() || shell.deserted(&self.name);
@@ -684,7 +695,7 @@ impl Screen {
         moving |= self.levels.update(
             shell,
             &self.name,
-            [w, h],
+            [w - right, h],
             [self.frame.top_inset().max(shell.thickness()), low.max(shell.floor())],
             dt,
         );
@@ -729,14 +740,14 @@ impl Screen {
             }
             // The programs of a tablet are under everything else.
             if self.launcher.seen() && self.launcher.tablet() {
-                self.launcher.behind(self.wallpaper.texture().filter(|_| shell.config.wallpaper.enabled), [w, h]);
+                self.launcher.behind(self.wallpaper.texture().filter(|_| shell.config.wallpaper.enabled), [w, h], insets);
                 self.launcher.draw(shell, &mut paint, &mut passes, [w, h - low]);
             }
             self.popups.draw(shell, &mut paint, &mut passes);
             self.levels.draw(shell, &self.name, &mut paint, &mut passes);
             self.tray_menu.draw(shell, &mut paint, &mut passes);
             self.toasts.draw(shell, &mut paint, &mut passes);
-            self.briefs.draw(shell, &mut paint, [w, h], self.frame.bottom_inset().max(shell.thickness()));
+            self.briefs.draw(shell, &mut paint, [w - right, h], self.frame.bottom_inset().max(shell.thickness()));
             if self.launcher.seen() && !self.launcher.tablet() {
                 let board = Self::board(&self.name, shell, [w, h]);
                 self.launcher.draw(shell, &mut paint, &mut passes, [w, h - board]);
@@ -748,7 +759,7 @@ impl Screen {
                 self.pen.draw(shell, &mut paint, &mut passes);
             }
             if self.settings.seen() {
-                self.settings.draw(shell, &mut paint, &mut passes, [w, h], self.frame.top_inset());
+                self.settings.draw(shell, &mut paint, &mut passes, [w - left - right, h], [left, self.frame.top_inset()]);
             }
             self.shade.draw(shell, &mut paint, &mut passes);
             self.tablet.draw(shell, &mut paint);

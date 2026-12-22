@@ -47,6 +47,11 @@ layouts = ["us", "ru"]
 split = false
 scale = 1.0
 
+[tablet]
+# The side with the clock, the status and the cards behind them while the screen is wide: "left"
+# or "right". On a tall screen they are at the top.
+side = "right"
+
 [rotation]
 # Follow the accelerometer in tablet mode. Needs iio-sensor-proxy.
 auto = true

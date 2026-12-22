@@ -37,6 +37,10 @@ impl Slider {
         }
     }
 
+    pub fn over(&self, p: [f32; 2]) -> bool {
+        super::input::inside(self.rect, p)
+    }
+
     pub fn held(&self) -> bool {
         self.held
     }

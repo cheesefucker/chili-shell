@@ -58,12 +58,12 @@ pub const LISTS: &[&str] = &["wifi", "bluetooth", "models", "wallpapers"];
 /// Panels that take the screen, as opposed to popups.
 pub const PANELS: &[&str] = &["launcher", "overview", "power", "pen", "settings", "shade", "board"];
 
-/// The cards a tablet has behind its status line, from the left to the right.
+/// The cards a tablet has behind its status, from the left to the right or from the top down.
 pub const CARDS: [&str; 3] = ["notes", "board", "shade"];
 
-/// The card over this point of the status line: each has a third of it.
-pub fn card_at(x: f32, wide: f32) -> &'static str {
-    CARDS[((x / wide.max(1.0) * 3.0).max(0.0) as usize).min(2)]
+/// The card behind this point of the status: each has a third of it.
+pub fn card_at(at: f32, long: f32) -> &'static str {
+    CARDS[((at / long.max(1.0) * 3.0).max(0.0) as usize).min(2)]
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

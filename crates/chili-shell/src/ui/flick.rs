@@ -64,7 +64,7 @@ enum Way {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Told {
     Input(Input),
-    /// The panel is pushed up so far, in pixels.
+    /// The panel is pushed to its edge so far, in pixels.
     Push(f32),
     /// It was let go at this distance, with this speed.
     Pushed(f32, f32),
@@ -76,6 +76,9 @@ pub struct Flick {
     press: Option<([f32; 2], Way)>,
     at: [f32; 2],
     pace: Option<Pace>,
+    /// The way of the finger to the edge the panel came from.
+    away: [f32; 2],
+    push: Option<Pace>,
     thrown: f32,
     /// The finger was lifted, but what it threw still needs to know what is under it.
     left: bool,
@@ -83,13 +86,26 @@ pub struct Flick {
 
 impl Flick {
     /// `scrolls` tells whether there is something to scroll under a point.
-    pub fn feed(&mut self, input: Input, mut scrolls: impl FnMut([f32; 2]) -> bool) -> Vec<Told> {
+    pub fn feed(&mut self, input: Input, scrolls: impl FnMut([f32; 2]) -> bool) -> Vec<Told> {
+        self.feed_to(input, [0.0, -1.0], scrolls, |_| true)
+    }
+
+    /// The same for a panel that goes `away` in this direction, if it `pushes` from the point.
+    pub fn feed_to(
+        &mut self,
+        input: Input,
+        away: [f32; 2],
+        mut scrolls: impl FnMut([f32; 2]) -> bool,
+        pushes: impl Fn([f32; 2]) -> bool,
+    ) -> Vec<Told> {
         match input {
             Input::Press(LEFT) => {
                 self.thrown = 0.0;
                 self.left = false;
                 self.press = Some((self.at, Way::Unknown));
                 self.pace = Some(Pace::new(self.at[1]));
+                self.away = away;
+                self.push = Some(Pace::new(self.along(self.at)));
                 vec![Told::Input(input)]
             }
             Input::Move(p) => {
@@ -99,18 +115,21 @@ impl Flick {
                 if let Some(pace) = &mut self.pace {
                     pace.go(p[1]);
                 }
+                let along = self.along(p);
+                if let Some(push) = &mut self.push {
+                    push.go(along);
+                }
                 let far = [p[0] - from[0], p[1] - from[1]];
                 match way {
                     Way::Scrolls => vec![Told::Input(Input::Scroll { dy: (before[1] - p[1]) / FINGER, fingers: true })],
-                    Way::Pushes => vec![Told::Push(-far[1])],
+                    Way::Pushes => vec![Told::Push(self.along(far))],
                     Way::Theirs => vec![Told::Input(input)],
                     Way::Unknown if far[0].hypot(far[1]) < DECIDES => vec![Told::Input(input)],
                     Way::Unknown => {
-                        let way = if far[0].abs() > far[1].abs() {
-                            Way::Theirs
-                        } else if scrolls(from) {
+                        let aside = far[0].abs() > far[1].abs();
+                        let way = if !aside && scrolls(from) {
                             Way::Scrolls
-                        } else if far[1] < 0.0 {
+                        } else if aside == (self.away[0] != 0.0) && self.along(far) > 0.0 && pushes(from) {
                             Way::Pushes
                         } else {
                             Way::Theirs
@@ -126,12 +145,13 @@ impl Flick {
             }
             Input::Release(LEFT) => {
                 let speed = self.pace.take().map_or(0.0, |p| p.end());
+                let push = self.push.take().map_or(0.0, |p| p.end());
                 match self.press.take() {
                     Some((_, Way::Scrolls)) => {
                         self.thrown = -speed;
                         Vec::new()
                     }
-                    Some((from, Way::Pushes)) => vec![Told::Pushed(from[1] - self.at[1], -speed)],
+                    Some((from, Way::Pushes)) => vec![Told::Pushed(self.along(self.at) - self.along(from), push)],
                     _ => vec![Told::Input(input)],
                 }
             }
@@ -141,6 +161,15 @@ impl Flick {
             }
             other => vec![Told::Input(other)],
         }
+    }
+
+    /// Where the finger went down.
+    pub fn from(&self) -> Option<[f32; 2]> {
+        self.press.map(|(from, _)| from)
+    }
+
+    fn along(&self, v: [f32; 2]) -> f32 {
+        v[0] * self.away[0] + v[1] * self.away[1]
     }
 
     /// The throw goes on.
@@ -195,5 +224,20 @@ mod tests {
         flick.feed(Input::Move([10.0, 80.0]), |_| false);
         assert_eq!(flick.feed(Input::Move([10.0, 40.0]), |_| false), [Told::Push(60.0)]);
         assert!(matches!(flick.feed(Input::Release(LEFT), |_| false)[..], [Told::Pushed(far, _)] if far == 60.0));
+    }
+
+    #[test]
+    fn a_panel_from_the_side_goes_back_there() {
+        let mut flick = Flick::default();
+        let away = [1.0, 0.0];
+        let mut feed = |input, pushes: bool| flick.feed_to(input, away, |_| true, |_| pushes);
+        feed(Input::Move([100.0, 10.0]), true);
+        feed(Input::Press(LEFT), true);
+        feed(Input::Move([120.0, 10.0]), true);
+        assert_eq!(feed(Input::Move([150.0, 10.0]), true), [Told::Push(50.0)]);
+        assert!(matches!(feed(Input::Release(LEFT), true)[..], [Told::Pushed(far, _)] if far == 50.0));
+        feed(Input::Press(LEFT), false);
+        let aside = Input::Move([190.0, 10.0]);
+        assert_eq!(feed(aside, false), [Told::Input(aside)]);
     }
 }

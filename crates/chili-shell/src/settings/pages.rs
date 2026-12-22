@@ -416,7 +416,11 @@ pub fn pages() -> Vec<Page> {
                         };
                         shell.ask(Request::Mode { mode });
                     },
-                )]),
+                ),
+                Row::new(Kind::Choice(&[("left", "Left"), ("right", "Right")]), "Status")
+                    .key("tablet.side")
+                    .detail("Its side while the screen is wide. On a tall one it is at the top"),
+            ]),
             section("On-screen keyboard", vec![
                 switch("keyboard.auto", "Open for text", "In tablet mode"),
                 switch("keyboard.split", "Split", "Halves at the sides, for thumbs"),
