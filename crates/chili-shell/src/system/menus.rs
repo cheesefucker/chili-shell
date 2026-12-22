@@ -27,47 +27,119 @@ pub struct Item {
 /// The icon, the title and the keys, or with `:` before it something of the shell.
 type Line = (&'static str, &'static str, &'static str);
 
+/// The menus that the first ring leads to, in its order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Part {
+    Programs,
+    /// Of the program under the hand.
+    Program,
+    Edit,
+    Shell,
+    Pen,
+    Window,
+}
+
+impl Part {
+    /// What there is for a hand over a window or beside one, with a pen in it or without.
+    pub fn all(window: bool, pen: bool) -> Vec<Self> {
+        [Self::Programs, Self::Program, Self::Edit, Self::Shell, Self::Pen, Self::Window]
+            .into_iter()
+            .filter(|part| match part {
+                Self::Program | Self::Edit | Self::Window => window,
+                Self::Pen => pen,
+                Self::Programs | Self::Shell => true,
+            })
+            .collect()
+    }
+
+    /// The icon and the title.
+    pub fn look(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Programs => ("apps", "Programs"),
+            Self::Program => ("open_in_new", "Program"),
+            Self::Edit => ("content_copy", "Edit"),
+            Self::Shell => ("chili", "Shell"),
+            Self::Pen => ("stylus", "Pen"),
+            Self::Window => ("select_window", "Window"),
+        }
+    }
+}
+
 const SHELL: &[Line] = &[
-    ("apps", "Programs", ":launcher"),
     ("tune", "Controls", ":control"),
     ("keyboard", "Keyboard", ":keyboard"),
-    ("draw", "Draw", ":draw"),
-    ("stylus_note", "Note", ":note"),
-    ("stylus", "Pen", ":pen"),
-    ("touch_app", "Only pen", ":only"),
+    ("content_paste", "Clipboard", ":clipboard"),
+    ("settings", "Settings", ":settings"),
+    ("power_settings_new", "Power", ":power"),
+    ("lock", "Lock", ":lock"),
+    ("notifications", "News", ":notes"),
     ("select_window", "Windows", ":overview"),
 ];
 
-const ANY: &[Line] = &[
+const PEN: &[Line] = &[
+    ("draw", "Draw", ":draw"),
+    ("stylus_note", "Note", ":note"),
+    ("screenshot_region", "Cut out", ":region"),
+    ("touch_app", "Only pen", ":only"),
+    ("settings", "Settings", ":pen"),
+];
+
+const WINDOW: &[Line] = &[
+    ("fullscreen", "Full", ":full"),
+    ("chevron_right", "Next desk", ":right"),
+    ("zoom_in", "Larger", ":larger"),
+    ("open_in_new", "Float", ":float"),
+    ("close", "Close", ":close"),
+    ("zoom_out", "Smaller", ":smaller"),
+    ("chevron_left", "Last desk", ":left"),
+    ("fit_screen", "Maximize", ":maximize"),
+];
+
+const EDIT: &[Line] = &[
     ("content_copy", "Copy", "ctrl+c"),
     ("content_paste", "Paste", "ctrl+v"),
     ("redo", "Redo", "ctrl+shift+z"),
     ("select_all", "All", "ctrl+a"),
-    ("close", "Close", ":close"),
-    ("keyboard", "Keyboard", ":keyboard"),
+    ("mouse", "Menu", ":menu"),
+    ("delete", "Delete", "Delete"),
     ("undo", "Undo", "ctrl+z"),
     ("content_cut", "Cut", "ctrl+x"),
+];
+
+/// The keys of the others mean something else in a terminal.
+const EDIT_TERMINAL: &[Line] = &[
+    ("content_copy", "Copy", "ctrl+shift+c"),
+    ("content_paste", "Paste", "ctrl+shift+v"),
+    ("mouse", "Menu", ":menu"),
+    ("backspace", "Delete", "BackSpace"),
+];
+
+const ANY: &[Line] = &[
+    ("open_in_new", "New window", ":new"),
+    ("search", "Find", "ctrl+f"),
+    ("zoom_in", "Larger", "ctrl+equal"),
+    ("refresh", "Reload", "F5"),
+    ("zoom_out", "Smaller", "ctrl+minus"),
+    ("download", "Save", "ctrl+s"),
 ];
 
 const BROWSER: &[Line] = &[
     ("refresh", "Reload", "ctrl+r"),
     ("arrow_forward", "Forward", "alt+Right"),
     ("add", "New tab", "ctrl+t"),
-    ("content_paste", "Paste", "ctrl+v"),
+    ("zoom_in", "Larger", "ctrl+equal"),
     ("close", "Close tab", "ctrl+w"),
-    ("content_copy", "Copy", "ctrl+c"),
+    ("zoom_out", "Smaller", "ctrl+minus"),
     ("arrow_back", "Back", "alt+Left"),
     ("search", "Find", "ctrl+f"),
 ];
 
 const TERMINAL: &[Line] = &[
-    ("content_copy", "Copy", "ctrl+shift+c"),
-    ("content_paste", "Paste", "ctrl+shift+v"),
     ("arrow_upward", "Last", "Up"),
     ("keyboard_return", "Enter", "Return"),
-    ("close", "Close", ":close"),
+    ("open_in_new", "New window", ":new"),
     ("stop_circle", "Stop", "ctrl+c"),
-    ("keyboard", "Keyboard", ":keyboard"),
+    ("refresh", "Clear", "ctrl+l"),
     ("keyboard_tab", "Tab", "Tab"),
 ];
 
@@ -139,13 +211,16 @@ fn read(item: &MenuItem) -> Option<Item> {
     Some(Item { icon: item.icon.clone(), title: item.title.clone(), act })
 }
 
+/// The names in the config that are not parts of the names of windows.
+const OWN: &[&str] = &["*", "shell", "edit", "pen", "window"];
+
 /// Whether a menu for `part` is for windows with this name.
 fn fits(part: &str, class: &str) -> bool {
-    !part.is_empty() && part != "*" && part != "shell" && class.contains(&part.to_lowercase())
+    !part.is_empty() && !OWN.contains(&part) && class.contains(&part.to_lowercase())
 }
 
-/// The menu for a window with this name, or for the shell without one.
-pub fn of(menus: &[chili_services::config::Menu], class: Option<&str>) -> Vec<Item> {
+/// What a part of the menu has for a window with this name.
+pub fn of(menus: &[chili_services::config::Menu], part: Part, class: &str) -> Vec<Item> {
     let written = |wanted: &dyn Fn(&str) -> bool| {
         menus
             .iter()
@@ -153,13 +228,22 @@ pub fn of(menus: &[chili_services::config::Menu], class: Option<&str>) -> Vec<It
             .map(|m| m.items.iter().filter_map(read).take(MOST).collect::<Vec<_>>())
             .find(|items| !items.is_empty())
     };
-    let Some(class) = class.map(str::to_lowercase) else {
-        return written(&|p| p == "shell").unwrap_or_else(|| made(SHELL));
+    let class = class.to_lowercase();
+    let known = || KNOWN.iter().find(|(names, _)| names.iter().any(|n| fits(n, &class))).map(|(_, lines)| *lines);
+    let (name, lines) = match part {
+        Part::Programs => return Vec::new(),
+        Part::Program => {
+            return written(&|p| fits(p, &class))
+                .or_else(|| known().map(made))
+                .or_else(|| written(&|p| p == "*"))
+                .unwrap_or_else(|| made(ANY));
+        }
+        Part::Edit => ("edit", if known() == Some(TERMINAL) { EDIT_TERMINAL } else { EDIT }),
+        Part::Shell => ("shell", SHELL),
+        Part::Pen => ("pen", PEN),
+        Part::Window => ("window", WINDOW),
     };
-    written(&|p| fits(p, &class))
-        .or_else(|| KNOWN.iter().find(|(names, _)| names.iter().any(|n| fits(n, &class))).map(|(_, lines)| made(lines)))
-        .or_else(|| written(&|p| p == "*"))
-        .unwrap_or_else(|| made(ANY))
+    written(&|p| p == name).unwrap_or_else(|| made(lines))
 }
 
 /// Reads `ctrl+shift+z`.
@@ -179,8 +263,8 @@ fn stroke(text: &str) -> Option<Key> {
     (!rest.is_empty()).then(|| Key { key: rest.to_owned(), action: KeyAction::Tap, mods, layout: "us".into() })
 }
 
-/// Does it. The keys are for this window, by its address.
-pub fn act(shell: &Shell, screen: &str, act: &Act, window: Option<&str>) {
+/// Does it. The keys are for this window, by its address, and the menu was called at this point.
+pub fn act(shell: &Shell, screen: &str, act: &Act, window: Option<&str>, at: [f32; 2]) {
     match act {
         Act::Keys(keys) => {
             let Some(key) = stroke(keys) else {
@@ -204,11 +288,11 @@ pub fn act(shell: &Shell, screen: &str, act: &Act, window: Option<&str>) {
             });
         }
         Act::Run(command) => apps::start(&["sh".into(), "-c".into(), command.clone()], None),
-        Act::Shell(name) => of_shell(shell, screen, name, window),
+        Act::Shell(name) => of_shell(shell, screen, name, window, at),
     }
 }
 
-fn of_shell(shell: &Shell, screen: &str, name: &str, window: Option<&str>) {
+fn of_shell(shell: &Shell, screen: &str, name: &str, window: Option<&str>, at: [f32; 2]) {
     match name {
         "note" => apps::start(&["sh".into(), "-c".into(), shell.config.pen.notes.clone()], None),
         "draw" => tools::screenshot(Area::Screen, screen.to_owned()),
@@ -217,9 +301,14 @@ fn of_shell(shell: &Shell, screen: &str, name: &str, window: Option<&str>) {
         "lock" => shell.ask(Request::Lock),
         "back" => crate::views::tablet::back(shell),
         "keyboard" => crate::views::tablet::keys(shell),
-        "close" => {
-            if let Some(window) = window {
-                hyprland::run(hyprland::Do::Close(format!("address:{window}")));
+        "menu" => {
+            // The menu of the shell has to let the pointer through first.
+            let (post, screen) = (shell.post(), screen.to_owned());
+            hyprland::after(window.map(|w| format!("address:{w}")), move || post(crate::shell::Message::Click(screen, at)));
+        }
+        "close" | "full" | "maximize" | "float" | "larger" | "smaller" | "left" | "right" | "new" => {
+            if let Some(client) = window.and_then(|w| shell.hypr.clients.iter().find(|c| c.address == w)) {
+                of_window(shell, screen, name, client);
             }
         }
         "pen" => {
@@ -233,6 +322,37 @@ fn of_shell(shell: &Shell, screen: &str, name: &str, window: Option<&str>) {
         _ => {
             let message = format!("The menu asks for something the shell does not have: {name}");
             shell.briefs.borrow_mut().error(shell, &message);
+        }
+    }
+}
+
+fn of_window(shell: &Shell, screen: &str, name: &str, client: &hyprland::Client) {
+    use hyprland::Do;
+    let window = format!("address:{}", client.address);
+    let part = |by: i32| client.size.map(|long| long / 10 * by);
+    match name {
+        "close" => hyprland::run(Do::Close(window)),
+        "full" | "maximize" => {
+            hyprland::run(Do::Focus(window.clone()));
+            hyprland::run(Do::Full { window, covers: name == "full" });
+        }
+        "float" => hyprland::run(Do::Float(window)),
+        "larger" => hyprland::run(Do::Resize { window, by: part(1) }),
+        "smaller" => hyprland::run(Do::Resize { window, by: part(-1) }),
+        "new" => {
+            let id = shell.apps.borrow().owner(&client.class).map(|e| e.id.clone());
+            if let Some(id) = id {
+                crate::views::programs::again(shell, &id);
+            }
+        }
+        _ => {
+            // A window of a special workspace comes out of it.
+            let here = if client.workspace > 0 { Some(client.workspace) } else { shell.hypr.monitor(screen).map(|m| m.workspace) };
+            let next = here.map_or(1, |at| if name == "right" { at + 1 } else { at - 1 });
+            if next >= 1 {
+                hyprland::run(Do::Move { window: window.clone(), workspace: next.to_string() });
+                hyprland::run(Do::Focus(window));
+            }
         }
     }
 }
@@ -259,7 +379,7 @@ mod tests {
 
     #[test]
     fn what_comes_with_the_shell_fits_around() {
-        for lines in KNOWN.iter().map(|k| k.1).chain([SHELL, ANY]) {
+        for lines in KNOWN.iter().map(|k| k.1).chain([SHELL, PEN, WINDOW, EDIT, EDIT_TERMINAL, ANY]) {
             assert!(lines.len() <= MOST);
             for item in made(lines) {
                 if let Act::Keys(keys) = &item.act {
@@ -276,11 +396,26 @@ mod tests {
             items: vec![MenuItem { title: title.into(), run: "true".into(), ..MenuItem::default() }],
         };
         let menus = [menu("*", "any"), menu("Kitty", "mine"), menu("shell", "shell")];
-        let first = |class: Option<&str>| of(&menus, class)[0].title.clone();
-        assert_eq!(first(Some("kitty")), "mine");
-        assert_eq!(first(Some("unknown")), "any");
-        assert_eq!(first(None), "shell");
-        assert_eq!(first(Some("org.mozilla.firefox")), "Reload");
-        assert_eq!(of(&[], Some("com.github.xournalpp.xournalpp"))[0].title, "Pen");
+        let first = |part: Part, class: &str| of(&menus, part, class)[0].title.clone();
+        assert_eq!(first(Part::Program, "kitty"), "mine");
+        assert_eq!(first(Part::Program, "unknown"), "any");
+        assert_eq!(first(Part::Shell, ""), "shell");
+        assert_eq!(first(Part::Program, "org.mozilla.firefox"), "Reload");
+        assert_eq!(of(&[], Part::Program, "com.github.xournalpp.xournalpp")[0].title, "Pen");
+        assert_eq!(first(Part::Edit, "firefox"), "Copy");
+    }
+
+    #[test]
+    fn a_terminal_is_not_stopped_by_a_copy() {
+        for class in ["kitty", "org.wezfurlong.wezterm"] {
+            assert!(of(&[], Part::Edit, class).iter().all(|item| item.act != Act::Keys("ctrl+c".into())));
+        }
+    }
+
+    #[test]
+    fn the_parts_go_with_the_hand() {
+        assert_eq!(Part::all(false, false), [Part::Programs, Part::Shell]);
+        assert!(!Part::all(true, false).contains(&Part::Pen));
+        assert_eq!(Part::all(true, true).len(), 6);
     }
 }

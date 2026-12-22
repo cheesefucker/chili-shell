@@ -227,6 +227,16 @@ impl Tablet {
         shell.panels.borrow().open.is_empty() && shell.deserted(screen)
     }
 
+    /// A finger that rests at this point is on nothing.
+    pub fn bare(&self, shell: &Shell, screen: &str, p: [f32; 2]) -> bool {
+        self.side_at(p, Self::free(shell, screen), false) == Some(Side::Free)
+    }
+
+    /// The programs come with a swipe as well: where that is wanted, or no resting fingers are seen.
+    fn swipes(shell: &Shell) -> bool {
+        shell.config.tablet.swipe || !shell.config.pen.fingers || !chili_services::hand::touch()
+    }
+
     /// The corners are for the keyboard where there is something to type into. Elsewhere the whole
     /// bottom closes what is open.
     fn corners(shell: &Shell) -> bool {
@@ -237,6 +247,9 @@ impl Tablet {
     /// themselves, goes first.
     fn up(shell: &Shell, screen: &str, at: [f32; 2]) {
         let mut panels = shell.panels.borrow_mut();
+        if panels.open.is_empty() && !Self::swipes(shell) {
+            return;
+        }
         if matches!(panels.open.as_str(), "" | "overview") {
             panels.show("launcher", screen, true);
             panels.around = Some(at);
@@ -260,7 +273,7 @@ impl Tablet {
                 let from = swipe.rail.far(swipe.start, self.size[0]).max(0.0);
                 panels.drag(name, screen, (swipe.rail.far(swipe.at, self.size[0]) - from).max(0.0) / reach);
             }
-            Side::Bottom if panels.open.is_empty() => {
+            Side::Bottom if panels.open.is_empty() && Self::swipes(shell) => {
                 panels.around = Some(swipe.at);
                 panels.drag("ring", screen, far / PULL);
             }

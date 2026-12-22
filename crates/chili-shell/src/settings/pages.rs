@@ -424,6 +424,7 @@ pub fn pages() -> Vec<Page> {
                 Row::new(Kind::Choice(&[("left", "Left"), ("right", "Right")]), "Status")
                     .key("tablet.side")
                     .detail("Its side while the screen is wide. On a tall one it is at the top"),
+                switch("tablet.swipe", "Swipe for programs", "Up from the bottom. Two resting fingers bring them without it").words("launcher menu"),
             ]),
             section("On-screen keyboard", vec![
                 switch("keyboard.auto", "Open for text", "In tablet mode"),
@@ -468,7 +469,7 @@ pub fn pages() -> Vec<Page> {
                         .detail("Hold it, point and let go. Let go at once, the menu stays")
                         .words("radial menu stylus")
                         .wide(),
-                    switch("pen.fingers", "Two fingers", "Rest them on the screen for half a second").words("radial menu touch"),
+                    switch("pen.fingers", "Two fingers", "Rest them for half a second, go to an item and lift them. On an empty desk one is enough").words("radial menu touch"),
                 ]),
                 section("Pressure", vec![
                     Row::new(Kind::Slider(Range { from: 0.0, to: 0.5, step: 0.05, unit: "", stops: &[], show: Some(percent) }), "Lightest touch")

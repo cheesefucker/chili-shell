@@ -142,6 +142,10 @@ pub enum Do {
     Move { window: String, workspace: String },
     /// Makes a window so much wider and taller. Its neighbours give way.
     Resize { window: String, by: [i32; 2] },
+    /// Over the whole screen or only between the panels, and back.
+    Full { window: String, covers: bool },
+    /// Out of the tiles, and back.
+    Float(String),
     /// Whether a window slides to its new place and size, or is there at once.
     Glide(String, bool),
     /// The key that browsers and file managers know.
@@ -179,6 +183,11 @@ impl Do {
             Self::Resize { window, by: [x, y] } => {
                 format!("window.resize({{ x = {x}, y = {y}, relative = true, window = {} }})", quoted(window))
             }
+            Self::Full { window, covers } => {
+                let mode = if *covers { "fullscreen" } else { "maximized" };
+                format!("window.fullscreen({{ mode = \"{mode}\", action = \"toggle\", window = {} }})", quoted(window))
+            }
+            Self::Float(window) => format!("window.float({{ action = \"toggle\", window = {} }})", quoted(window)),
             Self::Glide(window, on) => {
                 let still = if *on { "unset" } else { "1" };
                 format!("window.set_prop({{ window = {}, prop = \"no_anim\", value = \"{still}\" }})", quoted(window))
@@ -199,6 +208,9 @@ impl Do {
             Self::Close(window) => format!("closewindow {window}"),
             Self::Move { window, workspace } => format!("movetoworkspacesilent {workspace},{window}"),
             Self::Resize { window, by: [x, y] } => format!("resizewindowpixel {x} {y},{window}"),
+            // It is for the window in focus.
+            Self::Full { covers, .. } => format!("fullscreen {}", if *covers { 0 } else { 1 }),
+            Self::Float(window) => format!("togglefloating {window}"),
             Self::Glide(window, on) => format!("setprop {window} noanim {}", if *on { "unset" } else { "1" }),
             Self::Back => "sendshortcut ,XF86Back,activewindow".into(),
             Self::Screens(on) => format!("dpms {}", if *on { "on" } else { "off" }),

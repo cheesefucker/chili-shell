@@ -132,6 +132,8 @@ pub struct Keyboard {
 pub struct Tablet {
     /// Where the status of a tablet is while its screen is wide. On a tall one it is at the top.
     pub side: Side,
+    /// A swipe up from the bottom brings the programs, besides the fingers that rest.
+    pub swipe: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

@@ -61,8 +61,12 @@ pub enum Told {
     Touch,
     /// A finger that the compositor does not see.
     Finger { id: i32, phase: Phase, at: [f32; 2] },
-    /// Two fingers rest, with this point between them.
-    Rest([f32; 2]),
+    /// So many fingers rest, one or two, with this point between them.
+    Rest { at: [f32; 2], fingers: usize },
+    /// Those that rested go on without leaving the screen, and are here now.
+    Drag([f32; 2]),
+    /// One of them has left it.
+    Lift,
 }
 
 /// What the shell wants of the hands.
@@ -72,6 +76,8 @@ pub struct Want {
     pub only: bool,
     /// Two resting fingers are told.
     pub rest: bool,
+    /// One is told as well.
+    pub hold: bool,
     /// The way of a pen in the air is told.
     pub trail: bool,
 }
@@ -83,6 +89,7 @@ struct Shared {
     want: Want,
     wake: Option<UnixStream>,
     pens: Vec<String>,
+    touch: bool,
 }
 
 static LISTENER: OnceLock<Listener> = OnceLock::new();
@@ -117,6 +124,11 @@ pub fn want(want: Want) {
 /// The names of the pens that are here.
 pub fn pens() -> Vec<String> {
     shared().as_ref().map(|s| s.pens.clone()).unwrap_or_default()
+}
+
+/// Whether there is a touchscreen whose fingers are seen.
+pub fn touch() -> bool {
+    shared().as_ref().is_some_and(|s| s.touch)
 }
 
 pub fn spawn(hub: &Arc<Hub>) {
@@ -171,11 +183,13 @@ struct Fingers {
     touched: bool,
     /// The fingers that lie there have been told to rest, or have gone.
     done: bool,
+    /// The finger that is followed after the rest, and how far from it the told point is.
+    held: Option<(i32, [f32; 2])>,
 }
 
 impl Fingers {
     fn new(size: [f32; 2]) -> Self {
-        Self { size, slot: 0, slots: BTreeMap::new(), places: BTreeMap::new(), touched: false, done: false }
+        Self { size, slot: 0, slots: BTreeMap::new(), places: BTreeMap::new(), touched: false, done: false, held: None }
     }
 
     fn idle(&self) -> bool {
@@ -192,6 +206,9 @@ impl Fingers {
             && old.told
         {
             tell(Told::Finger { id: old.id, phase: Phase::Up, at: old.at });
+        }
+        if id < 0 && self.held.take().is_some() {
+            tell(Told::Lift);
         }
         if id < 0 {
             self.done = !self.slots.is_empty();
@@ -214,6 +231,9 @@ impl Fingers {
     fn frame(&mut self, grabbed: bool, tell: &mut impl FnMut(Told)) {
         for contact in self.slots.values_mut().filter(|c| c.moved) {
             contact.moved = false;
+            if let Some((_, off)) = self.held.filter(|h| h.0 == contact.id) {
+                tell(Told::Drag([contact.at[0] + off[0], contact.at[1] + off[1]]));
+            }
             if contact.from[0].is_nan() {
                 contact.from = contact.at;
             }
@@ -225,23 +245,29 @@ impl Fingers {
         }
     }
 
-    /// When the two fingers that rest have rested enough.
-    fn rest_at(&self) -> Option<Instant> {
-        if self.done || self.slots.len() != 2 {
+    /// When the two fingers that rest have rested enough, or the only one where that is wanted.
+    fn rest_at(&self, one: bool) -> Option<Instant> {
+        if self.done || self.slots.len() != 2 && !(one && self.slots.len() == 1) {
             return None;
         }
         let mut both = self.slots.values();
+        if self.slots.len() == 1 {
+            return both.next().filter(|c| !c.dead && self.far(c.at, c.from) < SLIP).map(|c| c.since + HOLD);
+        }
         let (a, b) = (both.next()?, both.next()?);
         let still = |c: &Contact| !c.dead && self.far(c.at, c.from) < SLIP;
         let (first, last) = (a.since.min(b.since), a.since.max(b.since));
         (still(a) && still(b) && last - first < TOGETHER && APART.contains(&self.far(a.at, b.at))).then(|| last + HOLD)
     }
 
-    fn rested(&mut self) -> Option<[f32; 2]> {
+    fn rested(&mut self) -> Option<Told> {
         self.done = true;
         let mut both = self.slots.values();
-        let (a, b) = (both.next()?, both.next()?);
-        Some([(a.at[0] + b.at[0]) / 2.0, (a.at[1] + b.at[1]) / 2.0])
+        let a = both.next()?;
+        let b = both.next().unwrap_or(a);
+        let at = [(a.at[0] + b.at[0]) / 2.0, (a.at[1] + b.at[1]) / 2.0];
+        self.held = Some((a.id, [at[0] - a.at[0], at[1] - a.at[1]]));
+        Some(Told::Rest { at, fingers: self.slots.len() })
     }
 
     /// Nothing is on the screen, whatever was known before.
@@ -250,6 +276,9 @@ impl Fingers {
             tell(Told::Finger { id: contact.id, phase: Phase::Up, at: contact.at });
         }
         self.done = false;
+        if self.held.take().is_some() {
+            tell(Told::Lift);
+        }
     }
 }
 
@@ -367,7 +396,10 @@ impl Devices {
     }
 
     fn report(&self) {
-        shared().get_or_insert_default().pens = self.pens.values().map(|p| p.name.clone()).collect();
+        let mut shared = shared();
+        let shared = shared.get_or_insert_default();
+        shared.pens = self.pens.values().map(|p| p.name.clone()).collect();
+        shared.touch = !self.panels.is_empty();
     }
 }
 
@@ -392,7 +424,7 @@ fn follow(near: &Sender<bool>) -> Result<()> {
             panel.settle(only);
         }
         let palm = close || left.is_some_and(|at| at.elapsed() < PALM);
-        let rest = devices.panels.values().filter(|_| want.rest && !palm).filter_map(|p| p.fingers.rest_at()).min();
+        let rest = devices.panels.values().filter(|_| want.rest && !palm).filter_map(|p| p.fingers.rest_at(want.hold)).min();
         let mut files: Vec<libc::pollfd> = [woken.as_raw_fd(), inotify.as_raw_fd()]
             .into_iter()
             .chain(devices.pens.values().map(|p| p.device.as_raw_fd()))
@@ -443,10 +475,10 @@ fn follow(near: &Sender<bool>) -> Result<()> {
             }
             if want.rest
                 && !palm
-                && panel.fingers.rest_at().is_some_and(|at| at <= Instant::now())
-                && let Some(at) = panel.fingers.rested()
+                && panel.fingers.rest_at(want.hold).is_some_and(|at| at <= Instant::now())
+                && let Some(told) = panel.fingers.rested()
             {
-                tell(Told::Rest(at));
+                tell(told);
             }
         }
         for path in lost {
@@ -522,14 +554,30 @@ mod tests {
         let mut fingers = Fingers::new([300.0, 170.0]);
         let (now, mut told) = (Instant::now(), Vec::new());
         down(&mut fingers, 0, 1, [0.5, 0.5], now, &mut told);
-        assert_eq!(fingers.rest_at(), None);
+        assert_eq!(fingers.rest_at(false), None);
         down(&mut fingers, 1, 2, [0.6, 0.5], now, &mut told);
-        assert_eq!(fingers.rest_at(), Some(now + HOLD));
+        assert_eq!(fingers.rest_at(false), Some(now + HOLD));
         fingers.go(0, 0.7);
-        assert_eq!(fingers.rest_at(), None);
+        assert_eq!(fingers.rest_at(false), None);
         fingers.go(0, 0.6);
-        assert!(fingers.rested().is_some_and(|p| (p[0] - 0.55).abs() < 1e-4));
-        assert_eq!(fingers.rest_at(), None, "told once");
+        assert!(matches!(fingers.rested(), Some(Told::Rest { at, fingers: 2 }) if (at[0] - 0.55).abs() < 1e-4));
+        assert_eq!(fingers.rest_at(false), None, "told once");
+    }
+
+    #[test]
+    fn what_rested_is_followed_until_it_leaves() {
+        let mut fingers = Fingers::new([300.0, 170.0]);
+        let (now, mut told) = (Instant::now(), Vec::new());
+        down(&mut fingers, 0, 1, [0.5, 0.5], now, &mut told);
+        assert_eq!(fingers.rest_at(false), None);
+        assert_eq!(fingers.rest_at(true), Some(now + HOLD));
+        assert_eq!(fingers.rested(), Some(Told::Rest { at: [0.5, 0.5], fingers: 1 }));
+        told.clear();
+        fingers.go(0, 0.75);
+        fingers.frame(false, &mut |t| told.push(t));
+        fingers.track(-1, now, false, &mut |t| told.push(t));
+        assert_eq!(told.first(), Some(&Told::Drag([0.75, 0.5])));
+        assert_eq!(told.last(), Some(&Told::Lift));
     }
 
     #[test]
@@ -538,10 +586,10 @@ mod tests {
         let (now, mut told) = (Instant::now(), Vec::new());
         down(&mut fingers, 0, 1, [0.5, 0.5], now, &mut told);
         down(&mut fingers, 1, 2, [0.6, 0.5], now + TOGETHER * 2, &mut told);
-        assert_eq!(fingers.rest_at(), None);
+        assert_eq!(fingers.rest_at(false), None);
         down(&mut fingers, 1, 3, [0.6, 0.5], now, &mut told);
         down(&mut fingers, 2, 4, [0.7, 0.5], now, &mut told);
-        assert_eq!(fingers.rest_at(), None);
+        assert_eq!(fingers.rest_at(false), None);
     }
 
     #[test]

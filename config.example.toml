@@ -53,6 +53,8 @@ sound = 0.5
 # The side with the clock, the status and the cards behind them while the screen is wide: "left"
 # or "right". On a tall screen they are at the top.
 side = "right"
+# A swipe up from the bottom brings the programs too, besides the menu around resting fingers.
+swipe = false
 
 [rotation]
 # Follow the accelerometer in tablet mode. Needs iio-sensor-proxy.
@@ -119,7 +121,7 @@ dot = true
 trail = true
 # What opens the menu around the pen: "first", "second", "eraser" or "none".
 button = "first"
-# Two fingers that rest on the screen open it as well.
+# Two fingers that rest on the screen open it as well, and on an empty desk of a tablet one does.
 fingers = true
 # The pressure that draws at all, and the one that draws in full.
 light = 0.0
@@ -130,9 +132,10 @@ hard = 1.0
 server = "http://127.0.0.1:8765"
 
 # The menu around the pen has items for some programs already. This replaces them, up to eight:
-# "programs" are parts of the names of the windows, "shell" is the shell itself, "*" is any other
-# program. An item has "keys", a command in "run", or one of these in "shell": launcher, search,
-# overview, control, keyboard, clipboard, settings, pen, power, note, draw, region, only, lock, back, close.
+# "programs" are parts of the names of the windows, "*" is any other program, and "edit", "window",
+# "pen" and "shell" are the other rings. An item has "keys", a command in "run", or one of these in "shell": launcher, search,
+# overview, control, keyboard, clipboard, settings, pen, power, note, draw, region, only, lock, back, close,
+# full, maximize, float, larger, smaller, left, right, new, menu.
 # The names of the icons are in fonts/icons.txt.
 #
 # [[menu]]

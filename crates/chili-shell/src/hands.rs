@@ -116,9 +116,33 @@ impl App {
                     self.call_menu(qh, &name, p, true);
                 }
             }
-            Told::Rest(at) => {
+            Told::Rest { at, fingers } => {
                 if let Some((name, p)) = self.glass(at) {
-                    self.call_menu(qh, &name, p, false);
+                    // One finger is for the programs, if there are any under it.
+                    let bare = self.shell.tablet() && self.screens.iter().any(|s| s.name == name && s.bare(&self.shell, p));
+                    let shown = self.surface_at(&name, p).is_some_and(|(wl, _)| self.board.owns(&wl));
+                    if fingers > 1 || bare && !shown {
+                        self.fingers_hold = true;
+                        self.call_menu(qh, &name, p, false);
+                    }
+                }
+            }
+            Told::Drag(at) => {
+                if self.fingers_hold
+                    && let Some((name, p)) = self.glass(at)
+                {
+                    for screen in self.screens.iter_mut().filter(|s| s.name == name) {
+                        screen.menu_drag(&self.shell, p);
+                    }
+                    self.draw(qh);
+                }
+            }
+            Told::Lift => {
+                if std::mem::take(&mut self.fingers_hold) {
+                    for screen in &mut self.screens {
+                        screen.menu_lift(&self.shell);
+                    }
+                    self.draw(qh);
                 }
             }
             Told::Finger { id, phase, at } => {
@@ -220,8 +244,8 @@ impl App {
         own.touched(&self.shell, p).map(|wl| (wl.clone(), at))
     }
 
-    /// Opens the menu around this point: of the program that is there, or of the shell.
-    fn call_menu(&mut self, qh: &QueueHandle<Self>, screen: &str, p: [f32; 2], held: bool) {
+    /// Opens the menu around this point, with the program that is there.
+    fn call_menu(&mut self, qh: &QueueHandle<Self>, screen: &str, p: [f32; 2], pen: bool) {
         if self.locker.active || self.asker.on(screen).is_some() {
             return;
         }
@@ -236,12 +260,30 @@ impl App {
         let window = if covered { None } else { under(&self.shell.hypr, monitor, point) };
         for one in &mut self.screens {
             if one.name == screen {
-                one.call_menu(&self.shell, p, window.clone(), held);
+                one.call_menu(&self.shell, p, window.clone(), pen);
             } else {
                 one.close_menu();
             }
         }
         self.draw(qh);
+    }
+
+    /// Presses the right button there, for the menu that the program has itself.
+    pub fn right_click(&mut self, qh: &QueueHandle<Self>, screen: &str, at: [f32; 2]) {
+        use smithay_client_toolkit::reexports::client::protocol::wl_pointer::ButtonState;
+        const RIGHT: u32 = 0x111;
+        let Some(own) = self.screens.iter().find(|s| s.name == screen) else { return };
+        let (size, seat) = (own.size(), self.seats.seats().next());
+        let Some(pointer) = self.pointers.as_ref().map(|p| p.create_virtual_pointer_with_output(seat.as_ref(), Some(&own.output), qh, Ignore)) else { return };
+        let time = self.started.elapsed().as_millis() as u32;
+        let whole = |part: f32| part.max(0.0).round() as u32;
+        pointer.motion_absolute(time, whole(at[0]), whole(at[1]), whole(size[0]), whole(size[1]));
+        pointer.frame();
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            pointer.button(time, RIGHT, state);
+            pointer.frame();
+        }
+        pointer.destroy();
     }
 
     /// The compositor counts the time without a hand, and the fingers are not told to it.

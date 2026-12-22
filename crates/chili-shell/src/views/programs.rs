@@ -7,7 +7,7 @@ use super::{found, found::{Act, Found}};
 use crate::{
     settings::prefs::Prefs,
     shell::Shell,
-    system::{apps::{Entry, Kind}, hyprland::{self, Do}, menus::{Item, MOST}},
+    system::{apps::{Entry, Kind}, hyprland::{self, Do}, menus::{Item, MOST, Part}},
     ui::{
         input::inside,
         marks::Plate,
@@ -63,8 +63,9 @@ fn docked(shell: &Shell) -> Vec<String> {
 /// The rings with programs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Ring {
-    /// Those that come first, with the ways to all of them and to the search.
+    /// Those that come first.
     First(usize),
+    /// The ways to those, to every kind and to the search.
     Kinds,
     Kind(Kind, usize),
 }
@@ -77,8 +78,8 @@ pub enum Spot {
     App(Found, bool),
     Way { icon: &'static str, title: &'static str, to: Ring },
     Search,
-    /// The way to the menu of the shell.
-    Shell,
+    /// The way to one of the menus, with its title.
+    Part(Part, String),
 }
 
 /// The part of a list that a ring with this room shows, and whether more of it follows: then one
@@ -98,22 +99,20 @@ pub fn ring(shell: &Shell, ring: Ring) -> Vec<Spot> {
     match ring {
         Ring::First(at) => {
             let all = docked(shell);
-            let (ids, follows) = page(&all, MOST - 2, at);
-            let mut spots = vec![Spot::Way { icon: "apps", title: "All", to: Ring::Kinds }];
-            spots.extend(shown(ids));
+            let (ids, follows) = page(&all, MOST, at);
+            let mut spots = shown(ids);
             if follows {
                 spots.push(more(Ring::First(at + 1)));
             }
-            spots.push(Spot::Search);
             spots
         }
         Ring::Kinds => {
             let apps = shell.apps.borrow();
-            Kind::ALL
+            let kinds = Kind::ALL
                 .into_iter()
                 .filter(|kind| apps.list.iter().any(|e| e.kind() == *kind))
-                .map(|kind| Spot::Way { icon: kind.look().0, title: kind.look().1, to: Ring::Kind(kind, 0) })
-                .collect()
+                .map(|kind| Spot::Way { icon: kind.look().0, title: kind.look().1, to: Ring::Kind(kind, 0) });
+            [Spot::Way { icon: "bolt", title: "Frequent", to: Ring::First(0) }].into_iter().chain(kinds).chain([Spot::Search]).collect()
         }
         Ring::Kind(kind, at) => {
             // The list is by name already.
@@ -295,17 +294,20 @@ impl AppMenu {
     }
 }
 
+/// One more window of a program.
+pub fn again(shell: &Shell, id: &str) {
+    let mut panels = shell.panels.borrow_mut();
+    panels.begun = found_app(shell, id).map(|f| (f, Instant::now()));
+    panels.clear();
+    drop(panels);
+    found::own_place(shell);
+    found::start(shell, &Act::App(id.to_owned()));
+}
+
 fn choose(shell: &Shell, screen: &str, id: &str, choice: Choice) {
     let act = Act::App(id.to_owned());
     match choice {
-        Choice::New => {
-            let mut panels = shell.panels.borrow_mut();
-            panels.begun = found_app(shell, id).map(|f| (f, Instant::now()));
-            panels.clear();
-            drop(panels);
-            found::own_place(shell);
-            found::start(shell, &act);
-        }
+        Choice::New => again(shell, id),
         Choice::Beside => {
             shell.panels.borrow_mut().clear();
             let place = shell.hypr.monitor(screen).map(|m| m.workspace);

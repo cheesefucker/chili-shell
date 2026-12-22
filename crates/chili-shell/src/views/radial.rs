@@ -1,13 +1,16 @@
-//! The menu around the pen or the fingers: what the program under them is asked for most, the shell
-//! itself, and on a tablet all the programs. Nothing has to be pressed in it. The hand goes to an
+//! The menu around the pen or the fingers: all the programs, the program under the hand, its text,
+//! its window, the pen and the shell, each in a ring of its own. Nothing has to be pressed in it. The hand goes to an
 //! item: a way opens its own ring there, where the hand rests or turns, and what is no way is done
 //! when the hand goes through it. A line leads back to the rings before, and so does the hand.
-//! While the button of the pen that called it is held, the choice is made when it is let go.
+//! While the button of the pen or the fingers that called it are still down, the choice is made when
+//! they are let go.
 
 use std::{
     f32::consts::TAU,
     time::{Duration, Instant},
 };
+
+use chili_gfx::TextureId;
 
 use super::{
     found,
@@ -17,7 +20,7 @@ use super::{
 };
 use crate::{
     shell::Shell,
-    system::menus::{self, Act, Item},
+    system::menus::{self, Act, Item, Part},
     ui::{
         input::{Input, Key, LEFT},
         marks::charge_with,
@@ -71,8 +74,8 @@ enum Hit {
 /// What is shown around the hand.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Way {
-    Program,
-    Shell,
+    Root,
+    Part(Part),
     Programs(Ring),
 }
 
@@ -106,8 +109,12 @@ struct Press {
 
 pub struct Radial {
     open: bool,
-    /// The button that called it is still held.
+    /// The button or the fingers that called it are still down.
     held: bool,
+    /// A pen called it.
+    pen: bool,
+    /// Where it was called.
+    called: [f32; 2],
     /// The panels of the shell opened it, and close it.
     ring: bool,
     under: Option<Under>,
@@ -143,6 +150,8 @@ impl Radial {
         Self {
             open: false,
             held: false,
+            pen: false,
+            called: [0.0; 2],
             ring: false,
             under: None,
             ways: Vec::new(),
@@ -178,7 +187,7 @@ impl Radial {
         self.open || self.grow.value > 0.01
     }
 
-    pub fn call(&mut self, shell: &Shell, screen: &str, at: [f32; 2], size: [f32; 2], under: Option<Under>, held: bool) {
+    pub fn call(&mut self, shell: &Shell, screen: &str, at: [f32; 2], size: [f32; 2], under: Option<Under>, pen: bool) {
         // It takes the place of the programs.
         self.leave(shell);
         {
@@ -187,10 +196,12 @@ impl Radial {
                 panels.close();
             }
         }
-        self.begin(shell, if under.is_some() { Way::Program } else { Way::Shell }, under);
+        self.pen = pen;
+        self.begin(shell, Way::Root, under);
         self.place(at, size);
         self.open = true;
-        self.held = held;
+        self.held = true;
+        self.called = at;
         self.from = at;
         self.known = true;
         self.armed = self.far(at) < AT;
@@ -222,15 +233,17 @@ impl Radial {
     }
 
     fn fill(&mut self, shell: &Shell) {
-        let of = |class: Option<&str>| menus::of(&shell.config.menu, class).into_iter().map(Spot::Item).collect();
+        let class = self.under.as_ref().map_or("", |u| u.class.as_str());
         self.items = match self.ways.last().map(|l| l.way) {
-            Some(Way::Program) => {
-                let mut spots: Vec<Spot> = of(self.under.as_ref().map(|u| u.class.as_str()));
-                spots.push(Spot::Shell);
-                spots
-            }
+            Some(Way::Part(part)) => menus::of(&shell.config.menu, part, class).into_iter().map(Spot::Item).collect(),
             Some(Way::Programs(ring)) => programs::ring(shell, ring),
-            Some(Way::Shell) | None => of(None),
+            Some(Way::Root) | None => Part::all(self.under.is_some(), self.pen)
+                .into_iter()
+                .map(|part| {
+                    let name = shell.apps.borrow().owner(class).filter(|_| part == Part::Program).map(|e| e.name.clone());
+                    Spot::Part(part, name.unwrap_or_else(|| part.look().1.into()))
+                })
+                .collect(),
         };
         self.stroke = None;
         self.lit = vec![Spring::new(0.0, 520.0, 34.0).precision(0.01); self.items.len()];
@@ -270,7 +283,7 @@ impl Radial {
         }
     }
 
-    /// The button that called it was let go.
+    /// What called it was let go.
     pub fn let_go(&mut self, shell: &Shell, screen: &str) {
         if !std::mem::take(&mut self.held) || !self.open {
             return;
@@ -343,10 +356,11 @@ impl Radial {
     fn leads(&self, shell: &Shell, index: usize) -> Option<Level> {
         let (way, icon, title) = match self.items.get(index)? {
             Spot::Way { to, icon, title } => (Way::Programs(*to), *icon, *title),
-            Spot::Shell => (Way::Shell, SHELL.0, SHELL.1),
+            Spot::Part(Part::Programs, title) => (Way::Programs(Ring::Kinds), Part::Programs.look().0, title.as_str()),
+            Spot::Part(part, title) => (Way::Part(*part), part.look().0, title.as_str()),
             // The programs of a tablet are around the hand already.
             Spot::Item(Item { act: Act::Shell(name), icon, title }) if name == "launcher" && shell.tablet() => {
-                (Way::Programs(Ring::First(0)), icon.as_str(), title.as_str())
+                (Way::Programs(Ring::Kinds), icon.as_str(), title.as_str())
             }
             _ => return None,
         };
@@ -371,7 +385,7 @@ impl Radial {
             Some(Spot::Item(item)) => {
                 let act = item.act.clone();
                 self.leave(shell);
-                menus::act(shell, screen, &act, self.under.as_ref().map(|u| u.address.as_str()));
+                menus::act(shell, screen, &act, self.under.as_ref().map(|u| u.address.as_str()), self.called);
             }
             Some(Spot::App(found, _)) => {
                 let found = found.clone();
@@ -382,7 +396,7 @@ impl Radial {
                 self.leave(shell);
                 shell.panels.borrow_mut().show("search", screen, shell.tablet());
             }
-            Some(Spot::Way { .. } | Spot::Shell) | None => {}
+            Some(Spot::Way { .. } | Spot::Part(..)) | None => {}
         }
     }
 
@@ -520,7 +534,7 @@ impl Radial {
         if !self.ring {
             self.ring = true;
             self.open = false;
-            self.begin(shell, Way::Programs(Ring::First(0)), None);
+            self.begin(shell, Way::Programs(Ring::Kinds), None);
         }
         // It comes with the finger, and stays where that let it go.
         if !self.open {
@@ -564,6 +578,11 @@ impl Radial {
         if self.held && !self.gone { None } else { self.hit(p, self.held || self.armed) }
     }
 
+    fn emblem(&self, shell: &Shell) -> Option<TextureId> {
+        let class = self.under.as_ref()?.class.to_lowercase();
+        shell.icons.borrow_mut().get_or_any(&class, 48)
+    }
+
     /// A round item with its icon or picture. What waits for the hand is as the shell is, and
     /// under the hand it is charged.
     fn token(&self, shell: &Shell, paint: &mut Paint, [x, y]: [f32; 2], size: f32, lit: f32, shown: f32, face: Face) {
@@ -577,6 +596,13 @@ impl Radial {
         let zoom = size / ITEM;
         match face {
             Face::Icon(icon) => paint.centered(icon, Font::icons(28.0), rect, ink),
+            Face::Under => {
+                let side = (PICTURE * zoom).round();
+                match self.emblem(shell) {
+                    Some(picture) => paint.image(picture, [(x - side / 2.0).round(), (y - side / 2.0).round(), side, side], 0.0, shown),
+                    None => paint.centered(Part::Program.look().0, Font::icons(28.0), rect, ink),
+                }
+            }
             Face::App(found, runs) => {
                 let side = (PICTURE * zoom).round();
                 Launcher::emblem_as(shell, paint, [(x - side / 2.0).round(), (y - side / 2.0).round(), side, side], PICTURE, found, ink);
@@ -624,13 +650,15 @@ impl Radial {
             let level = &self.ways[self.ways.len() - 2 - index];
             let lit = if current == Some(Hit::Back(index + 1)) { 1.0 } else { 0.0 };
             let icon = if level.icon == "close" { "arrow_back" } else { &level.icon };
-            self.token(shell, paint, *knot, KNOT, lit, fade, Face::Icon(icon));
+            let face = if level.way == Way::Part(Part::Program) { Face::Under } else { Face::Icon(icon) };
+            self.token(shell, paint, *knot, KNOT, lit, fade, face);
         }
         for (index, spot) in self.items.iter().enumerate() {
             let lit = self.lit.get(index).map_or(0.0, |l| l.value.clamp(0.0, 1.0));
             let at = toward(middle, self.angle(index), reach(index, Hit::Item(index)));
             let face = match spot {
                 Spot::App(found, runs) => Face::App(found, *runs),
+                Spot::Part(Part::Program, _) => Face::Under,
                 other => Face::Icon(words(other).0),
             };
             self.token(shell, paint, at, ITEM + 8.0 * lit, lit, shown, face);
@@ -652,11 +680,7 @@ impl Radial {
             return;
         }
         let level = self.ways.last();
-        let picture = self
-            .under
-            .as_ref()
-            .filter(|_| level.is_some_and(|l| l.way == Way::Program))
-            .and_then(|under| shell.icons.borrow_mut().get_or_any(&under.class.to_lowercase(), 48));
+        let picture = level.filter(|l| l.way == Way::Part(Part::Program)).and_then(|_| self.emblem(shell));
         match (picture, level) {
             (Some(picture), _) => paint.image(picture, [middle[0] - 24.0, middle[1] - 24.0, 48.0, 48.0].map(f32::round), 0.0, fade),
             (None, Some(level)) if self.ways.len() > 1 => {
@@ -672,10 +696,9 @@ impl Radial {
 enum Face<'a> {
     Icon(&'a str),
     App(&'a Found, bool),
+    /// The program under the hand.
+    Under,
 }
-
-/// The icon and the title of the way to the menu of the shell.
-const SHELL: (&str, &str) = ("chili", "Shell");
 
 fn words(spot: &Spot) -> (&str, &str) {
     match spot {
@@ -683,7 +706,7 @@ fn words(spot: &Spot) -> (&str, &str) {
         Spot::Way { icon, title, .. } => (icon, title),
         Spot::App(found, _) => ("", &found.title),
         Spot::Search => ("search", "Search"),
-        Spot::Shell => SHELL,
+        Spot::Part(part, title) => (part.look().0, title),
     }
 }
 
@@ -768,7 +791,7 @@ mod tests {
 
     fn deeper(radial: &mut Radial, angle: f32) {
         for angle in [0.0, angle] {
-            radial.ways.push(Level { way: Way::Shell, icon: String::new(), title: String::new(), angle });
+            radial.ways.push(Level { way: Way::Root, icon: String::new(), title: String::new(), angle });
         }
     }
 

@@ -31,6 +31,8 @@ pub enum Message {
     Llama(serde_json::Value),
     /// A pen or the fingers did something, and where the pointer was.
     Hand(chili_services::hand::Told, Option<[f32; 2]>),
+    /// The right button is wanted at this point of a screen.
+    Click(String, [f32; 2]),
     /// Time to measure the load again.
     Measure,
     /// A cover was read, by its address.

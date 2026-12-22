@@ -362,7 +362,7 @@ impl Screen {
         self.radial.open()
     }
 
-    pub fn call_menu(&mut self, shell: &Shell, at: [f32; 2], under: Option<crate::views::radial::Under>, held: bool) {
+    pub fn call_menu(&mut self, shell: &Shell, at: [f32; 2], under: Option<crate::views::radial::Under>, pen: bool) {
         // Nothing under it stays pressed or lit.
         if self.pointer.is_some() && !self.radial.open() {
             let surface = self.overlay.surface.wl().clone();
@@ -370,8 +370,29 @@ impl Screen {
                 self.pointer(shell, &PointerEvent { surface: surface.clone(), position: (at[0] as f64, at[1] as f64), kind });
             }
         }
-        self.radial.call(shell, &self.name, at, self.size(), under, held);
+        self.radial.call(shell, &self.name, at, self.size(), under, pen);
         self.overlay.surface.damage_all();
+    }
+
+    /// The fingers that called the menu go on.
+    pub fn menu_drag(&mut self, shell: &Shell, at: [f32; 2]) {
+        if self.radial.open() {
+            self.radial.input(shell, &self.name, Input::Move(at));
+            self.overlay.surface.damage_all();
+        }
+    }
+
+    /// They have left the screen, and point at nothing any more.
+    pub fn menu_lift(&mut self, shell: &Shell) {
+        self.menu_let_go(shell);
+        if self.radial.open() {
+            self.radial.input(shell, &self.name, Input::Leave);
+        }
+    }
+
+    /// Only the wallpaper is at this point of a tablet: no window, no edge and no card.
+    pub fn bare(&self, shell: &Shell, at: [f32; 2]) -> bool {
+        self.empty(shell) && self.tablet.bare(shell, &self.name, at) && !self.toasts.input_region().iter().any(|r| crate::ui::input::inside(r.map(|v| v as f32), at))
     }
 
     /// The button that called the menu was let go.

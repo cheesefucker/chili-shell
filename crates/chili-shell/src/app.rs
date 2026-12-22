@@ -91,6 +91,8 @@ pub struct App {
     /// Hears when a pen is near, for the dot under it.
     pub dot: std::sync::mpsc::Sender<bool>,
     pub trail: crate::trail::Trail,
+    /// The fingers that called the menu are still on the screen.
+    pub fingers_hold: bool,
     /// The finger that acts as the pointer: its number, surface and place.
     pub finger: Option<(i32, wl_surface::WlSurface, (f64, f64))>,
     pub started: Instant,
@@ -252,6 +254,7 @@ impl App {
             pointers: globals.bind(qh, 1..=2, Ignore).ok(),
             dot: crate::system::dot::spawn(),
             trail: crate::trail::Trail::new(),
+            fingers_hold: false,
             presence: Default::default(),
             finger: None,
             started: Instant::now(),
@@ -326,6 +329,7 @@ impl App {
         chili_services::hand::want(chili_services::hand::Want {
             only: pen.only,
             rest: pen.fingers,
+            hold: self.shell.tablet() && self.screens.iter().any(|s| self.shell.deserted(&s.name)),
             trail: pen.trail && self.shell.theme.motion() > 0.0 && !self.locker.active,
         });
         let dt = now.saturating_duration_since(self.degauss_at).as_secs_f32();
@@ -562,6 +566,10 @@ impl App {
             }
             Message::Hand(told, pointer) => {
                 self.hand(qh, told, pointer);
+                return;
+            }
+            Message::Click(screen, at) => {
+                self.right_click(qh, &screen, at);
                 return;
             }
             Message::Quit => self.exit = true,
