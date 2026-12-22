@@ -6,17 +6,21 @@ arch=(x86_64 aarch64)
 url='https://github.com/cheesefucker/chili-shell'
 license=(GPL-3.0-only)
 depends=(
+    dbus
     gcc-libs
     glibc
     hyprland
+    libpulse
     libxkbcommon
     pam
     qt6-declarative
     qt6-svg
     quickshell
     util-linux
+    vulkan-icd-loader
+    wayland
 )
-makedepends=(cargo git)
+makedepends=(cargo git shaderc)
 optdepends=(
     'adw-gtk-theme: colours of the shell in GTK'
     'bluez: Bluetooth'
@@ -68,6 +72,8 @@ check() {
 package() {
     cd chili-shell
     install -Dm755 target/release/chili target/release/chili-d bin/chili-shell -t "$pkgdir/usr/bin"
+    # The shell in Rust; the script of the same name starts it once it is chosen.
+    install -Dm755 target/release/chili-shell -t "$pkgdir/usr/lib/chili-shell"
     install -d "$pkgdir/usr/share"
     cp -r --no-preserve=ownership shell "$pkgdir/usr/share/chili-shell"
     install -Dm644 config.example.toml contrib/hyprland.lua README.md -t "$pkgdir/usr/share/doc/chili-shell"

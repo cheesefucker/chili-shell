@@ -11,7 +11,7 @@ git -C "$root" archive --prefix=chili-shell/ -o "$work/chili-shell.tar.gz" HEAD
 # The same recipe as for the development package, with a fixed version and source.
 sed -e 's/^pkgname=.*/pkgname=chili-shell/' \
     -e "s/^pkgver=.*/pkgver=$version/" \
-    -e 's/^makedepends=.*/makedepends=(cargo)/' \
+    -e 's/^makedepends=.*/makedepends=(cargo shaderc)/' \
     -e '/^provides=/d' \
     -e 's/^conflicts=.*/conflicts=(chili-shell-git)/' \
     -e 's/^source=.*/source=(chili-shell.tar.gz)/' \

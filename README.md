@@ -29,17 +29,27 @@ Then:
 
 `chili-shell` starts the daemon and the shell, restarts them if they crash, and ends with Hyprland.
 
+There is also a new shell, written in Rust as one process. It is not finished, and the old one is the default:
+
+```sh
+chili-shell new      # change to it now and at every next start
+chili-shell old      # go back
+chili-shell which    # print the chosen one
+```
+
+If the new one falls three times in a row soon after its start, the old one comes back by itself. The log is in `~/.local/state/chili-shell/new.log`.
+
 Optional programs add more: `iio-sensor-proxy` rotates the screen, `wl-clipboard` and `cliphist` keep the clipboard history, `grim`, `slurp` and `satty` take screenshots and draw on them, `gpu-screen-recorder` records the screen, `hyprsunset` is the night light, `ddcutil` sets the brightness of external monitors through DDC/CI.
 
 The page Health in the settings shows which of them are missing, what each is for and the command that installs it. In Arch Linux it has a button for each, and one for all of them. It also tells about the `input` group, services that do not run and programs that do not take the colours yet.
 
 ### From source
 
-Needs Hyprland, Quickshell 0.3+, Qt 6.9+, and Rust. The fonts are in `shell/fonts`; [fonts/build.py](fonts/build.py) makes them from JetBrains Mono and Material Symbols. `shell/shaders/build.sh` compiles the shaders after a change.
+Needs Hyprland, Quickshell 0.3+, Qt 6.9+, Rust, and `glslc` from shaderc. The fonts are in `shell/fonts`; [fonts/build.py](fonts/build.py) makes them from JetBrains Mono and Material Symbols. `shell/shaders/build.sh` compiles the shaders after a change.
 
 ```sh
 cargo build --release
-PATH="$PWD/target/release:$PATH" CHILI_SHELL_DIR="$PWD/shell" bin/chili-shell
+bin/chili-shell
 ```
 
 [packaging/PKGBUILD](packaging/PKGBUILD) builds a package of the latest commit.
