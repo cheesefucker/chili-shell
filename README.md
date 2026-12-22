@@ -101,7 +101,7 @@ In tablet mode a program takes the whole screen, without gaps and borders, and h
 
 The menu of apps has the programs of `dock.apps` in its first row, or the ones used most, and then all of them; a line under a program tells that it runs. A tap goes to its window or starts it. Hold a program for its menu: a new window, a place beside the current program, pinning it to the first row, and closing. Pull the list down from its beginning to close the menu.
 
-The line at the top has three parts. Tap one or pull it down: the left one brings the notifications, the middle one the dashboard, the right one the controls. The tabs of the dashboard turn with a swipe to the side. The icon of Wi-Fi or Bluetooth switches it, and its name opens the list. Keys opens or hides the keyboard, and while a pen is in use there is a button for its tools. Push a card up, or tap beside it, to put it away.
+The line at the top has three parts. Tap one or pull it down: the left one brings the notifications, the middle one the dashboard, the right one the controls. The tabs of the dashboard turn with a swipe to the side. The icon of Wi-Fi or Bluetooth switches it, and its name opens the list. While a pen is in use there is a button for its tools. The key with a keyboard beside the icons shows the keyboard and puts it away. Push a card up, or tap beside it, to put it away.
 
 Swipes start at the edge of the screen:
 
@@ -109,6 +109,7 @@ Swipes start at the edge of the screen:
 |---|---|
 | down from the top | opens the notifications on the left, the dashboard in the middle, the controls on the right |
 | up from the bottom | opens the menu of apps; over the menu or another panel it closes it |
+| up from a lower corner | pulls the keyboard out, or puts it away |
 | up from the bottom, and hold | opens the workspaces and their windows |
 | from the left or the right | goes back: closes a panel or the keyboard, or presses Back in the program |
 

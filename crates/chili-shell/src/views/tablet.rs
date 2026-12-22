@@ -1,7 +1,7 @@
 //! The edges of a tablet. The line of the status at the top has three parts: the left one pulls
 //! the notifications, the middle one the dashboard, the right one the controls. A swipe
 //! up from the bottom brings all the programs, or the open ones if the finger rests. The sides go
-//! back. There is nothing to see at the bottom, and on an empty workspace the swipes up and down
+//! back, and the lower corners bring the keyboard and put it away. There is nothing to see at the bottom, and on an empty workspace the swipes up and down
 //! begin anywhere.
 
 use std::time::{Duration, Instant};
@@ -31,6 +31,8 @@ pub const GRIP: f32 = 14.0;
 /// A finger that went less than this was a tap.
 const SLIP: f32 = 12.0;
 const BACK: f32 = 90.0;
+/// The part of the bottom at each end that belongs to the keyboard.
+const CORNER: f32 = 0.15;
 /// The finger has to rest so long to see the open programs.
 const REST: Duration = Duration::from_millis(280);
 
@@ -38,6 +40,8 @@ const REST: Duration = Duration::from_millis(280);
 enum Side {
     Top(&'static str),
     Bottom,
+    /// An end of the bottom, where the thumbs are.
+    Corner,
     Left,
     Right,
     /// An empty workspace: the way of the finger tells which edge it means.
@@ -65,7 +69,7 @@ impl Swipe {
         match self.side {
             Side::Top(_) => v[1],
             Side::Free => 0.0,
-            Side::Bottom => -v[1],
+            Side::Bottom | Side::Corner => -v[1],
             Side::Left => v[0],
             Side::Right => -v[0],
         }
@@ -83,6 +87,23 @@ pub struct Tablet {
     arrow: (Spring, f32, Side),
     /// The parts of the status line light up under a finger.
     lit: [Spring; 3],
+    /// The key of the keyboard in the status line.
+    key: [f32; 4],
+}
+
+/// Shows the keyboard or puts it away. A card goes first, for the keys belong to the program.
+fn keys(shell: &Shell) {
+    if shell.state.keyboard_visible {
+        shell.ask(Request::Keyboard { keyboard: Visibility::Hide });
+        return;
+    }
+    let mut panels = shell.panels.borrow_mut();
+    if matches!(panels.open.as_str(), "shade" | "notes" | "board" | "overview") {
+        shell.keyboard_before.set(!shell.keyboard_before.get());
+        panels.clear();
+    } else {
+        shell.ask(Request::Keyboard { keyboard: Visibility::Show });
+    }
 }
 
 /// One step back: what is open, then the keyboard, then the program itself.
@@ -111,16 +132,18 @@ impl Tablet {
             ground: Spring::new(1.0, 260.0, 32.0).precision(0.004),
             arrow: (Spring::new(0.0, 420.0, 36.0).precision(0.004), 0.0, Side::Left),
             lit: [light; 3],
+            key: [0.0; 4],
         }
     }
 
     /// The side whose edge is at this point.
-    fn side_at(&self, p: [f32; 2], free: bool) -> Option<Side> {
+    fn side_at(&self, p: [f32; 2], free: bool, corners: bool) -> Option<Side> {
         let [w, h] = self.size;
         if p[1] < STATUS_HEIGHT {
             Some(Side::Top(card_at(p[0], w)))
         } else if p[1] > h - GRIP {
-            Some(Side::Bottom)
+            let corner = p[0] < w * CORNER || p[0] > w * (1.0 - CORNER);
+            Some(if corners && corner { Side::Corner } else { Side::Bottom })
         } else if p[0] < EDGE {
             Some(Side::Left)
         } else if p[0] > w - EDGE {
@@ -135,6 +158,12 @@ impl Tablet {
     /// An empty workspace with nothing open over it.
     fn free(shell: &Shell, screen: &str) -> bool {
         shell.panels.borrow().open.is_empty() && shell.deserted(screen)
+    }
+
+    /// The corners are for the keyboard where there is something to type into. Elsewhere the whole
+    /// bottom closes what is open.
+    fn corners(shell: &Shell) -> bool {
+        shell.state.keyboard_visible || matches!(shell.panels.borrow().open.as_str(), "" | "launcher")
     }
 
     /// The way up brings the programs. What lies over a program, or they themselves, goes first.
@@ -163,6 +192,10 @@ impl Tablet {
                 panels.drag(name, screen, (swipe.at[1] - STATUS_HEIGHT).max(0.0) / reach);
             }
             Side::Bottom if panels.open.is_empty() => panels.drag("launcher", screen, far / (high * 0.45)),
+            Side::Corner if !shell.state.keyboard_visible => {
+                let part = (far / crate::keyboard::height(shell, self.size)).clamp(0.0, 1.0);
+                *shell.keyboard_pulled.borrow_mut() = Some((screen.to_owned(), part));
+            }
             _ => {}
         }
     }
@@ -172,8 +205,11 @@ impl Tablet {
         let speed = swipe.along([0.0, swipe.pace.end()]);
         let far = swipe.pulled();
         shell.panels.borrow_mut().release();
+        shell.keyboard_pulled.take();
         if !swipe.gone {
-            if let Side::Top(name) = swipe.side {
+            if inside(self.key, swipe.start) {
+                keys(shell);
+            } else if let Side::Top(name) = swipe.side {
                 shell.panels.borrow_mut().toggle(name, screen, true);
             }
             return;
@@ -187,6 +223,7 @@ impl Tablet {
                 }
             }
             Side::Bottom if enough(100.0) => Self::up(shell, screen),
+            Side::Corner if enough(100.0) => keys(shell),
             Side::Left | Side::Right if far > BACK => back(shell),
             _ => {}
         }
@@ -198,6 +235,7 @@ impl Tablet {
         if !shell.tablet() {
             if self.swipe.take().is_some() {
                 shell.panels.borrow_mut().release();
+                shell.keyboard_pulled.take();
             }
             return false;
         }
@@ -239,7 +277,7 @@ impl Tablet {
             Input::Press(LEFT) => {
                 let Some(p) = self.pointer else { return false };
                 let over = others.iter().any(|r| inside(r.map(|v| v as f32), p));
-                let Some(side) = self.side_at(p, !over && Self::free(shell, screen)) else { return false };
+                let Some(side) = self.side_at(p, !over && Self::free(shell, screen), Self::corners(shell)) else { return false };
                 let now = Instant::now();
                 self.swipe = Some(Swipe { side, start: p, at: p, gone: false, pace: Pace::new(p[1]), rest: (0.0, now) });
                 true
@@ -292,7 +330,7 @@ impl Tablet {
         self.arrow.0.set(side.map_or(0.0, |s| (s.pulled() / BACK).clamp(0.0, 1.0)));
         busy |= self.arrow.0.step(dt);
         for (i, name) in CARDS.into_iter().enumerate() {
-            let on = self.swipe.as_ref().is_some_and(|s| s.side == Side::Top(name)) || shell.panels.borrow().open == name;
+            let on = self.swipe.as_ref().is_some_and(|s| s.side == Side::Top(name) && (s.gone || !inside(self.key, s.start))) || shell.panels.borrow().open == name;
             self.lit[i].set(if on { 1.0 } else { 0.0 });
             busy |= self.lit[i].step(dt);
         }
@@ -363,6 +401,15 @@ impl Tablet {
         let right_w = icons.len() as f32 * 34.0 - 12.0 + if words.is_empty() { 0.0 } else { 6.0 + words_w };
         let mut x = w - 22.0 - right_w;
         pill(paint, x, right_w, self.lit[2].value);
+        // Apart from the others: it is a key, and they are one door to the controls.
+        self.key = [x - 78.0, 0.0, 60.0, STATUS_HEIGHT];
+        let on = shell.state.keyboard_visible || shell.keyboard_before.get();
+        let held = self.swipe.as_ref().is_some_and(|s| !s.gone && inside(self.key, s.start));
+        let plate = [self.key[0] + 6.0, 5.0, 48.0, STATUS_HEIGHT - 10.0];
+        if on || held {
+            paint.rect(plate, if on { theme.text } else { alpha(theme.text, 0.16) }, plate[3] / 2.0);
+        }
+        paint.centered("keyboard", Font::icons(20.0), plate, if on { theme.surface } else { theme.text });
         for (name, tone) in &icons {
             paint.centered(name, Font::icons(20.0), [x, 0.0, 22.0, STATUS_HEIGHT], *tone);
             x += 34.0;

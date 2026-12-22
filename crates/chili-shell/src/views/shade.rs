@@ -218,7 +218,7 @@ impl Shade {
     fn modes(shell: &Shell) -> (Vec<&'static str>, Vec<&'static str>) {
         modes::names(shell)
             .into_iter()
-            .filter(|n| !matches!(*n, "effects"))
+            .filter(|n| !matches!(*n, "keyboard" | "effects"))
             .partition(|n| matches!(*n, "wifi" | "bluetooth" | "models" | "phosphor"))
     }
 
@@ -470,11 +470,6 @@ impl Shade {
                 shell.ask(Request::Lock);
             }
             Some(Hit::Mode("models")) => shell.llama.borrow().toggle_service(),
-            // The keys come when the card is gone, or do not come back after it.
-            Some(Hit::Mode("keyboard")) => {
-                shell.keyboard_before.set(!shell.keyboard_before.get());
-                shell.panels.borrow_mut().clear();
-            }
             Some(Hit::Mode(name)) => modes::run(shell, name),
             Some(Hit::Page(name)) => {
                 let mut panels = shell.panels.borrow_mut();

@@ -74,6 +74,8 @@ struct Offer {
 pub struct Keyboard {
     surface: Option<Surface>,
     output: String,
+    /// The windows make room for it. While a finger only pulls it out, it lies over them.
+    settled: bool,
     scene: Scene,
     last: Option<Instant>,
     slide: Spring,
@@ -115,6 +117,7 @@ impl Keyboard {
         Self {
             surface: None,
             output: String::new(),
+            settled: false,
             scene: Scene::default(),
             last: None,
             slide: Spring::new(1.0, 190.0, 26.0).precision(0.002),
@@ -279,9 +282,13 @@ impl Keyboard {
     /// Opens or closes it with the state of the services, on the focused output.
     pub fn sync(app: &mut App, qh: &QueueHandle<App>) {
         let wanted = app.shell.state.keyboard_visible;
-        let focused = app.shell.focused_screen();
+        let pulled = app.shell.keyboard_pulled.borrow().clone().filter(|_| !wanted);
+        let focused = pulled.as_ref().map_or_else(|| app.shell.focused_screen(), |(name, _)| name.clone());
+        let part = pulled.map(|(_, part)| part);
         let board = &mut app.board;
-        if board.surface.is_some() && (!wanted || board.output != focused) {
+        // What was let go too early slides back before it is gone.
+        let leaves = !board.settled && board.slide.value < 0.98;
+        if board.surface.is_some() && (!wanted && part.is_none() && !leaves || board.output != focused) {
             if let Some(mut surface) = board.surface.take() {
                 surface.destroy(&mut app.renderer);
             }
@@ -301,7 +308,28 @@ impl Keyboard {
             board.shift = 0;
             board.mods.clear();
         }
-        if !wanted || board.surface.is_some() {
+        if let Some(surface) = &mut board.surface {
+            if let Some(part) = part {
+                if board.slide.value != 1.0 - part {
+                    board.slide.jump(1.0 - part);
+                    surface.damage_all();
+                }
+            } else if !board.settled {
+                let target = if wanted { 0.0 } else { 1.0 };
+                if board.slide.target != target {
+                    board.slide.set(target);
+                    surface.damage_all();
+                }
+                if wanted {
+                    board.settled = true;
+                    let layer = surface.layer();
+                    layer.set_exclusive_zone((surface.height as f32 - HEADROOM) as i32);
+                    layer.commit();
+                }
+            }
+            return;
+        }
+        if !wanted && part.is_none() {
             return;
         }
         let Some(screen) = app.screens.iter().find(|s| s.name == focused).or(app.screens.first()) else {
@@ -314,7 +342,7 @@ impl Keyboard {
         let layer = app.layers.create_layer_surface(qh, wl, Layer::Overlay, Some("chili-keyboard"), Some(&output));
         layer.set_anchor(Anchor::LEFT | Anchor::RIGHT | Anchor::BOTTOM);
         layer.set_size(0, (tall + HEADROOM) as u32);
-        layer.set_exclusive_zone(tall as i32);
+        layer.set_exclusive_zone(if wanted { tall as i32 } else { 0 });
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.commit();
         let surface = Surface::new(app, qh, layer);
@@ -322,8 +350,11 @@ impl Keyboard {
         board.surface = Some(surface);
         board.region = [0; 4];
         board.output = name;
-        board.slide.jump(1.0);
-        board.slide.set(0.0);
+        board.settled = wanted;
+        board.slide.jump(1.0 - part.unwrap_or(0.0));
+        if wanted {
+            board.slide.set(0.0);
+        }
     }
 
     fn release_sticky(&mut self) {
