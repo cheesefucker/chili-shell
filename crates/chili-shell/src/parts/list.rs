@@ -57,6 +57,8 @@ pub struct ListPart {
     /// The list is longer than its room by this much.
     more: f32,
     busy: bool,
+    /// Room between the title and the rows, for a card the owner draws.
+    pub top: f32,
 }
 
 impl ListPart {
@@ -71,6 +73,7 @@ impl ListPart {
             pressed: None,
             more: 0.0,
             busy: false,
+            top: 0.0,
         }
     }
 
@@ -172,7 +175,7 @@ impl ListPart {
         );
         self.hits.push((Hit::Toggle, [toggle[0] - 8.0, toggle[1] - 8.0, toggle[2] + 16.0, toggle[3] + 16.0]));
 
-        let area = [6.0, 46.0, w - 12.0, h - 46.0 - 6.0];
+        let area = [6.0, 46.0 + self.top, w - 12.0, h - 46.0 - self.top - 6.0];
         self.more = rows.iter().map(|r| ROW + r.extra).sum::<f32>() - area[3];
         if self.scroll.target > self.more.max(0.0) {
             self.scroll.set(self.more.max(0.0));

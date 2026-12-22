@@ -1,5 +1,6 @@
 pub mod host;
 pub mod hyprland;
+pub mod llama;
 pub mod time;
 pub mod tools;
 pub mod tray;

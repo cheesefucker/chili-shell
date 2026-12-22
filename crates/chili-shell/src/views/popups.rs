@@ -175,7 +175,7 @@ impl Popups {
                         block.home = [right, modes_y];
                         block.source = Some(dock);
                     }
-                    "wifi" | "bluetooth" => {
+                    "wifi" | "bluetooth" | "models" | "wallpapers" | "effects" => {
                         let tall = block.size[1];
                         block.home = [(right - 160.0 - block.size[0] - 24.0).max(24.0), upper.max(modes_y.min(lower - tall))];
                     }

@@ -48,6 +48,9 @@ pub fn names(shell: &Shell) -> Vec<&'static str> {
         all.push("night");
     }
     all.extend(["awake", "rotation", "tablet", "keyboard"]);
+    if shell.has_llama {
+        all.push("models");
+    }
     if !shell.system.profiles.is_empty() {
         all.push("power");
     }
@@ -130,6 +133,10 @@ fn tile(shell: &Shell, name: &'static str) -> Tile {
         "keyboard" => t("keyboard", "Keys", state.keyboard_visible),
         "night" => t("bedtime", "Night", shell.tools.borrow_mut().night()),
         "awake" => t("coffee", "Awake", shell.awake.get()),
+        "models" => Tile {
+            page: Some("models"),
+            ..t("neurology", "Models", shell.panels.borrow().part_open("models"))
+        },
         "recording" => {
             let on = shell.tools.borrow_mut().recording().is_some();
             t(if on { "stop_circle" } else { "screen_record" }, "Record", on)
@@ -178,6 +185,10 @@ fn run(shell: &Shell, name: &str) {
             tools.set_night(!on);
         }
         "awake" => shell.awake.set(!shell.awake.get()),
+        "models" => {
+            let screen = shell.panels.borrow().parts_screen.clone();
+            shell.panels.borrow_mut().part("models", &screen);
+        }
         "recording" => {
             let mut tools = shell.tools.borrow_mut();
             if tools.recording().is_none() {

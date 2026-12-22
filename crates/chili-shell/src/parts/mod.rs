@@ -3,6 +3,7 @@
 pub mod bluetooth;
 pub mod clock;
 pub mod list;
+pub mod llama;
 pub mod modes;
 pub mod news;
 pub mod battery;
@@ -76,7 +77,7 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
         "calendar" => Some((Box::new(calendar::Calendar::new()), [375.0, 322.0])),
         "passed" => Some((Box::new(passed::Passed::new()), [530.0, 210.0])),
         "host" => Some((Box::new(host::Host::new()), [375.0, 110.0])),
-        "battery" if shell.system.battery.is_some() => Some((Box::new(battery::Battery::new()), [929.0, 130.0])),
+        "battery" => Some((Box::new(battery::Battery::new()), [929.0, 130.0])),
         "devices" => Some((Box::new(devices::Devices::new()), [929.0, 92.0 + devices::rows(shell) as f32 * 38.0])),
         "processor" => {
             let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -87,7 +88,7 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
             Some((Box::new(memory::Memory::new()), [375.0, processor::height(cores)]))
         }
         "network" => Some((Box::new(network::Network::new()), [530.0, 200.0])),
-        "graphics" if shell.load.borrow().stats.as_ref().is_none_or(|s| s.gpu.is_some()) => {
+        "graphics" => {
             Some((Box::new(graphics::Graphics::new()), [375.0, 128.0]))
         }
         "storage" => {
@@ -96,6 +97,11 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
             Some((Box::new(storage::Storage::new()), [375.0, storage::height(disks, gpu)]))
         }
         "processes" => Some((Box::new(processes::Processes::new()), [929.0, 238.0])),
+        "model" if shell.has_llama => Some((Box::new(llama::Model::new()), [530.0, 310.0])),
+        "engine" if shell.has_llama => Some((Box::new(llama::Engine::new()), [375.0, 310.0])),
+        "shelf" if shell.has_llama => Some((Box::new(llama::Shelf::new(shell)), [530.0, llama::shelf_height(shell)])),
+        "events" if shell.has_llama => Some((Box::new(llama::Events::new()), [375.0, llama::shelf_height(shell)])),
+        "models" if shell.has_llama => Some((Box::new(llama::Models::new(shell)), [drawer, 620.0_f32.min(tall)])),
         "sound" => Some((Box::new(sound::Sound::new()), [375.0, 148.0])),
         "mixer" => Some((Box::new(mixer::Mixer::new()), [375.0, 170.0])),
         "topics" => Some((Box::new(topics::Topics::new(shell)), [929.0, 52.0])),

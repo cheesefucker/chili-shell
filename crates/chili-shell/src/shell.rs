@@ -28,6 +28,7 @@ pub enum Message {
     Tray(crate::system::tray::Told),
     Players(Vec<crate::system::mpris::Player>),
     Polkit(crate::system::polkit::Told),
+    Llama(serde_json::Value),
     /// Time to measure the load again.
     Measure,
     /// A cover was read, by its address.
@@ -59,6 +60,8 @@ pub struct Shell {
     pub load: std::cell::RefCell<crate::system::monitor::Load>,
     pub polkit: tokio::sync::mpsc::UnboundedSender<crate::system::polkit::Ask>,
     pub tools: std::cell::RefCell<crate::system::tools::Tools>,
+    pub llama: std::cell::RefCell<crate::system::llama::Llama>,
+    pub has_llama: bool,
     /// Keeps the computer from going idle.
     pub awake: std::cell::Cell<bool>,
     /// The polkit agent of the session is this shell.
@@ -161,6 +164,8 @@ impl Shell {
             },
             asks_passwords: false,
             tools: Default::default(),
+            llama: Default::default(),
+            has_llama: crate::system::llama::found(),
             awake: Default::default(),
             watching: Default::default(),
             trays: {
@@ -213,6 +218,15 @@ impl Shell {
                 })
                 .ok();
         }
+    }
+
+    /// A part begins or stops to look at the language models.
+    pub fn watch_llama(&self, on: bool) {
+        let mut llama = self.llama.borrow_mut();
+        llama.watchers = if on { llama.watchers + 1 } else { llama.watchers.saturating_sub(1) };
+        let post = self.post();
+        let want = llama.watchers > 0;
+        llama.watch(want, move |value| post(Message::Llama(value)));
     }
 
     /// Somebody begins or stops to want the peak of the output.

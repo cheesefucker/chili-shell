@@ -181,6 +181,16 @@ impl App {
 
     /// Draws every surface that waits for a frame.
     pub fn draw(&mut self, qh: &QueueHandle<Self>) {
+        {
+            // What this computer has decides which parts there are.
+            let shell = &mut self.shell;
+            let has_gpu = shell.load.get_mut().stats.as_ref().is_none_or(|s| s.gpu.is_some());
+            let panels = shell.panels.get_mut();
+            panels.llama = shell.has_llama;
+            panels.has_battery = shell.system.battery.is_some();
+            panels.has_sink = shell.audio.sink.is_some();
+            panels.has_gpu = has_gpu;
+        }
         if std::mem::take(&mut self.shell.panels.get_mut().changed) {
             self.shell.report_panels();
             for screen in &mut self.screens {
@@ -296,6 +306,12 @@ impl App {
             Message::Polkit(told) => {
                 if let Some(qh) = self.qh.clone() {
                     crate::asker::Asker::told(self, &qh, told);
+                }
+            }
+            Message::Llama(value) => {
+                self.shell.llama.get_mut().receive(value);
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
                 }
             }
             Message::Measure => {
