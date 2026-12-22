@@ -52,7 +52,7 @@ pub const THEMES: &[DashTheme] = &[
 ];
 
 /// These share a place.
-pub const LISTS: &[&str] = &["wifi", "bluetooth", "models", "wallpapers", "effects"];
+pub const LISTS: &[&str] = &["wifi", "bluetooth", "models", "wallpapers"];
 
 #[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
 /// Panels that take the screen, as opposed to popups.
@@ -129,7 +129,6 @@ pub struct Panels {
     pub has_battery: bool,
     pub has_sink: bool,
     pub has_gpu: bool,
-    pub wallpapers: bool,
     /// The page of a mode shown inside the shade of a tablet, in place of the news.
     pub shade_page: Option<String>,
     /// The swipe of fingers over the touchpad that goes on now.
@@ -166,7 +165,6 @@ impl Panels {
             has_battery: false,
             has_sink: true,
             has_gpu: false,
-            wallpapers: true,
             shade_page: None,
             swipe: None,
             glide: Spring::new(0.0, 1800.0, 85.0).precision(0.0005),
@@ -234,7 +232,6 @@ impl Panels {
     pub fn exists(&self, part: &str) -> bool {
         match part {
             "sound" => self.has_sink,
-            "wallpapers" => self.wallpapers,
             "battery" => self.has_battery,
             "graphics" => self.has_gpu,
             "model" | "engine" | "shelf" | "events" | "models" => self.llama,

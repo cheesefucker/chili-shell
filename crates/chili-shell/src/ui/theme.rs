@@ -79,8 +79,8 @@ pub const PANEL_EFFECTS: &[Effect] = &[
 ];
 
 pub const WALL_EFFECTS: &[Effect] = &[
-    effect("wall_crt", "CRT", "Lines, colours and dark corners of an old screen", 200),
-    effect("wall_glitches", "Glitch", "Colours run out of the things on the picture", 200),
+    effect("wall_crt", "CRT", "Lines and dark corners of an old screen", 200),
+    effect("wall_glitches", "Glitch", "Colours run out of things on the picture", 200),
     effect("vision", "Vision", "Frames around the things on the picture", 100),
 ];
 

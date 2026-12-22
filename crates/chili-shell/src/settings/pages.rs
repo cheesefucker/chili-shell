@@ -168,7 +168,7 @@ pub struct Group {
 }
 
 pub const GROUPS: &[Group] = &[
-    Group { title: "Look", pages: &["appearance", "wallpaper", "effects", "scenery"] },
+    Group { title: "Look", pages: &["appearance", "wallpaper", "effects"] },
     Group { title: "Desktop", pages: &["frame", "messages", "launcher", "defaults"] },
     Group { title: "Devices", pages: &["wifi", "bluetooth", "sound", "display", "input"] },
     Group { title: "System", pages: &["power", "lock", "health", "about"] },
@@ -283,9 +283,11 @@ pub fn pages() -> Vec<Page> {
         page("wallpaper", "Wallpaper", "image", vec![
             Section {
                 title: "Pictures",
-                rows: vec![Row::new(Kind::Part("wallpapers", |_| 330.0), "Picture")],
+                rows: vec![Row::new(Kind::Part("pictures", |_| 330.0), "Picture")],
                 shown: Some(|shell| shell.config.wallpaper.enabled),
             },
+            all_effects(),
+            section("Effects", strengths(WALL_EFFECTS, &["wall_crt", "wall_glitches", "vision"])),
             section("Source", vec![
                 switch("wallpaper.enabled", "Draw the wallpaper", "Turn off if another program does it"),
                 list("wallpaper.dirs", "Folders with pictures", "", "Add a folder, like ~/Pictures"),
@@ -296,10 +298,6 @@ pub fn pages() -> Vec<Page> {
             section("Screen", strengths(PANEL_EFFECTS, &["crt", "glow", "motion"])),
             section("Movement", strengths(PANEL_EFFECTS, &["depth", "bend", "trails"])),
             section("Faults", strengths(PANEL_EFFECTS, &["glitches"])),
-        ]),
-        page("scenery", "Wallpaper effects", "vision", vec![
-            all_effects(),
-            section("Picture", strengths(WALL_EFFECTS, &["wall_crt", "wall_glitches", "vision"])),
         ]),
         page("frame", "Frame and bar", "select_window", vec![
             section("Frame", vec![

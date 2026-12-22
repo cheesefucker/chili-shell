@@ -253,8 +253,15 @@ pub fn png(path: &Path) -> Option<Picture> {
     })
 }
 
+/// Added to a size: the picture is cut like a screen, 16 to 9, and not square.
+const WIDE: u32 = 1 << 31;
+
 /// Reads a picture of an icon, `size` pixels across.
 pub fn load(path: &Path, size: u32) -> Option<Picture> {
+    if size & WIDE != 0 {
+        let width = size & !WIDE;
+        return super::picture::cover(path, width, (width * 9).div_ceil(16));
+    }
     match path.extension().and_then(|e| e.to_str()) {
         Some("svg") | Some("svgz") => svg(path, size),
         Some("png") => png(path),
@@ -359,6 +366,11 @@ impl Icons {
                 None
             }
         }
+    }
+
+    /// The picture in a file, `px` pixels across and cut like a screen.
+    pub fn wide(&mut self, path: &str, px: u32) -> Option<chili_gfx::TextureId> {
+        self.get(path, px | WIDE)
     }
 
     /// The icon, or the one of any program while it is missing.

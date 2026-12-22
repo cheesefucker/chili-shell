@@ -143,11 +143,11 @@ fn tile(shell: &Shell, name: &'static str) -> Tile {
             t(if on { "stop_circle" } else { "screen_record" }, "Record", on)
         }
         "phosphor" => Tile {
-            page: shell.panels.borrow().wallpapers.then_some("wallpapers"),
+            page: Some("wallpapers"),
             ..t("palette", shell.theme.tube().name, false)
         },
         "effects" => Tile {
-            page: Some("effects"),
+            page: Some("wallpapers"),
             ..t("crt", "Effects", shell.theme.saved.effects)
         },
         "power" => match system.profile.as_str() {

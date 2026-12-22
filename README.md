@@ -126,7 +126,7 @@ Run only one shell at a time: notifications, polkit and the lock screen belong t
 
 ## Look
 
-The last tiles of the modes popup change the screen itself. One goes through the palettes: Wall, which is made from the wallpaper, the vivid Ice, Dogma, Seraph, Grove, Signal, the almost grey Graphite, Ash, Moss, Plum, Onyx, and the well known Mocha, Gruvbox, Rose Pine, One Dark, Everforest, Nord. All of them are also in the settings, under Appearance. The choice stays when the wallpaper changes. The greyer a palette is, the weaker are the light and the grain. The other, Effects, switches all of these off and on at once, and its right button opens the list, with a page for the panels and one for the wallpaper. In the settings they are two pages under Look. Every effect has its strength in percent: 0 is none, 100 is how it is meant.
+The last tiles of the modes popup change the screen itself. One goes through the palettes: Wall, which is made from the wallpaper, the vivid Ice, Dogma, Seraph, Grove, Signal, the almost grey Graphite, Ash, Moss, Plum, Onyx, and the well known Mocha, Gruvbox, Rose Pine, One Dark, Everforest, Nord. All of them are also in the settings, under Appearance. The choice stays when the wallpaper changes. The greyer a palette is, the weaker are the light and the grain. The other, Effects, switches all of these off and on at once, and its right button opens the window of the wallpaper, where the effects are beside the pictures, on a page for the wallpaper and one for the panels. In the settings those of the panels have a page of their own under Look, and those of the wallpaper are with it. Every effect has its strength in percent: 0 is none, 100 is how it is meant.
 
 | Panels | Does |
 |---|---|
@@ -148,7 +148,7 @@ The choice is remembered. Other programs do not change.
 
 ## Wallpaper
 
-The picture in the head of the modes popup, the right button on the palette, or `chili toggle wallpapers` shows the pictures from `~/Pictures/Wallpapers`; a click sets one. `wallpaper.dirs` chooses other directories. `chili wallpaper image.jpg` sets any file.
+The right button on the palette, or `chili toggle wallpapers` opens a window in the middle of the screen with the pictures from `~/Pictures/Wallpapers`; the one under the pointer is shown larger beside them, and a click sets it. The buttons over them take any other picture and open the choice of the folders. The effects are in the same window. `wallpaper.dirs` chooses other directories. `chili wallpaper image.jpg` sets any file.
 
 ## Colours
 

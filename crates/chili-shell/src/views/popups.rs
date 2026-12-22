@@ -42,6 +42,9 @@ impl Room {
 }
 
 /// A popup: a block with a part inside.
+/// From the bar to the popups it calls.
+const BESIDE: f32 = 88.0;
+
 struct Popup {
     name: String,
     part: Box<dyn Part>,
@@ -480,20 +483,21 @@ impl Popups {
                         block.home = [right, modes_y];
                         block.source = Some(dock);
                     }
-                    "wifi" | "bluetooth" | "models" | "wallpapers" | "effects" => {
-                        let tall = block.size[1];
-                        block.home = [(right - 160.0 - block.size[0] - 24.0).max(24.0), upper.max(modes_y.min(lower - tall))];
+                    // In the middle of the screen, or beside what it was called from.
+                    name if crate::panels::LISTS.contains(&name) => {
+                        let [wide, tall] = block.size;
+                        let first = if panels.beside.contains_key("modes") { shell.bar_edge() + BESIDE + drawer + 60.0 } else { 24.0 };
+                        let last = if panels.drawer_open() { right - 184.0 } else { end };
+                        let x = ((room.width - wide) / 2.0).min(last - wide).max(first);
+                        block.home = [x.round(), (upper + (lower - upper - tall).max(0.0) / 2.0).round()];
                     }
                     _ => {}
                 }
             }
-            if let Some(middle) = panels.beside.get(&popup.name) {
+            // The buttons of the bar are low, but what they call stands in the middle of the height.
+            if called {
                 let tall = block.size[1];
-                let y = (middle - tall / 2.0)
-                    .min(room.lower() - tall)
-                    .max(room.upper(tablet))
-                    .round();
-                block.home = [shell.bar_edge() + 40.0, y];
+                block.home = [shell.bar_edge() + BESIDE, (upper + (lower - upper - tall).max(0.0) / 2.0).round()];
             }
             // What does not fit on a low screen is left out.
             if !called && dash.contains_key(&popup.name) && block.home[1] + block.size[1] > lower + 2.0 {

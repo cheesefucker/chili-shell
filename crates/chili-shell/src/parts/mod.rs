@@ -124,8 +124,9 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
             [drawer, 200.0_f32.max(tall - modes::height(shell) - 24.0)],
         )),
         "wifi" => Some((Box::new(wifi::Wifi::new(shell)), [drawer, 620.0_f32.min(tall)])),
-        "effects" => Some((Box::new(effects::Effects::new()), [drawer, effects::height()])),
-        "wallpapers" => Some((Box::new(wallpapers::Wallpapers::new()), [drawer, 620.0_f32.min(tall)])),
+        "wallpapers" => Some((Box::new(wallpapers::Wallpapers::new(shell)), wallpapers::size(shell, drawer, width, tall))),
+        // Only the pictures, for the settings.
+        "pictures" => Some((Box::new(wallpapers::Pictures::new()), [drawer, 620.0_f32.min(tall)])),
         "bluetooth" => Some((
             Box::new(bluetooth::Bluetooth::new(shell)),
             [drawer, 620.0_f32.min(tall)],

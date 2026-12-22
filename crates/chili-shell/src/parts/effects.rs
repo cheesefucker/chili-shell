@@ -18,7 +18,7 @@ use crate::{
     },
 };
 
-const PAGES: [(&str, &[Effect]); 2] = [("Panels", PANEL_EFFECTS), ("Wallpaper", WALL_EFFECTS)];
+const PAGES: [(&str, &[Effect]); 2] = [("Wallpaper", WALL_EFFECTS), ("Panels", PANEL_EFFECTS)];
 const ROW: f32 = 46.0;
 /// A row that has room for its explanation.
 const TALL: f32 = 74.0;
