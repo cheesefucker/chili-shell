@@ -1,0 +1,600 @@
+//! The on-screen keyboard: a layer at the bottom of the focused output that pushes the windows
+//! up. Its keys go to the typist of the services; the space above it is for previews.
+
+mod layouts;
+
+use std::{
+    collections::HashMap,
+    ffi::c_void,
+    time::{Duration, Instant},
+};
+
+use anyhow::Result;
+use chili_gfx::{Output, Pass, Renderer, Scene};
+use chili_ipc::{Key as Sent, KeyAction, Modifier, Request, TextField, Visibility};
+use smithay_client_toolkit::{
+    compositor::CompositorState,
+    reexports::client::{QueueHandle, protocol::wl_surface::WlSurface},
+    seat::pointer::{PointerEvent, PointerEventKind},
+    shell::{
+        WaylandSurface,
+        wlr_layer::{Anchor, KeyboardInteractivity, Layer},
+    },
+};
+
+use crate::{
+    app::App,
+    shell::Shell,
+    surface::Surface,
+    ui::{
+        input::LEFT,
+        motion::Spring,
+        paint::Paint,
+        text::{Font, Text},
+        theme::{LETTERS, RADIUS, Theme},
+    },
+};
+use layouts::{Action, Kind, Page, Spec};
+
+/// Room above the keys for what is pressed.
+const HEADROOM: f32 = 80.0;
+const GAP: f32 = 8.0;
+const TOOLS: f32 = 48.0;
+const HOLD: Duration = Duration::from_millis(320);
+const TWICE: Duration = Duration::from_millis(350);
+const STICKY: Duration = Duration::from_secs(4);
+
+/// A key by its row and place: the tools are row 255, the second half of a split space is 1.
+type Id = (u8, u8, u8);
+
+struct Placed {
+    id: Id,
+    rect: [f32; 4],
+    spec: Spec,
+}
+
+struct Press {
+    id: Id,
+    spec: Spec,
+    x: f32,
+    held: bool,
+    done: bool,
+    travelled: bool,
+    since: Instant,
+}
+
+/// The characters offered on a long press.
+struct Offer {
+    options: Vec<char>,
+    index: usize,
+    at: [f32; 2],
+}
+
+pub struct Keyboard {
+    surface: Option<Surface>,
+    output: String,
+    scene: Scene,
+    last: Option<Instant>,
+    slide: Spring,
+    page: Page,
+    /// 0 off, 1 for the next key, 2 locked.
+    shift: u8,
+    shifted: Option<Instant>,
+    mods: HashMap<Modifier, u8>,
+    sticky: Option<(Instant, Modifier)>,
+    language: usize,
+    split: Option<bool>,
+    field: Option<TextField>,
+    keys: Vec<Placed>,
+    springs: HashMap<Id, Spring>,
+    press: Option<Press>,
+    offer: Option<Offer>,
+    pointer: [f32; 2],
+    /// Where it takes the pointer, as last told.
+    region: [i32; 4],
+}
+
+/// How tall the keys are on an output of this size.
+pub fn height(shell: &Shell, size: [f32; 2]) -> f32 {
+    let landscape = size[0] > size[1];
+    let tall = if landscape { 426.0_f32.min(size[1] * 0.42) } else { 460.0_f32.min(size[1] * 0.27) };
+    (tall * shell.config.keyboard.scale as f32).round()
+}
+
+impl Keyboard {
+    pub fn new() -> Self {
+        Self {
+            surface: None,
+            output: String::new(),
+            scene: Scene::default(),
+            last: None,
+            slide: Spring::new(1.0, 190.0, 26.0).precision(0.002),
+            page: Page::Letters,
+            shift: 0,
+            shifted: None,
+            mods: HashMap::new(),
+            sticky: None,
+            language: 0,
+            split: None,
+            field: None,
+            keys: Vec::new(),
+            springs: HashMap::new(),
+            press: None,
+            offer: None,
+            pointer: [0.0; 2],
+            region: [0; 4],
+        }
+    }
+
+    pub fn owns(&self, wl: &WlSurface) -> bool {
+        self.surface.as_ref().is_some_and(|s| s.is(wl))
+    }
+
+    pub fn surface_mut(&mut self, wl: &WlSurface) -> Option<&mut Surface> {
+        self.surface.as_mut().filter(|s| s.is(wl))
+    }
+
+    pub fn configure(&mut self, wl: &WlSurface, size: (u32, u32)) {
+        if let Some(surface) = self.surface_mut(wl) {
+            surface.width = size.0;
+            surface.height = size.1;
+            surface.configured = true;
+            surface.damage_all();
+        }
+    }
+
+    fn wake(&mut self) {
+        if let Some(surface) = &mut self.surface {
+            surface.damage_all();
+        }
+    }
+
+    /// The timers: a long press, and sticky modifiers.
+    pub fn deadline(&self) -> Option<Instant> {
+        let hold = self
+            .press
+            .as_ref()
+            .filter(|p| !p.done && !p.held && self.offer.is_none() && !p.spec.hold.is_empty())
+            .map(|p| p.since + HOLD);
+        let sticky = self.sticky.map(|(at, _)| at + STICKY);
+        hold.into_iter().chain(sticky).min()
+    }
+
+    pub fn tick(&mut self, shell: &Shell, now: Instant) {
+        if let Some(press) = &self.press
+            && !press.done
+            && !press.held
+            && self.offer.is_none()
+            && !press.spec.hold.is_empty()
+            && now >= press.since + HOLD
+        {
+            let rect = self.keys.iter().find(|k| k.id == press.id).map_or([0.0; 4], |k| k.rect);
+            let options: Vec<char> = press.spec.hold.chars().collect();
+            let cell = 56.0;
+            let width = options.len() as f32 * cell + 12.0;
+            let room = self.surface.as_ref().map_or(0.0, |s| s.width as f32);
+            let x = (rect[0] + rect[2] / 2.0 - cell / 2.0 - 6.0).min(room - width).max(0.0);
+            self.offer = Some(Offer { options, index: 0, at: [x, rect[1] - 68.0 - 6.0] });
+            self.wake();
+        }
+        if let Some((at, modifier)) = self.sticky
+            && now >= at + STICKY
+        {
+            self.sticky = None;
+            if self.mods.get(&modifier) == Some(&1) {
+                self.release_sticky();
+                self.wake();
+            }
+        }
+        let _ = shell;
+    }
+
+    fn languages(shell: &Shell) -> &[String] {
+        &shell.config.keyboard.layouts
+    }
+
+    fn language<'a>(&self, shell: &'a Shell) -> &'a str {
+        let all = Self::languages(shell);
+        if all.is_empty() { "us" } else { &all[self.language % all.len()] }
+    }
+
+    /// Opens or closes it with the state of the services, on the focused output.
+    pub fn sync(app: &mut App, qh: &QueueHandle<App>) {
+        let wanted = app.shell.state.keyboard_visible;
+        let focused = app.shell.focused_screen();
+        let board = &mut app.board;
+        if board.surface.is_some() && (!wanted || board.output != focused) {
+            if let Some(mut surface) = board.surface.take() {
+                surface.destroy(&mut app.renderer);
+            }
+            board.press = None;
+            board.offer = None;
+            board.slide.jump(1.0);
+        }
+        // What the focused field wants.
+        let field = app.shell.state.text_field;
+        if field != board.field {
+            board.field = field;
+            if field == Some(TextField::Number) {
+                board.page = Page::Number;
+            } else if board.page == Page::Number {
+                board.page = Page::Letters;
+            }
+            board.shift = 0;
+            board.mods.clear();
+        }
+        if !wanted || board.surface.is_some() {
+            return;
+        }
+        let Some(screen) = app.screens.iter().find(|s| s.name == focused).or(app.screens.first()) else {
+            return;
+        };
+        let output = screen.output.clone();
+        let tall = height(&app.shell, screen.size());
+        let name = screen.name.clone();
+        let wl = app.compositor.create_surface(qh);
+        let layer = app.layers.create_layer_surface(qh, wl, Layer::Overlay, Some("chili-keyboard"), Some(&output));
+        layer.set_anchor(Anchor::LEFT | Anchor::RIGHT | Anchor::BOTTOM);
+        layer.set_size(0, (tall + HEADROOM) as u32);
+        layer.set_exclusive_zone(tall as i32);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.commit();
+        let board = &mut app.board;
+        board.surface = Some(Surface::new(layer));
+        board.region = [0; 4];
+        board.output = name;
+        board.slide.jump(1.0);
+        board.slide.set(0.0);
+    }
+
+    fn release_sticky(&mut self) {
+        if self.shift == 1 {
+            self.shift = 0;
+        }
+        self.mods.retain(|_, v| *v == 2);
+    }
+
+    fn send(&self, shell: &Shell, spec: &Spec, action: KeyAction, char: Option<char>) {
+        let key = char.map_or_else(|| spec.key.clone(), |c| c.to_string());
+        if key.is_empty() {
+            return;
+        }
+        let mut mods: Vec<Modifier> = self.mods.iter().filter(|(_, v)| **v > 0).map(|(m, _)| *m).collect();
+        let single = key.chars().count() == 1;
+        let upper = self.shift > 0 && single && key.to_uppercase() != key;
+        if self.shift > 0 && !upper {
+            mods.push(Modifier::Shift);
+        }
+        let key = if upper { key.to_uppercase() } else { key };
+        let sent = Sent { key, action, mods, layout: self.language(shell).to_owned() };
+        // A shell under test does not type into the window in focus.
+        if std::env::var_os("CHILI_DRY_KEYS").is_some() {
+            log::info!("the keyboard would send {sent:?}");
+            return;
+        }
+        shell.ask(Request::Key(sent));
+    }
+
+    fn act(&mut self, shell: &Shell, action: Action) {
+        match action {
+            Action::Shift => {
+                let twice = self.shifted.is_some_and(|at| at.elapsed() < TWICE);
+                self.shift = match self.shift {
+                    0 => 1,
+                    1 if twice => 2,
+                    _ => 0,
+                };
+                self.shifted = Some(Instant::now());
+            }
+            Action::Layer => self.page = if self.page == Page::Letters { Page::Symbols } else { Page::Letters },
+            Action::More => self.page = if self.page == Page::More { Page::Symbols } else { Page::More },
+            Action::Language => self.language = (self.language + 1) % Self::languages(shell).len().max(1),
+            Action::Hide => shell.ask(Request::Keyboard { keyboard: Visibility::Hide }),
+            Action::Split => {
+                let split = self.split.unwrap_or(shell.config.keyboard.split);
+                self.split = Some(!split);
+            }
+        }
+    }
+
+    /// The key nearest to a point: its row by height, and within 80 pixels across.
+    fn key_at(&self, p: [f32; 2]) -> Option<&Placed> {
+        let row_of = |k: &Placed| (k.rect[1] - GAP / 2.0..k.rect[1] + k.rect[3] + GAP / 2.0).contains(&p[1]);
+        let row = self.keys.iter().find(|k| row_of(k)).map(|k| k.id.0)?;
+        self.keys
+            .iter()
+            .filter(|k| k.id.0 == row)
+            .map(|k| (k, (k.rect[0] - p[0]).max(p[0] - k.rect[0] - k.rect[2]).max(0.0)))
+            .filter(|(_, away)| *away < 80.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(k, _)| k)
+    }
+
+    fn begin(&mut self, shell: &Shell, p: [f32; 2]) {
+        if let Some(press) = self.press.take() {
+            self.press = Some(press);
+            self.finish(shell);
+        }
+        let Some(placed) = self.key_at(p) else { return };
+        let (id, spec) = (placed.id, placed.spec.clone());
+        let mut press = Press { id, spec: spec.clone(), x: p[0], held: false, done: false, travelled: false, since: Instant::now() };
+        if spec.repeat {
+            press.held = true;
+            self.send(shell, &spec, KeyAction::Press, None);
+        } else if let Some(action) = spec.action {
+            self.act(shell, action);
+            press.done = true;
+        } else if let Some(modifier) = spec.modifier {
+            let next = (self.mods.get(&modifier).copied().unwrap_or(0) + 1) % 3;
+            self.mods.insert(modifier, next);
+            self.sticky = Some((Instant::now(), modifier));
+            press.done = true;
+        }
+        self.press = Some(press);
+    }
+
+    fn drag(&mut self, shell: &Shell, p: [f32; 2]) {
+        let Some(press) = &self.press else { return };
+        if press.done {
+            return;
+        }
+        if let Some(offer) = &mut self.offer {
+            let at = ((p[0] - offer.at[0] - 6.0) / 56.0).floor();
+            offer.index = (at.max(0.0) as usize).min(offer.options.len().saturating_sub(1));
+            return;
+        }
+        // The space moves the caret.
+        if press.spec.key == "space" {
+            let step = 18.0;
+            let mut sends = Vec::new();
+            let press = self.press.as_mut().expect("there is a press");
+            while (p[0] - press.x).abs() >= if press.travelled { step } else { 2.0 * step } {
+                let right = p[0] > press.x;
+                press.travelled = true;
+                press.x += if right { step } else { -step };
+                sends.push(if right { "Right" } else { "Left" });
+            }
+            for key in sends {
+                let spec = layouts::plain_key(key);
+                self.send(shell, &spec, KeyAction::Tap, None);
+            }
+            return;
+        }
+        if press.held {
+            return;
+        }
+        let found = self.key_at(p).filter(|k| k.id != press.id && !k.spec.key.is_empty() && !k.spec.repeat).map(|k| (k.id, k.spec.clone()));
+        if let Some((id, spec)) = found {
+            let press = self.press.as_mut().expect("there is a press");
+            press.id = id;
+            press.spec = spec;
+            press.since = Instant::now();
+        }
+    }
+
+    fn finish(&mut self, shell: &Shell) {
+        let Some(mut press) = self.press.take() else { return };
+        if press.done {
+            return;
+        }
+        press.done = true;
+        if press.held {
+            self.send(shell, &press.spec, KeyAction::Release, None);
+        } else if let Some(offer) = self.offer.take() {
+            self.send(shell, &press.spec, KeyAction::Tap, offer.options.get(offer.index).copied());
+        } else if !press.travelled {
+            self.send(shell, &press.spec, KeyAction::Tap, None);
+        }
+        self.release_sticky();
+    }
+
+    pub fn pointer(&mut self, shell: &Shell, event: &PointerEvent) {
+        let at = [event.position.0 as f32, event.position.1 as f32];
+        match event.kind {
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                self.pointer = at;
+                self.drag(shell, at);
+            }
+            PointerEventKind::Press { button: LEFT, .. } => self.begin(shell, self.pointer),
+            PointerEventKind::Release { button: LEFT, .. } => self.finish(shell),
+            PointerEventKind::Leave { .. } => self.finish(shell),
+            _ => return,
+        }
+        self.wake();
+    }
+
+    /// Where the keys are, in the coordinates of the surface.
+    fn place(&mut self, shell: &Shell, size: [f32; 2], top: f32) {
+        let language = self.language(shell).to_owned();
+        let many = Self::languages(shell).len() > 1;
+        let rows = layouts::rows(&language, self.page, many);
+        let split = self.split.unwrap_or(shell.config.keyboard.split);
+        let left = 20.0;
+        let width = size[0] - 40.0;
+        let inner_top = top + 14.0;
+        let inner_h = size[1] - HEADROOM - 14.0 - 16.0;
+        let row_h = (inner_h - TOOLS - rows.len() as f32 * GAP) / rows.len() as f32;
+        let mut keys = Vec::new();
+        let tools = layouts::tools();
+        for (i, spec) in tools.into_iter().enumerate() {
+            keys.push(Placed { id: (255, i as u8, 0), rect: [left + i as f32 * (72.0 + GAP), inner_top, 72.0, 40.0], spec });
+        }
+        keys.push(Placed { id: (255, 100, 0), rect: [left + width - 64.0, inner_top, 64.0, 40.0], spec: layouts::split() });
+        let number = self.page == Page::Number;
+        let board_w = if number { width.min(row_h * 6.5) } else { width };
+        let board_x = left + (width - board_w) / 2.0;
+        let hole = if split && !number { width * 0.26 } else { 0.0 };
+        let board_top = inner_top + inner_h - rows.len() as f32 * row_h - (rows.len() - 1) as f32 * GAP;
+        for (r, row) in rows.into_iter().enumerate() {
+            let units: f32 = row.iter().map(|k| k.width).sum();
+            let unit = (board_w - hole - (row.len() - 1) as f32 * GAP) / units;
+            let middle = {
+                let mut sum = 0.0;
+                row.iter().position(|k| {
+                    sum += k.width;
+                    sum >= units / 2.0 - 0.01
+                })
+            };
+            let y = board_top + r as f32 * (row_h + GAP);
+            let mut x = board_x;
+            for (c, spec) in row.into_iter().enumerate() {
+                let w = spec.width * unit;
+                let widened = hole > 0.0 && Some(c) == middle;
+                if widened && spec.key == "space" {
+                    keys.push(Placed { id: (r as u8, c as u8, 1), rect: [x + hole + w / 2.0, y, w / 2.0, row_h], spec: spec.clone() });
+                    keys.push(Placed { id: (r as u8, c as u8, 0), rect: [x, y, w / 2.0, row_h], spec });
+                } else {
+                    keys.push(Placed { id: (r as u8, c as u8, 0), rect: [x, y, w, row_h], spec });
+                }
+                x += w + GAP + if widened { hole } else { 0.0 };
+            }
+        }
+        self.keys = keys;
+    }
+
+    pub fn draw(
+        &mut self,
+        shell: &Shell,
+        text: &mut Text,
+        renderer: &mut Renderer,
+        compositor: &CompositorState,
+        display: *mut c_void,
+        qh: &QueueHandle<App>,
+    ) {
+        if let Err(error) = self.paint(shell, text, renderer, compositor, display, qh) {
+            log::error!("cannot draw the keyboard: {error:#}");
+        }
+    }
+
+    fn paint(
+        &mut self,
+        shell: &Shell,
+        text: &mut Text,
+        renderer: &mut Renderer,
+        compositor: &CompositorState,
+        display: *mut c_void,
+        qh: &QueueHandle<App>,
+    ) -> Result<()> {
+        let Some(surface) = self.surface.as_ref().filter(|s| s.ready()) else {
+            return Ok(());
+        };
+        let size = [surface.width as f32, surface.height as f32];
+        let scale = surface.scale as f32;
+        let now = Instant::now();
+        let dt = self.last.map_or(1.0 / 60.0, |l| now.duration_since(l).as_secs_f32()).min(0.1);
+        self.last = Some(now);
+        let mut moving = self.slide.step(dt);
+        let board = size[1] - HEADROOM;
+        let top = HEADROOM + board * self.slide.value.max(0.0);
+        self.place(shell, size, top);
+        let pressed = self.press.as_ref().filter(|p| !p.done || p.held).map(|p| p.id);
+        for key in &self.keys {
+            let spring = self.springs.entry(key.id).or_insert_with(|| Spring::new(0.0, 320.0, 15.0).precision(0.01));
+            let down = pressed == Some(key.id);
+            spring.stiffness = if down { 1400.0 } else { 320.0 };
+            spring.damping = if down { 50.0 } else { 15.0 };
+            spring.set(if down { 1.0 } else { 0.0 });
+            moving |= spring.step(dt);
+        }
+        let theme = &shell.theme;
+        self.scene.clear();
+        {
+            let mut paint = Paint { scene: &mut self.scene, text, renderer, scale, clip: None, origin: [0.0, 0.0] };
+            let paint = &mut paint;
+            paint.rect([0.0, top, size[0], board], theme.surface, 0.0);
+            paint.rect([0.0, top, size[0], 2.0], theme.text, 0.0);
+            for key in &self.keys {
+                let value = self.springs.get(&key.id).map_or(0.0, |s| s.value);
+                let engaged = match key.spec.action {
+                    Some(Action::Shift) => self.shift > 0,
+                    Some(Action::Split) => self.split.unwrap_or(shell.config.keyboard.split),
+                    _ => key.spec.modifier.is_some_and(|m| self.mods.get(&m).copied().unwrap_or(0) > 0),
+                };
+                let locked = key.spec.action == Some(Action::Shift) && self.shift == 2;
+                draw_key(paint, theme, key, value, engaged, locked, self.shift > 0);
+            }
+            // What is under the finger, above it.
+            if let Some(press) = self.press.as_ref().filter(|p| !p.done && p.spec.kind == Kind::Letter && self.offer.is_none())
+                && let Some(key) = self.keys.iter().find(|k| k.id == press.id)
+            {
+                let w = key.rect[2].max(64.0);
+                let rect = [key.rect[0] + (key.rect[2] - w) / 2.0, key.rect[1] - 64.0 - 6.0, w, 64.0];
+                paint.rect(rect, theme.text, RADIUS);
+                paint.centered(&label(&key.spec, self.shift > 0), Font::mono(LETTERS * 2.0), rect, theme.surface);
+            }
+            if let Some(offer) = &self.offer {
+                let rect = [offer.at[0], offer.at[1], offer.options.len() as f32 * 56.0 + 12.0, 68.0];
+                paint.outline(rect, theme.surface, theme.text, 2.0, 0.0);
+                for (i, c) in offer.options.iter().enumerate() {
+                    let cell = [rect[0] + 6.0 + i as f32 * 56.0, rect[1] + 6.0, 56.0, 56.0];
+                    let current = i == offer.index;
+                    if current {
+                        paint.rect(cell, theme.accent, 0.0);
+                    }
+                    let text = if self.shift > 0 { c.to_uppercase().to_string() } else { c.to_string() };
+                    paint.centered(&text, Font::mono(LETTERS * 2.0), cell, if current { theme.surface } else { theme.text });
+                }
+            }
+        }
+        let surface = self.surface.as_mut().expect("it was there");
+        let panel = [0, top as i32, size[0] as i32, board as i32];
+        // The headroom lets the pointer through to the windows.
+        if panel != self.region {
+            self.region = panel;
+            surface.set_input(compositor, Some(&[panel]));
+        }
+        let mut passes = vec![Pass { output: Output::Screen, size, origin: [0.0, 0.0], clear: Some([0.0; 4]), scene: std::mem::take(&mut self.scene) }];
+        let result = surface.present(renderer, display, qh, &mut passes);
+        if let Some(last) = passes.last_mut() {
+            self.scene = std::mem::take(&mut last.scene);
+        }
+        if moving {
+            surface.damage_all();
+        } else {
+            self.last = None;
+        }
+        result
+    }
+}
+
+fn label(spec: &Spec, upper: bool) -> String {
+    if upper && spec.key.chars().count() == 1 { spec.label.to_uppercase() } else { spec.label.clone() }
+}
+
+fn draw_key(paint: &mut Paint, theme: &Theme, key: &Placed, press: f32, engaged: bool, locked: bool, upper: bool) {
+    let spec = &key.spec;
+    let bright = engaged || spec.kind == Kind::Primary;
+    let plate = if bright { theme.text } else { theme.surface };
+    let ink = if bright {
+        theme.surface
+    } else if spec.kind == Kind::Letter {
+        theme.text
+    } else {
+        theme.text_dim
+    };
+    let border = if bright {
+        theme.text
+    } else if spec.kind == Kind::Letter {
+        theme.text_dim
+    } else {
+        theme.low
+    };
+    let lit = press > 0.4;
+    paint.outline(key.rect, if lit { theme.accent } else { plate }, border, 1.0, RADIUS);
+    let ink = if lit { theme.surface } else { ink };
+    let sunk = ((press.max(0.0) * 2.0).round() * 2.0).min(6.0);
+    let [x, y, w, h] = key.rect;
+    let place = [x, y + sunk, w, h];
+    if !spec.icon.is_empty() {
+        let icon = if locked { "shift_lock" } else { spec.icon };
+        let zoom = if w.min(h) > 90.0 { 2.0 } else { 1.0 };
+        paint.centered(icon, Font::icons(20.0 * zoom), place, ink);
+    } else {
+        let zoom = if spec.kind == Kind::Letter { ((h * 0.5).min(w * 0.7) / 16.0).floor().clamp(1.0, 3.0) } else { 1.0 };
+        paint.centered(&label(spec, upper), Font::mono(LETTERS * zoom), place, ink);
+    }
+    if !spec.hint.is_empty() {
+        let size = paint.measure(&spec.hint, Font::mono(LETTERS));
+        paint.label(&spec.hint, Font::mono(LETTERS), x + w - 8.0 - size[0], y + 5.0, theme.text_dim);
+    }
+}

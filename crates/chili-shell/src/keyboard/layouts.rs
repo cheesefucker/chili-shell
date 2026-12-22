@@ -1,0 +1,300 @@
+//! The keys of the on-screen keyboard, by layout and page.
+
+use chili_ipc::Modifier;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Letter,
+    Special,
+    Primary,
+    Space,
+    Tool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Shift,
+    Layer,
+    More,
+    Language,
+    Hide,
+    Split,
+}
+
+/// One key: a character or a keysym it sends, or something it does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spec {
+    pub key: String,
+    pub label: String,
+    pub icon: &'static str,
+    /// Relative to a letter key.
+    pub width: f32,
+    /// Characters offered on a long press.
+    pub hold: String,
+    /// A little character in the corner.
+    pub hint: String,
+    /// It repeats while held: down and up go apart.
+    pub repeat: bool,
+    pub action: Option<Action>,
+    /// A modifier that sticks to the next key.
+    pub modifier: Option<Modifier>,
+    pub kind: Kind,
+}
+
+impl Spec {
+    fn new(kind: Kind, width: f32) -> Self {
+        Self {
+            key: String::new(),
+            label: String::new(),
+            icon: "",
+            width,
+            hold: String::new(),
+            hint: String::new(),
+            repeat: false,
+            action: None,
+            modifier: None,
+            kind,
+        }
+    }
+
+    fn sends(key: &str, label: &str, width: f32, kind: Kind) -> Self {
+        Self {
+            key: key.into(),
+            label: label.into(),
+            ..Self::new(kind, width)
+        }
+    }
+
+    fn icon(key: &str, icon: &'static str, width: f32, kind: Kind) -> Self {
+        Self {
+            key: key.into(),
+            icon,
+            ..Self::new(kind, width)
+        }
+    }
+
+    fn act(action: Action, label: &str, icon: &'static str, width: f32) -> Self {
+        Self {
+            action: Some(action),
+            label: label.into(),
+            icon,
+            ..Self::new(Kind::Special, width)
+        }
+    }
+
+    fn held(key: &str, icon: &'static str, width: f32) -> Self {
+        Self {
+            repeat: true,
+            ..Self::icon(key, icon, width, Kind::Special)
+        }
+    }
+}
+
+const DIGITS: &str = "1234567890";
+
+fn holds(c: char) -> &'static str {
+    match c {
+        'е' => "ё",
+        'ь' => "ъ",
+        'a' => "àáâäãå",
+        'c' => "ç",
+        'e' => "èéêë",
+        'i' => "ìíîï",
+        'n' => "ñ",
+        'o' => "òóôöõ",
+        'u' => "ùúûü",
+        'y' => "ÿ",
+        ',' => ";:'\"",
+        '.' => "…?!",
+        '-' => "–—_",
+        '₽' => "$€£¥",
+        '"' => "«»„“”",
+        '(' => "[{<",
+        ')' => "]}>",
+        '/' => "\\|",
+        '*' => "×•",
+        '+' => "±",
+        '=' => "≈≠",
+        '%' => "°",
+        '№' => "#",
+        _ => "",
+    }
+}
+
+fn letters(layout: &str) -> [&'static str; 3] {
+    match layout {
+        "ru" => ["йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю"],
+        _ => ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
+    }
+}
+
+pub fn name(layout: &str) -> &str {
+    match layout {
+        "us" => "English",
+        "ru" => "Русский",
+        other => other,
+    }
+}
+
+fn typed(chars: &str, extra: &str) -> Vec<Spec> {
+    let extra: Vec<char> = extra.chars().collect();
+    chars
+        .chars()
+        .enumerate()
+        .map(|(i, c)| {
+            let hint = extra.get(i).map(|e| e.to_string()).unwrap_or_default();
+            Spec {
+                hold: format!("{hint}{}", holds(c)),
+                hint,
+                ..Spec::sends(&c.to_string(), &c.to_string(), 1.0, Kind::Letter)
+            }
+        })
+        .collect()
+}
+
+fn shift(width: f32) -> Spec {
+    Spec::act(Action::Shift, "", "shift", width)
+}
+
+fn backspace(width: f32) -> Spec {
+    Spec::held("BackSpace", "backspace", width)
+}
+
+fn enter(width: f32) -> Spec {
+    Spec::icon("Return", "keyboard_return", width, Kind::Primary)
+}
+
+fn plain(c: &str) -> Spec {
+    Spec::sends(c, c, 1.0, Kind::Letter)
+}
+
+fn modifier(modifier: Modifier, label: &str) -> Spec {
+    Spec {
+        modifier: Some(modifier),
+        label: label.into(),
+        ..Spec::new(Kind::Special, 1.0)
+    }
+}
+
+fn bottom(layout: &str, page: Page, many: bool) -> Vec<Spec> {
+    let mut row = vec![
+        Spec::act(
+            Action::Layer,
+            if page == Page::Letters { "?123" } else if layout == "ru" { "АБВ" } else { "ABC" },
+            "",
+            1.3,
+        ),
+        modifier(Modifier::Ctrl, "Ctrl"),
+        modifier(Modifier::Super, "Super"),
+        modifier(Modifier::Alt, "Alt"),
+    ];
+    if many {
+        row.push(Spec::act(Action::Language, "", "language", 1.0));
+    }
+    row.push(Spec::sends("space", name(layout), 4.5, Kind::Space));
+    for (key, icon) in [("Left", "arrow_back"), ("Down", "arrow_downward"), ("Up", "arrow_upward"), ("Right", "arrow_forward")] {
+        row.push(Spec::held(key, icon, 0.8));
+    }
+    row.push(Spec::act(Action::Hide, "", "keyboard_hide", 1.0));
+    row
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Letters,
+    Symbols,
+    More,
+    Number,
+}
+
+/// The rows of the keyboard.
+pub fn rows(layout: &str, page: Page, many: bool) -> Vec<Vec<Spec>> {
+    match page {
+        Page::Number => vec![
+            [typed("123", ""), vec![backspace(1.0)]].concat(),
+            [typed("456", ""), vec![plain("-")]].concat(),
+            [typed("789", ""), vec![plain(".")]].concat(),
+            vec![
+                Spec::act(Action::Layer, "ABC", "", 1.0),
+                plain("0"),
+                Spec::icon("space", "space_bar", 1.0, Kind::Special),
+                enter(1.0),
+            ],
+        ],
+        Page::Symbols | Page::More => {
+            let set = if page == Page::More {
+                ["[]{}#^<>~`", "\\|€£$¥•°§©", "–—…«»×÷±¡"]
+            } else {
+                ["1234567890", "-/:;()₽&@\"", "_№%+=!?*'"]
+            };
+            vec![
+                [typed(set[0], ""), vec![backspace(1.4)]].concat(),
+                [vec![Spec::sends("Tab", "Tab", 1.2, Kind::Special)], typed(set[1], ""), vec![enter(1.4)]].concat(),
+                [
+                    vec![Spec::act(Action::More, if page == Page::More { "?123" } else { "=\\<" }, "", 1.6)],
+                    typed(set[2], ""),
+                    vec![plain(","), plain(".")],
+                ]
+                .concat(),
+                bottom(layout, page, many),
+            ]
+        }
+        Page::Letters => {
+            let set = letters(layout);
+            let wide = set[0].chars().count() > 10;
+            let comma = Spec { hint: "!".into(), hold: "!;:'\"".into(), ..plain(",") };
+            let dot = Spec { hint: "?".into(), hold: "?…-".into(), ..plain(".") };
+            vec![
+                [typed(set[0], &format!("{DIGITS}{}", if wide { "-=" } else { "" })), vec![backspace(1.4)]].concat(),
+                [
+                    vec![Spec::sends("Tab", "Tab", if wide { 0.8 } else { 1.0 }, Kind::Special)],
+                    typed(set[1], ""),
+                    vec![enter(if wide { 1.6 } else { 1.4 })],
+                ]
+                .concat(),
+                [vec![shift(1.5)], typed(set[2], ""), vec![comma, dot, shift(if wide { 1.4 } else { 0.9 })]].concat(),
+                bottom(layout, page, many),
+            ]
+        }
+    }
+}
+
+/// The row above the letters.
+pub fn tools() -> Vec<Spec> {
+    let tool = |key: &str, label: &str, repeat: bool| Spec { repeat, ..Spec::sends(key, label, 1.2, Kind::Tool) };
+    vec![
+        tool("Escape", "Esc", false),
+        tool("Home", "Home", false),
+        tool("End", "End", false),
+        tool("Prior", "PgUp", true),
+        tool("Next", "PgDn", true),
+        tool("Delete", "Del", true),
+    ]
+}
+
+/// A key that only sends a keysym.
+pub fn plain_key(key: &str) -> Spec {
+    Spec::sends(key, key, 1.0, Kind::Special)
+}
+
+pub fn split() -> Spec {
+    Spec { kind: Kind::Tool, ..Spec::act(Action::Split, "", "splitscreen_left", 1.0) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn has_rows() {
+        let us = rows("us", Page::Letters, true);
+        assert_eq!(us.len(), 4);
+        assert_eq!(us[0][0].hint, "1");
+        assert!(us[0].last().unwrap().repeat);
+        let ru = rows("ru", Page::Letters, true);
+        assert_eq!(ru[0].len(), 13);
+        assert_eq!(ru[0][10].hint, "-");
+        assert!(ru[0].iter().any(|k| k.key == "е" && k.hold.contains('ё')));
+        assert_eq!(rows("us", Page::Number, false).len(), 4);
+    }
+}

@@ -2,6 +2,7 @@
 
 mod app;
 mod asker;
+mod keyboard;
 mod lock;
 mod panels;
 mod parts;

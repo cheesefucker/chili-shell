@@ -549,6 +549,11 @@ impl Screen {
         }
     }
 
+    /// The size of the output, in logical pixels.
+    pub fn size(&self) -> [f32; 2] {
+        [self.overlay.surface.width as f32, self.overlay.surface.height as f32]
+    }
+
     /// Something here moves with the clock of moving things.
     pub fn watching(&self) -> bool {
         self.frame.watching()

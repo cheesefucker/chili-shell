@@ -84,6 +84,7 @@ pub struct App {
     pub loop_handle: Option<calloop::LoopHandle<'static, App>>,
     pub locker: crate::lock::Locker,
     pub asker: crate::asker::Asker,
+    pub board: crate::keyboard::Keyboard,
     /// When the clock of moving things last ticked, and the degauss last stepped.
     pub look_at: Instant,
     pub degauss_at: Instant,
@@ -142,6 +143,7 @@ impl App {
             loop_handle: None,
             qh: Some(qh.clone()),
             asker: crate::asker::Asker::new(),
+            board: crate::keyboard::Keyboard::new(),
             locker: crate::lock::Locker::new(smithay_client_toolkit::session_lock::SessionLockState::new(globals, qh)),
         })
     }
@@ -174,6 +176,9 @@ impl App {
     fn surface_mut(&mut self, wl: &wl_surface::WlSurface) -> Option<&mut Surface> {
         if self.locker.owns(wl) {
             return self.locker.surface_mut(wl);
+        }
+        if self.board.owns(wl) {
+            return self.board.surface_mut(wl);
         }
         if self.asker.owns(wl) {
             return self.asker.surface_mut(wl);
@@ -229,6 +234,8 @@ impl App {
         }
         self.locker.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         self.asker.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
+        crate::keyboard::Keyboard::sync(self, qh);
+        self.board.draw(&self.shell, &mut self.text, &mut self.renderer, &self.compositor, self.display, qh);
         self.text.trim();
         self.inhibit(qh);
         self.schedule();
@@ -290,6 +297,7 @@ impl App {
             .iter()
             .filter_map(|s| s.deadline())
             .chain(self.locker.deadline())
+            .chain(self.board.deadline())
             .chain(look)
             .chain(degauss)
             .min();
@@ -312,6 +320,7 @@ impl App {
                 screen.wake(now);
             }
             app.locker.wake();
+            app.board.tick(&app.shell, now);
             app.tick_look(now);
             if let Some(qh) = app.qh.clone() {
                 app.draw(&qh);
@@ -612,6 +621,8 @@ impl LayerShellHandler for App {
             self.locker.configure(layer.wl_surface(), configure.new_size);
         } else if self.asker.owns(layer.wl_surface()) {
             self.asker.configure(layer.wl_surface(), configure.new_size);
+        } else if self.board.owns(layer.wl_surface()) {
+            self.board.configure(layer.wl_surface(), configure.new_size);
         } else if let Some(screen) = self
             .screens
             .iter_mut()
@@ -813,6 +824,10 @@ impl PointerHandler for App {
             }
             if self.asker.owns(&event.surface) {
                 self.asker.pointer(&self.shell, event);
+                continue;
+            }
+            if self.board.owns(&event.surface) {
+                self.board.pointer(&self.shell, event);
                 continue;
             }
             for screen in &mut self.screens {
