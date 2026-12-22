@@ -726,6 +726,24 @@ impl Overview {
         true
     }
 
+    /// The wallpaper as clear windows show it on the desktop, blurred: so small that drawn
+    /// large it is soft. With the part of it that is on the screen.
+    fn mist(&self, shell: &Shell, [w, h]: [f32; 2]) -> Option<(TextureId, [f32; 4])> {
+        if !shell.config.wallpaper.enabled {
+            return None;
+        }
+        let path = shell.state.wallpaper.as_ref()?;
+        let px = (w.max(h) / 14.0).round() as u32;
+        let texture = shell.icons.borrow_mut().get(path, px)?;
+        let [pw, ph] = shell.theme.scheme.picture.as_ref().map_or([w, h], |p| [p.size[0] as f32, p.size[1] as f32]);
+        if pw < 1.0 || ph < 1.0 {
+            return Some((texture, [0.0, 0.0, 1.0, 1.0]));
+        }
+        let scale = (w / pw).max(h / ph);
+        let (x, y) = (w / (pw * scale), h / (ph * scale));
+        Some((texture, [(1.0 - x) / 2.0, (1.0 - y) / 2.0, x, y]))
+    }
+
     /// Where the bin is when it is down.
     fn bin(&self) -> [f32; 4] {
         [((self.size[0] - 260.0) / 2.0).round(), crate::ui::theme::STATUS_HEIGHT + 26.0, 260.0, 110.0]
@@ -863,6 +881,7 @@ impl Overview {
                 alpha(tone, (part * 2.0).min(1.0)),
                 fade,
                 [w, h],
+                None,
             );
             // The name stands over the upper edge.
             let title = room.title_of(id);
@@ -873,7 +892,7 @@ impl Overview {
             let tag = mul(&stand, &shift(-tw / 2.0, -h / 2.0 - 34.0 - th, -up));
             let tag_fade = (part * 2.0 - 1.0).max(0.0) * fade;
             if tag_fade > 0.01 {
-                card(paint, &tag, [tw, th], None, 18.0, 3.0, 0.0, theme.surface, tone, tag_fade, [w, h]);
+                card(paint, &tag, [tw, th], None, 18.0, 3.0, 0.0, theme.surface, tone, tag_fade, [w, h], None);
                 if let (Some(a), Some(b)) = (seen(&tag, 0.0, 0.0, 0.0), seen(&tag, tw, th, 0.0)) {
                     let scale = ((b[0] - a[0]) / tw).max(0.05);
                     let rect = [a[0], a[1], b[0] - a[0], b[1] - a[1]];
@@ -883,6 +902,7 @@ impl Overview {
             }
             // The windows, each at its own height; the last used one is the highest.
             let windows = room.windows(shell, id);
+            let mist = self.mist(shell, [w, h]);
             let step = (330.0 / windows.len().max(1) as f32).min(130.0);
             for (i, window) in windows.iter().enumerate() {
                 let Some(win) = self.wins.get(&window.address) else {
@@ -916,7 +936,7 @@ impl Overview {
                 if strength > 0.02 {
                     let home_m = mul(&stand, &shift(home[0], home[1], 0.0));
                     let line = if lit { theme.accent } else { theme.text_dim };
-                    card(paint, &home_m, size, None, 0.0, 2.0, 0.0, alpha(theme.surface, 0.5), line, strength, [w, h]);
+                    card(paint, &home_m, size, None, 0.0, 2.0, 0.0, alpha(theme.surface, 0.5), line, strength, [w, h], None);
                     for k in 0..4 {
                         let side = (k % 2) as f32;
                         let edge = if k > 1 { 1.0 } else { 0.0 };
@@ -955,6 +975,12 @@ impl Overview {
                     class: window.class.clone(),
                     title: window.title.clone(),
                     label: lit && self.drag.is_none() && part > 0.6 && size[0] > 160.0,
+                    // At the desktop a clear window shows the wallpaper behind it, and on the way
+                    // the background comes under it.
+                    under: mist.map(|(texture, c)| {
+                        let below = [c[0] + c[2] * (home[0] / w + 0.5), c[1] + c[3] * (home[1] / h + 0.5), c[2] * size[0] / w, c[3] * size[1] / h];
+                        (texture, below, (part * 1.6).min(1.0))
+                    }),
                 };
                 if in_air {
                     in_hand = Some(drawn);
@@ -1021,12 +1047,13 @@ struct WindowCard {
     class: String,
     title: String,
     label: bool,
+    under: Option<(TextureId, [f32; 4], f32)>,
 }
 
 impl WindowCard {
     fn draw(&self, shell: &Shell, paint: &mut Paint, screen: [f32; 2]) {
         let theme = &shell.theme;
-        card(paint, &self.place, self.size, self.texture, self.corner, self.edge, self.veil, theme.surface, self.tone, self.opacity, screen);
+        card(paint, &self.place, self.size, self.texture, self.corner, self.edge, self.veil, theme.surface, self.tone, self.opacity, screen, self.under);
         let [sw, sh] = self.size;
         if self.texture.is_none()
             && let Some(middle) = seen(&self.place, sw / 2.0, sh / 2.0, 0.0)
@@ -1064,6 +1091,7 @@ fn card(
     tone: Color,
     opacity: f32,
     screen: [f32; 2],
+    under: Option<(TextureId, [f32; 4], f32)>,
 ) {
     if opacity <= 0.005 {
         return;
@@ -1101,7 +1129,12 @@ fn card(
         .vec4([0.0, 0.0, 1.0, 1.0])
         .vec4(back)
         .vec4(tone);
-    paint.effect("card3d", shaders::CARD3D_FRAG, area, &mut u, [texture, None, None, None]);
+    let (mist, below, fill) = match under {
+        Some((mist, below, fill)) => (Some(mist), below, fill),
+        None => (None, [0.0, 0.0, 1.0, 1.0], 1.0),
+    };
+    u.vec4(below).float(fill);
+    paint.effect("card3d", shaders::CARD3D_FRAG, area, &mut u, [texture, mist.or(texture), None, None]);
 }
 
 /// A thin line between two points of the screen.

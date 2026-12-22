@@ -5,6 +5,8 @@
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(binding = 1) uniform sampler2D source;
+// The wallpaper so small that drawn large it is soft: clear windows show it behind them.
+layout(binding = 2) uniform sampler2D under;
 
 layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
@@ -27,6 +29,9 @@ layout(std140, binding = 0) uniform buf {
     vec4 crop;
     vec4 back;
     vec4 tone;
+    // The part of the soft wallpaper behind the card, and how much the background covers it.
+    vec4 below;
+    float fill;
 };
 
 void main() {
@@ -44,7 +49,8 @@ void main() {
         discard;
     }
     vec4 picture = textured > 0.5 ? texture(source, crop.xy + t / size * crop.zw) : vec4(0.0);
-    vec3 color = mix(picture.rgb + back.rgb * (1.0 - picture.a), back.rgb, veil);
+    vec3 behind = mix(texture(under, below.xy + t / size * below.zw).rgb, back.rgb, fill);
+    vec3 color = mix(picture.rgb + behind * (1.0 - picture.a), back.rgb, veil);
     float lit = clamp((away + edge_) / dot_ + 0.5, 0.0, 1.0) * step(0.01, edge_);
     color = mix(color, tone.rgb, tone.a * lit);
     float alpha = textured > 0.5 ? 1.0 : max(back.a, tone.a * lit);
