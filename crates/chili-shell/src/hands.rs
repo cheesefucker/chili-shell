@@ -74,7 +74,7 @@ fn under(hypr: &Hypr, monitor: &Monitor, at: [f32; 2]) -> Option<Under> {
 pub fn follow(shell: &Shell) {
     let post = shell.post();
     chili_services::hand::listen(move |told| {
-        let pointer = matches!(told, Told::Button { down: true, .. }).then(crate::system::hyprland::pointer).flatten();
+        let pointer = matches!(told, Told::Button { down: true, .. } | Told::Over | Told::Near(true)).then(crate::system::hyprland::pointer).flatten();
         post(crate::shell::Message::Hand(told, pointer));
     });
 }
@@ -84,7 +84,12 @@ impl App {
         match told {
             Told::Near(near) => {
                 let _ = self.dot.send(near && self.shell.config.pen.dot);
+                if near {
+                    self.trailed(qh, pointer, false);
+                }
             }
+            Told::Over => self.trailed(qh, pointer, true),
+            Told::Touch => self.trail.stop(),
             Told::Button { button, down } => {
                 let menu = match self.shell.config.pen.button {
                     PenButton::First => button == Button::First,
@@ -137,6 +142,22 @@ impl App {
                     Phase::Up => self.finger_up(qh, id, 0, 0),
                 }
             }
+        }
+    }
+
+    /// The pen goes over the screen without a touch, or has only come there.
+    fn trailed(&mut self, qh: &QueueHandle<Self>, pointer: Option<[f32; 2]>, moves: bool) {
+        let pen = &self.shell.config.pen;
+        let (true, Some(at)) = (pen.trail && self.shell.theme.motion() > 0.0, pointer) else { return };
+        let place = self.shell.hypr.monitors.iter().find_map(|m| {
+            let p = [at[0] - m.x as f32, at[1] - m.y as f32];
+            let size = self.screens.iter().find(|s| s.name == m.name)?.size();
+            (p[0] >= 0.0 && p[1] >= 0.0 && p[0] < size[0] && p[1] < size[1]).then(|| (m.name.clone(), [m.x as f32, m.y as f32], p))
+        });
+        if let Some((name, origin, p)) = place {
+            self.trail.go(&name, origin, moves.then_some(p));
+            crate::trail::Trail::sync(self, qh);
+            self.trail.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         }
     }
 

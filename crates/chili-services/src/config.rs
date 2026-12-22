@@ -232,6 +232,8 @@ pub struct Pen {
     pub only: bool,
     /// A dot under the pen instead of the arrow.
     pub dot: bool,
+    /// A light line after the pen while it does not touch.
+    pub trail: bool,
     /// The button that opens the menu.
     pub button: PenButton,
     /// Two resting fingers open the menu.
@@ -328,6 +330,7 @@ impl Default for Pen {
             notes: "xournalpp".into(),
             only: false,
             dot: true,
+            trail: true,
             button: PenButton::First,
             fingers: true,
             light: 0.0,

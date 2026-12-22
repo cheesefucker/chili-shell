@@ -458,7 +458,10 @@ pub fn pages() -> Vec<Page> {
                     });
                     row
                 }]),
-                section("Pointer", vec![switch("pen.dot", "A dot under the pen", "Instead of the arrow, while the pen is near").words("cursor pointer stylus")]),
+                section("Pointer", vec![
+                    switch("pen.dot", "A dot under the pen", "Instead of the arrow, while the pen is near").words("cursor pointer stylus"),
+                    switch("pen.trail", "Trail", "A light line after the pen while it does not touch").words("cursor pointer stylus tail"),
+                ]),
                 section("Menu around the hand", vec![
                     Row::new(Kind::Choice(&[("first", "First"), ("second", "Second"), ("eraser", "Eraser"), ("none", "None")]), "Button of the pen")
                         .key("pen.button")

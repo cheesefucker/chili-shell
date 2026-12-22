@@ -127,7 +127,7 @@ The tip of the pen presses the panels of the shell, and its other button is the 
 
 With `pen.only` fingers do nothing in the programs, so the hand can lie on the screen while you draw. They still work on the panels, on the keyboard, at the edges and on the lock screen. The switch is on the page Pen, among the tools of the pen and in the menu around it. For this the shell takes the touchscreen from Hyprland, which needs the group `input`; if there is no pen, nothing is taken.
 
-While the pen is near, there is a small dot under it instead of the arrow, unless `pen.dot` is off. Programs that draw their own brush there keep it. The dot is a cursor theme that the shell makes in `~/.local/share/icons/chili-pen`.
+While the pen is near, there is a small dot under it instead of the arrow, unless `pen.dot` is off. Programs that draw their own brush there keep it. A light trail follows the pen until it touches the screen; `pen.trail` turns it off. The dot is a cursor theme that the shell makes in `~/.local/share/icons/chili-pen`.
 
 A menu opens around the hand over any program: hold the first button of the pen, point at an item and let go. If you let go at once, the menu stays and waits for a tap. Two fingers that rest on the screen for half a second open it as well. It has items for browsers, terminals, Xournal++, GIMP and Krita, and common ones for the rest; the middle goes to the menu of the shell, and in tablet mode the programs are the next ring there. With the button held, rest on such an item, or on the middle, and the next ring opens under the pen. `pen.button` and `pen.fingers` choose what opens it, and `[[menu]]` in the config replaces the items, by program:
 

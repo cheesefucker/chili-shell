@@ -1,0 +1,251 @@
+//! The trail of the pen: a light line that follows the dot and melts away at once. It has a
+//! surface of its own over everything, which is there only while the pen is, and only the strip
+//! around the line is drawn again.
+
+use std::{
+    collections::VecDeque,
+    ffi::c_void,
+    time::{Duration, Instant},
+};
+
+use chili_gfx::{Output, Pass, Renderer, Scene};
+use smithay_client_toolkit::{
+    reexports::client::{QueueHandle, protocol::wl_surface::WlSurface},
+    shell::{
+        WaylandSurface,
+        wlr_layer::{Anchor, KeyboardInteractivity, Layer},
+    },
+};
+
+use crate::{
+    app::App,
+    shell::Shell,
+    surface::Surface,
+    ui::{paint::Paint, text::Text, theme::alpha},
+};
+
+/// A point of the line is seen for so long.
+const LIFE: Duration = Duration::from_millis(190);
+/// The surface waits for the pen this long before it goes.
+const WAITS: Duration = Duration::from_secs(4);
+/// The line at the dot, and at its end.
+const WIDE: f32 = 5.0;
+const THIN: f32 = 1.0;
+const STRONG: f32 = 0.8;
+/// While the pen was told of so lately, its newest place is asked for right before drawing.
+const GOES: Duration = Duration::from_millis(40);
+/// The line is made of round touches this far from each other, but not of more than so many.
+const STEP: f32 = 1.25;
+const MOST: f32 = 400.0;
+
+#[derive(Debug, Clone, Copy)]
+struct Point {
+    at: [f32; 2],
+    since: Instant,
+}
+
+pub struct Trail {
+    points: VecDeque<Point>,
+    /// The output the pen is over, and where it begins.
+    output: String,
+    origin: [f32; 2],
+    surface: Option<Surface>,
+    /// The output of the surface.
+    on: String,
+    /// When the pen was here last.
+    heard: Option<Instant>,
+    /// Where the last frame has drawn.
+    drawn: Option<[f32; 4]>,
+    scene: Scene,
+}
+
+/// A smooth curve through the points `b` and `c`.
+fn between([a, b, c, d]: [[f32; 2]; 4], t: f32) -> [f32; 2] {
+    std::array::from_fn(|i| {
+        let (a, b, c, d) = (a[i], b[i], c[i], d[i]);
+        b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
+    })
+}
+
+/// The rectangle around both.
+fn around(a: Option<[f32; 4]>, b: Option<[f32; 4]>) -> Option<[f32; 4]> {
+    let (Some(a), Some(b)) = (a, b) else { return a.or(b) };
+    let (x, y) = (a[0].min(b[0]), a[1].min(b[1]));
+    Some([x, y, (a[0] + a[2]).max(b[0] + b[2]) - x, (a[1] + a[3]).max(b[1] + b[3]) - y])
+}
+
+impl Trail {
+    pub fn new() -> Self {
+        Self {
+            points: VecDeque::new(),
+            output: String::new(),
+            origin: [0.0; 2],
+            surface: None,
+            on: String::new(),
+            heard: None,
+            drawn: None,
+            scene: Scene::default(),
+        }
+    }
+
+    pub fn owns(&self, wl: &WlSurface) -> bool {
+        self.surface.as_ref().is_some_and(|s| s.is(wl))
+    }
+
+    pub fn surface_mut(&mut self) -> Option<&mut Surface> {
+        self.surface.as_mut()
+    }
+
+    /// The pen is over this output, and at this point of it if it moves.
+    pub fn go(&mut self, output: &str, origin: [f32; 2], at: Option<[f32; 2]>) {
+        let now = Instant::now();
+        self.heard = Some(now);
+        self.origin = origin;
+        if self.output != output {
+            self.output = output.to_owned();
+            self.points.clear();
+        }
+        if let Some(at) = at {
+            self.add(at, now);
+        }
+    }
+
+    fn add(&mut self, at: [f32; 2], now: Instant) {
+        if self.points.back().is_none_or(|last| last.at != at) {
+            self.points.push_back(Point { at, since: now });
+        }
+    }
+
+    /// The tip touches: what it draws is a line already.
+    pub fn stop(&mut self) {
+        self.points.clear();
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.surface.as_ref().and(self.heard).map(|at| at + WAITS)
+    }
+
+    pub fn close(&mut self, renderer: &mut Renderer) {
+        if let Some(mut surface) = self.surface.take() {
+            surface.destroy(renderer);
+        }
+        self.drawn = None;
+        self.points.clear();
+    }
+
+    /// Makes the surface when the pen comes, and lets it go some time after.
+    pub fn sync(app: &mut App, qh: &QueueHandle<App>) {
+        let trail = &mut app.trail;
+        let wanted = !app.locker.active && trail.heard.is_some_and(|at| at.elapsed() < WAITS);
+        if trail.surface.is_some() && (!wanted || trail.on != trail.output) {
+            let points = std::mem::take(&mut trail.points);
+            trail.close(&mut app.renderer);
+            trail.points = points;
+        }
+        if !wanted {
+            trail.heard = None;
+            trail.points.clear();
+            return;
+        }
+        if trail.surface.is_some() {
+            return;
+        }
+        let Some(output) = app.screens.iter().find(|s| s.name == app.trail.output).map(|s| s.output.clone()) else { return };
+        let surface = app.layer_surface(qh, &output, Layer::Overlay, "chili-trail", Anchor::all());
+        surface.layer().set_exclusive_zone(-1);
+        surface.layer().set_keyboard_interactivity(KeyboardInteractivity::None);
+        surface.set_input(&app.compositor, Some(&[]));
+        surface.layer().commit();
+        app.trail.on = app.trail.output.clone();
+        app.trail.surface = Some(surface);
+    }
+
+    /// The touches of the line from the dot on: where, how wide and how strong.
+    fn touches(&self, now: Instant) -> Vec<([f32; 2], f32, f32)> {
+        let points: Vec<Point> = self.points.iter().rev().copied().collect();
+        let long: f32 = points.windows(2).map(|p| (p[0].at[0] - p[1].at[0]).hypot(p[0].at[1] - p[1].at[1])).sum();
+        let step = STEP.max(long / MOST);
+        let age = |p: &Point| (now.saturating_duration_since(p.since).as_secs_f32() / LIFE.as_secs_f32()).min(1.0);
+        let mut touches = Vec::new();
+        for i in 1..points.len() {
+            let near = |at: usize| points[at.min(points.len() - 1)].at;
+            let curve = [near(i.saturating_sub(2)), near(i - 1), near(i), near(i + 1)];
+            let far = (curve[1][0] - curve[2][0]).hypot(curve[1][1] - curve[2][1]);
+            let count = (far / step).ceil().max(1.0);
+            for n in 0..count as usize {
+                let t = n as f32 / count;
+                let left: f32 = 1.0 - (age(&points[i - 1]) * (1.0 - t) + age(&points[i]) * t);
+                let wide = THIN + (WIDE - THIN) * left;
+                // The touches lie over each other, and together are as strong as this.
+                let strong = STRONG * left.powf(1.5);
+                touches.push((between(curve, t), wide, 1.0 - (1.0 - strong).powf((far / count / wide).min(1.0))));
+            }
+        }
+        touches
+    }
+
+    pub fn draw(&mut self, shell: &Shell, text: &mut Text, renderer: &mut Renderer, display: *mut c_void, qh: &QueueHandle<App>) {
+        let now = Instant::now();
+        while self.points.front().is_some_and(|p| now.saturating_duration_since(p.since) >= LIFE) {
+            self.points.pop_front();
+        }
+        let Some(mut surface) = self.surface.take() else { return };
+        // The dot has gone on since the pen was heard.
+        let goes = !self.points.is_empty() && self.heard.is_some_and(|at| now.saturating_duration_since(at) < GOES);
+        let shows = surface.configured && !surface.waiting;
+        if goes && shows && let Some(at) = crate::system::hyprland::pointer() {
+            self.add([at[0] - self.origin[0], at[1] - self.origin[1]], now);
+        }
+        let touches = self.touches(now);
+        if !touches.is_empty() || self.drawn.is_some() {
+            surface.dirty = true;
+        }
+        if surface.ready() {
+            let drawn = touches.iter().fold(None, |all, ([x, y], wide, _)| around(all, Some([x - wide, y - wide, 2.0 * wide, 2.0 * wide])));
+            if let Some(rect) = around(self.drawn, drawn) {
+                surface.damage(rect);
+            }
+            self.drawn = drawn;
+            self.scene.clear();
+            let mut paint = Paint { scene: &mut self.scene, text, renderer, scale: surface.scale as f32, clip: None, origin: [0.0, 0.0] };
+            for ([x, y], wide, strong) in touches {
+                paint.rect([x - wide / 2.0, y - wide / 2.0, wide, wide], alpha(shell.theme.accent, strong), wide / 2.0);
+            }
+            let size = [surface.width as f32, surface.height as f32];
+            let mut passes = vec![Pass { output: Output::Screen, size, origin: [0.0, 0.0], clear: Some([0.0; 4]), scene: std::mem::take(&mut self.scene) }];
+            if let Err(error) = surface.present(renderer, display, qh, &mut passes) {
+                log::error!("cannot draw the trail of the pen: {error:#}");
+            }
+            if let Some(last) = passes.last_mut() {
+                self.scene = std::mem::take(&mut last.scene);
+            }
+        }
+        self.surface = Some(surface);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_line_goes_through_its_points() {
+        let curve = [[0.0, 0.0], [10.0, 0.0], [20.0, 10.0], [20.0, 20.0]];
+        assert_eq!(between(curve, 0.0), [10.0, 0.0]);
+        assert_eq!(between(curve, 1.0), [20.0, 10.0]);
+    }
+
+    #[test]
+    fn it_is_strong_at_the_dot_and_melts_away() {
+        let now = Instant::now();
+        let mut trail = Trail::new();
+        for i in 0..6u64 {
+            trail.points.push_back(Point { at: [i as f32 * 20.0, 50.0], since: now - LIFE + LIFE / 6 * (i as u32 + 1) });
+        }
+        let touches = trail.touches(now);
+        assert_eq!(touches[0].0, [100.0, 50.0]);
+        assert!(touches.windows(2).all(|t| t[0].1 >= t[1].1));
+        assert!(touches.iter().all(|t| (0.0..=STRONG).contains(&t.2)));
+        assert!(trail.touches(now + LIFE).iter().all(|t| t.2 == 0.0));
+    }
+}

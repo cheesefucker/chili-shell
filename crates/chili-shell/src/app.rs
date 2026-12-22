@@ -90,6 +90,7 @@ pub struct App {
     pub presence: crate::hands::Presence,
     /// Hears when a pen is near, for the dot under it.
     pub dot: std::sync::mpsc::Sender<bool>,
+    pub trail: crate::trail::Trail,
     /// The finger that acts as the pointer: its number, surface and place.
     pub finger: Option<(i32, wl_surface::WlSurface, (f64, f64))>,
     pub started: Instant,
@@ -250,6 +251,7 @@ impl App {
             pens: None,
             pointers: globals.bind(qh, 1..=2, Ignore).ok(),
             dot: crate::system::dot::spawn(),
+            trail: crate::trail::Trail::new(),
             presence: Default::default(),
             finger: None,
             started: Instant::now(),
@@ -294,6 +296,9 @@ impl App {
         if self.asker.owns(wl) {
             return self.asker.surface_mut(wl);
         }
+        if self.trail.owns(wl) {
+            return self.trail.surface_mut();
+        }
         self.screens.iter_mut().find_map(|s| s.surface_mut(wl))
     }
 
@@ -318,7 +323,11 @@ impl App {
         let now = Instant::now();
         self.dresser.update(&self.shell, now);
         let pen = &self.shell.config.pen;
-        chili_services::hand::want(chili_services::hand::Want { only: pen.only, rest: pen.fingers });
+        chili_services::hand::want(chili_services::hand::Want {
+            only: pen.only,
+            rest: pen.fingers,
+            trail: pen.trail && self.shell.theme.motion() > 0.0 && !self.locker.active,
+        });
         let dt = now.saturating_duration_since(self.degauss_at).as_secs_f32();
         self.degauss_at = now;
         if self.shell.look.degauss > 0.0 {
@@ -350,6 +359,8 @@ impl App {
         self.asker.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         crate::keyboard::Keyboard::sync(self, qh);
         crate::idle::Idle::sync(self, qh);
+        crate::trail::Trail::sync(self, qh);
+        self.trail.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         self.board.draw(&self.shell, &mut self.text, &mut self.renderer, &self.compositor, self.display, qh);
         self.text.trim();
         self.inhibit(qh);
@@ -429,6 +440,7 @@ impl App {
             .chain(self.shell.briefs.borrow().deadline())
             .chain(self.shell.panels.borrow().silent_at())
             .chain(self.dresser.due)
+            .chain(self.trail.deadline())
             .chain(look)
             .chain(degauss)
             .min()
@@ -809,6 +821,9 @@ impl LayerShellHandler for App {
         for screen in &mut self.screens {
             screen.closed(layer, &mut self.renderer);
         }
+        if self.trail.owns(layer.wl_surface()) {
+            self.trail.close(&mut self.renderer);
+        }
     }
 
     fn configure(
@@ -825,6 +840,10 @@ impl LayerShellHandler for App {
             self.asker.configure(layer.wl_surface(), configure.new_size);
         } else if self.board.owns(layer.wl_surface()) {
             self.board.configure(layer.wl_surface(), configure.new_size);
+        } else if self.trail.owns(layer.wl_surface()) {
+            if let Some(surface) = self.trail.surface_mut() {
+                surface.configure(configure.new_size);
+            }
         } else if let Some(screen) = self
             .screens
             .iter_mut()

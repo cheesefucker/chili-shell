@@ -29,6 +29,8 @@ const TOGETHER: Duration = Duration::from_millis(250);
 const SLIP: f32 = 3.0;
 /// How far apart the two fingers are, in millimetres. A palm is closer or wider.
 const APART: std::ops::Range<f32> = 8.0..110.0;
+/// The way of a pen is told not more often than this.
+const OVER: Duration = Duration::from_millis(7);
 /// A hand that has just drawn still lies on the screen.
 const PALM: Duration = Duration::from_millis(500);
 
@@ -53,6 +55,10 @@ pub enum Told {
     Button { button: Button, down: bool },
     /// A pen has come near the screen, or has gone.
     Near(bool),
+    /// It has moved without touching. Told not more often than it can be shown.
+    Over,
+    /// Its tip has touched the screen.
+    Touch,
     /// A finger that the compositor does not see.
     Finger { id: i32, phase: Phase, at: [f32; 2] },
     /// Two fingers rest, with this point between them.
@@ -66,6 +72,8 @@ pub struct Want {
     pub only: bool,
     /// Two resting fingers are told.
     pub rest: bool,
+    /// The way of a pen in the air is told.
+    pub trail: bool,
 }
 
 type Listener = Box<dyn Fn(Told) + Send + Sync>;
@@ -123,6 +131,9 @@ pub fn spawn(hub: &Arc<Hub>) {
 struct Pen {
     device: Device,
     name: String,
+    /// Its tip touches the screen.
+    down: bool,
+    over: Option<Instant>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -344,7 +355,7 @@ impl Devices {
             let name = device.name().unwrap_or("unnamed").to_owned();
             if device.supported_keys().is_some_and(|keys| keys.contains(KeyCode::BTN_TOOL_PEN)) {
                 log::info!("pen: {name} ({})", path.display());
-                self.pens.insert(path, Pen { device, name });
+                self.pens.insert(path, Pen { device, name, down: false, over: None });
             } else if device.properties().contains(PropType::DIRECT)
                 && let Some(panel) = Panel::open(device)
             {
@@ -406,7 +417,7 @@ fn follow(near: &Sender<bool>) -> Result<()> {
             if !ready(pen.device.as_raw_fd()) {
                 continue;
             }
-            match read_pen(&mut pen.device, near) {
+            match read_pen(pen, near, want.trail) {
                 Ok(Some(now)) => {
                     tell(Told::Near(now));
                     left = (close && !now).then(Instant::now);
@@ -451,19 +462,33 @@ fn follow(near: &Sender<bool>) -> Result<()> {
 }
 
 /// Tells the buttons; returns whether the pen has come near, or has gone.
-fn read_pen(device: &mut Device, near: &Sender<bool>) -> io::Result<Option<bool>> {
+fn read_pen(pen: &mut Pen, near: &Sender<bool>, trail: bool) -> io::Result<Option<bool>> {
     let mut close = None;
-    let events = match device.fetch_events() {
+    let events = match pen.device.fetch_events() {
         Ok(events) => events,
         Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(None),
         Err(error) => return Err(error),
     };
+    let mut moved = false;
     for event in events {
-        let EventSummary::Key(_, key, value) = event.destructure() else { continue };
+        let (key, value) = match event.destructure() {
+            EventSummary::Key(_, key, value) => (key, value),
+            EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_X | AbsoluteAxisCode::ABS_Y, _) => {
+                moved = true;
+                continue;
+            }
+            _ => continue,
+        };
         let down = value != 0;
         if matches!(key, KeyCode::BTN_TOOL_PEN | KeyCode::BTN_TOOL_RUBBER) {
             close = Some(down);
             let _ = near.send(down);
+        }
+        if key == KeyCode::BTN_TOUCH {
+            pen.down = down;
+            if down && trail {
+                tell(Told::Touch);
+            }
         }
         let button = match key {
             KeyCode::BTN_STYLUS => Button::First,
@@ -472,6 +497,10 @@ fn read_pen(device: &mut Device, near: &Sender<bool>) -> io::Result<Option<bool>
             _ => continue,
         };
         tell(Told::Button { button, down });
+    }
+    if trail && moved && !pen.down && close != Some(false) && pen.over.is_none_or(|at| at.elapsed() >= OVER) {
+        pen.over = Some(Instant::now());
+        tell(Told::Over);
     }
     Ok(close)
 }

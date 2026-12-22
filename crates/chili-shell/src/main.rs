@@ -14,6 +14,7 @@ mod screen;
 mod settings;
 mod shell;
 mod surface;
+mod trail;
 mod system;
 mod ui;
 mod views;

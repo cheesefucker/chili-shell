@@ -115,6 +115,8 @@ notes = "xournalpp"
 only = false
 # A dot under the pen instead of the arrow.
 dot = true
+# A light line after the pen while it does not touch the screen.
+trail = true
 # What opens the menu around the pen: "first", "second", "eraser" or "none".
 button = "first"
 # Two fingers that rest on the screen open it as well.
