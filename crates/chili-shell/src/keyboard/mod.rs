@@ -30,6 +30,7 @@ use crate::{
         input::LEFT,
         motion::Spring,
         paint::Paint,
+        tube::Tube,
         text::{Font, Text},
         theme::{LETTERS, RADIUS, Theme},
     },
@@ -76,6 +77,10 @@ pub struct Keyboard {
     scene: Scene,
     last: Option<Instant>,
     slide: Spring,
+    /// The keys are a tube too: a press sends a wave over it.
+    tube: Tube,
+    /// Where the board stood last, for the waves.
+    top: f32,
     page: Page,
     /// 0 off, 1 for the next key, 2 locked.
     shift: u8,
@@ -109,6 +114,8 @@ impl Keyboard {
             scene: Scene::default(),
             last: None,
             slide: Spring::new(1.0, 190.0, 26.0).precision(0.002),
+            tube: Tube::new(),
+            top: 0.0,
             page: Page::Letters,
             shift: 0,
             shifted: None,
@@ -317,6 +324,8 @@ impl Keyboard {
         }
         let Some(placed) = self.key_at(p) else { return };
         let (id, spec) = (placed.id, placed.spec.clone());
+        let r = placed.rect;
+        self.tube.waves.spawn(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0 - self.top, 0.4, shell.theme.text);
         let mut press = Press { id, spec: spec.clone(), x: p[0], held: false, done: false, travelled: false, since: Instant::now() };
         if spec.repeat {
             press.held = true;
@@ -487,6 +496,12 @@ impl Keyboard {
         let board = size[1] - HEADROOM;
         let top = HEADROOM + board * self.slide.value.max(0.0);
         self.place(shell, size, top);
+        self.top = top;
+        let theme = &shell.theme;
+        self.tube.warm = (1.2 - self.slide.value * 1.2).clamp(0.0, 1.0);
+        self.tube.moving = self.slide.moving();
+        self.tube.place = [0.0, top];
+        moving |= self.tube.step(dt, theme);
         let pressed = self.press.as_ref().filter(|p| !p.done || p.held).map(|p| p.id);
         for key in &self.keys {
             let spring = self.springs.entry(key.id).or_insert_with(|| Spring::new(0.0, 320.0, 15.0).precision(0.01));
@@ -496,23 +511,29 @@ impl Keyboard {
             spring.set(if down { 1.0 } else { 0.0 });
             moving |= spring.step(dt);
         }
-        let theme = &shell.theme;
         self.scene.clear();
+        let mut passes = Vec::new();
         {
             let mut paint = Paint { scene: &mut self.scene, text, renderer, scale, clip: None, origin: [0.0, 0.0] };
             let paint = &mut paint;
-            paint.rect([0.0, top, size[0], board], theme.surface, 0.0);
-            paint.rect([0.0, top, size[0], 2.0], theme.text, 0.0);
-            for key in &self.keys {
-                let value = self.springs.get(&key.id).map_or(0.0, |s| s.value);
-                let engaged = match key.spec.action {
-                    Some(Action::Shift) => self.shift > 0,
-                    Some(Action::Split) => self.split.unwrap_or(shell.config.keyboard.split),
-                    _ => key.spec.modifier.is_some_and(|m| self.mods.get(&m).copied().unwrap_or(0) > 0),
-                };
-                let locked = key.spec.action == Some(Action::Shift) && self.shift == 2;
-                draw_key(paint, theme, key, value, engaged, locked, self.shift > 0);
-            }
+            let (keys, springs, mods, shift) = (&self.keys, &self.springs, &self.mods, self.shift);
+            let split = self.split.unwrap_or(shell.config.keyboard.split);
+            self.tube.draw(paint, &mut passes, theme, &shell.look, [0.0, top, size[0], board], |paint, _| {
+                paint.with_origin([0.0, -top], |paint| {
+                    paint.rect([0.0, top, size[0], board], theme.surface, 0.0);
+                    paint.rect([0.0, top, size[0], 2.0], theme.text, 0.0);
+                    for key in keys {
+                        let value = springs.get(&key.id).map_or(0.0, |s| s.value);
+                        let engaged = match key.spec.action {
+                            Some(Action::Shift) => shift > 0,
+                            Some(Action::Split) => split,
+                            _ => key.spec.modifier.is_some_and(|m| mods.get(&m).copied().unwrap_or(0) > 0),
+                        };
+                        let locked = key.spec.action == Some(Action::Shift) && shift == 2;
+                        draw_key(paint, theme, key, value, engaged, locked, shift > 0);
+                    }
+                });
+            });
             // What is under the finger, above it.
             if let Some(press) = self.press.as_ref().filter(|p| !p.done && p.spec.kind == Kind::Letter && self.offer.is_none())
                 && let Some(key) = self.keys.iter().find(|k| k.id == press.id)
@@ -543,7 +564,7 @@ impl Keyboard {
             self.region = panel;
             surface.set_input(compositor, Some(&[panel]));
         }
-        let mut passes = vec![Pass { output: Output::Screen, size, origin: [0.0, 0.0], clear: Some([0.0; 4]), scene: std::mem::take(&mut self.scene) }];
+        passes.push(Pass { output: Output::Screen, size, origin: [0.0, 0.0], clear: Some([0.0; 4]), scene: std::mem::take(&mut self.scene) });
         let result = surface.present(renderer, display, qh, &mut passes);
         if let Some(last) = passes.last_mut() {
             self.scene = std::mem::take(&mut last.scene);
