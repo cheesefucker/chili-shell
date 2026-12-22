@@ -25,6 +25,7 @@ pub enum Message {
     Audio(crate::system::audio::Audio),
     /// PAM answered; the flag tells that it was the finger.
     Auth(crate::system::pam::Outcome, bool),
+    Tray(crate::system::tray::Told),
     /// The wallpaper of a screen was read.
     Wallpaper(String, String, Option<crate::system::icons::Picture>),
 }
@@ -45,6 +46,10 @@ pub struct Shell {
     pub notes: std::cell::RefCell<crate::system::notifications::Notes>,
     pub audio: crate::system::audio::Audio,
     pub auth: std::cell::RefCell<crate::system::auth::Auth>,
+    pub tray: Vec<crate::system::tray::TrayItem>,
+    pub trays: tokio::sync::mpsc::UnboundedSender<crate::system::tray::Ask>,
+    /// The menu of the tray that is wanted, and the one that came.
+    pub tray_menu: std::cell::RefCell<crate::views::traymenu::Wanted>,
     /// Asks of the sound server.
     pub sound: std::sync::mpsc::Sender<crate::system::audio::Ask>,
     /// What the services found, by kind, with the text they looked for.
@@ -120,6 +125,12 @@ impl Shell {
             })),
             answers: std::collections::HashMap::new(),
             audio: Default::default(),
+            tray: Vec::new(),
+            trays: {
+                let post = post.clone();
+                crate::system::tray::spawn(&runtime, move |told| post(Message::Tray(told)))
+            },
+            tray_menu: Default::default(),
             auth: std::cell::RefCell::new(crate::system::auth::Auth::new({
                 let post = post.clone();
                 move |outcome, finger| post(Message::Auth(outcome, finger))

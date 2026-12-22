@@ -8,6 +8,7 @@ use std::{
 };
 
 /// Pixels ready for a texture: premultiplied, in the order of `B8G8R8A8`.
+#[derive(Clone)]
 pub struct Picture {
     pub width: u32,
     pub height: u32,
@@ -365,6 +366,18 @@ impl Icons {
             self.get("application-x-executable", px)
         } else {
             self.get(name, px)
+        }
+    }
+
+    /// A picture that came with a name of its own, not from the theme.
+    pub fn put(&mut self, renderer: &mut chili_gfx::Renderer, name: &str, picture: &Picture) -> Option<chili_gfx::TextureId> {
+        if let Some(Slot::Ready(texture)) = self.map.get(&(name.to_owned(), 0)) {
+            return Some(*texture);
+        }
+        self.arrived(renderer, name.to_owned(), 0, Some(picture.clone()));
+        match self.map.get(&(name.to_owned(), 0)) {
+            Some(Slot::Ready(texture)) => Some(*texture),
+            _ => None,
         }
     }
 

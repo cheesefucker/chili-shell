@@ -70,11 +70,14 @@ impl Frame {
 
     /// When something has to happen without any event.
     pub fn deadline(&self) -> Option<std::time::Instant> {
-        self.hide_at
+        [self.hide_at, self.bar.deadline()].into_iter().flatten().min()
     }
 
     /// Time passed: the revealed bar hides if nobody is on it.
     pub fn wake(&mut self, now: std::time::Instant) -> bool {
+        if self.bar.deadline().is_some_and(|at| at <= now) {
+            return true;
+        }
         if self.hide_at.is_some_and(|at| at <= now) {
             self.hide_at = None;
             if !self.hovered && !self.taken {

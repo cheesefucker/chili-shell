@@ -86,6 +86,7 @@ pub struct Screen {
     toasts: crate::views::toasts::Toasts,
     levels: crate::views::levels::Levels,
     power: crate::views::power::Power,
+    tray_menu: crate::views::traymenu::TrayMenu,
     /// Clicks beside the popups close them.
     grab: Option<crate::protocols::focus_grab::hyprland_focus_grab_v1::HyprlandFocusGrabV1>,
     reserves: Vec<Reserve>,
@@ -154,6 +155,7 @@ impl Screen {
             toasts: crate::views::toasts::Toasts::new(),
             levels: crate::views::levels::Levels::new(),
             power: crate::views::power::Power::new(),
+            tray_menu: crate::views::traymenu::TrayMenu::new(),
             grab: None,
             reserves,
             pointer: None,
@@ -327,6 +329,15 @@ impl Screen {
             }
             return;
         }
+        let menu = self.tray_menu.input(shell, input);
+        if self.tray_menu.hovered() && !matches!(input, Input::Leave) {
+            let _ = self.popups.input(shell, Input::Leave);
+            let _ = self.frame.input(shell, Input::Leave);
+            if menu {
+                self.overlay.surface.damage_all();
+            }
+            return;
+        }
         let levels = self.levels.input(shell, &self.name, input);
         if self.levels.hovered() && !matches!(input, Input::Leave) {
             let _ = self.popups.input(shell, Input::Leave);
@@ -417,6 +428,13 @@ impl Screen {
         moving |= self.popups.update(shell, &self.name, dt);
         moving |= self.launcher.update(shell, &self.name, [w, h], dt);
         moving |= self.power.update(shell, &self.name, [w, h], self.frame.bottom_inset().max(shell.thickness()), dt);
+        moving |= self.tray_menu.update(
+            shell,
+            &self.name,
+            [w, h],
+            [self.frame.top_inset().max(shell.thickness()), self.frame.bottom_inset().max(shell.thickness())],
+            dt,
+        );
         moving |= self.toasts.update(shell, &self.name, [w, h], self.frame.top_inset(), dt);
         moving |= self.levels.update(
             shell,
@@ -462,6 +480,7 @@ impl Screen {
             self.frame.draw(shell, &mut paint, &mut passes, w, h, &self.name);
             self.popups.draw(shell, &mut paint, &mut passes);
             self.levels.draw(shell, &self.name, &mut paint, &mut passes);
+            self.tray_menu.draw(shell, &mut paint, &mut passes);
             self.toasts.draw(shell, &mut paint, &mut passes);
             if self.launcher.seen() {
                 self.launcher.draw(shell, &mut paint, &mut passes, [w, h]);
@@ -474,6 +493,7 @@ impl Screen {
         region.extend(self.popups.input_region());
         region.extend(self.toasts.input_region());
         region.extend(self.levels.input_region(shell, &self.name));
+        region.extend(self.tray_menu.input_region());
         if self.launcher.open() || self.power.open() {
             region = vec![[0, 0, w as i32, h as i32]];
         }
@@ -505,6 +525,7 @@ impl Screen {
             self.toasts.deadline(),
             self.levels.deadline(),
             self.power.deadline(),
+            self.tray_menu.deadline(),
         ]
             .into_iter()
             .flatten()
@@ -512,7 +533,7 @@ impl Screen {
     }
 
     pub fn wake(&mut self, now: Instant) {
-        let popups = [self.popups.deadline(), self.launcher.deadline(), self.toasts.deadline(), self.levels.deadline()]
+        let popups = [self.popups.deadline(), self.launcher.deadline(), self.toasts.deadline(), self.levels.deadline(), self.tray_menu.deadline()]
             .into_iter()
             .flatten()
             .any(|at| at <= now);
@@ -541,6 +562,7 @@ impl Screen {
         self.toasts.free(renderer);
         self.levels.free(renderer);
         self.power.free(renderer);
+        self.tray_menu.free(renderer);
         self.wallpaper.free(renderer);
         self.back.surface.destroy(renderer);
         self.overlay.surface.destroy(renderer);

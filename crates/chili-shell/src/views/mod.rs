@@ -8,4 +8,5 @@ pub mod block;
 pub mod popups;
 pub mod power;
 pub mod toasts;
+pub mod traymenu;
 pub mod wallpaper;

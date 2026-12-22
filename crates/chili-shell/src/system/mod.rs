@@ -1,5 +1,6 @@
 pub mod hyprland;
 pub mod time;
+pub mod tray;
 pub mod apps;
 pub mod audio;
 pub mod auth;

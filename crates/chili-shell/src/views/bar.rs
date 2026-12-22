@@ -26,6 +26,8 @@ enum Hit {
     Bluetooth,
     Battery,
     Profile(&'static str),
+    Tray(String),
+    Unfold,
 }
 
 /// A button of a column.
@@ -52,6 +54,11 @@ pub struct Bar {
     leans: Vec<Lean>,
     turn: f32,
     screen: String,
+    /// The tray is out.
+    unfolded: bool,
+    unfold: Spring,
+    fold_at: Option<std::time::Instant>,
+    tray_rect: [f32; 4],
 }
 
 impl Bar {
@@ -68,7 +75,15 @@ impl Bar {
             leans: Vec::new(),
             turn: 0.0,
             screen: screen.to_owned(),
+            unfolded: false,
+            unfold: Spring::new(0.0, 260.0, 26.0),
+            fold_at: None,
+            tray_rect: [0.0; 4],
         }
+    }
+
+    pub fn deadline(&self) -> Option<std::time::Instant> {
+        self.fold_at
     }
 
     pub fn pointer_at(&self) -> Option<[f32; 2]> {
@@ -132,6 +147,15 @@ impl Bar {
         for lean in &mut self.leans {
             moving |= lean.step(dt);
         }
+        if shell.tray_menu.borrow().open {
+            self.fold_at = None;
+        }
+        if self.fold_at.is_some_and(|t| std::time::Instant::now() >= t) {
+            self.fold_at = None;
+            self.unfolded = false;
+        }
+        self.unfold.set(if self.unfolded { 1.0 } else { 0.0 });
+        moving |= self.unfold.step(dt);
         moving |= self.glance.step(dt);
         moving |= self.clock.step(dt);
         moving
@@ -256,6 +280,67 @@ impl Bar {
                 }
             }
             lower_top = self.column(shell, paint, &profiles, system_top - 12.0);
+        }
+
+        // The tray unfolds above the arrow, its icons come up from behind it.
+        let items: Vec<&crate::system::tray::TrayItem> = shell.tray.iter().filter(|i| i.status != "Passive").collect();
+        if !items.is_empty() {
+            let arrow_y = lower_top - 12.0 - 36.0;
+            let arrow = [0.0, arrow_y, BAR_WIDTH, 36.0];
+            let hovered = self.pointer.over(arrow);
+            self.small(
+                shell,
+                paint,
+                arrow,
+                if self.unfolded { "expand_more" } else { "expand_less" },
+                "",
+                false,
+                hovered,
+                0.0,
+                theme.dull(),
+            );
+            self.hits.push((Hit::Unfold, arrow));
+            let room = arrow_y - 12.0 - upper_bottom - 24.0;
+            let unit = (room / (36.0 * items.len() as f32)).clamp(0.6, 1.0);
+            let row = 36.0 * unit;
+            let column = row * items.len() as f32;
+            let shown = (((column + 6.0) * self.unfold.value.max(0.0)) / 2.0).round() * 2.0;
+            let top = arrow_y - shown;
+            self.tray_rect = [0.0, top, BAR_WIDTH, shown + 36.0];
+            lower_top = top;
+            if shown > 0.5 {
+                let px = (44.0 * paint.scale).round() as u32;
+                paint.with_clip([0.0, top, BAR_WIDTH, shown], |paint| {
+                    for (i, item) in items.iter().enumerate() {
+                        let y = arrow_y - 6.0 - column + i as f32 * row;
+                        let rect = [0.0, y, BAR_WIDTH, row];
+                        let over = self.pointer.over(rect) && y + row > top;
+                        if over {
+                            paint.rect([14.0, y + 2.0, 44.0, row - 4.0], theme.hover(), RADIUS);
+                        }
+                        let texture = match &item.pixmap {
+                            Some(picture) => shell.icons.borrow_mut().put(
+                                paint.renderer,
+                                &format!("tray:{}:{}", item.key, picture.pixels.len()),
+                                picture,
+                            ),
+                            None => shell.icons.borrow_mut().get_or_any(&item.icon, px),
+                        };
+                        let size = 22.0 * unit.max(0.8);
+                        let icon = [BAR_WIDTH / 2.0 - size / 2.0, y + (row - size) / 2.0, size, size];
+                        if let Some(texture) = texture {
+                            crate::ui::marks::Marks::new(theme, "stamp")
+                                .dot(1.0)
+                                .ink(if over { theme.text } else { theme.dull() })
+                                .texture(1, texture)
+                                .draw(paint, icon, |_| {});
+                        }
+                        self.hits.push((Hit::Tray(item.key.clone()), rect));
+                    }
+                });
+            }
+        } else {
+            self.tray_rect = [0.0; 4];
         }
 
         // A quiet island takes the rest of the room: it lies low, with a thin dim edge.
@@ -466,6 +551,27 @@ impl Bar {
                 .borrow_mut()
                 .call(name, middle, &self.screen);
         };
+        // The tray folds a little after the pointer leaves it, unless its menu holds it.
+        let on_tray = self.pointer.at.is_some_and(|p| crate::ui::input::inside(self.tray_rect, p));
+        shell.tray_menu.borrow_mut().bar_hovered = on_tray;
+        if self.unfolded && !on_tray {
+            if self.fold_at.is_none() {
+                self.fold_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(500));
+            }
+        } else {
+            self.fold_at = None;
+        }
+        if let Input::Move(_) = input {
+            match &hit {
+                Some(Hit::Unfold) => self.unfolded = true,
+                Some(Hit::Tray(key)) => {
+                    if shell.tray.iter().any(|i| &i.key == key && i.menu.is_some()) {
+                        shell.tray_menu.borrow_mut().want = Some((key.clone(), middle, self.screen.clone()));
+                    }
+                }
+                _ => {}
+            }
+        }
         match input {
             Input::Press(_) => {
                 match hit {
@@ -479,6 +585,24 @@ impl Bar {
                 self.clock.press(false);
                 for lean in &mut self.leans {
                     lean.press(false);
+                }
+                if let Some(Hit::Tray(key)) = &hit {
+                    let item = shell.tray.iter().find(|i| &i.key == key);
+                    let menu = item.is_some_and(|i| i.menu.is_some());
+                    let only_menu = item.is_some_and(|i| i.only_menu);
+                    let ask = &shell.trays;
+                    if button == crate::ui::input::MIDDLE {
+                        let _ = ask.send(crate::system::tray::Ask::Secondary(key.clone(), 0, 0));
+                    } else if menu && (button == crate::ui::input::RIGHT || only_menu) {
+                        shell.tray_menu.borrow_mut().want = Some((key.clone(), middle, self.screen.clone()));
+                    } else {
+                        let _ = ask.send(crate::system::tray::Ask::Activate(key.clone(), 0, 0));
+                    }
+                    return true;
+                }
+                if button == LEFT && hit == Some(Hit::Unfold) {
+                    self.unfolded = !self.unfolded;
+                    return true;
                 }
                 if button == LEFT {
                     match hit {

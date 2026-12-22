@@ -255,6 +255,17 @@ impl App {
                 }
                 self.locker.changed();
             }
+            Message::Tray(told) => {
+                match told {
+                    crate::system::tray::Told::Items(items) => self.shell.tray = items,
+                    crate::system::tray::Told::Menu(key, entries) => {
+                        self.shell.tray_menu.get_mut().entries = Some((key, entries));
+                    }
+                }
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
             Message::Notes(told) => {
                 self.shell.notes.get_mut().told(told);
                 for screen in &mut self.screens {
