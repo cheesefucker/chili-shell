@@ -87,6 +87,7 @@ pub struct App {
     pub locker: crate::lock::Locker,
     pub asker: crate::asker::Asker,
     pub board: crate::keyboard::Keyboard,
+    pub idle_watch: crate::idle::Idle,
     /// When the clock of moving things last ticked, and the degauss last stepped.
     pub look_at: Instant,
     pub degauss_at: Instant,
@@ -147,6 +148,7 @@ impl App {
             qh: Some(qh.clone()),
             asker: crate::asker::Asker::new(),
             board: crate::keyboard::Keyboard::new(),
+            idle_watch: crate::idle::Idle::new(globals.bind(qh, 1..=2, Ignore).ok()),
             locker: crate::lock::Locker::new(smithay_client_toolkit::session_lock::SessionLockState::new(globals, qh)),
         })
     }
@@ -238,6 +240,7 @@ impl App {
         self.locker.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         self.asker.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         crate::keyboard::Keyboard::sync(self, qh);
+        crate::idle::Idle::sync(self, qh);
         self.board.draw(&self.shell, &mut self.text, &mut self.renderer, &self.compositor, self.display, qh);
         self.text.trim();
         self.inhibit(qh);
@@ -264,7 +267,7 @@ impl App {
     fn ticking(&self) -> Option<std::time::Duration> {
         let shell = &self.shell;
         let watched = self.screens.iter().any(|s| s.watching()) || self.locker.deadline().is_some();
-        if !watched || !shell.theme.motion() || shell.system.on_battery {
+        if !watched || !shell.theme.motion() || shell.system.on_battery || self.idle_watch.resting {
             return None;
         }
         // Everything is smooth with the performance profile.
