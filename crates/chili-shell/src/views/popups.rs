@@ -83,6 +83,8 @@ pub struct Popups {
     wires: Vec<Wire>,
     /// The middles of the buttons of the bar that called the popups beside them.
     leashes: std::collections::HashMap<String, f32>,
+    /// The island of the levels beside the drawer, and whether it stands still.
+    pub island: Option<([f32; 4], bool)>,
 }
 
 /// The blocks of the theme, each tied to the nearest one already hung, from the first one on.
@@ -122,6 +124,7 @@ impl Popups {
             hovered: false,
             wires: Vec::new(),
             leashes: Default::default(),
+            island: None,
         }
     }
 
@@ -269,6 +272,9 @@ impl Popups {
                 }
             }
         }
+        if self.island.is_some() && open("news") && !panels.beside.contains_key("news") {
+            wanted.push(("island".into(), "news".into(), neat));
+        }
         if open("news") && open("modes") && !panels.beside.contains_key("news") && !panels.beside.contains_key("modes") {
             wanted.push(("news".into(), "modes".into(), neat));
         }
@@ -295,7 +301,7 @@ impl Popups {
             })
             .collect();
         let seen = self.wires.iter().any(|w| {
-            let lit = |name: &str| name.is_empty() || self.list.iter().any(|p| p.name == name && p.block.tube.warm > 0.0);
+            let lit = |name: &str| name.is_empty() || name == "island" || self.list.iter().any(|p| p.name == name && p.block.tube.warm > 0.0);
             lit(&w.from) && lit(&w.to)
         });
         seen && (shell.theme.motion() || self.wires.iter().any(Wire::coming))
@@ -372,7 +378,11 @@ impl Popups {
         for wire in &mut self.wires {
             let find = |name: &str| self.list.iter().find(|p| p.name == name);
             let Some(to) = find(&wire.to) else { continue };
-            let (from_rect, from_open, from_settled, from_lit) = if wire.from.is_empty() {
+            let island = self.island;
+            let (from_rect, from_open, from_settled, from_lit) = if wire.from == "island" {
+                let Some((rect, settled)) = island else { continue };
+                (rect, true, settled, 1.0)
+            } else if wire.from.is_empty() {
                 let middle = self.leashes.get(&wire.to).copied().unwrap_or(0.0);
                 ([BAR_WIDTH, middle, 0.0, 0.0], true, true, 1.0)
             } else {

@@ -371,6 +371,11 @@ impl Levels {
         changed
     }
 
+    /// The island, while the drawer stands beside it: an end of the wire to the news.
+    pub fn island(&self) -> Option<([f32; 4], bool)> {
+        (self.shift.target > 0.0 && self.out.value > 0.5).then(|| (self.island, !self.tube.moving))
+    }
+
     pub fn draw(&mut self, shell: &Shell, screen: &str, paint: &mut Paint, passes: &mut Vec<Pass>) {
         if self.out.value <= 0.001 && !self.open(shell, screen) {
             return;

@@ -535,6 +535,7 @@ impl Screen {
             top: self.frame.top_inset(),
             bottom: self.frame.bottom_inset(),
         };
+        self.popups.island = self.levels.island();
         moving |= self.popups.update(shell, &self.name, dt);
         moving |= self.launcher.update(shell, &self.name, [w, h], dt);
         moving |= self.power.update(shell, &self.name, [w, h], self.frame.bottom_inset().max(shell.thickness()), dt);
