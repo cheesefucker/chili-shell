@@ -36,7 +36,17 @@ pub struct Frame {
     far: f32,
     speed: f32,
     last_move: Option<(std::time::Instant, f32)>,
+    screen: String,
+    /// The size of the screen, from the last drawing.
+    size: [f32; 2],
+    /// The hot edge under the pointer, and when it opens its panel.
+    hot: Option<(&'static str, std::time::Instant)>,
+    on_hot: Option<&'static str>,
 }
+
+/// Widths of the hot edges at the top and at the bottom.
+const DASHBOARD_EDGE: f32 = 940.0;
+const LAUNCHER_EDGE: f32 = 800.0;
 
 impl Frame {
     pub fn new(shell: &Shell, screen: &str) -> Self {
@@ -56,6 +66,10 @@ impl Frame {
             far: 0.0,
             speed: 0.0,
             last_move: None,
+            screen: screen.to_owned(),
+            size: [0.0; 2],
+            hot: None,
+            on_hot: None,
         };
         frame.retarget(shell);
         frame.left.jump(frame.left.target);
@@ -70,11 +84,14 @@ impl Frame {
 
     /// When something has to happen without any event.
     pub fn deadline(&self) -> Option<std::time::Instant> {
-        [self.hide_at, self.bar.deadline()].into_iter().flatten().min()
+        [self.hide_at, self.bar.deadline(), self.hot.map(|h| h.1)].into_iter().flatten().min()
     }
 
     /// Time passed: the revealed bar hides if nobody is on it.
     pub fn wake(&mut self, now: std::time::Instant) -> bool {
+        if self.hot.is_some_and(|(_, at)| at <= now) {
+            return true;
+        }
         if self.bar.deadline().is_some_and(|at| at <= now) {
             return true;
         }
@@ -112,6 +129,7 @@ impl Frame {
     /// Moves the springs; returns whether anything still moves.
     pub fn update(&mut self, shell: &Shell, screen: &str, dt: f32) -> bool {
         self.retarget(shell);
+        self.open_hot(shell, std::time::Instant::now());
         let a = self.left.step(dt);
         let b = self.top.step(dt);
         let c = self.bottom.step(dt);
@@ -161,8 +179,51 @@ impl Frame {
         }
     }
 
+    /// The hot edge at this point: the dashboard at the top, the launcher at the bottom.
+    fn hot_edge(&self, shell: &Shell, p: [f32; 2]) -> Option<&'static str> {
+        if shell.tablet() || self.size[0] <= 0.0 {
+            return None;
+        }
+        let hot = shell.thickness().max(2.0);
+        let middle = (p[0] - self.size[0] / 2.0).abs();
+        if p[1] < hot && middle < DASHBOARD_EDGE / 2.0 {
+            Some("dashboard")
+        } else if p[1] > self.size[1] - hot && middle < LAUNCHER_EDGE / 2.0 {
+            Some("launcher")
+        } else {
+            None
+        }
+    }
+
+    /// The panel of a hot edge opens if the pointer stays there long enough.
+    pub fn open_hot(&mut self, shell: &Shell, now: std::time::Instant) -> bool {
+        match self.hot {
+            Some((panel, at)) if at <= now && self.on_hot == Some(panel) => {
+                self.hot = None;
+                shell.panels.borrow_mut().hover(panel, &self.screen);
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub fn input(&mut self, shell: &Shell, input: Input) -> bool {
         let was = self.hovered;
+        let edge = match input {
+            Input::Move(p) => self.hot_edge(shell, p),
+            Input::Leave => None,
+            _ => self.on_hot,
+        };
+        if edge != self.on_hot {
+            self.on_hot = edge;
+            self.hot = edge.map(|panel| {
+                let wait = if panel == "dashboard" { 0 } else { 120 };
+                (panel, std::time::Instant::now() + std::time::Duration::from_millis(wait))
+            });
+            if self.open_hot(shell, std::time::Instant::now()) {
+                return true;
+            }
+        }
         match input {
             Input::Move(p) => {
                 self.hovered = self.taken || p[0] < self.edge_width(shell);
@@ -241,6 +302,7 @@ impl Frame {
         height: f32,
         screen: &str,
     ) {
+        self.size = [width, height];
         let left = self.left_inset(shell);
         let top = self.top_inset();
         let bottom = self.bottom_inset();
@@ -291,9 +353,15 @@ impl Frame {
         if self.taken || self.press.is_some() {
             return vec![[0, 0, width as i32, height as i32]];
         }
-        vec![
+        let mut region = vec![
             [0, 0, edge.ceil() as i32, height as i32],
             [((width - hot) as i32), 0, hot.ceil() as i32, height as i32],
-        ]
+        ];
+        if !shell.tablet() {
+            let strip = |w: f32, y: f32| [((width - w) / 2.0) as i32, y as i32, w as i32, hot.ceil() as i32];
+            region.push(strip(DASHBOARD_EDGE, 0.0));
+            region.push(strip(LAUNCHER_EDGE, height - hot.ceil()));
+        }
+        region
     }
 }
