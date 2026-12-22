@@ -4,7 +4,6 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::Arc,
-    thread,
 };
 
 use anyhow::{Context, Result};
@@ -77,7 +76,7 @@ impl Backlight {
     pub fn follow(&self, hub: Arc<Hub>) {
         hub.set_brightness(self.percent());
         let backlight = self.clone();
-        thread::spawn(move || {
+        crate::keep::thread("backlight", move || {
             if let Err(error) = backlight.watch(&hub) {
                 log::warn!("brightness is not watched: {error:#}");
             }

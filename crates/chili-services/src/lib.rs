@@ -6,6 +6,7 @@ pub mod defaults;
 pub mod folders;
 pub mod hub;
 pub mod hyprland;
+pub mod keep;
 pub mod keymap;
 pub mod leds;
 pub mod nia;

@@ -542,46 +542,49 @@ async fn follow<T, F, Fut>(
 /// Watches the system bus and sends the whole state after every change.
 pub fn spawn(runtime: &tokio::runtime::Handle, send: impl Fn(System) + Send + Sync + 'static) {
     let send = Arc::new(send);
-    runtime.spawn(async move {
-        let conn = match Connection::system().await {
-            Ok(conn) => conn,
-            Err(error) => {
-                log::warn!("no system bus: {error:#}");
-                return;
-            }
-        };
-        let state = Arc::new(std::sync::Mutex::new(System::default()));
-        let publish = {
-            let state = state.clone();
-            let send = send.clone();
-            move |change: &dyn Fn(&mut System)| {
-                let snapshot = {
-                    let mut s = state.lock().expect("not poisoned");
-                    let before = s.clone();
-                    change(&mut s);
-                    (*s != before).then(|| s.clone())
-                };
-                if let Some(snapshot) = snapshot {
-                    send(snapshot);
+    chili_services::keep::task(runtime, "system", move || {
+        let send = send.clone();
+        async move {
+            let conn = match Connection::system().await {
+                Ok(conn) => conn,
+                Err(error) => {
+                    log::warn!("no system bus: {error:#}");
+                    return;
                 }
-            }
-        };
-        let p1 = publish.clone();
-        let p2 = publish.clone();
-        let p3 = publish.clone();
-        let p4 = publish;
-        tokio::join!(
-            follow(&conn, UPOWER, || battery(&conn), move |(b, on)| p1(&|s| {
-                s.battery = b.clone();
-                s.on_battery = on;
-            })),
-            follow(&conn, PROFILES, || profiles(&conn), move |(p, all)| p2(&|s| {
-                s.profile = p.clone();
-                s.profiles = all.clone();
-            })),
-            follow(&conn, NM, || network(&conn), move |n| p3(&|s| s.network = n.clone())),
-            follow(&conn, BLUEZ, || bluetooth(&conn), move |b| p4(&|s| s.bluetooth = b.clone())),
-        );
+            };
+            let state = Arc::new(std::sync::Mutex::new(System::default()));
+            let publish = {
+                let state = state.clone();
+                let send = send.clone();
+                move |change: &dyn Fn(&mut System)| {
+                    let snapshot = {
+                        let mut s = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let before = s.clone();
+                        change(&mut s);
+                        (*s != before).then(|| s.clone())
+                    };
+                    if let Some(snapshot) = snapshot {
+                        send(snapshot);
+                    }
+                }
+            };
+            let p1 = publish.clone();
+            let p2 = publish.clone();
+            let p3 = publish.clone();
+            let p4 = publish;
+            tokio::join!(
+                follow(&conn, UPOWER, || battery(&conn), move |(b, on)| p1(&|s| {
+                    s.battery = b.clone();
+                    s.on_battery = on;
+                })),
+                follow(&conn, PROFILES, || profiles(&conn), move |(p, all)| p2(&|s| {
+                    s.profile = p.clone();
+                    s.profiles = all.clone();
+                })),
+                follow(&conn, NM, || network(&conn), move |n| p3(&|s| s.network = n.clone())),
+                follow(&conn, BLUEZ, || bluetooth(&conn), move |b| p4(&|s| s.bluetooth = b.clone())),
+            );
+        }
     });
 }
 

@@ -118,7 +118,7 @@ pub async fn apply_rotation(hub: Arc<Hub>, mut state: Receiver<State>) -> Result
 
 /// Hyprland forgets the rotation when it reads its config again.
 pub fn keep_rotation(hub: Arc<Hub>) {
-    thread::spawn(move || {
+    crate::keep::thread("rotation", move || {
         let result = hyprland::on_config_reload(|| {
             let transform = hub.state().transform;
             if transform != 0

@@ -33,15 +33,15 @@ type Report = (PathBuf, Option<Locks>);
 
 pub fn spawn(hub: &Arc<Hub>) {
     let (sender, receiver) = mpsc::channel::<Report>();
-    thread::spawn(move || {
+    crate::keep::thread("lights", move || {
         if let Err(error) = follow_devices(&sender) {
             log::warn!("keyboard lights: {error:#}");
         }
     });
     let hub = hub.clone();
-    thread::spawn(move || {
+    crate::keep::thread("locks", move || {
         let mut keyboards = HashMap::new();
-        for (path, locks) in receiver {
+        for (path, locks) in receiver.iter() {
             match locks {
                 Some(locks) => keyboards.insert(path, locks),
                 None => keyboards.remove(&path),

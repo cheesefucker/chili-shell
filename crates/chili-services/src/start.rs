@@ -1,5 +1,5 @@
 
-use std::{path::Path, sync::Arc, thread, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
@@ -24,7 +24,7 @@ pub fn start() -> Result<Services> {
     tablet::spawn(&hub);
     pen::spawn(&hub);
     leds::spawn(&hub);
-    thread::spawn({
+    crate::keep::thread("config", {
         let hub = hub.clone();
         let path = config_path.clone();
         move || {
@@ -34,10 +34,10 @@ pub fn start() -> Result<Services> {
         }
     });
 
-    let (backlight, brightness) = mpsc::unbounded_channel();
-    thread::spawn({
+    let (backlight, mut brightness) = mpsc::unbounded_channel();
+    crate::keep::thread("system", {
         let hub = hub.clone();
-        move || watch_system(hub, brightness)
+        move || watch_system(hub.clone(), &mut brightness)
     });
     let clipboard = Clipboard::default();
     clipboard.record(hub.config().clipboard.history);
@@ -59,7 +59,7 @@ pub fn start() -> Result<Services> {
 }
 
 /// Runs everything that talks to D-Bus.
-fn watch_system(hub: Arc<Hub>, brightness: UnboundedReceiver<u8>) {
+fn watch_system(hub: Arc<Hub>, brightness: &mut UnboundedReceiver<u8>) {
     let run = async {
         let bus = zbus::Connection::system().await.context("no system bus")?;
         let state = hub.watch();
@@ -104,13 +104,13 @@ const DDC_SEARCH: Duration = Duration::from_secs(60);
 async fn control_backlight(
     hub: &Arc<Hub>,
     bus: &zbus::Connection,
-    mut requests: UnboundedReceiver<u8>,
+    requests: &mut UnboundedReceiver<u8>,
 ) -> Result<()> {
     let Some(backlight) = Backlight::find(Path::new("/sys/class/backlight")) else {
         return control_monitors(hub, requests).await;
     };
     backlight.follow(hub.clone());
-    while let Some(percent) = latest(&mut requests).await {
+    while let Some(percent) = latest(requests).await {
         if let Err(error) = backlight.set(bus, percent).await {
             log::warn!("brightness: {error:#}");
         }
@@ -119,7 +119,7 @@ async fn control_backlight(
 }
 
 /// External monitors, for a computer without a backlight of its own.
-async fn control_monitors(hub: &Arc<Hub>, mut requests: UnboundedReceiver<u8>) -> Result<()> {
+async fn control_monitors(hub: &Arc<Hub>, requests: &mut UnboundedReceiver<u8>) -> Result<()> {
     loop {
         let Some(ddc) = Ddc::find().await else {
             tokio::select! {
@@ -133,7 +133,7 @@ async fn control_monitors(hub: &Arc<Hub>, mut requests: UnboundedReceiver<u8>) -
             continue;
         };
         log::info!("brightness of the monitors through DDC/CI");
-        if follow_monitors(hub, &ddc, &mut requests).await {
+        if follow_monitors(hub, &ddc, requests).await {
             return Ok(());
         }
         hub.set_brightness(None);

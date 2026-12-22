@@ -38,6 +38,7 @@ const FONTS: &[(&str, &[u8])] = &[
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(Env::default().default_filter_or("info")).init();
+    chili_services::keep::hook();
     let socket =
         chili_ipc::socket_path().context("neither CHILI_SOCKET nor XDG_RUNTIME_DIR is set")?;
     let listener = server::bind(&socket)?;

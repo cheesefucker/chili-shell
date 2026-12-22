@@ -198,7 +198,7 @@ impl Agent {
         };
         log::info!("polkit asks for {action_id} as {user}");
         let (send, mut answers) = mpsc::unbounded_channel();
-        self.routes.lock().expect("not poisoned").insert(cookie.clone(), send);
+        self.routes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(cookie.clone(), send);
         (self.tell)(Told::Begin(Request {
             cookie: cookie.clone(),
             action: action_id,
@@ -216,13 +216,13 @@ impl Agent {
                 }
             }
         };
-        self.routes.lock().expect("not poisoned").remove(&cookie);
+        self.routes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&cookie);
         (self.tell)(Told::Done(cookie));
         result
     }
 
     fn cancel_authentication(&self, cookie: String) {
-        if let Some(route) = self.routes.lock().expect("not poisoned").get(&cookie) {
+        if let Some(route) = self.routes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&cookie) {
             let _ = route.send(None);
         }
     }
@@ -265,45 +265,51 @@ async fn subject(conn: &Connection) -> (String, HashMap<String, Value<'static>>)
 
 /// Serves polkit; the shell answers through the sender.
 pub fn spawn(runtime: &tokio::runtime::Handle, tell: impl Fn(Told) + Send + Sync + 'static) -> mpsc::UnboundedSender<Ask> {
-    let (send, mut asks) = mpsc::unbounded_channel::<Ask>();
+    let (send, asks) = mpsc::unbounded_channel::<Ask>();
     let tell: Arc<dyn Fn(Told) + Send + Sync> = Arc::new(tell);
-    runtime.spawn(async move {
-        let routes: Routes = Arc::default();
-        let registered = async {
-            let conn = Connection::system().await?;
-            conn.object_server().at(PATH, Agent { routes: routes.clone(), tell: tell.clone() }).await?;
-            let subject = subject(&conn).await;
-            let locale = std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".into());
-            conn.call_method(
-                Some("org.freedesktop.PolicyKit1"),
-                "/org/freedesktop/PolicyKit1/Authority",
-                Some("org.freedesktop.PolicyKit1.Authority"),
-                "RegisterAuthenticationAgent",
-                &(subject, locale, PATH),
-            )
-            .await?;
-            zbus::Result::Ok(conn)
-        }
-        .await;
-        let _conn = match registered {
-            Ok(conn) => {
-                log::info!("the polkit agent is registered");
-                tell(Told::Registered(true));
-                conn
+    let asks = Arc::new(tokio::sync::Mutex::new(asks));
+    chili_services::keep::task(runtime, "polkit", move || {
+        let tell = tell.clone();
+        let asks = asks.clone();
+        async move {
+            let mut asks = asks.lock_owned().await;
+            let routes: Routes = Arc::default();
+            let registered = async {
+                let conn = Connection::system().await?;
+                conn.object_server().at(PATH, Agent { routes: routes.clone(), tell: tell.clone() }).await?;
+                let subject = subject(&conn).await;
+                let locale = std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".into());
+                conn.call_method(
+                    Some("org.freedesktop.PolicyKit1"),
+                    "/org/freedesktop/PolicyKit1/Authority",
+                    Some("org.freedesktop.PolicyKit1.Authority"),
+                    "RegisterAuthenticationAgent",
+                    &(subject, locale, PATH),
+                )
+                .await?;
+                zbus::Result::Ok(conn)
             }
-            Err(error) => {
-                log::warn!("no polkit agent: {error}");
-                tell(Told::Registered(false));
-                return;
-            }
-        };
-        while let Some(ask) = asks.recv().await {
-            let (cookie, given) = match ask {
-                Ask::Respond(cookie, secret) => (cookie, Some(secret)),
-                Ask::Cancel(cookie) => (cookie, None),
+            .await;
+            let _conn = match registered {
+                Ok(conn) => {
+                    log::info!("the polkit agent is registered");
+                    tell(Told::Registered(true));
+                    conn
+                }
+                Err(error) => {
+                    log::warn!("no polkit agent: {error}");
+                    tell(Told::Registered(false));
+                    return;
+                }
             };
-            if let Some(route) = routes.lock().expect("not poisoned").get(&cookie) {
-                let _ = route.send(given);
+            while let Some(ask) = asks.recv().await {
+                let (cookie, given) = match ask {
+                    Ask::Respond(cookie, secret) => (cookie, Some(secret)),
+                    Ask::Cancel(cookie) => (cookie, None),
+                };
+                if let Some(route) = routes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&cookie) {
+                    let _ = route.send(given);
+                }
             }
         }
     });

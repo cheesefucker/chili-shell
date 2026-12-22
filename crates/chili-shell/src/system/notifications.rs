@@ -235,62 +235,68 @@ pub fn spawn(
     runtime: &tokio::runtime::Handle,
     tell: impl Fn(Told) + Send + Sync + 'static,
 ) -> mpsc::UnboundedSender<Reply> {
-    let (send, mut replies) = mpsc::unbounded_channel::<Reply>();
+    let (send, replies) = mpsc::unbounded_channel::<Reply>();
     let tell: Arc<dyn Fn(Told) + Send + Sync> = Arc::new(tell);
-    runtime.spawn(async move {
-        let name = std::env::var("CHILI_NOTIFICATIONS_NAME").unwrap_or_else(|_| NAME.into());
-        let result: zbus::Result<Connection> = async {
-            let conn = zbus::connection::Builder::session()
-                .serve_at(
-                    PATH,
-                    Server {
-                        next: Arc::new(AtomicU32::new(1)),
-                        tell,
-                    },
-                )
-                .build()
-                .await?;
-            // Another server keeps the name: this one never takes it away.
-            let reply = conn
-                .request_name_with_flags(name.as_str(), RequestNameFlags::DO_NOT_QUEUE)
-                .await?;
-            log::info!("notifications as {name}: {reply:?}");
-            Ok(conn)
-        }
-        .await;
-        let conn = match result {
-            Ok(conn) => conn,
-            Err(error) => {
-                log::warn!("no notifications: {error}");
-                return;
+    let replies = Arc::new(tokio::sync::Mutex::new(replies));
+    chili_services::keep::task(runtime, "notifications", move || {
+        let tell = tell.clone();
+        let replies = replies.clone();
+        async move {
+            let mut replies = replies.lock_owned().await;
+            let name = std::env::var("CHILI_NOTIFICATIONS_NAME").unwrap_or_else(|_| NAME.into());
+            let result: zbus::Result<Connection> = async {
+                let conn = zbus::connection::Builder::session()
+                    .serve_at(
+                        PATH,
+                        Server {
+                            next: Arc::new(AtomicU32::new(1)),
+                            tell,
+                        },
+                    )
+                    .build()
+                    .await?;
+                // Another server keeps the name: this one never takes it away.
+                let reply = conn
+                    .request_name_with_flags(name.as_str(), RequestNameFlags::DO_NOT_QUEUE)
+                    .await?;
+                log::info!("notifications as {name}: {reply:?}");
+                Ok(conn)
             }
-        };
-        while let Some(reply) = replies.recv().await {
-            let sent = match &reply {
-                Reply::Closed(id, reason) => {
-                    conn.emit_signal(None::<&str>, PATH, NAME, "NotificationClosed", &(*id, *reason))
-                        .await
-                }
-                Reply::Action(id, key) => {
-                    conn.emit_signal(None::<&str>, PATH, NAME, "ActionInvoked", &(*id, key.as_str()))
-                        .await
-                }
-                Reply::Replied(id, text) => {
-                    conn.emit_signal(None::<&str>, PATH, NAME, "NotificationReplied", &(*id, text.as_str()))
-                        .await
+            .await;
+            let conn = match result {
+                Ok(conn) => conn,
+                Err(error) => {
+                    log::warn!("no notifications: {error}");
+                    return;
                 }
             };
-            if let Err(error) = sent {
-                // What was written stays out of the log.
-                let what = match &reply {
-                    Reply::Closed(..) => "a close",
-                    Reply::Action(..) => "an action",
-                    Reply::Replied(..) => "a reply",
+            while let Some(reply) = replies.recv().await {
+                let sent = match &reply {
+                    Reply::Closed(id, reason) => {
+                        conn.emit_signal(None::<&str>, PATH, NAME, "NotificationClosed", &(*id, *reason))
+                            .await
+                    }
+                    Reply::Action(id, key) => {
+                        conn.emit_signal(None::<&str>, PATH, NAME, "ActionInvoked", &(*id, key.as_str()))
+                            .await
+                    }
+                    Reply::Replied(id, text) => {
+                        conn.emit_signal(None::<&str>, PATH, NAME, "NotificationReplied", &(*id, text.as_str()))
+                            .await
+                    }
                 };
-                log::warn!("cannot tell {what}: {error}");
+                if let Err(error) = sent {
+                    // What was written stays out of the log.
+                    let what = match &reply {
+                        Reply::Closed(..) => "a close",
+                        Reply::Action(..) => "an action",
+                        Reply::Replied(..) => "a reply",
+                    };
+                    log::warn!("cannot tell {what}: {error}");
+                }
             }
+            let _ = Value::from(0u8);
         }
-        let _ = Value::from(0u8);
     });
     send
 }

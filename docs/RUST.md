@@ -116,7 +116,7 @@ Qt-шейдеры берут `qt_Matrix`/`qt_Opacity` из uniform-блока 0 
 - [x] Поле ввода текста (`ui/field.rs`: каретка, слова по ctrl, скрытый ввод). Выделения нет.
 
 ### 4. Сервисы в процессе
-- [x] Hub → события в UI (`Hub::listen`); сокет CLI в своём потоке (`server::run`); UI спрашивает через `Services::ask`. Перезапуск паникующих сервисов — ещё нет.
+- [x] Hub → события в UI (`Hub::listen`); сокет CLI в своём потоке (`server::run`); UI спрашивает через `Services::ask`. Паники: `chili_services::keep` — хук пишет панику в лог с именем потока; долгие потоки (config, system, lights, locks, pen, rotation, backlight, audio) и задачи tokio (notifications, polkit, system, players, tray) после паники запускаются снова через 1, 2, 4… 30 с, больше 5 падений в минуту — сервис оставлен; замки шелла переживают отравление.
 - [x] Hyprland: события socket2, запросы (мониторы, воркспейсы, окна, раскладка, dispatch) — `system/hyprland.rs`.
 - [~] UPower, PowerProfiles, NetworkManager (сети вокруг, известные, вход с паролем), BlueZ (поиск,
       подключение) — `system/status.rs`; приложения (.desktop, счёт как в Apps.qml) — `system/apps.rs`;

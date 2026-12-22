@@ -110,7 +110,7 @@ fn refresh(shared: Arc<Shared>, publish: Arc<dyn Fn(Audio) + Send + Sync>) {
     let shared2 = shared.clone();
     introspect.get_server_info(move |info| {
         {
-            let mut b = b.lock().expect("not poisoned");
+            let mut b = b.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             b.default_sink = info.default_sink_name.as_deref().unwrap_or_default().to_owned();
             b.default_source = info.default_source_name.as_deref().unwrap_or_default().to_owned();
         }
@@ -121,7 +121,7 @@ fn refresh(shared: Arc<Shared>, publish: Arc<dyn Fn(Audio) + Send + Sync>) {
         let publish = publish.clone();
         introspect.get_sink_info_list(move |item| match item {
             ListResult::Item(sink) => {
-                b.lock().expect("not poisoned").sinks.push(node(
+                b.lock().unwrap_or_else(std::sync::PoisonError::into_inner).sinks.push(node(
                     sink.name.as_deref(),
                     sink.description.as_deref(),
                     &sink.volume,
@@ -137,7 +137,7 @@ fn refresh(shared: Arc<Shared>, publish: Arc<dyn Fn(Audio) + Send + Sync>) {
                     ListResult::Item(source) => {
                         // What a sink plays is not a microphone.
                         if source.monitor_of_sink.is_none() {
-                            b.lock().expect("not poisoned").sources.push(node(
+                            b.lock().unwrap_or_else(std::sync::PoisonError::into_inner).sources.push(node(
                                 source.name.as_deref(),
                                 source.description.as_deref(),
                                 &source.volume,
@@ -156,7 +156,7 @@ fn refresh(shared: Arc<Shared>, publish: Arc<dyn Fn(Audio) + Send + Sync>) {
                                     .get_str("application.name")
                                     .or_else(|| input.name.as_deref().map(str::to_owned))
                                     .unwrap_or_default();
-                                b.lock().expect("not poisoned").streams.push(Playing {
+                                b.lock().unwrap_or_else(std::sync::PoisonError::into_inner).streams.push(Playing {
                                     index: input.index,
                                     program,
                                     media: props.get_str("media.name").unwrap_or_default(),
@@ -166,7 +166,7 @@ fn refresh(shared: Arc<Shared>, publish: Arc<dyn Fn(Audio) + Send + Sync>) {
                                 });
                             }
                             ListResult::End | ListResult::Error => {
-                                let b = std::mem::take(&mut *b.lock().expect("not poisoned"));
+                                let b = std::mem::take(&mut *b.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
                                 let sink = b.sinks.iter().find(|n| n.name == b.default_sink).cloned();
                                 let source = b.sources.iter().find(|n| n.name == b.default_source).cloned();
                                 publish(Audio {
@@ -189,21 +189,18 @@ fn refresh(shared: Arc<Shared>, publish: Arc<dyn Fn(Audio) + Send + Sync>) {
 pub fn spawn(publish: impl Fn(Audio) + Send + Sync + 'static) -> mpsc::Sender<Ask> {
     let (send, asks) = mpsc::channel::<Ask>();
     let publish: Arc<dyn Fn(Audio) + Send + Sync> = Arc::new(publish);
-    std::thread::Builder::new()
-        .name("chili-audio".into())
-        .spawn(move || {
-            loop {
-                if let Err(error) = run(&publish, &asks) {
-                    log::warn!("sound: {error}");
-                }
-                // The server went away; it may come back.
-                std::thread::sleep(Duration::from_secs(2));
-                if matches!(asks.try_recv(), Err(mpsc::TryRecvError::Disconnected)) {
-                    return;
-                }
+    chili_services::keep::thread("audio", move || {
+        loop {
+            if let Err(error) = run(&publish, &asks) {
+                log::warn!("sound: {error}");
             }
-        })
-        .expect("a thread for sound");
+            // The server went away; it may come back.
+            std::thread::sleep(Duration::from_secs(2));
+            if matches!(asks.try_recv(), Err(mpsc::TryRecvError::Disconnected)) {
+                return;
+            }
+        }
+    });
     send
 }
 

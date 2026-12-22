@@ -35,7 +35,7 @@ pub fn spawn(hub: &Arc<Hub>) {
         }
     }
     let hub = hub.clone();
-    thread::spawn(move || {
+    crate::keep::thread("pen", move || {
         watch(&receiver, AWAY, |used| {
             hub.set_pen(used);
         });

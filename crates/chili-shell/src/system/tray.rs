@@ -107,7 +107,7 @@ impl Watcher {
             format!("{service}/StatusNotifierItem")
         };
         let added = {
-            let mut items = self.items.lock().expect("not poisoned");
+            let mut items = self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let new = !items.contains(&key);
             if new {
                 items.push(key.clone());
@@ -126,7 +126,7 @@ impl Watcher {
 
     #[zbus(property)]
     fn registered_status_notifier_items(&self) -> Vec<String> {
-        self.items.lock().expect("not poisoned").clone()
+        self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     #[zbus(property)]
@@ -241,7 +241,7 @@ async fn publish(
     items: &mut BTreeMap<String, TrayItem>,
     keys: &Arc<Mutex<Vec<String>>>,
 ) {
-    let wanted: Vec<String> = keys.lock().expect("not poisoned").clone();
+    let wanted: Vec<String> = keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     items.retain(|k, _| wanted.contains(k));
     for key in wanted {
         if let Some(item) = read_item(conn, &key).await {
@@ -255,10 +255,16 @@ async fn publish(
 
 /// Follows the tray; the sender takes the clicks.
 pub fn spawn(runtime: &tokio::runtime::Handle, tell: impl Fn(Told) + Send + Sync + 'static) -> mpsc::UnboundedSender<Ask> {
-    let (send, mut asks) = mpsc::unbounded_channel::<Ask>();
-    runtime.spawn(async move {
-        if let Err(error) = run(&tell, &mut asks).await {
-            log::warn!("no tray: {error}");
+    let (send, asks) = mpsc::unbounded_channel::<Ask>();
+    let asks = Arc::new(tokio::sync::Mutex::new(asks));
+    let tell = Arc::new(tell);
+    chili_services::keep::task(runtime, "tray", move || {
+        let (tell, asks) = (tell.clone(), asks.clone());
+        async move {
+            let mut asks = asks.lock_owned().await;
+            if let Err(error) = run(&*tell, &mut asks).await {
+                log::warn!("no tray: {error}");
+            }
         }
     });
     send
@@ -286,7 +292,7 @@ async fn run(tell: &(impl Fn(Told) + Send + Sync), asks: &mut mpsc::UnboundedRec
             && let Ok(value) = reply.body().deserialize::<OwnedValue>()
             && let Ok(list) = Vec::<String>::try_from(value)
         {
-            *keys.lock().expect("not poisoned") = list;
+            *keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = list;
         }
     }
     let mut signals = MessageStream::for_match_rule(
@@ -307,7 +313,7 @@ async fn run(tell: &(impl Fn(Told) + Send + Sync), asks: &mut mpsc::UnboundedRec
                 let sender = header.sender().map(|s| s.to_string()).unwrap_or_default();
                 if iface == WATCHER && !own {
                     if let Ok(key) = message.body().deserialize::<String>() {
-                        let mut list = keys.lock().expect("not poisoned");
+                        let mut list = keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                         if member == "StatusNotifierItemRegistered" && !list.contains(&key) {
                             list.push(key);
                         } else if member == "StatusNotifierItemUnregistered" {
@@ -324,7 +330,7 @@ async fn run(tell: &(impl Fn(Told) + Send + Sync), asks: &mut mpsc::UnboundedRec
                     && new.is_empty()
                 {
                     let removed: Vec<String> = {
-                        let mut list = keys.lock().expect("not poisoned");
+                        let mut list = keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                         let gone: Vec<String> = list.iter().filter(|k| split(k).0 == name).cloned().collect();
                         list.retain(|k| split(k).0 != name);
                         gone

@@ -122,10 +122,16 @@ async fn names(conn: &Connection) -> Vec<String> {
 
 /// Follows the players; the sender takes what the hand does.
 pub fn spawn(runtime: &tokio::runtime::Handle, tell: impl Fn(Vec<Player>) + Send + Sync + 'static) -> mpsc::UnboundedSender<Ask> {
-    let (send, mut asks) = mpsc::unbounded_channel::<Ask>();
-    runtime.spawn(async move {
-        if let Err(error) = run(&tell, &mut asks).await {
-            log::warn!("no players: {error}");
+    let (send, asks) = mpsc::unbounded_channel::<Ask>();
+    let asks = std::sync::Arc::new(tokio::sync::Mutex::new(asks));
+    let tell = std::sync::Arc::new(tell);
+    chili_services::keep::task(runtime, "players", move || {
+        let (tell, asks) = (tell.clone(), asks.clone());
+        async move {
+            let mut asks = asks.lock_owned().await;
+            if let Err(error) = run(&*tell, &mut asks).await {
+                log::warn!("no players: {error}");
+            }
         }
     });
     send
