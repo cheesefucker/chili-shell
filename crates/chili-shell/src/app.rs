@@ -61,6 +61,7 @@ pub struct App {
     pub fractional: Option<WpFractionalScaleManagerV1>,
     /// Hyprland: a click beside the popups closes them.
     pub grabs: Option<HyprlandFocusGrabManagerV1>,
+    pub captures: crate::capture::Captures,
     pub display: *mut c_void,
     pub renderer: Renderer,
     pub shm: Shm,
@@ -129,6 +130,7 @@ impl App {
             inhibitor: None,
             fractional: globals.bind(qh, 1..=1, Ignore).ok(),
             grabs: globals.bind(qh, 1..=1, Ignore).ok(),
+            captures: crate::capture::Captures::new(globals.bind(qh, 1..=2, Ignore).ok()),
             display,
             renderer,
             screens: Vec::new(),
@@ -244,7 +246,19 @@ impl App {
         self.board.draw(&self.shell, &mut self.text, &mut self.renderer, &self.compositor, self.display, qh);
         self.text.trim();
         self.inhibit(qh);
+        crate::capture::Captures::start(self, qh);
+        let looking = self.shell.panels.get_mut().open == "overview";
+        if !looking && !self.captures.busy() && !self.shell.shots.get_mut().pictures.is_empty() {
+            crate::capture::Captures::clear(self);
+        }
         self.schedule();
+    }
+
+    /// New pictures of windows came.
+    pub fn shots_arrived(&mut self) {
+        for screen in &mut self.screens {
+            screen.changed(&self.shell);
+        }
     }
 
     /// Keeps the computer awake through the first output while the shell wants it.

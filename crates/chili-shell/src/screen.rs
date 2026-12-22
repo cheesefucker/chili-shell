@@ -89,6 +89,7 @@ pub struct Screen {
     levels: crate::views::levels::Levels,
     power: crate::views::power::Power,
     settings: crate::settings::Settings,
+    overview: crate::views::overview::Overview,
     briefs: crate::views::briefs::BriefsView,
     tray_menu: crate::views::traymenu::TrayMenu,
     /// Clicks beside the popups close them.
@@ -162,6 +163,7 @@ impl Screen {
             levels: crate::views::levels::Levels::new(),
             power: crate::views::power::Power::new(),
             settings: crate::settings::Settings::new(),
+            overview: crate::views::overview::Overview::new(),
             briefs: crate::views::briefs::BriefsView::new(),
             tray_menu: crate::views::traymenu::TrayMenu::new(),
             grab: None,
@@ -345,6 +347,12 @@ impl Screen {
             }
             return;
         }
+        if self.overview.open() {
+            if self.overview.input(shell, &self.name, input) {
+                self.overlay.surface.damage_all();
+            }
+            return;
+        }
         if self.launcher.open() {
             if self.launcher.input(shell, input) {
                 self.overlay.surface.damage_all();
@@ -393,6 +401,8 @@ impl Screen {
             self.toasts.key(shell, key)
         } else if self.settings.open() {
             self.settings.key(shell, key)
+        } else if self.overview.open() {
+            self.overview.key(shell, &self.name, key)
         } else if key.sym == crate::ui::input::Keysym::Escape {
             shell.panels.borrow_mut().close();
             true
@@ -472,6 +482,7 @@ impl Screen {
         );
         moving |= self.toasts.update(shell, &self.name, [w, h], self.frame.top_inset(), dt);
         moving |= self.shade.update(shell, &self.name, [w, h], dt);
+        moving |= self.overview.update(shell, &self.name, [w, h], dt);
         moving |= self.briefs.update(shell, &self.name, dt);
         moving |= self.levels.update(
             shell,
@@ -482,7 +493,7 @@ impl Screen {
         );
         let grabbed = self.popups.open() && !shell.panels.borrow().hovering;
         // The keys come here only while something here may want them.
-        let keys = if self.launcher.open() || self.power.open() || self.settings.open() || self.toasts.typing() {
+        let keys = if self.launcher.open() || self.power.open() || self.settings.open() || self.overview.open() || self.toasts.typing() {
             KeyboardInteractivity::Exclusive
         } else if self.popups.open() {
             KeyboardInteractivity::OnDemand
@@ -515,6 +526,10 @@ impl Screen {
                 origin: [0.0, 0.0],
             };
             self.frame.draw(shell, &mut paint, &mut passes, w, h, &self.name);
+            if self.overview.seen() {
+                let wallpaper = self.wallpaper.texture().filter(|_| shell.config.wallpaper.enabled);
+                self.overview.draw(shell, &self.name, &mut paint, &mut passes, wallpaper);
+            }
             self.popups.draw(shell, &mut paint, &mut passes);
             self.levels.draw(shell, &self.name, &mut paint, &mut passes);
             self.tray_menu.draw(shell, &mut paint, &mut passes);
@@ -537,7 +552,7 @@ impl Screen {
         region.extend(self.toasts.input_region());
         region.extend(self.levels.input_region(shell, &self.name));
         region.extend(self.tray_menu.input_region());
-        if self.launcher.open() || self.power.open() || self.shade.open() || self.settings.open() {
+        if self.launcher.open() || self.power.open() || self.shade.open() || self.settings.open() || self.overview.open() {
             region = vec![[0, 0, w as i32, h as i32]];
         }
         region.extend(self.tablet.input_region(shell));
@@ -572,6 +587,7 @@ impl Screen {
             self.settings.deadline(),
             self.tray_menu.deadline(),
             self.shade.deadline(),
+            self.overview.deadline(),
         ]
             .into_iter()
             .flatten()
@@ -579,7 +595,7 @@ impl Screen {
     }
 
     pub fn wake(&mut self, now: Instant) {
-        let popups = [self.popups.deadline(), self.launcher.deadline(), self.toasts.deadline(), self.levels.deadline(), self.tray_menu.deadline(), self.shade.deadline()]
+        let popups = [self.popups.deadline(), self.launcher.deadline(), self.toasts.deadline(), self.levels.deadline(), self.tray_menu.deadline(), self.shade.deadline(), self.overview.deadline()]
             .into_iter()
             .flatten()
             .any(|at| at <= now);
@@ -602,6 +618,7 @@ impl Screen {
             || self.power.open()
             || self.settings.seen()
             || self.shade.seen()
+            || self.overview.seen()
     }
 
     /// The clock of moving things ticked: what follows it draws again.

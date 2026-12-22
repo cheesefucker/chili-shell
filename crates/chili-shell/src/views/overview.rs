@@ -1,0 +1,1103 @@
+//! The desktop taken apart: the camera goes back, and the windows rise over their workspace.
+//! The other workspaces stand at the sides, the special ones above and below. Windows can be
+//! dragged between them; a flick up closes one.
+
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
+
+use chili_gfx::{Pass, TextureId, shaders};
+
+use crate::{
+    shell::Shell,
+    system::hyprland::{self, Client},
+    ui::{
+        input::{Input, Key, Keysym, LEFT, inside},
+        motion::Spring,
+        paint::{Paint, Uniforms},
+        text::Font,
+        theme::{Color, LETTERS, RADIUS, alpha, mix},
+    },
+};
+
+/// A matrix of four rows, as Qt writes them.
+type M = [[f32; 4]; 4];
+
+fn mul(a: &M, b: &M) -> M {
+    let mut out = [[0.0; 4]; 4];
+    for (r, row) in out.iter_mut().enumerate() {
+        for (c, cell) in row.iter_mut().enumerate() {
+            *cell = (0..4).map(|k| a[r][k] * b[k][c]).sum();
+        }
+    }
+    out
+}
+
+fn shift(x: f32, y: f32, z: f32) -> M {
+    [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, z], [0.0, 0.0, 0.0, 1.0]]
+}
+
+fn scaled(s: f32) -> M {
+    [[s, 0.0, 0.0, 0.0], [0.0, s, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+}
+
+/// Degrees to the side, and up.
+fn about(side: f32, up: f32) -> M {
+    let (sa, ca) = side.to_radians().sin_cos();
+    let (sb, cb) = up.to_radians().sin_cos();
+    [[ca, 0.0, sa, 0.0], [sb * sa, cb, -sb * ca, 0.0], [-cb * sa, sb, cb * ca, 0.0], [0.0, 0.0, 0.0, 1.0]]
+}
+
+/// Where a point of a plane is seen, if it is in front of the camera.
+fn seen(m: &M, x: f32, y: f32, z: f32) -> Option<[f32; 2]> {
+    let w = m[3][0] * x + m[3][1] * y + m[3][2] * z + m[3][3];
+    if w <= 1e-3 {
+        return None;
+    }
+    Some([
+        (m[0][0] * x + m[0][1] * y + m[0][2] * z + m[0][3]) / w,
+        (m[1][0] * x + m[1][1] * y + m[1][2] * z + m[1][3]) / w,
+    ])
+}
+
+/// The other way round: what is at this point of the screen, at the given height.
+fn under(m: &M, at: [f32; 2], z: f32) -> [f32; 2] {
+    let a = m[0][0] - at[0] * m[3][0];
+    let b = m[0][1] - at[0] * m[3][1];
+    let c = (m[0][2] - at[0] * m[3][2]) * z + m[0][3] - at[0] * m[3][3];
+    let d = m[1][0] - at[1] * m[3][0];
+    let e = m[1][1] - at[1] * m[3][1];
+    let f = (m[1][2] - at[1] * m[3][2]) * z + m[1][3] - at[1] * m[3][3];
+    let all = a * e - b * d;
+    if all.abs() < 1e-9 {
+        return [f32::MAX, f32::MAX];
+    }
+    [(b * f - c * e) / all, (c * d - a * f) / all]
+}
+
+/// The inverse of the homography that takes a plane to the screen.
+fn inverse_plane(m: &M) -> Option<[[f32; 3]; 3]> {
+    let h = [[m[0][0], m[0][1], m[0][3]], [m[1][0], m[1][1], m[1][3]], [m[3][0], m[3][1], m[3][3]]];
+    let det = h[0][0] * (h[1][1] * h[2][2] - h[1][2] * h[2][1]) - h[0][1] * (h[1][0] * h[2][2] - h[1][2] * h[2][0])
+        + h[0][2] * (h[1][0] * h[2][1] - h[1][1] * h[2][0]);
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let i = 1.0 / det;
+    Some([
+        [
+            (h[1][1] * h[2][2] - h[1][2] * h[2][1]) * i,
+            (h[0][2] * h[2][1] - h[0][1] * h[2][2]) * i,
+            (h[0][1] * h[1][2] - h[0][2] * h[1][1]) * i,
+        ],
+        [
+            (h[1][2] * h[2][0] - h[1][0] * h[2][2]) * i,
+            (h[0][0] * h[2][2] - h[0][2] * h[2][0]) * i,
+            (h[0][2] * h[1][0] - h[0][0] * h[1][2]) * i,
+        ],
+        [
+            (h[1][0] * h[2][1] - h[1][1] * h[2][0]) * i,
+            (h[0][1] * h[2][0] - h[0][0] * h[2][1]) * i,
+            (h[0][0] * h[1][1] - h[0][1] * h[1][0]) * i,
+        ],
+    ])
+}
+
+/// The camera. Everything is measured from the middle of the screen, in its own pixels.
+struct Camera {
+    wide: f32,
+    high: f32,
+    focal: f32,
+    view: M,
+}
+
+impl Camera {
+    fn new(size: [f32; 2], part: f32, turn: [f32; 2]) -> Self {
+        let [wide, high] = size;
+        let focal = wide.max(high) * 0.9;
+        let share = if high > wide { 0.7 } else { 0.62 };
+        let depth = focal * (1.0 / share - 1.0) * part;
+        let middle = [wide / 2.0, high / 2.0 - high * 0.025 * part];
+        let lens = [
+            [1.0, 0.0, middle[0] / focal, middle[0]],
+            [0.0, 1.0, middle[1] / focal, middle[1]],
+            [0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0 / focal, 1.0],
+        ];
+        let view = mul(&mul(&lens, &shift(0.0, 0.0, depth)), &about(turn[0] * part, turn[1] * part));
+        Self { wide, high, focal, view }
+    }
+
+    /// A workspace that is so many places away from the middle one, to the side and up or down.
+    fn stand(&self, far: f32, up: f32) -> M {
+        let a = far.abs();
+        let near = a.min(1.0);
+        let rest = a - near;
+        let side = if far < 0.0 { -1.0 } else { 1.0 };
+        let b = up.abs();
+        let close = b.min(1.0);
+        let beyond = b - close;
+        let way = if up < 0.0 { -1.0 } else { 1.0 };
+        let x = side * self.wide * (0.92 * near + 0.5 * rest);
+        let y = way * self.high * (1.12 * close + 0.6 * beyond);
+        let z = self.focal * (0.3 * near + 0.36 * rest + 0.3 * close + 0.36 * beyond);
+        mul(&mul(&self.view, &shift(x, y, z)), &about(side * 52.0 * near, -way * 40.0 * close))
+    }
+}
+
+/// What the workspaces of this screen are.
+struct Room {
+    /// Special workspaces stand to the left of the first one, at 0, -1 and so on.
+    specials: Vec<String>,
+    first: i64,
+    count: i64,
+    active: i64,
+    special: Option<String>,
+    monitor: [f32; 2],
+}
+
+impl Room {
+    fn read(shell: &Shell, screen: &str) -> Self {
+        let hypr = &shell.hypr;
+        let mut specials: Vec<String> = shell.config.overview.special.clone();
+        let mut found: Vec<String> = hypr
+            .workspaces
+            .iter()
+            .filter_map(|w| w.name.strip_prefix("special:").map(str::to_owned))
+            .collect();
+        found.sort();
+        for name in found {
+            if !specials.contains(&name) {
+                specials.push(name);
+            }
+        }
+        let monitor = hypr.monitor(screen);
+        let special = monitor.and_then(|m| m.special.clone()).map(|s| s.trim_start_matches("special:").to_owned());
+        let current = monitor.map_or(1, |m| m.workspace);
+        let active = match special.as_ref().and_then(|s| specials.iter().position(|n| n == s)) {
+            Some(index) => -(index as i64),
+            None => current,
+        };
+        // The last one is always empty, as a place for something new.
+        let used = hypr
+            .workspaces
+            .iter()
+            .filter(|w| w.id > 0 && (w.windows > 0 || w.id == current))
+            .map(|w| w.id + 1)
+            .max()
+            .unwrap_or(0);
+        let count = (shell.config.bar.workspaces as i64).max(used).max(1);
+        Self {
+            first: 1 - specials.len() as i64,
+            specials,
+            count,
+            active,
+            special,
+            monitor: monitor.map_or([0.0; 2], |m| [m.x as f32, m.y as f32]),
+        }
+    }
+
+    fn special_at(&self, id: i64) -> Option<&str> {
+        if id < 1 { self.specials.get((-id) as usize).map(String::as_str) } else { None }
+    }
+
+    fn title_of(&self, id: i64) -> String {
+        match self.special_at(id) {
+            Some(name) => name.to_owned(),
+            None => format!("{id:02}"),
+        }
+    }
+
+    /// As Hyprland knows it.
+    fn name_of(&self, id: i64) -> String {
+        match self.special_at(id) {
+            Some(name) => format!("special:{name}"),
+            None => id.to_string(),
+        }
+    }
+
+    fn highest(&self) -> i64 {
+        -((self.specials.len() as i64 + 1) / 2)
+    }
+
+    fn lowest(&self) -> i64 {
+        self.specials.len() as i64 / 2
+    }
+
+    /// From the one that was not used for the longest time.
+    fn windows<'a>(&self, shell: &'a Shell, id: i64) -> Vec<&'a Client> {
+        let name = self.name_of(id);
+        let mut list: Vec<&Client> = shell
+            .hypr
+            .clients
+            .iter()
+            .filter(|c| if id >= 1 { c.workspace == id && !c.workspace_name.starts_with("special:") } else { c.workspace_name == name })
+            .collect();
+        list.sort_by_key(|c| std::cmp::Reverse(c.focus));
+        list
+    }
+}
+
+/// The rows of the special workspaces: the first is above the usual ones, the second below,
+/// and so on further out.
+fn row_of(id: i64) -> i64 {
+    if id >= 1 {
+        return 0;
+    }
+    let index = -id;
+    if index % 2 == 0 { -(index / 2 + 1) } else { (index + 1) / 2 }
+}
+
+/// A window on its way.
+struct Win {
+    across: Spring,
+    down: Spring,
+    raised: Spring,
+    grab: Spring,
+    known: bool,
+}
+
+impl Win {
+    fn new() -> Self {
+        Self {
+            across: Spring::new(0.0, 170.0, 18.0).precision(0.05),
+            down: Spring::new(0.0, 170.0, 18.0).precision(0.05),
+            raised: Spring::new(0.0, 260.0, 17.0).precision(0.001),
+            grab: Spring::new(0.0, 280.0, 18.0).precision(0.001),
+            known: false,
+        }
+    }
+}
+
+struct Drag {
+    address: String,
+    from: i64,
+    /// The point of the window in the hand, in its own pixels.
+    grip: [f32; 2],
+    lift: f32,
+    started: bool,
+    trail: Vec<(Instant, [f32; 2])>,
+}
+
+#[derive(Clone, PartialEq)]
+enum Hit {
+    Mark(i64),
+    Window(i64, String),
+    Plate(i64),
+    Room,
+}
+
+/// What a window was drawn as, for the pointer.
+struct Drawn {
+    station: i64,
+    address: String,
+    place: M,
+    size: [f32; 2],
+    lift: f32,
+}
+
+pub struct Overview {
+    open: bool,
+    /// From 0, when it looks exactly like the desktop, to 1. It goes a little over on its way.
+    away: Spring,
+    current: i64,
+    /// The usual workspace that the camera stands over, also while it looks at a special one.
+    column: i64,
+    slide: Spring,
+    rise: Spring,
+    at: [f32; 2],
+    pointer: Option<[f32; 2]>,
+    wins: HashMap<String, Win>,
+    held: HashMap<i64, Spring>,
+    lit: HashMap<i64, f32>,
+    drag: Option<Drag>,
+    press: Option<([f32; 2], Hit)>,
+    /// The workspace under a dragged window.
+    hovered: Option<i64>,
+    over_window: Option<String>,
+    marks: Vec<(i64, [f32; 4])>,
+    plates: Vec<(i64, M, f32)>,
+    drawn: Vec<Drawn>,
+    looked: Instant,
+    waiting: Option<Instant>,
+    /// Where to go once it has left the screen, and the window to focus there.
+    go: Option<(i64, Option<String>)>,
+    turned: f32,
+    size: [f32; 2],
+    /// How often the pictures of the windows are taken again.
+    every: Duration,
+}
+
+impl Overview {
+    pub fn new() -> Self {
+        Self {
+            open: false,
+            away: Spring::new(0.0, 210.0, 21.0).precision(0.001),
+            current: 1,
+            column: 1,
+            slide: Spring::new(1.0, 130.0, 23.0).precision(0.0005),
+            rise: Spring::new(0.0, 130.0, 23.0).precision(0.0005),
+            at: [0.0; 2],
+            pointer: None,
+            wins: HashMap::new(),
+            held: HashMap::new(),
+            lit: HashMap::new(),
+            drag: None,
+            press: None,
+            hovered: None,
+            over_window: None,
+            marks: Vec::new(),
+            plates: Vec::new(),
+            drawn: Vec::new(),
+            looked: Instant::now(),
+            waiting: None,
+            go: None,
+            turned: 0.0,
+            size: [1.0; 2],
+            every: Duration::from_millis(125),
+        }
+    }
+
+    pub fn open(&self) -> bool {
+        self.open
+    }
+
+    pub fn seen(&self) -> bool {
+        self.open || self.away.value > 0.002 || self.away.moving()
+    }
+
+    fn part(&self) -> f32 {
+        self.away.value.max(0.0)
+    }
+
+    fn interval(shell: &Shell) -> Duration {
+        let slow = shell.system.battery.as_ref().is_some_and(|b| !b.charging);
+        Duration::from_millis(if slow { 1000 } else { 125 })
+    }
+
+    fn calm(&self) -> bool {
+        self.open && (self.away.value - 1.0).abs() < 0.001 && !self.away.moving() && !self.slide.moving() && !self.rise.moving()
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        if let Some(until) = self.waiting {
+            return Some(until);
+        }
+        (self.calm() && self.drag.is_none()).then(|| self.looked + self.every)
+    }
+
+    /// As it was before the overview opened.
+    fn settle(&mut self, shell: &Shell, screen: &str) {
+        self.home(shell, screen);
+        self.slide.jump(self.column as f32);
+        self.rise.jump(row_of(self.current) as f32);
+    }
+
+    /// Back to the workspace that is shown, as nothing was chosen.
+    fn home(&mut self, shell: &Shell, screen: &str) {
+        let room = Room::read(shell, screen);
+        self.column = shell.hypr.monitor(screen).map_or(self.column, |m| m.workspace.max(1));
+        self.set_current(room.active);
+    }
+
+    fn level(&self) -> i64 {
+        row_of(self.current)
+    }
+
+    fn set_current(&mut self, id: i64) {
+        self.current = id;
+        if id >= 1 {
+            self.column = id;
+        }
+    }
+
+    /// Along the row of the usual workspaces. From a special one it goes back down into the row.
+    fn step(&mut self, room: &Room, way: i64) {
+        self.set_current((self.column + way).clamp(1, room.count));
+    }
+
+    /// What is in a row, over the usual workspace of the camera.
+    fn in_row(&self, room: &Room, row: i64) -> i64 {
+        if row == 0 {
+            return self.column;
+        }
+        let index = if row < 0 { (-row - 1) * 2 } else { row * 2 - 1 };
+        if (index as usize) < room.specials.len() { -index } else { self.column }
+    }
+
+    /// Across the rows.
+    fn climb(&mut self, room: &Room, way: i64) {
+        let row = (self.level() + way).clamp(room.highest(), room.lowest());
+        let id = self.in_row(room, row);
+        self.set_current(id);
+    }
+
+    fn enter(&mut self, shell: &Shell, id: i64, then: Option<String>) {
+        self.set_current(id);
+        self.go = Some((id, then));
+        shell.panels.borrow_mut().close();
+    }
+
+    /// Goes to a workspace once the overview has left the screen.
+    fn arrive(&mut self, shell: &Shell, screen: &str) {
+        let Some((id, then)) = self.go.take() else {
+            return;
+        };
+        let room = Room::read(shell, screen);
+        let wanted = room.special_at(id).map(str::to_owned);
+        // An open special workspace would stay over the other one.
+        if room.special != wanted
+            && let Some(name) = wanted.clone().or(room.special.clone())
+        {
+            hyprland::dispatch(format!("togglespecialworkspace {name}"));
+        }
+        if wanted.is_none() && id >= 1 {
+            hyprland::dispatch(format!("workspace {id}"));
+        }
+        if let Some(address) = then {
+            hyprland::dispatch(format!("focuswindow address:{address}"));
+        }
+    }
+
+    fn offset_of(&self, id: i64) -> [f32; 2] {
+        let part = self.part().min(1.0);
+        let place_x = self.column as f32 + (self.slide.value - self.column as f32) * part;
+        let place_y = self.level() as f32 + (self.rise.value - self.level() as f32) * part;
+        if id >= 1 { [id as f32 - place_x, -place_y] } else { [0.0, row_of(id) as f32 - place_y] }
+    }
+
+    fn turn(&self) -> [f32; 2] {
+        [(self.at[0] / self.size[0].max(1.0) - 0.5) * -30.0, (self.at[1] / self.size[1].max(1.0) - 0.5) * 20.0]
+    }
+
+    fn camera(&self) -> Camera {
+        Camera::new(self.size, self.part(), self.turn())
+    }
+
+    /// Asks for new pictures of the windows that are seen.
+    fn look(&mut self, shell: &Shell, room: &Room, all: bool) {
+        let mut shots = shell.shots.borrow_mut();
+        for id in room.first..=room.count {
+            let far = {
+                let o = self.offset_of(id);
+                o[0].hypot(o[1])
+            };
+            if (all && far < 2.6) || id == self.current {
+                for window in room.windows(shell, id) {
+                    if all || id == self.current {
+                        shots.want(&window.address);
+                    }
+                }
+            }
+        }
+        self.looked = Instant::now();
+    }
+
+    pub fn update(&mut self, shell: &Shell, screen: &str, size: [f32; 2], dt: f32) -> bool {
+        self.size = size;
+        self.every = Self::interval(shell);
+        let open = {
+            let panels = shell.panels.borrow();
+            panels.open == "overview" && panels.screen == screen
+        };
+        if open && !self.open {
+            self.settle(shell, screen);
+            self.away.jump(0.0);
+            self.wins.clear();
+            self.drag = None;
+            self.press = None;
+            self.go = None;
+            self.waiting = Some(Instant::now() + Duration::from_millis(220));
+            // Where the pointer is when it opens, before it has moved.
+            if let Ok(answer) = hyprland::request("cursorpos")
+                && let Some((x, y)) = answer.trim().split_once(',')
+                && let (Ok(x), Ok(y)) = (x.trim().parse::<f32>(), y.trim().parse::<f32>())
+            {
+                let room = Room::read(shell, screen);
+                self.at = [x - room.monitor[0], y - room.monitor[1]];
+            } else {
+                self.at = [size[0] / 2.0, size[1] / 2.0];
+            }
+            let room = Room::read(shell, screen);
+            self.look(shell, &room, true);
+        }
+        if !open && self.open {
+            self.away.set(0.0);
+            self.waiting = None;
+            self.drag = None;
+            self.hovered = None;
+        }
+        self.open = open;
+        let room = Room::read(shell, screen);
+        if self.open {
+            self.current = self.current.clamp(room.first, room.count);
+            if let Some(until) = self.waiting {
+                let shots = shell.shots.borrow();
+                let ready = room.windows(shell, room.active).iter().all(|w| shots.get(&w.address).is_some());
+                if ready || Instant::now() >= until {
+                    self.waiting = None;
+                    self.away.set(1.0);
+                }
+            }
+            if self.calm() && self.drag.is_none() && self.looked.elapsed() >= Self::interval(shell) {
+                self.look(shell, &room, false);
+            }
+        }
+        let mut busy = self.away.step(dt);
+        if !self.slide.held {
+            self.slide.set(self.column as f32);
+        }
+        self.rise.set(self.level() as f32);
+        busy |= self.slide.step(dt) | self.rise.step(dt);
+        // The windows follow their places.
+        let monitor = room.monitor;
+        for id in room.first..=room.count {
+            let target = self.hovered == Some(id) && id != self.current;
+            let held = self.held.entry(id).or_insert_with(|| Spring::new(0.0, 300.0, 16.0).precision(0.01));
+            held.set(if target { 1.0 } else { 0.0 });
+            busy |= held.step(dt);
+            for window in room.windows(shell, id) {
+                let home = [
+                    window.at[0] as f32 - monitor[0] - size[0] / 2.0,
+                    window.at[1] as f32 - monitor[1] - size[1] / 2.0,
+                ];
+                let carried = self.drag.as_ref().is_some_and(|d| d.started && d.address == window.address);
+                let lit = id == self.current && (self.over_window.as_deref() == Some(&window.address) || carried);
+                let win = self.wins.entry(window.address.clone()).or_insert_with(Win::new);
+                if !win.known {
+                    win.known = true;
+                    win.across.jump(home[0]);
+                    win.down.jump(home[1]);
+                }
+                if !carried {
+                    win.across.hold(false);
+                    win.down.hold(false);
+                    win.across.set(home[0]);
+                    win.down.set(home[1]);
+                }
+                win.raised.set(if carried { 1.0 } else if lit { 0.35 } else { 0.0 });
+                win.grab.set(if carried { 1.0 } else { 0.0 });
+                busy |= win.across.step(dt) | win.down.step(dt) | win.raised.step(dt) | win.grab.step(dt);
+            }
+        }
+        if !self.seen() && self.go.is_some() {
+            self.arrive(shell, screen);
+        }
+        busy || self.waiting.is_some()
+    }
+
+    /// The workspace under a point.
+    fn workspace_at(&self, p: [f32; 2]) -> Option<i64> {
+        if let Some((id, _)) = self.marks.iter().find(|(_, r)| inside(*r, p)) {
+            return Some(*id);
+        }
+        let mut order: Vec<&(i64, M, f32)> = self.plates.iter().collect();
+        order.sort_by(|a, b| a.2.total_cmp(&b.2));
+        order
+            .into_iter()
+            .find(|(_, m, _)| {
+                let inside = under(m, p, 0.0);
+                inside[0].abs() < self.size[0] / 2.0 && inside[1].abs() < self.size[1] / 2.0
+            })
+            .map(|(id, _, _)| *id)
+    }
+
+    fn window_at(&self, p: [f32; 2]) -> Option<&Drawn> {
+        self.drawn.iter().rev().find(|d| {
+            let local = under(&d.place, p, 0.0);
+            local[0] >= 0.0 && local[1] >= 0.0 && local[0] <= d.size[0] && local[1] <= d.size[1]
+        })
+    }
+
+    fn hit(&self, p: [f32; 2]) -> Hit {
+        if let Some((id, _)) = self.marks.iter().find(|(_, r)| inside(*r, p)) {
+            return Hit::Mark(*id);
+        }
+        if let Some(d) = self.window_at(p) {
+            return Hit::Window(d.station, d.address.clone());
+        }
+        match self.workspace_at(p) {
+            Some(id) => Hit::Plate(id),
+            None => Hit::Room,
+        }
+    }
+
+    pub fn input(&mut self, shell: &Shell, screen: &str, input: Input) -> bool {
+        if !self.open {
+            return false;
+        }
+        let room = Room::read(shell, screen);
+        match input {
+            Input::Move(p) => {
+                self.pointer = Some(p);
+                self.at = p;
+                self.over_window = self.window_at(p).filter(|d| d.station == self.current).map(|d| d.address.clone());
+                if let Some((from, Hit::Window(station, address))) = self.press.clone()
+                    && self.drag.is_none()
+                    && (p[0] - from[0]).hypot(p[1] - from[1]) > 8.0
+                    && let Some(d) = self.drawn.iter().find(|d| d.address == address)
+                {
+                    let grip = under(&d.place, from, 0.0);
+                    self.drag = Some(Drag { address, from: station, grip, lift: d.lift, started: true, trail: Vec::new() });
+                }
+                let front = self.camera().stand(0.0, 0.0);
+                if let Some(drag) = &mut self.drag {
+                    drag.trail.push((Instant::now(), p));
+                    drag.trail.retain(|(t, _)| t.elapsed() < Duration::from_millis(120));
+                    let plane = under(&front, p, -drag.lift);
+                    let [gx, gy] = drag.grip;
+                    if let Some(win) = self.wins.get_mut(&drag.address) {
+                        win.across.hold(true);
+                        win.down.hold(true);
+                        win.across.set(plane[0] - gx);
+                        win.down.set(plane[1] - gy);
+                    }
+                    self.hovered = self.workspace_at(p);
+                    // A window at the edge calls the next workspace.
+                    let edge = p[0] < self.size[0] * 0.1 || p[0] > self.size[0] * 0.9;
+                    if edge && self.looked.elapsed() > Duration::from_millis(480) {
+                        self.step(&room, if p[0] < self.size[0] / 2.0 { -1 } else { 1 });
+                        self.looked = Instant::now();
+                    }
+                }
+            }
+            Input::Leave => {
+                self.pointer = None;
+                self.over_window = None;
+            }
+            Input::Press(LEFT) => {
+                let p = self.pointer.unwrap_or(self.at);
+                self.press = Some((p, self.hit(p)));
+            }
+            Input::Release(LEFT) => {
+                let press = self.press.take();
+                if let Some(drag) = self.drag.take() {
+                    self.drop(shell, &room, drag);
+                    return true;
+                }
+                let p = self.pointer.unwrap_or(self.at);
+                let Some((_, hit)) = press else {
+                    return true;
+                };
+                if hit != self.hit(p) {
+                    return true;
+                }
+                match hit {
+                    Hit::Mark(id) => {
+                        if self.current == id {
+                            self.enter(shell, id, None);
+                        } else {
+                            self.set_current(id);
+                        }
+                    }
+                    Hit::Window(id, address) if id == self.current => self.enter(shell, id, Some(address)),
+                    Hit::Window(id, _) | Hit::Plate(id) => self.enter(shell, id, None),
+                    Hit::Room => {
+                        self.home(shell, screen);
+                        shell.panels.borrow_mut().close();
+                    }
+                }
+            }
+            Input::Scroll { dy, fingers } => {
+                self.turned += if fingers { dy / 4.0 } else { dy };
+                if self.turned.abs() >= 1.0 {
+                    self.step(&room, if self.turned > 0.0 { 1 } else { -1 });
+                    self.turned = 0.0;
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The window is put down: on another workspace, back home, or thrown away up.
+    fn drop(&mut self, shell: &Shell, room: &Room, drag: Drag) {
+        let target = self.hovered.take();
+        let flick = drag.trail.first().zip(drag.trail.last()).is_some_and(|((t0, a), (t1, b))| {
+            let dt = t1.duration_since(*t0).as_secs_f32().max(0.016);
+            (b[1] - a[1]) / dt < -1800.0 && b[1] - a[1] < -60.0
+        });
+        if flick && !shell.tablet() {
+            hyprland::dispatch(format!("closewindow address:{}", drag.address));
+            return;
+        }
+        if let Some(id) = target
+            && id != drag.from
+        {
+            hyprland::dispatch(format!("movetoworkspacesilent {},address:{}", room.name_of(id), drag.address));
+        }
+    }
+
+    pub fn key(&mut self, shell: &Shell, screen: &str, key: &Key) -> bool {
+        if !self.open {
+            return false;
+        }
+        let room = Room::read(shell, screen);
+        match key.sym {
+            Keysym::Escape => {
+                self.home(shell, screen);
+                shell.panels.borrow_mut().close();
+            }
+            Keysym::Left => self.step(&room, -1),
+            Keysym::Right => self.step(&room, 1),
+            Keysym::Up => self.climb(&room, -1),
+            Keysym::Down => self.climb(&room, 1),
+            Keysym::Tab => {
+                let next = if self.current < room.count { self.current + 1 } else { room.first };
+                self.set_current(next);
+            }
+            Keysym::ISO_Left_Tab => {
+                let next = if self.current > room.first { self.current - 1 } else { room.count };
+                self.set_current(next);
+            }
+            Keysym::Return | Keysym::KP_Enter => self.enter(shell, self.current, None),
+            sym if (Keysym::_1.raw()..=Keysym::_9.raw()).contains(&sym.raw()) => {
+                self.enter(shell, (sym.raw() - Keysym::_0.raw()) as i64, None);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn draw(&mut self, shell: &Shell, screen: &str, paint: &mut Paint, _passes: &mut Vec<Pass>, wallpaper: Option<TextureId>) {
+        let theme = &shell.theme;
+        let [w, h] = self.size;
+        let part = self.part();
+        let camera = self.camera();
+        self.plates.clear();
+        self.drawn.clear();
+        self.marks.clear();
+        if self.waiting.is_some() {
+            return;
+        }
+        // The room around the workspaces; the real windows behind must not be seen.
+        let turn = self.turn();
+        let mut u = Uniforms::new(1.0);
+        u.vec2([w, h])
+            .vec2([w / 2.0, h / 2.0 - h * 0.025 * part])
+            .vec2([(turn[0] * part).to_radians(), (turn[1] * part).to_radians()])
+            .float(camera.focal)
+            .float((part * 10.0).min(1.0))
+            .vec4(theme.surface)
+            .vec4(theme.low)
+            .vec4(theme.text_dim);
+        paint.effect("space", shaders::SPACE_FRAG, [0.0, 0.0, w, h], &mut u, [None; 4]);
+        let room = Room::read(shell, screen);
+        let shots = shell.shots.borrow();
+        // From the far ones to the near.
+        let mut order: Vec<(i64, f32)> = (room.first..=room.count)
+            .map(|id| {
+                let o = self.offset_of(id);
+                (id, o[0].hypot(o[1]))
+            })
+            .collect();
+        order.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let carried = self.drag.as_ref().filter(|d| d.started).map(|d| d.address.clone());
+        let mut in_hand = None;
+        for (id, far) in order {
+            let offset = self.offset_of(id);
+            let near = (1.0 - far).max(0.0);
+            self.lit.insert(id, near);
+            let carrying_here = self.drag.as_ref().is_some_and(|d| d.from == id);
+            if far >= 2.6 && !carrying_here {
+                continue;
+            }
+            let stand = camera.stand(offset[0], offset[1]);
+            self.plates.push((id, stand, far));
+            let current = id == self.current;
+            let target = self.hovered == Some(id);
+            let fade = if current && part < 1.0 { 1.0 } else { (part * 1.5).min(1.0) * (2.6 - far).clamp(0.0, 1.0) };
+            let held = self.held.get(&id).map_or(0.0, |s| s.value);
+            let plate = mul(&stand, &shift(-w / 2.0, -h / 2.0, -120.0 * held));
+            let tone = if target { theme.accent } else if near > 0.5 { theme.text } else { theme.text_dim };
+            card(
+                paint,
+                &plate,
+                [w, h],
+                wallpaper,
+                34.0 * part.min(1.0),
+                if target { 6.0 } else { 3.0 },
+                part.min(1.0) * if target { 0.35 } else { 0.62 + 0.14 * (1.0 - near) },
+                theme.surface,
+                alpha(tone, (part * 2.0).min(1.0)),
+                fade,
+                [w, h],
+            );
+            // The name stands over the upper edge.
+            let title = room.title_of(id);
+            let font = Font::mono(64.0);
+            let tw = (paint.measure(&title, font)[0] + 60.0).max(190.0);
+            let th = 92.0;
+            let up = 150.0 * part.min(1.0);
+            let tag = mul(&stand, &shift(-tw / 2.0, -h / 2.0 - 34.0 - th, -up));
+            let tag_fade = (part * 2.0 - 1.0).max(0.0) * fade;
+            if tag_fade > 0.01 {
+                card(paint, &tag, [tw, th], None, 18.0, 3.0, 0.0, theme.surface, tone, tag_fade, [w, h]);
+                if let (Some(a), Some(b)) = (seen(&tag, 0.0, 0.0, 0.0), seen(&tag, tw, th, 0.0)) {
+                    let scale = ((b[0] - a[0]) / tw).max(0.05);
+                    let rect = [a[0], a[1], b[0] - a[0], b[1] - a[1]];
+                    let color = if id == room.active { theme.accent } else { theme.text };
+                    paint.centered(&title, Font::mono(64.0 * scale), rect, alpha(color, tag_fade));
+                }
+            }
+            // The windows, each at its own height; the last used one is the highest.
+            let windows = room.windows(shell, id);
+            let step = (330.0 / windows.len().max(1) as f32).min(130.0);
+            for (i, window) in windows.iter().enumerate() {
+                let Some(win) = self.wins.get(&window.address) else {
+                    continue;
+                };
+                let size = [window.size[0] as f32, window.size[1] as f32];
+                if size[0] < 1.0 || size[1] < 1.0 {
+                    continue;
+                }
+                let home = [
+                    window.at[0] as f32 - room.monitor[0] - w / 2.0,
+                    window.at[1] as f32 - room.monitor[1] - h / 2.0,
+                ];
+                let in_air = carried.as_deref() == Some(&window.address);
+                let lit = current && (self.over_window.as_deref() == Some(&window.address) || in_air);
+                let lift = (90.0 + i as f32 * step) * part * (0.35 + 0.65 * near);
+                let up = lift + win.raised.value * 170.0 * part.min(1.0);
+                let shrink = 1.0 - 0.07 * part.min(1.0) - 0.25 * win.grab.value;
+                let pivot = match &self.drag {
+                    Some(d) if in_air => d.grip,
+                    _ => [size[0] / 2.0, size[1] / 2.0],
+                };
+                // In the hand it belongs to the place in front of the camera.
+                let base = if in_air { camera.stand(0.0, 0.0) } else { stand };
+                let place = mul(
+                    &mul(&base, &shift(win.across.value + pivot[0] * (1.0 - shrink), win.down.value + pivot[1] * (1.0 - shrink), -up)),
+                    &scaled(shrink),
+                );
+                // Its place on the workspace, and the threads that hold it there.
+                let strength = part * near * if in_air { 0.35 } else { 1.0 } * fade;
+                if strength > 0.02 {
+                    let home_m = mul(&stand, &shift(home[0], home[1], 0.0));
+                    let line = if lit { theme.accent } else { theme.text_dim };
+                    card(paint, &home_m, size, None, 0.0, 2.0, 0.0, alpha(theme.surface, 0.5), line, strength, [w, h]);
+                    for k in 0..4 {
+                        let side = (k % 2) as f32;
+                        let edge = if k > 1 { 1.0 } else { 0.0 };
+                        if let (Some(low), Some(upper)) = (
+                            seen(&stand, home[0] + side * size[0], home[1] + edge * size[1], 0.0),
+                            seen(&place, side * size[0], edge * size[1], 0.0),
+                        ) {
+                            thread(paint, low, upper, 1.5, alpha(line, 0.8 * strength));
+                        }
+                    }
+                }
+                let desk = 1.0 - (part * 2.0).min(1.0);
+                let room_tone = if lit {
+                    theme.accent
+                } else if near > 0.5 {
+                    theme.text
+                } else {
+                    theme.text_dim
+                };
+                let home_tone = if shell.hypr.active_window == window.address { theme.text } else { mix(theme.text_dim, theme.text, 0.25) };
+                let tone = mix(alpha(room_tone, (part * 2.0).min(1.0)), home_tone, desk);
+                let opacity = if in_air { 1.0 } else { (1.0 - 0.35 * part.min(1.0) * (1.0 - near)) * fade };
+                let shot = shots.get(&window.address);
+                let corner = 16.0 + (shell.rounding() - 16.0) * desk;
+                let veil = part.min(1.0) * if lit { 0.28 } else { 0.36 + 0.2 * (1.0 - near) };
+                let edge = if lit { 4.0 } else { 3.0 } * (1.0 - desk) + 2.0 * desk;
+                let drawn = WindowCard {
+                    place,
+                    size,
+                    texture: shot.map(|s| s.texture),
+                    corner,
+                    edge,
+                    veil,
+                    tone,
+                    opacity,
+                    class: window.class.clone(),
+                    title: window.title.clone(),
+                    label: lit && self.drag.is_none() && part > 0.6 && size[0] > 160.0,
+                };
+                if in_air {
+                    in_hand = Some(drawn);
+                } else {
+                    drawn.draw(shell, paint, [w, h]);
+                }
+                self.drawn.push(Drawn { station: id, address: window.address.clone(), place, size, lift });
+            }
+        }
+        if let Some(card) = in_hand {
+            card.draw(shell, paint, [w, h]);
+        }
+        drop(shots);
+        // All of them in a row. They take windows too.
+        let font = Font::mono(LETTERS);
+        let widths: Vec<f32> = (room.first..=room.count).map(|id| (paint.measure(&room.title_of(id), font)[0] + 24.0).max(58.0)).collect();
+        let total = widths.iter().sum::<f32>() + 6.0 * (widths.len().saturating_sub(1)) as f32;
+        let mut x = ((w - total) / 2.0).round();
+        let y = h - (44.0 + 26.0) * part.min(1.0);
+        let fade = (part * 1.5).min(1.0);
+        for (i, id) in (room.first..=room.count).enumerate() {
+            let rect = [x, y, widths[i], 44.0];
+            x += widths[i] + 6.0;
+            self.marks.push((id, rect));
+            let over = self.pointer.is_some_and(|p| inside(rect, p));
+            let lit = self.lit.get(&id).copied().unwrap_or(0.0);
+            let target = self.hovered == Some(id);
+            let line = if target { theme.accent } else if over { theme.text } else { theme.edge() };
+            paint.outline(rect, alpha(theme.surface, fade), alpha(line, fade), if target { 2.0 } else { 1.0 }, RADIUS);
+            if lit > 0.01 {
+                crate::ui::marks::charge_with(paint, theme, alpha(theme.pick_color(), lit * fade), shell.look.drift, rect, RADIUS);
+            }
+            let color = if id == room.active {
+                theme.accent
+            } else if lit > 0.5 || over {
+                theme.text
+            } else {
+                theme.dull()
+            };
+            paint.centered(&room.title_of(id), font, [rect[0], rect[1] + 4.0, rect[2], 22.0], alpha(color, fade));
+            // As many dots as there are windows.
+            let filled = room.windows(shell, id).len().min(6);
+            let dots = filled as f32 * 4.0 + filled.saturating_sub(1) as f32 * 3.0;
+            let mut dx = rect[0] + (rect[2] - dots) / 2.0;
+            for _ in 0..filled {
+                paint.rect([dx, rect[1] + 32.0, 4.0, 4.0], alpha(theme.text, fade), 0.0);
+                dx += 7.0;
+            }
+        }
+    }
+}
+
+/// A window as it is drawn.
+struct WindowCard {
+    place: M,
+    size: [f32; 2],
+    texture: Option<TextureId>,
+    corner: f32,
+    edge: f32,
+    veil: f32,
+    tone: Color,
+    opacity: f32,
+    class: String,
+    title: String,
+    label: bool,
+}
+
+impl WindowCard {
+    fn draw(&self, shell: &Shell, paint: &mut Paint, screen: [f32; 2]) {
+        let theme = &shell.theme;
+        card(paint, &self.place, self.size, self.texture, self.corner, self.edge, self.veil, theme.surface, self.tone, self.opacity, screen);
+        let [sw, sh] = self.size;
+        if self.texture.is_none()
+            && let Some(middle) = seen(&self.place, sw / 2.0, sh / 2.0, 0.0)
+            && let Some(icon) = shell.icons.borrow_mut().get_or_any(&self.class.to_lowercase(), 64)
+        {
+            paint.image(icon, [middle[0] - 32.0, middle[1] - 32.0, 64.0, 64.0], 0.0, self.opacity);
+        }
+        if self.label
+            && let (Some(a), Some(b)) = (seen(&self.place, 0.0, 0.0, 0.0), seen(&self.place, sw, sh, 0.0))
+        {
+            let scale = ((b[0] - a[0]) / sw).max(0.05);
+            let font = Font::mono(26.0 * scale);
+            let width = (paint.measure(&self.title, font)[0] + 36.0 * scale).min((b[0] - a[0]) - 28.0 * scale);
+            let rect = [a[0] + 14.0 * scale, b[1] - (14.0 + 52.0) * scale, width, 52.0 * scale];
+            paint.outline(rect, theme.surface, theme.accent, 2.0, 12.0 * scale);
+            paint.with_clip(rect, |paint| {
+                let line = paint.measure("A", font)[1];
+                paint.label(&self.title, font, rect[0] + 18.0 * scale, rect[1] + (rect[3] - line) / 2.0, theme.text);
+            });
+        }
+    }
+}
+
+/// A card on a plane: `m` takes its pixels to the screen.
+#[allow(clippy::too_many_arguments)]
+fn card(
+    paint: &mut Paint,
+    m: &M,
+    size: [f32; 2],
+    texture: Option<TextureId>,
+    corner: f32,
+    edge: f32,
+    veil: f32,
+    back: Color,
+    tone: Color,
+    opacity: f32,
+    screen: [f32; 2],
+) {
+    if opacity <= 0.005 {
+        return;
+    }
+    let mut corners = Vec::with_capacity(4);
+    for (x, y) in [(0.0, 0.0), (size[0], 0.0), (0.0, size[1]), (size[0], size[1])] {
+        match seen(m, x, y, 0.0) {
+            Some(p) => corners.push(p),
+            None => return,
+        }
+    }
+    let left = corners.iter().map(|p| p[0]).fold(f32::MAX, f32::min).floor() - 2.0;
+    let top = corners.iter().map(|p| p[1]).fold(f32::MAX, f32::min).floor() - 2.0;
+    let right = corners.iter().map(|p| p[0]).fold(f32::MIN, f32::max).ceil() + 2.0;
+    let bottom = corners.iter().map(|p| p[1]).fold(f32::MIN, f32::max).ceil() + 2.0;
+    let (left, top) = (left.max(0.0), top.max(0.0));
+    let (right, bottom) = (right.min(screen[0]), bottom.min(screen[1]));
+    if right <= left || bottom <= top {
+        return;
+    }
+    let Some(inv) = inverse_plane(m) else {
+        return;
+    };
+    let area = [left, top, right - left, bottom - top];
+    let mut u = Uniforms::new(opacity);
+    u.float(corner)
+        .float(edge)
+        .float(veil)
+        .vec4(area)
+        .vec4([inv[0][0], inv[0][1], inv[0][2], 0.0])
+        .vec4([inv[1][0], inv[1][1], inv[1][2], 0.0])
+        .vec4([inv[2][0], inv[2][1], inv[2][2], 0.0])
+        .vec2(size)
+        .float(if texture.is_some() { 1.0 } else { 0.0 })
+        .vec4([0.0, 0.0, 1.0, 1.0])
+        .vec4(back)
+        .vec4(tone);
+    paint.effect("card3d", shaders::CARD3D_FRAG, area, &mut u, [texture, None, None, None]);
+}
+
+/// A thin line between two points of the screen.
+fn thread(paint: &mut Paint, a: [f32; 2], b: [f32; 2], width: f32, color: Color) {
+    let pad = width + 2.0;
+    let area = [a[0].min(b[0]) - pad, a[1].min(b[1]) - pad, (a[0] - b[0]).abs() + 2.0 * pad, (a[1] - b[1]).abs() + 2.0 * pad];
+    let mut u = Uniforms::new(1.0);
+    u.float(width).vec4(area).vec2(a).vec2(b).vec4(color);
+    paint.effect("line", shaders::LINE_FRAG, area, &mut u, [None; 4]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn at_the_desktop_the_camera_sees_the_screen_as_it_is() {
+        let camera = Camera::new([2560.0, 1440.0], 0.0, [0.0; 2]);
+        let stand = camera.stand(0.0, 0.0);
+        let p = seen(&stand, -1280.0, -720.0, 0.0).unwrap();
+        assert!(p[0].abs() < 1e-3 && p[1].abs() < 1e-3);
+        let back = under(&stand, [100.0, 200.0], 0.0);
+        assert!((back[0] + 1180.0).abs() < 1e-2 && (back[1] + 520.0).abs() < 1e-2);
+    }
+
+    #[test]
+    fn the_inverse_takes_the_screen_back_onto_the_card() {
+        let camera = Camera::new([2560.0, 1440.0], 1.0, [8.0, -4.0]);
+        let m = mul(&camera.stand(0.6, 0.0), &shift(-300.0, -200.0, -90.0));
+        let inv = inverse_plane(&m).unwrap();
+        let p = seen(&m, 120.0, 80.0, 0.0).unwrap();
+        let q: Vec<f32> = inv.iter().map(|r| r[0] * p[0] + r[1] * p[1] + r[2]).collect();
+        assert!((q[0] / q[2] - 120.0).abs() < 0.05 && (q[1] / q[2] - 80.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn special_rows_alternate_above_and_below() {
+        assert_eq!([row_of(0), row_of(-1), row_of(-2), row_of(-3)], [-1, 1, -2, 2]);
+    }
+}

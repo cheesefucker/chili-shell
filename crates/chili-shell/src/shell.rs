@@ -88,6 +88,8 @@ pub struct Shell {
     pub health: std::cell::RefCell<crate::settings::health::Health>,
     /// Short messages about changes in the system.
     pub briefs: std::cell::RefCell<crate::views::briefs::Briefs>,
+    /// Pictures of windows.
+    pub shots: std::cell::RefCell<crate::capture::Shots>,
     /// Which programs open which kinds of things, and all the programs.
     pub openers: Vec<chili_ipc::Opener>,
     pub programs: Vec<chili_ipc::Application>,
@@ -196,6 +198,7 @@ impl Shell {
             awake: Default::default(),
             health: Default::default(),
             briefs: Default::default(),
+            shots: Default::default(),
             openers: Vec::new(),
             programs: Vec::new(),
             watching: Default::default(),

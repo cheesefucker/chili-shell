@@ -1,5 +1,6 @@
 
 mod app;
+mod capture;
 mod asker;
 mod idle;
 mod keyboard;

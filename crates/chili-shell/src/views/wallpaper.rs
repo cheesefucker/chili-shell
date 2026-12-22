@@ -104,6 +104,11 @@ impl Wallpaper {
         }
     }
 
+    /// The picture shown now.
+    pub fn texture(&self) -> Option<TextureId> {
+        self.front
+    }
+
     pub fn update(&mut self, shell: &Shell, dt: f32) -> bool {
         let busy = self.reveal.step(dt);
         self.tube.step(dt, &shell.theme) || busy

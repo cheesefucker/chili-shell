@@ -30,11 +30,12 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "macros", 
 wayland-backend = { version = "0.3.17", features = ["client_system"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 wayland-scanner = "0.31.11"
 zbus = { version = "6.7", default-features = false, features = ["tokio", "service"] }
+bitflags = "2"
 
 [dev-dependencies]
 evdev = "0.13.2"
 wayland-protocols-misc = { version = "0.3.12", features = ["client"] }
-wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 xkbcommon = "0.8.0"
