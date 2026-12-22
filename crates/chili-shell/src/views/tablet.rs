@@ -314,14 +314,19 @@ impl Tablet {
         }
     }
 
+    /// The swipe is over without doing anything.
+    pub fn forget(&mut self, shell: &Shell) {
+        if self.swipe.take().is_some() {
+            shell.panels.borrow_mut().release();
+            shell.keyboard_pulled.take();
+        }
+    }
+
     /// Takes what starts on an edge, or anywhere on an empty workspace but over the `others`;
     /// returns whether it was taken.
     pub fn input(&mut self, shell: &Shell, screen: &str, input: Input, others: &[[i32; 4]]) -> bool {
         if !shell.tablet() {
-            if self.swipe.take().is_some() {
-                shell.panels.borrow_mut().release();
-                shell.keyboard_pulled.take();
-            }
+            self.forget(shell);
             return false;
         }
         if let Input::Move(p) = input {

@@ -89,6 +89,20 @@ impl Hypr {
         self.monitors.iter().find(|m| m.focused)
     }
 
+    /// The workspace beside the one that a screen shows: the nearest one with windows, and after the
+    /// last of them an empty one.
+    pub fn beside(&self, monitor: &Monitor, forward: bool) -> Option<i64> {
+        let here = monitor.workspace;
+        let full = |id: i64| self.clients.iter().any(|c| c.workspace == id);
+        let mine = self.workspaces.iter().filter(|w| w.id > 0 && w.monitor == monitor.name && full(w.id)).map(|w| w.id);
+        if !forward {
+            return mine.filter(|id| *id < here).max();
+        }
+        mine.filter(|id| *id > here)
+            .min()
+            .or_else(|| (here + 1..).find(|id| self.workspaces.iter().all(|w| w.id != *id || w.monitor == monitor.name)).filter(|_| full(here)))
+    }
+
     /// Windows of a workspace, at most eight, as the bar shows them.
     pub fn windows_of(&self, workspace: i64) -> Vec<&Client> {
         self.clients
@@ -676,6 +690,19 @@ fn listen(tx: &mpsc::Sender<bool>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn beside_a_desk_are_those_with_windows_and_an_empty_one() {
+        let desk = |id: i64, monitor: &str| Workspace { id, name: id.to_string(), monitor: monitor.into(), windows: 1 };
+        let mut hypr = Hypr { workspaces: vec![desk(1, "a"), desk(2, "a"), desk(4, "a"), desk(5, "b")], ..Hypr::default() };
+        hypr.clients = [1, 4, 5].map(|workspace| Client { workspace, ..Client::default() }).to_vec();
+        let at = |workspace: i64| Monitor { name: "a".into(), workspace, ..Monitor::default() };
+        assert_eq!(hypr.beside(&at(1), true), Some(4), "the empty one is left out");
+        assert_eq!(hypr.beside(&at(4), true), Some(6), "the next one is on another screen");
+        assert_eq!(hypr.beside(&at(6), true), None, "one empty desk is enough");
+        assert_eq!(hypr.beside(&at(4), false), Some(1));
+        assert_eq!(hypr.beside(&at(1), false), None);
+    }
 
     #[test]
     fn commands_for_both_configs() {

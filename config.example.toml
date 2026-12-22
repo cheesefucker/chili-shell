@@ -55,6 +55,9 @@ sound = 0.5
 side = "right"
 # A swipe up from the bottom brings the programs too, besides the menu around resting fingers.
 swipe = false
+# Three fingers to the side go to the desk with windows that is next there, in any mode. After the
+# last one there is an empty desk.
+desks = true
 
 [rotation]
 # Follow the accelerometer in tablet mode. Needs iio-sensor-proxy.

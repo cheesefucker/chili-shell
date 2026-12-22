@@ -374,6 +374,12 @@ impl Screen {
         self.overlay.surface.damage_all();
     }
 
+    /// What a finger has begun at an edge is not meant any more.
+    pub fn forget(&mut self, shell: &Shell) {
+        self.tablet.forget(shell);
+        self.overlay.surface.damage_all();
+    }
+
     /// The fingers that called the menu go on.
     pub fn menu_drag(&mut self, shell: &Shell, at: [f32; 2]) {
         if self.radial.open() {

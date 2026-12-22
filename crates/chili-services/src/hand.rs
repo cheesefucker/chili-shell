@@ -25,6 +25,8 @@ use crate::hub::Hub;
 const HOLD: Duration = Duration::from_millis(450);
 /// The second finger comes not later than this after the first.
 const TOGETHER: Duration = Duration::from_millis(250);
+/// Three fingers swipe when each of them has gone this far, in millimetres.
+const SWEPT: f32 = 12.0;
 /// How far a finger that rests may slip, in millimetres.
 const SLIP: f32 = 3.0;
 /// How far apart the two fingers are, in millimetres. A palm is closer or wider.
@@ -67,6 +69,8 @@ pub enum Told {
     Drag([f32; 2]),
     /// One of them has left it.
     Lift,
+    /// Three fingers went together, from here to there between them. Told once.
+    Swipe { from: [f32; 2], to: [f32; 2] },
 }
 
 /// What the shell wants of the hands.
@@ -78,6 +82,8 @@ pub struct Want {
     pub rest: bool,
     /// One is told as well.
     pub hold: bool,
+    /// Three that go together are told.
+    pub swipe: bool,
     /// The way of a pen in the air is told.
     pub trail: bool,
 }
@@ -185,11 +191,13 @@ struct Fingers {
     done: bool,
     /// The finger that is followed after the rest, and how far from it the told point is.
     held: Option<(i32, [f32; 2])>,
+    /// The three that lie there have swiped.
+    swept: bool,
 }
 
 impl Fingers {
     fn new(size: [f32; 2]) -> Self {
-        Self { size, slot: 0, slots: BTreeMap::new(), places: BTreeMap::new(), touched: false, done: false, held: None }
+        Self { size, slot: 0, slots: BTreeMap::new(), places: BTreeMap::new(), touched: false, done: false, held: None, swept: false }
     }
 
     fn idle(&self) -> bool {
@@ -212,6 +220,7 @@ impl Fingers {
         }
         if id < 0 {
             self.done = !self.slots.is_empty();
+            self.swept &= self.done;
         } else {
             let at = self.places.get(&self.slot).copied().unwrap_or_default();
             let contact = Contact { id, at, from: [f32::NAN; 2], since: now, told: false, dead, moved: true };
@@ -270,12 +279,38 @@ impl Fingers {
         Some(Told::Rest { at, fingers: self.slots.len() })
     }
 
+    /// Three fingers that came together have gone the same way.
+    fn swiped(&mut self) -> Option<Told> {
+        if self.swept || self.slots.len() != 3 {
+            return None;
+        }
+        let all: Vec<Contact> = self.slots.values().copied().collect();
+        let first = all.iter().map(|c| c.since).min()?;
+        let gone = |c: &Contact| [(c.at[0] - c.from[0]) * self.size[0], (c.at[1] - c.from[1]) * self.size[1]];
+        let ways = [gone(&all[0]), gone(&all[1]), gone(&all[2])];
+        // Fingers that are spread or pinched go different ways.
+        let together = |a: [f32; 2], b: [f32; 2]| a[0] * b[0] + a[1] * b[1] > 0.8 * a[0].hypot(a[1]) * b[0].hypot(b[1]);
+        let fits = all.iter().all(|c| !c.dead && c.since - first < TOGETHER)
+            && ways.iter().all(|w| w[0].hypot(w[1]) >= SWEPT)
+            && together(ways[0], ways[1])
+            && together(ways[0], ways[2])
+            && together(ways[1], ways[2]);
+        if !fits {
+            return None;
+        }
+        self.swept = true;
+        self.done = true;
+        let middle = |of: fn(&Contact) -> [f32; 2]| std::array::from_fn(|i| all.iter().map(|c| of(c)[i]).sum::<f32>() / 3.0);
+        Some(Told::Swipe { from: middle(|c| c.from), to: middle(|c| c.at) })
+    }
+
     /// Nothing is on the screen, whatever was known before.
     fn clear(&mut self, tell: &mut impl FnMut(Told)) {
         for contact in std::mem::take(&mut self.slots).into_values().filter(|c| c.told) {
             tell(Told::Finger { id: contact.id, phase: Phase::Up, at: contact.at });
         }
         self.done = false;
+        self.swept = false;
         if self.held.take().is_some() {
             tell(Told::Lift);
         }
@@ -473,6 +508,12 @@ fn follow(near: &Sender<bool>) -> Result<()> {
                 panel.fingers.clear(&mut tell);
                 lost.push(path.clone());
             }
+            if want.swipe
+                && !palm
+                && let Some(told) = panel.fingers.swiped()
+            {
+                tell(told);
+            }
             if want.rest
                 && !palm
                 && panel.fingers.rest_at(want.hold).is_some_and(|at| at <= Instant::now())
@@ -578,6 +619,31 @@ mod tests {
         fingers.track(-1, now, false, &mut |t| told.push(t));
         assert_eq!(told.first(), Some(&Told::Drag([0.75, 0.5])));
         assert_eq!(told.last(), Some(&Told::Lift));
+    }
+
+    #[test]
+    fn three_fingers_that_go_together_swipe_once() {
+        let mut fingers = Fingers::new([300.0, 170.0]);
+        let (now, mut told) = (Instant::now(), Vec::new());
+        for slot in 0..3 {
+            down(&mut fingers, slot, slot + 1, [0.4 + slot as f32 * 0.1, 0.5], now, &mut told);
+        }
+        let go = |fingers: &mut Fingers, far: [f32; 3]| {
+            for slot in 0..3 {
+                fingers.slot = slot;
+                fingers.go(0, 0.4 + slot as f32 * 0.1 + far[slot as usize]);
+            }
+        };
+        go(&mut fingers, [0.02; 3]);
+        assert_eq!(fingers.swiped(), None, "too near");
+        go(&mut fingers, [-0.06, 0.06, 0.06]);
+        assert_eq!(fingers.swiped(), None, "a spread");
+        go(&mut fingers, [-0.06; 3]);
+        assert!(matches!(fingers.swiped(), Some(Told::Swipe { from, to }) if (to[0] - from[0] + 0.06).abs() < 1e-3));
+        go(&mut fingers, [-0.2; 3]);
+        assert_eq!(fingers.swiped(), None, "told once");
+        fingers.clear(&mut |t| told.push(t));
+        assert!(!fingers.swept);
     }
 
     #[test]

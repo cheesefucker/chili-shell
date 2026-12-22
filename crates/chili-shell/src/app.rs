@@ -334,6 +334,7 @@ impl App {
         chili_services::hand::want(chili_services::hand::Want {
             only: pen.only,
             rest: pen.fingers,
+            swipe: self.shell.config.tablet.desks && !self.locker.active,
             hold: self.shell.tablet() && self.screens.iter().any(|s| self.shell.deserted(&s.name)),
             trail: pen.trail && self.shell.theme.motion() > 0.0 && !self.locker.active,
         });

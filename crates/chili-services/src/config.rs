@@ -127,13 +127,21 @@ pub struct Keyboard {
     pub sound: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Tablet {
     /// Where the status of a tablet is while its screen is wide. On a tall one it is at the top.
     pub side: Side,
     /// A swipe up from the bottom brings the programs, besides the fingers that rest.
     pub swipe: bool,
+    /// Three fingers over the screen go to the desk beside, in any mode.
+    pub desks: bool,
+}
+
+impl Default for Tablet {
+    fn default() -> Self {
+        Self { side: Side::default(), swipe: false, desks: true }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

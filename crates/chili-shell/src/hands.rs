@@ -18,7 +18,7 @@ use smithay_client_toolkit::{
 use crate::{
     app::{App, Ignore},
     shell::Shell,
-    system::hyprland::{Hypr, Monitor},
+    system::hyprland::{self, Do, Hypr, Monitor},
     ui::input::LEFT,
     views::radial::Under,
 };
@@ -152,6 +152,14 @@ impl App {
                     self.draw(qh);
                 }
             }
+            Told::Swipe { from, to } => {
+                if let (Some((name, a)), Some((_, b))) = (self.glass(from), self.glass(to)) {
+                    let [x, y] = [b[0] - a[0], b[1] - a[1]];
+                    if x.abs() > 1.3 * y.abs() {
+                        self.go_beside(qh, &name, x < 0.0);
+                    }
+                }
+            }
             Told::Finger { id, phase, at } => {
                 let Some((name, p)) = self.glass(at) else { return };
                 match phase {
@@ -272,16 +280,43 @@ impl App {
         own.touched(&self.shell, p).map(|wl| (wl.clone(), at))
     }
 
+    /// Lets go what the first finger pressed, without a click.
+    fn let_finger_go(&mut self) {
+        if let Some((_, surface, position)) = self.finger.take() {
+            let kinds = [PointerEventKind::Leave { serial: 0 }, PointerEventKind::Release { time: 0, button: LEFT, serial: 0 }];
+            self.route_pointer(&kinds.map(|kind| PointerEvent { surface: surface.clone(), position, kind }));
+        }
+    }
+
+    /// Goes to the desk at the side. What lies over the windows goes away first.
+    fn go_beside(&mut self, qh: &QueueHandle<Self>, screen: &str, forward: bool) {
+        // The overview has swipes of its own.
+        if self.locker.active || self.asker.on(screen).is_some() || self.shell.panels.borrow().open == "overview" {
+            return;
+        }
+        for one in &mut self.screens {
+            one.forget(&self.shell);
+            one.close_menu();
+        }
+        self.let_finger_go();
+        self.beside();
+        if let Some(monitor) = self.shell.hypr.monitor(screen) {
+            if let Some(name) = &monitor.special {
+                hyprland::run(Do::Special(name.clone()));
+            }
+            if let Some(next) = self.shell.hypr.beside(monitor, forward) {
+                hyprland::run(Do::Workspace(next));
+            }
+        }
+        self.draw(qh);
+    }
+
     /// Opens the menu around this point, with the program that is there.
     fn call_menu(&mut self, qh: &QueueHandle<Self>, screen: &str, p: [f32; 2], pen: bool) {
         if self.locker.active || self.asker.on(screen).is_some() {
             return;
         }
-        // What the first finger pressed is let go without a click.
-        if let Some((_, surface, position)) = self.finger.take() {
-            let kinds = [PointerEventKind::Leave { serial: 0 }, PointerEventKind::Release { time: 0, button: LEFT, serial: 0 }];
-            self.route_pointer(&kinds.map(|kind| PointerEvent { surface: surface.clone(), position, kind }));
-        }
+        self.let_finger_go();
         let covered = self.surface_at(screen, p).is_some_and(|(wl, _)| !self.screens.iter().any(|s| s.wl() == &wl));
         let Some(monitor) = self.shell.hypr.monitor(screen) else { return };
         let point = [p[0] + monitor.x as f32, p[1] + monitor.y as f32];
