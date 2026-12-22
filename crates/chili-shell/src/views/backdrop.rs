@@ -9,7 +9,7 @@ use chili_gfx::{TextureId, shaders};
 
 use crate::{
     shell::Shell,
-    system::layers::Layers,
+    system::layers::{LEVELS, Layers},
     ui::{
         marks::Marks,
         motion::Spring,
@@ -66,10 +66,11 @@ struct Frame {
     shown: Option<[f32; 4]>,
 }
 
-/// A thing, or a layer between two depths, that is broken.
+/// A thing, or the things on a few sheets, that are broken.
 struct Break {
     thing: Option<usize>,
-    depths: [f32; 2],
+    /// The first and the last one.
+    sheets: [f32; 2],
     seed: f32,
     far: f32,
     start: Instant,
@@ -360,11 +361,11 @@ impl Backdrop {
         if self.breaks.len() >= BREAKS {
             return;
         }
-        let low = self.dice.next() * 0.75;
-        let depths = [low, low + 0.12 + 0.2 * self.dice.next()];
+        let first = (self.dice.next() * (LEVELS - 1) as f32).floor();
+        let sheets = [first, first + 1.0];
         self.breaks.push(Break {
             thing,
-            depths,
+            sheets,
             seed: (self.dice.next() * 90.0).floor(),
             far: (24.0 + 36.0 * self.dice.next()) * (0.4 + 0.6 * power),
             start: Instant::now() + Duration::from_secs_f32(wait),
@@ -412,7 +413,7 @@ impl Backdrop {
         let mut what = [[0.0; 4]; BREAKS];
         let mut how = [[0.0; 4]; BREAKS];
         for (i, one) in self.breaks.iter().take(BREAKS).enumerate() {
-            what[i] = [one.thing.map_or(-1.0, |t| t as f32), one.depths[0], one.depths[1], 0.0];
+            what[i] = [one.thing.map_or(-1.0, |t| t as f32), one.sheets[0], one.sheets[1], 0.0];
             how[i] = [one.seed, one.power() * theme.breaks().min(1.0), one.far, 0.0];
         }
         let mut u = Uniforms::new(1.0);
@@ -420,7 +421,8 @@ impl Backdrop {
             .vec2(self.size)
             .vec2(self.shift)
             .float(self.breaks.len() as f32)
-            .float(DOT);
+            .float(DOT)
+            .float(LEVELS as f32);
         for v in what.into_iter().chain(how) {
             u.vec4(v);
         }

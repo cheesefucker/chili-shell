@@ -1,12 +1,13 @@
 #version 440
 
-// The wallpaper taken apart: what is near goes further than what is far when the pointer moves,
+// The wallpaper cut into things that lie on flat sheets, one over another. When the pointer moves,
+// every sheet goes its own way as a whole,
 // and for a moment the lines of single things slide aside and tear their edges, while the rest
 // stands. The colours stay as they are.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(binding = 1) uniform sampler2D source;
-// Red is how near a point is, green the number of its thing.
+// Green is the number of the thing at a point, red its sheet.
 layout(binding = 2) uniform sampler2D map;
 // The picture without the thing at every point.
 layout(binding = 3) uniform sampler2D behind;
@@ -20,7 +21,8 @@ layout(std140, binding = 0) uniform buf {
     vec2 shift;
     float count;
     float dot_;
-    // The number of a thing, or -1 for a layer between two depths; the depths.
+    float sheets;
+    // The number of a thing, or -1 for a few sheets; the first and the last of them.
     vec4 what[4];
     // The seed, how strong it is now, how far it goes in pixels.
     vec4 how[4];
@@ -39,23 +41,34 @@ vec3 seen(vec2 p) {
     return texture(source, inside(p) / size).rgb;
 }
 
-bool belongs(vec2 p, vec4 w) {
+// The sheet and the thing at a point.
+vec2 thing(vec2 p) {
     ivec2 last = textureSize(map, 0) - 1;
-    vec2 at = texelFetch(map, clamp(ivec2(p / size * vec2(last + 1)), ivec2(0), last), 0).rg;
-    if (w.x < 0.0)
-        return at.r >= w.y && at.r <= w.z;
-    return abs(at.g * 255.0 - w.x) < 0.5;
+    return floor(texelFetch(map, clamp(ivec2(inside(p) / size * vec2(last + 1)), ivec2(0), last), 0).rg * 255.0 + 0.5);
+}
+
+bool belongs(vec2 p, vec4 w) {
+    vec2 at = thing(p);
+    return w.x < 0.0 ? at.r >= w.y && at.r <= w.z : at.g == w.x;
 }
 
 void main() {
     vec2 p = qt_TexCoord0 * size;
-    // What is seen here after everything has moved by its depth. The middle stands.
     vec2 u = p;
+    bool bare = false;
     if (dot(shift, shift) > 0.0) {
-        for (int i = 0; i < 6; i++)
-            u = p - shift * (texture(map, inside(u) / size).r - 0.4);
+        // From the nearest sheet to the farthest: the first one that has something here.
+        bare = true;
+        for (float k = sheets - 1.0; k >= 0.0; k--) {
+            u = p - shift * (k / (sheets - 1.0) - 0.4);
+            if (thing(u).r == k) {
+                bare = false;
+                break;
+            }
+        }
     }
-    vec3 color = seen(u);
+    // Where a sheet has left a gap, one sees what was behind it.
+    vec3 color = bare ? texture(behind, inside(u) / size).rgb : seen(u);
     for (int i = 0; i < int(count); i++) {
         vec4 w = what[i];
         float seed = how[i].x, power = how[i].y, far = how[i].z, off = 0.0;

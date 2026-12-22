@@ -88,20 +88,21 @@ impl Wallpaper {
     }
 
     /// It was taken apart.
-    pub fn cut(&mut self, renderer: &mut Renderer, path: String, layers: Layers) {
+    pub fn cut(&mut self, renderer: &mut Renderer, path: String, mut layers: Layers) {
         if self.shown.as_ref() != Some(&path) || self.cut.as_ref().map(|c| &c.0) != Some(&path) {
             return;
         }
-        let (width, height) = (layers.width as u32, layers.height as u32);
-        let mut load = |pixels: Vec<u8>| {
+        let mut load = |pixels: &[u8], [width, height]: [u32; 2]| {
             let texture = renderer.texture(width, height, chili_gfx::renderer::FORMAT, false).ok()?;
-            if renderer.write(texture, [0, 0, width, height], &pixels).is_err() {
+            if renderer.write(texture, [0, 0, width, height], pixels).is_err() {
                 renderer.remove(texture);
                 return None;
             }
             Some(texture)
         };
-        let (map, rest) = (load(layers.map()), load(layers.rest()));
+        // The large one is only for the shader.
+        let map = load(&std::mem::take(&mut layers.map), [layers.across, layers.down]);
+        let rest = load(&layers.rest(), [layers.width as u32, layers.height as u32]);
         self.drop_layers(renderer);
         match (map, rest) {
             (Some(map), Some(rest)) => {
