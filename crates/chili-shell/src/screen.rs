@@ -526,7 +526,7 @@ impl Screen {
         let keyboard_open = shell.state.keyboard_visible && shell.focused_screen() == self.name;
         let zones = [
             if !shell.tablet() && shell.state.bar_visible {
-                crate::ui::theme::BAR_WIDTH
+                shell.bar_edge()
             } else {
                 shell.thickness()
             },

@@ -12,7 +12,6 @@ use crate::{
         leaf::Leaf,
         motion::{Curve, Spring, Tween},
         paint::{Paint, Uniforms},
-        theme::BAR_WIDTH,
     },
 };
 
@@ -365,7 +364,7 @@ impl Popups {
         // The blocks of the dashboard: the left and the right stacks, and the wide ones under them.
         let mut dash: std::collections::HashMap<String, [f32; 2]> = std::collections::HashMap::new();
         {
-            let start = if tablet { 24.0 } else { BAR_WIDTH + 28.0 };
+            let start = if tablet { 24.0 } else { shell.bar_edge() + 28.0 };
             // The group for the top edge is in the middle, on the lines of the grid.
             let x = if panels.central || pulled.is_some() || start + 929.0 > end {
                 (((room.width - 929.0) / 2.0 / GRID).round() * GRID).max(14.0)
@@ -392,7 +391,7 @@ impl Popups {
             // The blocks go anywhere inside of the frame, beside the bar, on the lines of the grid.
             let up = |at: f32| (at / GRID).ceil() * GRID;
             let down = |at: f32| (at / GRID).floor() * GRID;
-            let left = up(if tablet { shell.thickness() } else { BAR_WIDTH } + 12.0);
+            let left = up(if tablet { shell.thickness() } else { shell.bar_edge() } + 12.0);
             let top = up(room.top + 12.0);
             let floor = [left, top, down(room.width - shell.thickness() - 12.0) - left, down(lower) - top];
             self.floor = floor;
@@ -485,7 +484,7 @@ impl Popups {
                     .min(room.lower() - tall)
                     .max(room.upper(tablet))
                     .round();
-                block.home = [BAR_WIDTH + 40.0, y];
+                block.home = [shell.bar_edge() + 40.0, y];
             }
             // What does not fit on a low screen is left out.
             if !called && dash.contains_key(&popup.name) && block.home[1] + block.size[1] > lower + 2.0 {
@@ -937,7 +936,7 @@ impl Popups {
                 (rect, true, settled, 1.0)
             } else if wire.from.is_empty() {
                 let middle = self.leashes.get(&wire.to).copied().unwrap_or(0.0);
-                ([BAR_WIDTH, middle, 0.0, 0.0], true, true, 1.0)
+                ([shell.bar_edge(), middle, 0.0, 0.0], true, true, 1.0)
             } else {
                 let Some(from) = find(&wire.from) else { continue };
                 (from.block.rect(), from.block.started, from.block.settled(), from.block.tube.warm)

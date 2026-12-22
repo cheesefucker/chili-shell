@@ -8,14 +8,12 @@ use crate::{
         tube::Tube,
         motion::Spring,
         paint::{Paint, Uniforms},
-        theme::{BAR_WIDTH, STATUS_HEIGHT},
+        theme::{BAR_REACH, BAR_WIDTH, STATUS_HEIGHT},
     },
 };
 
 /// Where the hidden bar's edge is: its shadow is out of the screen too.
 const BAR_AWAY: f32 = -46.0;
-/// The islands of the bar end where the windows begin.
-const BAR_LEAN: f32 = 10.0;
 
 /// The border around the screen and what lives on it.
 pub struct Frame {
@@ -30,6 +28,10 @@ pub struct Frame {
     at: Option<[f32; 2]>,
     /// The hidden bar came out under the pointer.
     revealed: bool,
+    /// It was thrown away: the pointer has to leave it before it comes out again.
+    thrown: bool,
+    /// It was told to hide, and the state does not say so yet.
+    unpinned: bool,
     /// When the revealed bar goes away again.
     hide_at: Option<std::time::Instant>,
     /// The bar goes with the hand: to the right it is pinned, and to the left it hides.
@@ -63,6 +65,8 @@ impl Frame {
             hovered: false,
             at: None,
             revealed: false,
+            thrown: false,
+            unpinned: false,
             hide_at: None,
             taken: false,
             from: 0.0,
@@ -84,7 +88,7 @@ impl Frame {
     }
 
     pub fn bar_open(&self, shell: &Shell) -> bool {
-        !shell.tablet() && (shell.state.bar_visible || self.revealed)
+        !shell.tablet() && (shell.state.bar_visible && !self.unpinned || self.revealed)
     }
 
     /// When something has to happen without any event.
@@ -111,6 +115,8 @@ impl Frame {
     }
 
     fn retarget(&mut self, shell: &Shell) {
+        self.unpinned &= shell.state.bar_visible;
+        self.settle(shell);
         let open = self.bar_open(shell);
         // It swings when it comes. On its way out it would look in again.
         self.left.stiffness = if open { 210.0 } else { 260.0 };
@@ -119,7 +125,7 @@ impl Frame {
         self.left.set(if self.taken {
             self.from + self.pulled
         } else if open {
-            BAR_WIDTH
+            shell.bar_edge()
         } else {
             BAR_AWAY
         });
@@ -154,7 +160,7 @@ impl Frame {
     }
 
     fn bar_x(&self) -> f32 {
-        self.left.value - BAR_WIDTH + BAR_LEAN
+        self.left.value - BAR_REACH
     }
 
     fn edge_width(&self, shell: &Shell) -> f32 {
@@ -164,6 +170,14 @@ impl Frame {
             .max(2.0)
             .max(self.left_inset(shell))
             .max(if self.taken { BAR_WIDTH } else { 0.0 })
+    }
+
+    /// The thrown bar is out of the screen, and the pointer is not at the edge: it may come again.
+    fn settle(&mut self, shell: &Shell) {
+        let edge = shell.thickness().max(2.0);
+        if self.left.value <= edge && self.at.is_none_or(|p| p[0] >= edge) {
+            self.thrown = false;
+        }
     }
 
     fn pull(&mut self, far: f32) {
@@ -178,6 +192,8 @@ impl Frame {
         if !on {
             self.revealed = false;
         }
+        self.thrown = !on;
+        self.unpinned = !on && shell.state.bar_visible;
         if on != shell.state.bar_visible {
             shell.ask(chili_ipc::Request::Bar {
                 bar: if on {
@@ -283,12 +299,16 @@ impl Frame {
                     self.taken = false;
                     self.speed = 0.0;
                     self.last_move = None;
+                    self.hovered = self.at.is_some_and(|p| p[0] < self.edge_width(shell));
+                    // The hand let go of the bar and not of a button.
+                    self.bar.let_go();
                     return true;
                 }
             }
             Input::Scroll { .. } | Input::Fingers(_) => {}
         }
-        if self.hovered && !shell.tablet() {
+        self.settle(shell);
+        if self.hovered && !self.thrown && !shell.tablet() {
             self.revealed = true;
             self.hide_at = None;
         }
@@ -360,14 +380,14 @@ impl Frame {
         }
         if self.left.value > BAR_AWAY + 1.0 {
             let bar = &mut self.bar;
-            let x = self.left.value - BAR_WIDTH;
+            let x = self.left.value - BAR_REACH;
             self.bar_tube.draw(
                 paint,
                 passes,
                 &shell.theme,
                 &shell.look,
                 [x, 0.0, BAR_WIDTH, height],
-                |paint, _| paint.with_origin([BAR_LEAN, 0.0], |paint| bar.draw(shell, paint, height, screen)),
+                |paint, _| bar.draw(shell, paint, height, screen),
             );
         }
     }

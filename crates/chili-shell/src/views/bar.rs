@@ -64,6 +64,8 @@ pub struct Bar {
     unfolded: bool,
     unfold: Spring,
     fold_at: Option<std::time::Instant>,
+    /// The menu of an icon was out.
+    menu: bool,
     tray_rect: [f32; 4],
 }
 
@@ -87,6 +89,7 @@ impl Bar {
             unfolded: false,
             unfold: Spring::new(0.0, 260.0, 26.0),
             fold_at: None,
+            menu: false,
             tray_rect: [0.0; 4],
         }
     }
@@ -175,18 +178,47 @@ impl Bar {
         for lean in &mut self.leans {
             moving |= lean.step(dt);
         }
-        if shell.tray_menu.borrow().open {
-            self.fold_at = None;
-        }
-        if self.fold_at.is_some_and(|t| std::time::Instant::now() >= t) {
-            self.fold_at = None;
-            self.unfolded = false;
-        }
+        moving |= self.fold(shell);
+        self.unfold.stiffness = if self.unfolded { 260.0 } else { 420.0 };
+        self.unfold.damping = if self.unfolded { 26.0 } else { 38.0 };
         self.unfold.set(if self.unfolded { 1.0 } else { 0.0 });
         moving |= self.unfold.step(dt);
         moving |= self.glance.step(dt);
         moving |= self.clock.step(dt);
         moving
+    }
+
+    /// The tray folds soon after the pointer leaves it, and with the menu of its icon if that is
+    /// out. Returns whether it has just begun to.
+    fn fold(&mut self, shell: &Shell) -> bool {
+        let menu = shell.tray_menu.borrow().open;
+        let had_menu = std::mem::replace(&mut self.menu, menu);
+        if !self.unfolded || menu || self.on_tray() {
+            self.fold_at = None;
+            return false;
+        }
+        let now = std::time::Instant::now();
+        let at = *self.fold_at.get_or_insert(now + std::time::Duration::from_millis(150));
+        if had_menu || now >= at {
+            self.fold_at = None;
+            self.unfolded = false;
+            return true;
+        }
+        false
+    }
+
+    fn on_tray(&self) -> bool {
+        self.pointer.at.is_some_and(|p| crate::ui::input::inside(self.tray_rect, p))
+    }
+
+    /// Nothing is pressed any more, and nothing was clicked.
+    pub fn let_go(&mut self) {
+        self.pointer.feed(Input::Release(LEFT));
+        self.glance.press(false);
+        self.clock.press(false);
+        for lean in &mut self.leans {
+            lean.press(false);
+        }
     }
 
     fn workspaces_height(&self) -> f32 {
@@ -575,22 +607,14 @@ impl Bar {
             .at
             .and_then(|p| self.hits.iter().find(|(_, r)| crate::ui::input::inside(*r, p)))
             .map_or(0.0, |(_, r)| r[1] + r[3] / 2.0);
+        let screen = self.screen.clone();
         let call = |name: &str| {
             shell
                 .panels
                 .borrow_mut()
-                .call(name, middle, &self.screen);
+                .call(name, middle, &screen);
         };
-        // The tray folds a little after the pointer leaves it, unless its menu holds it.
-        let on_tray = self.pointer.at.is_some_and(|p| crate::ui::input::inside(self.tray_rect, p));
-        shell.tray_menu.borrow_mut().bar_hovered = on_tray;
-        if self.unfolded && !on_tray {
-            if self.fold_at.is_none() {
-                self.fold_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(500));
-            }
-        } else {
-            self.fold_at = None;
-        }
+        shell.tray_menu.borrow_mut().bar_hovered = self.on_tray();
         if let Input::Move(_) = input {
             match &hit {
                 Some(Hit::Unfold) => self.unfolded = true,
@@ -611,11 +635,7 @@ impl Bar {
                 }
             }
             Input::Release(button) => {
-                self.glance.press(false);
-                self.clock.press(false);
-                for lean in &mut self.leans {
-                    lean.press(false);
-                }
+                self.let_go();
                 if let Some(Hit::Tray(key)) = &hit {
                     let item = shell.tray.iter().find(|i| &i.key == key);
                     let menu = item.is_some_and(|i| i.menu.is_some());
@@ -628,10 +648,6 @@ impl Bar {
                     } else {
                         let _ = ask.send(crate::system::tray::Ask::Activate(key.clone(), 0, 0));
                     }
-                    return true;
-                }
-                if button == LEFT && hit == Some(Hit::Unfold) {
-                    self.unfolded = !self.unfolded;
                     return true;
                 }
                 if button == LEFT {

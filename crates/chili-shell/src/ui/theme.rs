@@ -123,6 +123,8 @@ pub const RADIUS: f32 = 8.0;
 pub const CORNER: f32 = 14.0;
 pub const LETTERS: f32 = 16.0;
 pub const BAR_WIDTH: f32 = 72.0;
+/// Where the islands of the bar end: ten pixels of room and the island.
+pub const BAR_REACH: f32 = 62.0;
 pub const STATUS_HEIGHT: f32 = 44.0;
 
 impl Theme {

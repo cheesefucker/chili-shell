@@ -13,7 +13,7 @@ use crate::{
         motion::Spring,
         paint::Paint,
         text::Font,
-        theme::{BAR_WIDTH, LETTERS, RADIUS},
+        theme::{LETTERS, RADIUS},
         tube::Tube,
     },
 };
@@ -122,7 +122,7 @@ impl TrayMenu {
         let over = self.at.is_some_and(|p| inside(self.grown(), p));
         if self.shown && !wanted.bar_hovered && !over {
             if self.close_at.is_none() {
-                self.close_at = Some(now + Duration::from_millis(300));
+                self.close_at = Some(now + Duration::from_millis(150));
             }
         } else {
             self.close_at = None;
@@ -132,6 +132,8 @@ impl TrayMenu {
             self.shown = false;
         }
         let entries = wanted.entries.as_ref().filter(|(k, _)| *k == self.key).map(|(_, e)| e.clone());
+        // The bar has to see that, to fold the tray.
+        let turned = wanted.open != self.shown;
         wanted.open = self.shown;
         drop(wanted);
         let ready = self.shown && entries.as_ref().is_some_and(|e| !e.is_empty());
@@ -139,14 +141,14 @@ impl TrayMenu {
         self.out.stiffness = stiffness;
         self.out.damping = damping;
         self.out.set(if ready { 1.0 } else { 0.0 });
-        let mut busy = self.out.step(dt);
+        let mut busy = self.out.step(dt) | turned;
         let room = area[1] - insets[0] - insets[1] - 2.0 * shell.rounding();
         let list = entries.as_deref().and_then(|e| self.page(e)).unwrap_or(&[]);
         let content: f32 = Self::rows(list, !self.path.is_empty()).iter().map(|r| r.1).sum();
         let h = ((content.min(room - 12.0)) / 2.0).round() * 2.0 + 12.0;
         let w = WIDTH + 12.0;
         let p = self.out.value;
-        let edge = shell.thickness().max(BAR_WIDTH);
+        let edge = shell.bar_edge();
         let upper = insets[0] + shell.rounding();
         let lower = area[1] - insets[1] - shell.rounding();
         self.rect = [

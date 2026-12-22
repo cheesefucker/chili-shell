@@ -327,6 +327,12 @@ impl Shell {
         self.config.frame.thickness as f32
     }
 
+    /// Where the bar ends on the screen. The windows keep their own gap from it, as wide as the
+    /// one between the bar and the border.
+    pub fn bar_edge(&self) -> f32 {
+        self.thickness() + crate::ui::theme::BAR_REACH
+    }
+
     pub fn rounding(&self) -> f32 {
         self.config.frame.rounding as f32
     }
