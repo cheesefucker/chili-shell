@@ -42,6 +42,7 @@ struct Inner {
     locks: Locks,
     wallpaper: Option<String>,
     scheme: Option<String>,
+    scheme_count: u32,
     panel_launcher: bool,
     panel_dashboard: bool,
     config: Config,
@@ -70,6 +71,7 @@ impl Hub {
             locks: Locks::default(),
             wallpaper: None,
             scheme: None,
+            scheme_count: 0,
             panel_launcher: false,
             panel_dashboard: false,
             config,
@@ -206,9 +208,13 @@ impl Hub {
         self.update(|inner| inner.locks = locks);
     }
 
+    /// There is a new palette, in the same file or in another one.
     pub fn set_scheme(&self, file: Option<PathBuf>) -> State {
         let file = file.map(|path| path.to_string_lossy().into_owned());
-        self.update(|inner| inner.scheme = file)
+        self.update(|inner| {
+            inner.scheme = file;
+            inner.scheme_count = inner.scheme_count.wrapping_add(1);
+        })
     }
 
     pub fn set_wallpaper(&self, image: Option<PathBuf>) -> State {
@@ -305,6 +311,7 @@ impl Inner {
             num_lock: self.locks.num,
             wallpaper: self.wallpaper.clone(),
             scheme: self.scheme.clone(),
+            scheme_count: self.scheme_count,
             panels: Panels {
                 panel_launcher: self.panel_launcher,
                 panel_dashboard: self.panel_dashboard,
@@ -468,6 +475,17 @@ mod tests {
         config.bar.autohide = false;
         hub.request_bar(Visibility::Hide);
         assert!(hub.set_config(config).bar_visible);
+    }
+
+    #[test]
+    fn a_new_palette_in_the_same_file_is_told() {
+        let hub = Hub::new(Config::default());
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        hub.subscribe(theirs).unwrap();
+        hub.set_scheme(Some("/scheme.json".into()));
+        hub.set_scheme(Some("/scheme.json".into()));
+        drop(hub);
+        assert_eq!(BufReader::new(ours).lines().count(), 4);
     }
 
     #[test]

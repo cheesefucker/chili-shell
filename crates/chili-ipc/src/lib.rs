@@ -373,6 +373,9 @@ pub struct State {
     pub wallpaper: Option<String>,
     /// File with the palette.
     pub scheme: Option<String>,
+    /// Grows with every new palette, as the file is mostly the same one.
+    #[serde(default)]
+    pub scheme_count: u32,
     /// Which panels the shell has open.
     #[serde(flatten)]
     pub panels: Panels,
@@ -463,7 +466,7 @@ mod tests {
         });
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
-            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null,"locked":false,"pen":false,"caps_lock":false,"num_lock":false,"wallpaper":null,"scheme":null,"panel_launcher":false,"panel_dashboard":false}"#
+            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null,"locked":false,"pen":false,"caps_lock":false,"num_lock":false,"wallpaper":null,"scheme":null,"scheme_count":0,"panel_launcher":false,"panel_dashboard":false}"#
         );
     }
 }

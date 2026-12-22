@@ -579,7 +579,7 @@ impl App {
         use chili_ipc::Event;
         match event {
             Event::State(state) => {
-                if state.scheme != self.shell.state.scheme {
+                if (&state.scheme, state.scheme_count) != (&self.shell.state.scheme, self.shell.state.scheme_count) {
                     self.shell.theme.read_scheme(state.scheme.as_deref());
                 }
                 let tablet = self.shell.tablet();
