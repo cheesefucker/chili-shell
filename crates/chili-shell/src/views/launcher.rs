@@ -10,6 +10,9 @@ use super::{
     block::{Block, Edge},
     found::{self, Act, Found, LIMIT, tabs},
 };
+
+#[path = "tablet_launcher.rs"]
+mod tablet;
 use crate::{
     shell::Shell,
     ui::{
@@ -64,6 +67,9 @@ pub struct Launcher {
     hits: Vec<(Hit, [f32; 4])>,
     at: Option<[f32; 2]>,
     pressed: Option<Hit>,
+    /// Opened in tablet mode: the menu of apps over the whole screen.
+    tablet: bool,
+    pad: tablet::Pad,
 }
 
 impl Launcher {
@@ -94,6 +100,8 @@ impl Launcher {
             hits: Vec::new(),
             at: None,
             pressed: None,
+            tablet: false,
+            pad: Default::default(),
         }
     }
 
@@ -107,7 +115,7 @@ impl Launcher {
 
     /// Something of it is still in sight.
     pub fn seen(&self) -> bool {
-        self.open || self.canvas.value > 0.0 || [&self.search, &self.kinds, &self.found, &self.glance].iter().any(|b| !b.gone())
+        self.open || self.pad.seen() || self.canvas.value > 0.0 || [&self.search, &self.kinds, &self.found, &self.glance].iter().any(|b| !b.gone())
     }
 
     fn tab(shell: &Shell) -> String {
@@ -209,6 +217,8 @@ impl Launcher {
             panels.open == "launcher" && panels.screen == screen
         };
         if open && !self.open {
+            self.tablet = shell.tablet();
+            self.pad.reset();
             self.field.clear();
             self.current = 0;
             self.first = 0;
@@ -253,14 +263,16 @@ impl Launcher {
             floor - self.glance.size[1],
         ];
         let mut busy = false;
+        let classic = open && !self.tablet;
         for (i, block) in self.blocks().into_iter().enumerate() {
             block.area = area;
             block.source = (i > 0).then_some(hub);
-            block.set_open(shell, open);
+            block.set_open(shell, classic);
             busy |= block.step(shell, dt);
         }
-        self.canvas.set(if open { 0.9 } else { 0.0 });
+        self.canvas.set(if open && !self.tablet { 0.9 } else { 0.0 });
         busy |= self.canvas.step(dt);
+        busy |= self.pad.step(open && self.tablet, dt);
         let tab_at = tabs().iter().position(|t| t.0 == tab).unwrap_or(0) as f32;
         self.tab_place.set(tab_at);
         busy |= self.tab_place.step(dt);
@@ -313,7 +325,11 @@ impl Launcher {
             _ => match self.field.key(key) {
                 Edit::Accepted => self.launch(shell, false),
                 Edit::Nothing => return false,
-                _ => {}
+                _ => {
+                    if self.tablet {
+                        self.tablet_typed();
+                    }
+                }
             },
         }
         true
@@ -322,6 +338,9 @@ impl Launcher {
     pub fn input(&mut self, shell: &Shell, input: Input) -> bool {
         if !self.open {
             return false;
+        }
+        if self.tablet {
+            return self.tablet_input(shell, input);
         }
         match input {
             Input::Move(p) => self.at = Some(p),
@@ -399,6 +418,12 @@ impl Launcher {
     }
 
     pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, area: [f32; 2]) {
+        if self.pad.seen() {
+            self.tablet_draw(shell, paint, area);
+        }
+        if self.tablet {
+            return;
+        }
         self.draw_blocks(shell, paint, passes, area);
         // From the search through the blocks, once they stand.
         let style = crate::views::wire::Style { spread: true, ..Default::default() };

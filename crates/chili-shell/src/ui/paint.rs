@@ -201,6 +201,25 @@ impl Paint<'_> {
     }
 
     /// Text centred in a rectangle.
+    /// The text cut with an ellipsis so that it fits into `width`.
+    pub fn elided(&mut self, text: &str, font: Font, width: f32) -> String {
+        if self.measure(text, font)[0] <= width {
+            return text.to_owned();
+        }
+        let chars: Vec<char> = text.chars().collect();
+        let (mut low, mut high) = (0, chars.len());
+        while low < high {
+            let mid = (low + high).div_ceil(2);
+            let cut: String = chars[..mid].iter().collect::<String>() + "…";
+            if self.measure(&cut, font)[0] <= width {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
+        }
+        chars[..low].iter().collect::<String>().trim_end().to_owned() + "…"
+    }
+
     pub fn centered(&mut self, text: &str, font: Font, rect: [f32; 4], color: Color) {
         let layout = self.layout(text, font, None);
         let x = rect[0] + (rect[2] - layout.width) / 2.0;

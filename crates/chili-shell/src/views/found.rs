@@ -70,7 +70,7 @@ fn answers<'a>(shell: &'a Shell, kind: SearchKind, query: &str) -> &'a [Item] {
     }
 }
 
-fn apps(shell: &Shell, query: &str, most: usize) -> Vec<Found> {
+pub fn apps(shell: &Shell, query: &str, most: usize) -> Vec<Found> {
     let apps = shell.apps.borrow();
     apps.search(query)
         .into_iter()
@@ -85,7 +85,7 @@ fn apps(shell: &Shell, query: &str, most: usize) -> Vec<Found> {
         .collect()
 }
 
-fn projects(shell: &Shell, query: &str) -> Vec<Found> {
+pub fn projects(shell: &Shell, query: &str) -> Vec<Found> {
     let wanted = query.trim().to_lowercase();
     let mut items: Vec<&Item> = answers(shell, SearchKind::Projects, query)
         .iter()
