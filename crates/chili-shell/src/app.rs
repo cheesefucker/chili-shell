@@ -527,6 +527,17 @@ impl App {
             Event::Results { kind, text, items } => {
                 self.shell.answers.insert(kind, (text, items));
             }
+            Event::Pull { panel, amount, swipe, at } => {
+                let name = serde_json::to_value(panel).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+                self.shell.panels.get_mut().pull(&name, amount, swipe, at);
+                self.shell.report_panels();
+            }
+            Event::Drop { speed, swipe, .. } => {
+                let screen = self.shell.focused_screen();
+                let tablet = self.shell.tablet();
+                self.shell.panels.get_mut().drop_swipe(speed, swipe, &screen, tablet);
+                self.shell.report_panels();
+            }
             Event::Panel { panel, action } => {
                 let name = serde_json::to_value(panel)
                     .ok()
@@ -559,7 +570,6 @@ impl App {
                     }
                 }
             }
-            other => log::debug!("not handled yet: {other:?}"),
         }
         self.locker.changed();
         for screen in &mut self.screens {

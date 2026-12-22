@@ -57,6 +57,21 @@ struct Saved {
     spots: BTreeMap<String, [f32; 2]>,
 }
 
+/// A swipe of fingers over the touchpad: it pulls a panel out, or takes away the one open.
+struct Swipe {
+    /// By the time it began, which tells it from the next.
+    id: f64,
+    at: f64,
+    panel: String,
+    /// The panel open when it began, which the swipe takes away (or only tugs, its own).
+    shown: String,
+    amount: f64,
+    over: bool,
+}
+
+/// How far the fingers pull until the panel is at its place.
+const ENOUGH: f64 = 0.6;
+
 /// What is open: a panel that takes the screen, or popups that live beside each other.
 #[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
 pub struct Panels {
@@ -85,6 +100,8 @@ pub struct Panels {
     pub wallpapers: bool,
     /// The page of a mode shown inside the shade of a tablet, in place of the news.
     pub shade_page: Option<String>,
+    /// The swipe of fingers over the touchpad that goes on now.
+    swipe: Option<Swipe>,
     saved: Saved,
     /// Something changed that the screens have to see.
     pub changed: bool,
@@ -110,6 +127,7 @@ impl Panels {
             has_gpu: false,
             wallpapers: true,
             shade_page: None,
+            swipe: None,
             saved: read_state("dashboard.json").unwrap_or_default(),
             changed: true,
         }
@@ -358,6 +376,55 @@ impl Panels {
     /// Keeps what was opened by the pointer until it is closed.
     pub fn hold(&mut self) {
         self.hovering = false;
+    }
+
+    /// Fingers over the touchpad pull a panel. Anything else that is open is closed by the
+    /// swipe, and only the next one brings the panel.
+    pub fn pull(&mut self, panel: &str, amount: f64, id: f64, at: f64) {
+        let old = self.swipe.as_ref().map_or(f64::MIN, |s| s.id);
+        // The clock of the touchpad may begin anew, and then a swipe far older is new.
+        let fresh = id > old || id < old - 600_000.0;
+        if !fresh {
+            match self.swipe.as_mut() {
+                Some(s) if s.id == id && !s.over && at >= s.at => {
+                    s.at = at;
+                    s.amount = amount;
+                }
+                _ => {}
+            }
+            return;
+        }
+        let shown = if self.parts.iter().any(|p| p == "topics") {
+            "dashboard".to_owned()
+        } else if self.open == "launcher" || self.open == "overview" && panel != "launcher" {
+            self.open.clone()
+        } else {
+            String::new()
+        };
+        let closes = shown.is_empty() && (!self.open.is_empty() || !self.parts.is_empty());
+        self.swipe = Some(Swipe { id, at, panel: panel.to_owned(), shown, amount, over: closes });
+        if closes {
+            self.close();
+        }
+    }
+
+    /// The fingers are gone: the panel opens if they brought it far enough, or the open one goes.
+    pub fn drop_swipe(&mut self, speed: f64, id: f64, screen: &str, tablet: bool) {
+        let Some(swipe) = self.swipe.as_mut().filter(|s| s.id == id && !s.over) else {
+            return;
+        };
+        swipe.over = true;
+        let far = speed > -5000.0 && (swipe.amount >= ENOUGH || swipe.amount > 0.1 && speed > 600.0);
+        let (panel, shown) = (swipe.panel.clone(), swipe.shown.clone());
+        if !far || shown == panel {
+            return;
+        }
+        if !shown.is_empty() {
+            self.close();
+        } else {
+            self.tab = "all".into();
+            self.show(&panel, screen, tablet);
+        }
     }
 
     pub fn close(&mut self) {
