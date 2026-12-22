@@ -56,7 +56,15 @@ pub const LISTS: &[&str] = &["wifi", "bluetooth", "models", "wallpapers"];
 
 #[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
 /// Panels that take the screen, as opposed to popups.
-pub const PANELS: &[&str] = &["launcher", "overview", "power", "pen", "settings", "shade"];
+pub const PANELS: &[&str] = &["launcher", "overview", "power", "pen", "settings", "shade", "board"];
+
+/// The cards a tablet has behind its status line, from the left to the right.
+pub const CARDS: [&str; 3] = ["notes", "board", "shade"];
+
+/// The card over this point of the status line: each has a third of it.
+pub fn card_at(x: f32, wide: f32) -> &'static str {
+    CARDS[((x / wide.max(1.0) * 3.0).max(0.0) as usize).min(2)]
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -142,6 +150,18 @@ pub struct Panels {
     reeled: Option<(f32, bool)>,
     /// The page of the dashboard that is seen, also between two themes.
     pub leaf: f32,
+    /// All the programs are out over the home of a tablet.
+    pub drawer: bool,
+    /// The home of a tablet is what is seen.
+    pub at_home: bool,
+    /// The home of a tablet lies under what is open, and is there again after it.
+    pub beneath: bool,
+    /// How far each of the `CARDS` comes out.
+    pub reach: [f32; 3],
+    /// A program was held by a finger here: its menu comes.
+    pub menu: Option<(String, [f32; 2])>,
+    /// A program of a tablet was started, and its window is not there yet.
+    pub begun: Option<(crate::views::found::Found, Instant)>,
     saved: Saved,
     /// Something changed that the screens have to see.
     pub changed: bool,
@@ -172,6 +192,12 @@ impl Panels {
             tug: 0.0,
             reeled: None,
             leaf: 0.0,
+            drawer: false,
+            at_home: false,
+            beneath: false,
+            reach: [300.0; 3],
+            menu: None,
+            begun: None,
             saved: read_state("dashboard.json").unwrap_or_default(),
             changed: true,
         }
@@ -187,6 +213,11 @@ impl Panels {
         self.themes()
             .find(|t| t.name == self.theme)
             .unwrap_or(&THEMES[0])
+    }
+
+    /// How far a finger goes until this card of a tablet is out.
+    pub fn reach_of(&self, card: &str) -> f32 {
+        CARDS.iter().position(|c| *c == card).map_or(300.0, |i| self.reach[i])
     }
 
     /// The page a block of the dashboard is on.
@@ -274,6 +305,11 @@ impl Panels {
         }
         let old = self.group("dashboard").unwrap_or_default();
         self.theme = name;
+        // The card of a tablet turns its pages itself.
+        if self.open == "board" {
+            self.changed = true;
+            return;
+        }
         self.parts
             .retain(|p| p == "topics" || !old.contains(&p.as_str()));
         let screen = self.parts_screen.clone();
@@ -391,6 +427,12 @@ impl Panels {
         let panel = known(wanted, tablet);
         self.pulled = None;
         self.hovering = false;
+        self.shade_page = None;
+        if tablet && LISTS.contains(&panel) {
+            self.show("shade", screen, tablet);
+            self.shade_page = Some(panel.to_owned());
+            return;
+        }
         if self.group(panel).is_some() {
             self.show_group(panel, screen);
             return;
@@ -401,6 +443,10 @@ impl Panels {
         }
         // The clipboard and emoji are tabs of the launcher.
         let inside = panel == "clipboard" || panel == "emoji";
+        self.beneath = tablet
+            && matches!(panel, "shade" | "notes" | "board" | "settings" | "power" | "pen")
+            && (self.open == "launcher" || self.beneath && !self.open.is_empty());
+        self.drawer = inside;
         self.tab = if inside { panel.into() } else { "all".into() };
         self.screen = screen.to_owned();
         self.parts.clear();
@@ -548,12 +594,25 @@ impl Panels {
         self.pulled = Some(Pull {
             panel: panel.to_owned(),
             screen: screen.to_owned(),
-            amount: if panel == "control" && amount > 1.0 {
+            amount: if CARDS.contains(&panel) && amount > 1.0 {
+                1.0 + 0.05 * (1.0 - ((1.0 - amount) * 1.5).exp())
+            } else if panel == "control" && amount > 1.0 {
                 1.0 + STRETCH * (1.0 - ((1.0 - amount) * 4.0).exp())
             } else {
                 amount.clamp(0.0, 1.0)
             },
             taking: false,
+        });
+        self.changed = true;
+    }
+
+    /// A finger on the screen pushes the open panel away; 1 is at its place.
+    pub fn push(&mut self, panel: &str, screen: &str, amount: f32) {
+        self.pulled = Some(Pull {
+            panel: panel.to_owned(),
+            screen: screen.to_owned(),
+            amount: amount.clamp(0.0, 1.0),
+            taking: true,
         });
         self.changed = true;
     }
@@ -617,9 +676,19 @@ impl Panels {
             .map(|p| ((1.0 - p.amount) / (1.0 - GONE)).max(0.0))
     }
 
+    /// Closes the home of a tablet as well: a program comes.
+    pub fn clear(&mut self) {
+        self.beneath = false;
+        self.close();
+    }
+
     pub fn close(&mut self) {
         self.pulled = None;
         self.open.clear();
+        if std::mem::take(&mut self.beneath) {
+            self.open.push_str("launcher");
+        }
+        self.drawer = false;
         self.shade_page = None;
         self.parts.clear();
         self.forget();
@@ -631,6 +700,14 @@ impl Panels {
         let panel = known(wanted, tablet);
         if let Some(group) = self.group(panel) {
             if self.parts.iter().any(|p| group.contains(&p.as_str())) {
+                self.close();
+            } else {
+                self.show(panel, screen, tablet);
+            }
+            return;
+        }
+        if tablet && LISTS.contains(&panel) {
+            if self.shade_page.as_deref() == Some(panel) {
                 self.close();
             } else {
                 self.show(panel, screen, tablet);
@@ -653,11 +730,12 @@ impl Panels {
     }
 }
 
-/// A tablet has all of the groups in the shade.
+/// A tablet has cards of its own at the top.
 fn known(panel: &str, tablet: bool) -> &str {
-    if tablet && (panel == "control" || panel == "dashboard") {
-        "shade"
-    } else {
-        panel
+    match panel {
+        "control" | "modes" if tablet => "shade",
+        "dashboard" if tablet => "board",
+        "news" if tablet => "notes",
+        _ => panel,
     }
 }

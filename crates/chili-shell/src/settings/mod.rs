@@ -406,6 +406,12 @@ impl Settings {
         self.placed.iter().find(|p| inside(p.rect, content)).map(|p| (p.name, p.rect))
     }
 
+    /// Whether there is something to scroll at this point.
+    pub fn scrolls(&self, p: [f32; 2]) -> bool {
+        let plate = self.plate_rect();
+        self.content_height > self.view_height && inside(self.view, [p[0] - plate[0], p[1] - plate[1]])
+    }
+
     pub fn input(&mut self, shell: &Shell, input: Input) -> bool {
         self.pointer.feed(input);
         // The parts of popups take what falls on them.

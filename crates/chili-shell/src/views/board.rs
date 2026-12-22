@@ -1,0 +1,412 @@
+//! The dashboard of a tablet, inside the card from the middle of the status line. Its themes are
+//! pages side by side: the tabs or a finger to the side turn them.
+
+use std::time::Instant;
+
+use chili_gfx::{Pass, renderer::Renderer};
+
+use crate::{
+    panels::DashTheme,
+    parts::{self, Part, topics::Topics},
+    shell::Shell,
+    ui::{
+        flick::Pace,
+        input::{Input, LEFT, inside, offset, scrolled},
+        leaf::Leaf,
+        paint::Paint,
+        theme::RADIUS,
+    },
+};
+
+const PAD: f32 = 16.0;
+const GAP: f32 = 10.0;
+const LEFT_WIDE: f32 = 530.0;
+const RIGHT_WIDE: f32 = 375.0;
+const INNER: f32 = LEFT_WIDE + GAP + RIGHT_WIDE;
+/// The widest the card may be.
+pub const WIDE: f32 = INNER + 2.0 * PAD;
+const TABS: f32 = 52.0;
+const HEAD: f32 = 8.0 + TABS + GAP;
+/// Columns that differ by less than this end together.
+const EVEN: f32 = 24.0;
+/// The finger has gone so far when it is clear where to.
+const SURE: f32 = 12.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Column {
+    Left,
+    Right,
+    Wide,
+}
+
+struct Slab {
+    name: &'static str,
+    column: Column,
+    part: Box<dyn Part>,
+    tall: f32,
+    /// On its page.
+    rect: [f32; 4],
+}
+
+struct Page {
+    name: &'static str,
+    slabs: Vec<Slab>,
+    tall: f32,
+    scroll: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Way {
+    /// Not clear yet: nobody was told of the finger.
+    Unknown,
+    Turns,
+    /// A part of the page has it, a slider for one.
+    Theirs(usize),
+}
+
+struct Press {
+    from: [f32; 2],
+    way: Way,
+    pace: Pace,
+}
+
+pub struct Board {
+    tabs: Topics,
+    pages: Vec<Page>,
+    leaf: Leaf,
+    current: usize,
+    at: Option<[f32; 2]>,
+    press: Option<Press>,
+    size: [f32; 2],
+}
+
+/// Puts the blocks of a page in two columns with the wide ones under them, or in a single column
+/// where there is no room for two. Returns the places and the height of it all.
+fn lay(blocks: &[(Column, f32)], inner: f32) -> (Vec<[f32; 4]>, f32) {
+    let mut rects = vec![[0.0; 4]; blocks.len()];
+    let mut stack = |column: Option<Column>, x: f32, wide: f32, mut y: f32| {
+        let mut last = None;
+        for (i, (_, tall)) in blocks.iter().enumerate().filter(|(_, b)| column.is_none_or(|c| c == b.0)) {
+            rects[i] = [x, y, wide, *tall];
+            y += tall + GAP;
+            last = Some(i);
+        }
+        (y, last)
+    };
+    if inner < INNER {
+        let (end, _) = stack(None, PAD, inner, 0.0);
+        return (rects, (end - GAP).max(0.0));
+    }
+    let (left, last_left) = stack(Some(Column::Left), PAD, LEFT_WIDE, 0.0);
+    let (right, last_right) = stack(Some(Column::Right), PAD + LEFT_WIDE + GAP, RIGHT_WIDE, 0.0);
+    let (end, _) = stack(Some(Column::Wide), PAD, INNER, left.max(right));
+    let short = if left < right { last_left } else { last_right };
+    if let Some(i) = short.filter(|_| (left - right).abs() < EVEN) {
+        rects[i][3] += (left - right).abs();
+    }
+    (rects, (end - GAP).max(0.0))
+}
+
+/// The height of what may grow while it is open.
+fn grown(shell: &Shell, name: &str) -> Option<f32> {
+    match name {
+        "devices" => Some(92.0 + parts::devices::rows(shell) as f32 * 38.0),
+        "shelf" | "events" => Some(parts::llama::shelf_height(shell)),
+        "storage" => {
+            let load = shell.load.borrow();
+            load.stats.as_ref().map(|s| parts::storage::height(s.disks.len(), s.gpu.is_some()))
+        }
+        _ => None,
+    }
+}
+
+impl Page {
+    fn new(shell: &Shell, theme: &'static DashTheme) -> Self {
+        let mut slabs = Vec::new();
+        for (column, names) in [(Column::Left, theme.left), (Column::Right, theme.right), (Column::Wide, theme.wide)] {
+            for name in names {
+                if shell.panels.borrow().exists(name)
+                    && let Some((part, [_, tall])) = parts::make(shell, name, INNER, 620.0)
+                {
+                    slabs.push(Slab { name, column, part, tall, rect: [0.0; 4] });
+                }
+            }
+        }
+        Self { name: theme.name, slabs, tall: 0.0, scroll: 0.0 }
+    }
+
+    fn place(&mut self, shell: &Shell, inner: f32) {
+        for slab in &mut self.slabs {
+            slab.tall = grown(shell, slab.name).unwrap_or(slab.tall);
+        }
+        let blocks: Vec<(Column, f32)> = self.slabs.iter().map(|s| (s.column, s.tall)).collect();
+        let (rects, tall) = lay(&blocks, inner);
+        for (slab, rect) in self.slabs.iter_mut().zip(rects) {
+            slab.rect = rect;
+        }
+        self.tall = tall;
+    }
+}
+
+impl Board {
+    pub fn new() -> Self {
+        Self {
+            tabs: Topics::new(),
+            pages: Vec::new(),
+            leaf: Leaf::new(0, WIDE),
+            current: 0,
+            at: None,
+            press: None,
+            size: [WIDE, 0.0],
+        }
+    }
+
+    /// Follows the theme that is chosen; returns whether it moves, and how tall the card has to be.
+    pub fn update(&mut self, shell: &Shell, wide: f32, dropped: &mut Vec<Box<dyn Part>>, dt: f32) -> (bool, f32) {
+        let themes: Vec<&'static DashTheme> = shell.panels.borrow().themes().collect();
+        self.current = shell.panels.borrow().theme_index();
+        self.leaf.first = 0.0;
+        self.leaf.last = themes.len() as f32 - 1.0;
+        self.leaf.pitch = wide;
+        if self.pages.is_empty() {
+            self.leaf.jump(self.current as i32);
+        }
+        let mut busy = self.leaf.step(self.current as i32, dt);
+        let leaf = self.leaf.value();
+        shell.panels.borrow_mut().leaf = leaf;
+        // Only what is seen lives.
+        let wanted: Vec<&'static DashTheme> = themes
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i == self.current || (*i as f32 - leaf).abs() < 0.98)
+            .map(|(_, theme)| *theme)
+            .collect();
+        let (kept, gone): (Vec<Page>, Vec<Page>) =
+            self.pages.drain(..).partition(|p| wanted.iter().any(|t| t.name == p.name));
+        self.pages = kept;
+        for page in gone {
+            Self::drop_page(shell, page, dropped);
+        }
+        for theme in wanted {
+            if !self.pages.iter().any(|p| p.name == theme.name) {
+                self.pages.push(Page::new(shell, theme));
+            }
+        }
+        for page in &mut self.pages {
+            page.place(shell, wide - 2.0 * PAD);
+            for slab in &mut page.slabs {
+                busy |= slab.part.update(shell, dt);
+            }
+        }
+        let tall = self.page(shell).map_or(0.0, |at| self.pages[at].tall);
+        (busy, HEAD + tall + PAD)
+    }
+
+    fn drop_page(shell: &Shell, page: Page, dropped: &mut Vec<Box<dyn Part>>) {
+        for mut slab in page.slabs {
+            slab.part.close(shell);
+            dropped.push(slab.part);
+        }
+    }
+
+    /// The card is gone, and what was in it rests.
+    pub fn clear(&mut self, shell: &Shell, dropped: &mut Vec<Box<dyn Part>>) {
+        for page in self.pages.drain(..) {
+            Self::drop_page(shell, page, dropped);
+        }
+        self.press = None;
+        self.at = None;
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.pages.iter().flat_map(|p| &p.slabs).filter_map(|s| s.part.deadline()).min()
+    }
+
+    /// The page of the theme that is chosen.
+    fn page(&self, shell: &Shell) -> Option<usize> {
+        let name = shell.panels.borrow().current_theme().name;
+        self.pages.iter().position(|p| p.name == name)
+    }
+
+    /// Where the page begins on the card.
+    fn origin(&self, page: usize) -> [f32; 2] {
+        [(self.current as f32 - self.leaf.value()) * self.size[0], HEAD - self.pages[page].scroll]
+    }
+
+    /// The block of the chosen page at this point of the card.
+    fn under(&self, shell: &Shell, p: [f32; 2]) -> Option<(usize, usize)> {
+        if p[1] < HEAD {
+            return None;
+        }
+        let page = self.page(shell)?;
+        let [x, y] = self.origin(page);
+        let slab = self.pages[page].slabs.iter().position(|s| inside(s.rect, [p[0] - x, p[1] - y]))?;
+        Some((page, slab))
+    }
+
+    fn most(&self, page: usize) -> f32 {
+        (self.pages[page].tall + PAD - (self.size[1] - HEAD)).max(0.0)
+    }
+
+    pub fn scrolls(&self, shell: &Shell, p: [f32; 2]) -> bool {
+        if p[1] < HEAD {
+            return false;
+        }
+        let theirs = self.under(shell, p).is_some_and(|(page, slab)| self.pages[page].slabs[slab].part.scrolls());
+        theirs || self.page(shell).is_some_and(|page| self.most(page) > 0.5)
+    }
+
+    /// Tells a block of the chosen page, in its own coordinates.
+    fn tell(&mut self, shell: &Shell, slab: usize, inputs: &[Input]) {
+        let Some(page) = self.page(shell) else { return };
+        let [x, y] = self.origin(page);
+        if let Some(slab) = self.pages[page].slabs.get_mut(slab) {
+            for input in inputs {
+                slab.part.input(shell, offset(*input, x + slab.rect[0], y + slab.rect[1]));
+            }
+        }
+    }
+
+    /// The finger goes to the side: a slider under it takes it, or the pages turn.
+    fn decide(&mut self, shell: &Shell, from: [f32; 2]) -> Way {
+        if let Some((page, slab)) = self.under(shell, from) {
+            self.tell(shell, slab, &[Input::Move(from), Input::Press(LEFT)]);
+            if self.pages[page].slabs[slab].part.busy() {
+                return Way::Theirs(slab);
+            }
+            self.tell(shell, slab, &[Input::Leave, Input::Release(LEFT)]);
+        }
+        self.leaf.take();
+        Way::Turns
+    }
+
+    pub fn input(&mut self, shell: &Shell, input: Input) {
+        match input {
+            Input::Move(p) => {
+                self.at = Some(p);
+                let Some(mut press) = self.press.take() else { return };
+                press.pace.go(p[0]);
+                let far = [p[0] - press.from[0], p[1] - press.from[1]];
+                if press.way == Way::Unknown && far[0].abs() >= SURE && far[0].abs() > far[1].abs() {
+                    press.way = self.decide(shell, press.from);
+                }
+                match press.way {
+                    Way::Turns => self.leaf.pull(far[0]),
+                    Way::Theirs(slab) => self.tell(shell, slab, &[input]),
+                    Way::Unknown => {}
+                }
+                self.press = Some(press);
+            }
+            Input::Leave => self.at = None,
+            Input::Press(LEFT) => {
+                if let Some(p) = self.at {
+                    self.press = Some(Press { from: p, way: Way::Unknown, pace: Pace::new(p[0]) });
+                }
+            }
+            Input::Release(LEFT) => {
+                let Some(press) = self.press.take() else { return };
+                match press.way {
+                    Way::Turns => {
+                        let page = self.leaf.drop(press.pace.end());
+                        let name = shell.panels.borrow().themes().nth(page.max(0) as usize).map(|t| t.name);
+                        if let Some(name) = name {
+                            shell.panels.borrow_mut().choose(name);
+                        }
+                    }
+                    Way::Theirs(slab) => self.tell(shell, slab, &[input, Input::Leave]),
+                    Way::Unknown => {
+                        if let Some(p) = self.at {
+                            self.tap(shell, p);
+                        }
+                    }
+                }
+            }
+            Input::Scroll { dy, fingers } => {
+                let Some(p) = self.at else { return };
+                let under = self.under(shell, p);
+                if let Some((page, slab)) = under
+                    && self.pages[page].slabs[slab].part.scrolls()
+                {
+                    self.tell(shell, slab, &[Input::Move(p), input, Input::Leave]);
+                } else if let Some(page) = self.page(shell) {
+                    let most = self.most(page);
+                    let scroll = &mut self.pages[page].scroll;
+                    *scroll = (*scroll + scrolled(dy, fingers, 40.0)).clamp(0.0, most);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn tap(&mut self, shell: &Shell, p: [f32; 2]) {
+        let told = [Input::Move(p), Input::Press(LEFT), Input::Release(LEFT), Input::Leave];
+        if p[1] < HEAD {
+            for input in told {
+                self.tabs.input(shell, offset(input, PAD, 8.0));
+            }
+        } else if let Some((_, slab)) = self.under(shell, p) {
+            self.tell(shell, slab, &told);
+        }
+    }
+
+    pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, [w, h]: [f32; 2]) {
+        let theme = &shell.theme;
+        self.size = [w, h];
+        for at in 0..self.pages.len() {
+            let most = self.most(at);
+            let page = &mut self.pages[at];
+            page.scroll = page.scroll.min(most);
+        }
+        paint.with_origin([PAD, 8.0], |paint| self.tabs.draw(shell, paint, passes, [w - 2.0 * PAD, TABS]));
+        let leaf = self.leaf.value();
+        let names: Vec<&'static str> = shell.panels.borrow().themes().map(|t| t.name).collect();
+        paint.with_clip([2.0, HEAD, w - 4.0, (h - HEAD - 2.0).max(0.0)], |paint| {
+            for page in &mut self.pages {
+                let at = names.iter().position(|n| *n == page.name).unwrap_or(0) as f32;
+                let origin = [((at - leaf) * w).round(), HEAD - page.scroll.round()];
+                if origin[0].abs() < w {
+                    paint.with_origin(origin, |paint| {
+                        for slab in &mut page.slabs {
+                            let [x, y, w, h] = slab.rect;
+                            paint.outline(slab.rect, theme.surface, theme.edge(), 1.0, RADIUS + 4.0);
+                            paint.with_clip(slab.rect, |paint| {
+                                paint.with_origin([x, y], |paint| slab.part.draw(shell, paint, passes, [w, h]));
+                            });
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    pub fn free(&mut self, renderer: &mut Renderer) {
+        for slab in self.pages.iter_mut().flat_map(|p| &mut p.slabs) {
+            slab.part.free(renderer);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BLOCKS: [(Column, f32); 4] =
+        [(Column::Left, 340.0), (Column::Right, 150.0), (Column::Right, 170.0), (Column::Wide, 130.0)];
+
+    #[test]
+    fn two_columns_end_together_over_the_wide_ones() {
+        let (rects, tall) = lay(&BLOCKS, INNER);
+        assert_eq!(rects[0], [PAD, 0.0, LEFT_WIDE, 340.0]);
+        assert_eq!(rects[2][1] + rects[2][3], 340.0);
+        assert_eq!(rects[3], [PAD, 350.0, INNER, 130.0]);
+        assert_eq!(tall, 480.0);
+    }
+
+    #[test]
+    fn a_narrow_card_has_one_column() {
+        let (rects, tall) = lay(&BLOCKS, 600.0);
+        assert!(rects.iter().all(|r| r[0] == PAD && r[2] == 600.0));
+        assert_eq!(rects[3][1], 690.0);
+        assert_eq!(tall, 820.0);
+    }
+}

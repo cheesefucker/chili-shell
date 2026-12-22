@@ -53,7 +53,8 @@ impl Drawn {
             .map_or(1.0 / 60.0, |l| now.duration_since(l).as_secs_f32())
             .min(0.1);
         self.last = Some(now);
-        dt
+        // To look at how things move.
+        std::env::var("CHILI_SLOW").ok().and_then(|s| s.parse::<f32>().ok()).map_or(dt, |slow| dt / slow)
     }
 }
 
@@ -96,6 +97,8 @@ pub struct Screen {
     grab: Option<crate::protocols::focus_grab::hyprland_focus_grab_v1::HyprlandFocusGrabV1>,
     reserves: Vec<Reserve>,
     pointer: Option<(f64, f64)>,
+    /// A finger over a panel of a tablet scrolls it, or pushes it away.
+    flick: crate::ui::flick::Flick,
 }
 
 impl Screen {
@@ -174,6 +177,7 @@ impl Screen {
             grab: None,
             reserves,
             pointer: None,
+            flick: Default::default(),
         }
     }
 
@@ -408,6 +412,21 @@ impl Screen {
             self.overlay.surface.damage_all();
             return;
         }
+        if shell.tablet() && (self.shade.open() || self.settings.open()) && !self.power.open() {
+            let (shade, settings) = (&mut self.shade, &self.settings);
+            let shaded = shade.open();
+            let told = self.flick.feed(input, |p| if shaded { shade.scrolls(shell, p) } else { settings.scrolls(p) });
+            for told in told {
+                self.pushed(shell, told);
+            }
+            self.overlay.surface.damage_all();
+            return;
+        }
+        // What came last is over the home of a tablet.
+        if shell.tablet() && self.launcher.open() && self.toasts.input(shell, input) && self.toasts.hovered() && !matches!(input, Input::Leave) {
+            self.overlay.surface.damage_all();
+            return;
+        }
         if self.shade.open() {
             if self.shade.input(shell, input) {
                 self.overlay.surface.damage_all();
@@ -467,6 +486,13 @@ impl Screen {
             }
             return;
         }
+        // A tablet has nothing at its sides but the way back.
+        if shell.tablet() {
+            if toasts {
+                self.overlay.surface.damage_all();
+            }
+            return;
+        }
         let levels = self.levels.input(shell, &self.name, input);
         if self.levels.hovered() && !matches!(input, Input::Leave) {
             let _ = self.popups.input(shell, Input::Leave);
@@ -483,6 +509,31 @@ impl Screen {
         };
         if popups || frame {
             self.overlay.surface.damage_all();
+        }
+    }
+
+    /// What a finger does to the shade or to the settings of a tablet.
+    fn pushed(&mut self, shell: &Shell, told: crate::ui::flick::Told) {
+        use crate::ui::flick::Told;
+        match told {
+            Told::Input(input) if self.shade.open() => {
+                self.shade.input(shell, input);
+            }
+            Told::Input(input) => {
+                self.settings.input(shell, input);
+            }
+            Told::Push(far) if self.shade.open() => {
+                shell.panels.borrow_mut().push(self.shade.which(), &self.name, 1.0 - far / self.shade.reach(self.shade.which()));
+            }
+            Told::Pushed(far, speed) if self.shade.open() => {
+                let mut panels = shell.panels.borrow_mut();
+                if speed > 500.0 || far > (self.shade.reach(self.shade.which()) * 0.3).min(160.0) && speed > -200.0 {
+                    panels.close();
+                } else {
+                    panels.release();
+                }
+            }
+            Told::Push(_) | Told::Pushed(..) => {}
         }
     }
 
@@ -509,6 +560,8 @@ impl Screen {
     pub fn key(&mut self, shell: &Shell, key: &crate::ui::input::Key) {
         let changed = if self.toasts.typing() {
             self.toasts.key(shell, key)
+        } else if self.shade.open() && self.shade.key(shell, key) {
+            true
         } else if self.settings.open() {
             self.settings.key(shell, key)
         } else if self.overview.open() {
@@ -527,7 +580,7 @@ impl Screen {
     /// How much of the bottom the keys of the screen take here.
     fn board(name: &str, shell: &Shell, size: [f32; 2]) -> f32 {
         if shell.state.keyboard_visible && shell.focused_screen() == name {
-            crate::keyboard::height(shell, size)
+            crate::keyboard::height(shell, size) + if shell.tablet() { shell.floor() } else { 0.0 }
         } else {
             0.0
         }
@@ -548,7 +601,7 @@ impl Screen {
                 shell.thickness()
             },
             shell.thickness(),
-            if keyboard_open { 0.0 } else { shell.thickness() },
+            if keyboard_open { 0.0 } else { shell.floor() },
         ];
         for (reserve, zone) in self.reserves.iter_mut().zip(zones) {
             let zone = zone as i32;
@@ -586,17 +639,21 @@ impl Screen {
             layer.set_layer(if raised { Layer::Overlay } else { Layer::Top });
             layer.commit();
         }
-        let drawn = &mut self.overlay;
-        if !drawn.surface.ready() {
+        if !self.overlay.surface.ready() {
             return Ok(());
         }
-        let dt = drawn.tick();
+        let dt = self.overlay.tick();
+        for input in self.flick.step(dt) {
+            self.pushed(shell, crate::ui::flick::Told::Input(input));
+        }
+        let drawn = &mut self.overlay;
         let w = drawn.surface.width as f32;
         let h = drawn.surface.height as f32;
         // The keys of the screen take the bottom: what lives there stands over them.
         let board = Self::board(&self.name, shell, [w, h]);
         let low = self.frame.bottom_inset().max(board);
         let mut moving = shell.panels.borrow_mut().follow(&self.name, dt);
+        moving |= self.flick.moving();
         moving |= self.frame.update(shell, &self.name, dt);
         self.popups.room = crate::views::popups::Room {
             width: w,
@@ -606,32 +663,34 @@ impl Screen {
         };
         self.popups.island = self.levels.island();
         moving |= self.popups.update(shell, &self.name, dt);
-        moving |= self.launcher.update(shell, &self.name, [w, h - board], dt);
-        moving |= self.power.update(shell, &self.name, [w, h], low.max(shell.thickness()), dt);
-        moving |= self.pen.update(shell, &self.name, [w, h], low.max(shell.thickness()), dt);
-        moving |= self.settings.update(shell, &self.name, [w, h], self.frame.top_inset(), low.max(shell.thickness()), dt);
+        moving |= self.launcher.update(shell, &self.name, [w, h - if shell.tablet() { low } else { board }], dt);
+        moving |= self.power.update(shell, &self.name, [w, h], low.max(shell.floor()), dt);
+        moving |= self.pen.update(shell, &self.name, [w, h], low.max(shell.floor()), dt);
+        moving |= self.settings.update(shell, &self.name, [w, h], self.frame.top_inset(), low.max(shell.floor()), dt);
         moving |= self.tray_menu.update(
             shell,
             &self.name,
             [w, h],
-            [self.frame.top_inset().max(shell.thickness()), low.max(shell.thickness())],
+            [self.frame.top_inset().max(shell.thickness()), low.max(shell.floor())],
             dt,
         );
         moving |= self.toasts.update(shell, &self.name, [w, h], self.frame.top_inset(), dt);
-        moving |= self.shade.update(shell, &self.name, [w, h], dt);
-        self.tablet.update(shell, &self.name);
+        moving |= self.shade.update(shell, &self.name, [w, h], low, dt);
+        shell.panels.borrow_mut().reach = crate::panels::CARDS.map(|name| self.shade.reach(name));
+        let bare = self.launcher.home() || self.overview.seen();
+        moving |= self.tablet.update(shell, &self.name, [w, h], self.frame.bottom_inset(), bare, dt);
         moving |= self.overview.update(shell, &self.name, [w, h], dt);
         moving |= self.briefs.update(shell, &self.name, dt);
         moving |= self.levels.update(
             shell,
             &self.name,
             [w, h],
-            [self.frame.top_inset().max(shell.thickness()), low.max(shell.thickness())],
+            [self.frame.top_inset().max(shell.thickness()), low.max(shell.floor())],
             dt,
         );
         let grabbed = self.popups.open() && !shell.panels.borrow().hovering;
         // The keys come here only while something here may want them.
-        let keys = if self.launcher.open() || self.power.open() || self.pen.open() || self.settings.open() || self.overview.open() || self.toasts.typing() {
+        let keys = if self.launcher.open() || self.power.open() || self.pen.open() || self.settings.open() || self.overview.open() || self.toasts.typing() || self.shade.typing() {
             KeyboardInteractivity::Exclusive
         } else if self.popups.open() {
             KeyboardInteractivity::OnDemand
@@ -668,12 +727,17 @@ impl Screen {
                 let wallpaper = self.wallpaper.texture().filter(|_| shell.config.wallpaper.enabled);
                 self.overview.draw(shell, &self.name, &mut paint, &mut passes, wallpaper);
             }
+            // The home of a tablet is under everything else.
+            if self.launcher.seen() && self.launcher.tablet() {
+                self.launcher.behind(self.wallpaper.texture().filter(|_| shell.config.wallpaper.enabled), [w, h]);
+                self.launcher.draw(shell, &mut paint, &mut passes, [w, h - low]);
+            }
             self.popups.draw(shell, &mut paint, &mut passes);
             self.levels.draw(shell, &self.name, &mut paint, &mut passes);
             self.tray_menu.draw(shell, &mut paint, &mut passes);
             self.toasts.draw(shell, &mut paint, &mut passes);
             self.briefs.draw(shell, &mut paint, [w, h], self.frame.bottom_inset().max(shell.thickness()));
-            if self.launcher.seen() {
+            if self.launcher.seen() && !self.launcher.tablet() {
                 let board = Self::board(&self.name, shell, [w, h]);
                 self.launcher.draw(shell, &mut paint, &mut passes, [w, h - board]);
             }
@@ -687,13 +751,17 @@ impl Screen {
                 self.settings.draw(shell, &mut paint, &mut passes, [w, h], self.frame.top_inset());
             }
             self.shade.draw(shell, &mut paint, &mut passes);
-            self.tablet.draw(shell, &mut paint, [w, h]);
+            self.tablet.draw(shell, &mut paint);
         }
         let mut region = self.frame.input_region(shell, w, h);
         region.extend(self.popups.input_region(shell));
+        if shell.tablet() {
+            region.clear();
+        } else {
+            region.extend(self.levels.input_region(shell, &self.name));
+            region.extend(self.tray_menu.input_region());
+        }
         region.extend(self.toasts.input_region());
-        region.extend(self.levels.input_region(shell, &self.name));
-        region.extend(self.tray_menu.input_region());
         if self.launcher.open() || self.power.open() || self.pen.open() || self.shade.open() || self.settings.open() || self.overview.open() {
             region = vec![[0, 0, w as i32, h as i32]];
         }

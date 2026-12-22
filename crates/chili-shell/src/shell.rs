@@ -64,6 +64,10 @@ pub enum LookChange {
 /// The state every part of the screen reads.
 pub struct Shell {
     pub services: Arc<Services>,
+    /// The panel that was open when the keyboard was looked after last.
+    panel_before: std::cell::RefCell<String>,
+    /// The keyboard was there before a panel covered the program.
+    keyboard_before: std::cell::Cell<bool>,
     sender: Arc<Mutex<Sender<Message>>>,
     pub state: State,
     pub config: Config,
@@ -130,14 +134,34 @@ impl Shell {
     pub fn report_panels(&self) {
         let panels = self.panels.borrow();
         let launcher = panels.open == "launcher";
-        let dashboard = panels.parts.iter().any(|p| p == "topics");
+        let dashboard = panels.open == "board" || panels.parts.iter().any(|p| p == "topics");
+        let open = panels.open.clone();
         drop(panels);
+        self.clear_keyboard(open);
         let panels = &self.state.panels;
         if panels.panel_launcher != launcher || panels.panel_dashboard != dashboard {
             self.ask(chili_ipc::Request::Panels {
                 launcher: Some(launcher),
                 dashboard: Some(dashboard),
             });
+        }
+    }
+
+    /// On a tablet every panel puts the keyboard away. What only covers a program gives it back.
+    fn clear_keyboard(&self, open: String) {
+        let before = self.panel_before.replace(open.clone());
+        if !self.tablet() || before == open {
+            return;
+        }
+        let covers = |name: &str| matches!(name, "shade" | "notes" | "board" | "settings");
+        let returns = self.keyboard_before.take();
+        if covers(&open) {
+            self.keyboard_before.set(returns || before.is_empty() && self.state.keyboard_visible);
+        }
+        if open.is_empty() && returns {
+            self.ask(chili_ipc::Request::Keyboard { keyboard: chili_ipc::Visibility::Show });
+        } else {
+            self.services.hub.leave_field();
         }
     }
 
@@ -166,6 +190,8 @@ impl Shell {
         }
         Self {
             services,
+            panel_before: Default::default(),
+            keyboard_before: Default::default(),
             sender,
             state,
             config,
@@ -327,8 +353,25 @@ impl Shell {
         self.state.mode == Mode::Tablet
     }
 
+    /// The border of the screen. A tablet has none: its programs go from edge to edge.
     pub fn thickness(&self) -> f32 {
-        self.config.frame.thickness as f32
+        if self.tablet() { 0.0 } else { self.config.frame.thickness as f32 }
+    }
+
+    /// What is kept free at the bottom.
+    pub fn floor(&self) -> f32 {
+        match (self.tablet(), self.state.keyboard_visible) {
+            (true, false) => crate::ui::theme::TASKBAR,
+            (true, true) => crate::ui::theme::NAV_HEIGHT,
+            _ => self.thickness(),
+        }
+    }
+
+    /// A workspace of this screen without windows, as the home of a tablet needs one.
+    pub fn deserted(&self, screen: &str) -> bool {
+        self.hypr
+            .monitor(screen)
+            .is_some_and(|m| m.special.is_none() && self.hypr.windows_of(m.workspace).is_empty())
     }
 
     /// Where the bar ends on the screen. The windows keep their own gap from it, as wide as the

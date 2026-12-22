@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use chili_gfx::{Pass, renderer::Renderer, shaders};
+use chili_gfx::{Pass, TextureId, renderer::Renderer, shaders};
 use chili_ipc::{Request, SearchKind};
 
 use super::{
@@ -390,11 +390,25 @@ impl Launcher {
                 panels.taken("launcher", screen),
             )
         };
-        let shown = open || pulled.is_some();
+        // An empty workspace of a tablet is its home, without being asked for.
+        let rests = shell.tablet() && (shell.deserted(screen) || self.pad.starting());
+        let (on_top, rooms) = {
+            let panels = shell.panels.borrow();
+            let rooms = panels.open == "overview" || panels.pulled("overview", screen).is_some();
+            (panels.open.is_empty() && panels.parts.is_empty(), rooms)
+        };
+        let beneath = {
+            let panels = shell.panels.borrow();
+            panels.beneath && panels.screen == screen
+        };
+        // In the overview an empty workspace is seen from outside.
+        let rests = rests && !rooms;
+        let shown = open || pulled.is_some() || rests || beneath;
+        let open = open || rests && on_top;
         let opening = shown && !self.shown;
         if opening {
             self.tablet = shell.tablet();
-            self.pad.reset();
+            self.pad.reset(screen);
             self.field.clear();
             self.current = 0;
             self.first = 0;
@@ -490,7 +504,13 @@ impl Launcher {
             None => self.canvas.set(if classic { 0.9 } else { 0.0 }),
         }
         busy |= self.canvas.step(dt);
-        busy |= self.pad.step(open && self.tablet, pulled.filter(|_| self.tablet), dt);
+        if self.tablet {
+            let stays = shown && (pulled.is_none() || rests);
+            busy |= self.pad.step(shell, open, stays, pulled.filter(|_| !rests), dt);
+            if !shown {
+                self.pad.let_go();
+            }
+        }
         if self.grid {
             let at = self.current.saturating_sub(self.first);
             self.place.set((at / COLUMNS) as f32 * CELL);
@@ -508,7 +528,7 @@ impl Launcher {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        [self.field.deadline(self.open), self.fingers.rest_at()].into_iter().flatten().min()
+        [self.field.deadline(self.open), self.fingers.rest_at(), self.pad.deadline()].into_iter().flatten().min()
     }
 
     pub fn key(&mut self, shell: &Shell, key: &Key) -> bool {
@@ -546,7 +566,7 @@ impl Launcher {
                 Edit::Nothing => return false,
                 _ => {
                     if self.tablet {
-                        self.tablet_typed();
+                        self.tablet_typed(shell);
                     }
                 }
             },
@@ -623,7 +643,12 @@ impl Launcher {
     }
 
     fn emblem(shell: &Shell, paint: &mut Paint, rect: [f32; 4], found: &Found, ink: Color) {
-        let px = (rect[2] * 2.0 * paint.scale).round() as u32;
+        Self::emblem_as(shell, paint, rect, rect[2], found, ink);
+    }
+
+    /// The picture is as sharp as one with this side: one that grows has to be there at once.
+    pub fn emblem_as(shell: &Shell, paint: &mut Paint, rect: [f32; 4], side: f32, found: &Found, ink: Color) {
+        let px = (side * 2.0 * paint.scale).round() as u32;
         if !found.picture.is_empty() {
             if let Some(texture) = shell.icons.borrow_mut().get(&found.picture, px) {
                 paint.image(texture, rect, 4.0, 1.0);
@@ -649,6 +674,22 @@ impl Launcher {
         };
         let text = if found.icon.is_empty() { found.title.as_str() } else { found.icon.as_str() };
         paint.centered(text, font, rect, ink);
+    }
+
+    /// It is the home of a tablet, which lies under everything else of the shell.
+    pub fn tablet(&self) -> bool {
+        self.tablet
+    }
+
+    /// The home of a tablet covers the screen, or is on its way.
+    pub fn home(&self) -> bool {
+        self.tablet && self.pad.seen()
+    }
+
+    /// The picture behind the home.
+    pub fn behind(&mut self, wallpaper: Option<TextureId>, screen: [f32; 2]) {
+        self.pad.wallpaper = wallpaper;
+        self.pad.whole = screen;
     }
 
     pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, area: [f32; 2]) {

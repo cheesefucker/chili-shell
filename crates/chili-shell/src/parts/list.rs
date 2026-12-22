@@ -57,6 +57,8 @@ pub struct ListPart {
     /// The list is longer than its room by this much.
     more: f32,
     busy: bool,
+    /// How tall the line with the title and the switch is; without one somebody else draws them.
+    pub head: f32,
     /// Room between the title and the rows, for a card the owner draws.
     pub top: f32,
 }
@@ -73,6 +75,7 @@ impl ListPart {
             pressed: None,
             more: 0.0,
             busy: false,
+            head: 46.0,
             top: 0.0,
         }
     }
@@ -92,6 +95,10 @@ impl ListPart {
         let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         let left = 110 - (since.as_millis() % 110) as u64;
         Some(Instant::now() + Duration::from_millis(left))
+    }
+
+    pub fn scrolls(&self) -> bool {
+        self.more > 1.0
     }
 
     pub fn input(&mut self, input: Input) -> (bool, Option<Done>) {
@@ -145,37 +152,39 @@ impl ListPart {
         let theme = &shell.theme;
         let [w, h] = size;
         self.hits.clear();
-        let title = paint.measure(&self.title.to_uppercase(), Font::mono(LETTERS));
-        words(
-            paint,
-            self.title,
-            LETTERS,
-            18.0,
-            (46.0 - title[1]) / 2.0,
-            if checked { theme.text } else { theme.text_dim },
-        );
-        // The switch.
-        let toggle = [w - 38.0 - 18.0, 14.0, 38.0, 19.0];
-        let pressed = self.pressed == Some(Hit::Toggle);
-        paint.outline(
-            toggle,
-            if checked { theme.text } else { theme.surface },
-            if checked { theme.text } else { theme.text_dim },
-            1.0,
-            9.5,
-        );
-        let run = toggle[2] - 19.0;
-        let knob_w = 11.0 + (self.knob.velocity.abs() * 0.9).min(9.0) + if pressed { 3.0 } else { 0.0 };
-        let kx = (4.0 + run * self.knob.value - (knob_w - 11.0) / 2.0)
-            .clamp(3.0, toggle[2] - knob_w - 3.0);
-        paint.rect(
-            [toggle[0] + kx, toggle[1] + 4.0, knob_w, 11.0],
-            if checked { theme.surface } else { theme.text_dim },
-            5.5,
-        );
-        self.hits.push((Hit::Toggle, [toggle[0] - 8.0, toggle[1] - 8.0, toggle[2] + 16.0, toggle[3] + 16.0]));
+        if self.head > 0.0 {
+            let title = paint.measure(&self.title.to_uppercase(), Font::mono(LETTERS));
+            words(
+                paint,
+                self.title,
+                LETTERS,
+                18.0,
+                (46.0 - title[1]) / 2.0,
+                if checked { theme.text } else { theme.text_dim },
+            );
+            // The switch.
+            let toggle = [w - 38.0 - 18.0, 14.0, 38.0, 19.0];
+            let pressed = self.pressed == Some(Hit::Toggle);
+            paint.outline(
+                toggle,
+                if checked { theme.text } else { theme.surface },
+                if checked { theme.text } else { theme.text_dim },
+                1.0,
+                9.5,
+            );
+            let run = toggle[2] - 19.0;
+            let knob_w = 11.0 + (self.knob.velocity.abs() * 0.9).min(9.0) + if pressed { 3.0 } else { 0.0 };
+            let kx = (4.0 + run * self.knob.value - (knob_w - 11.0) / 2.0)
+                .clamp(3.0, toggle[2] - knob_w - 3.0);
+            paint.rect(
+                [toggle[0] + kx, toggle[1] + 4.0, knob_w, 11.0],
+                if checked { theme.surface } else { theme.text_dim },
+                5.5,
+            );
+            self.hits.push((Hit::Toggle, [toggle[0] - 8.0, toggle[1] - 8.0, toggle[2] + 16.0, toggle[3] + 16.0]));
+        }
 
-        let area = [6.0, 46.0 + self.top, w - 12.0, h - 46.0 - self.top - 6.0];
+        let area = [6.0, self.head + self.top, w - 12.0, h - self.head - self.top - 6.0];
         self.more = rows.iter().map(|r| ROW + r.extra).sum::<f32>() - area[3];
         if self.scroll.target > self.more.max(0.0) {
             self.scroll.set(self.more.max(0.0));

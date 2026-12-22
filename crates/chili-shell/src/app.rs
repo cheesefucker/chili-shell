@@ -95,6 +95,8 @@ pub struct App {
     pub idle_watch: crate::idle::Idle,
     /// When the clock of moving things last ticked, and the degauss last stepped.
     pub look_at: Instant,
+    /// When the timer went off last.
+    pub woke: Option<Instant>,
     pub degauss_at: Instant,
     /// The colours were told to the other programs this many times; a newer change waits.
     pub inks: u32,
@@ -109,6 +111,8 @@ pub struct Dresser {
     /// Colours change several at a time: they are told a little later.
     due: Option<Instant>,
     dressed: bool,
+    /// The windows go from edge to edge, and after which reload of the config.
+    bare: Option<u32>,
     /// A panel took the screen when it was looked at last.
     open: bool,
 }
@@ -124,7 +128,14 @@ impl Dresser {
             });
         }
         self.open = open;
-        if std::env::var_os("CHILI_KEEP_PROGRAMS").is_some() {
+        // The windows of a tablet have nothing around them. Back on the laptop they are dressed.
+        let bare = shell.tablet().then_some(shell.hypr.reloads);
+        if bare != self.bare {
+            hyprland::bare(bare.is_some(), bare.is_some() && self.bare.is_some());
+            self.bare = bare;
+            self.wanted = None;
+        }
+        if bare.is_some() || std::env::var_os("CHILI_KEEP_PROGRAMS").is_some() {
             return;
         }
         let theme = &shell.theme;
@@ -210,6 +221,7 @@ impl App {
             touch: None,
             finger: None,
             started: Instant::now(),
+            woke: None,
             look_at: Instant::now(),
             degauss_at: Instant::now(),
             inks: 0,
@@ -385,7 +397,9 @@ impl App {
             .chain(self.dresser.due)
             .chain(look)
             .chain(degauss)
-            .min();
+            .min()
+            // What waits for a frame stays due as long as the output gives none, as when it is off.
+            .map(|at| self.woke.map_or(at, |woke| at.max(woke + Duration::from_millis(8))));
         if self.wake.as_ref().map(|w| w.0) == next {
             return;
         }
@@ -401,6 +415,7 @@ impl App {
         let token = handle.insert_source(calloop::timer::Timer::from_deadline(at), |_, _, app| {
             app.wake = None;
             let now = Instant::now();
+            app.woke = Some(now);
             let briefs = app.shell.briefs.borrow().deadline().is_some_and(|at| at <= now);
             for screen in &mut app.screens {
                 screen.wake(now);
@@ -592,13 +607,16 @@ impl App {
                     }
                 }
                 let tablet = self.shell.tablet();
+                if state.keyboard_visible != self.shell.state.keyboard_visible {
+                    hyprland::look_again();
+                }
                 self.shell.state = state;
                 // The shade, the launcher and the popups belong to their own modes.
                 if self.shell.tablet() != tablet {
                     let panels = self.shell.panels.get_mut();
                     panels.release();
-                    if matches!(panels.open.as_str(), "shade" | "launcher") || !panels.parts.is_empty() {
-                        panels.close();
+                    if matches!(panels.open.as_str(), "shade" | "notes" | "board" | "launcher") || !panels.parts.is_empty() {
+                        panels.clear();
                     }
                 }
             }

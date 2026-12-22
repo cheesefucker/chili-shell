@@ -165,6 +165,16 @@ impl Hub {
         })
     }
 
+    /// Somebody goes to another program or to a panel: the keyboard is put away, and the focus that
+    /// comes with it does not bring it back.
+    pub fn leave_field(&self) {
+        self.update(|inner| {
+            inner.keyboard_visible = false;
+            inner.keyboard_after_panel = None;
+            inner.panel_closed = Some(Instant::now());
+        });
+    }
+
     /// The keyboard follows the focus, but one opened by hand in the laptop mode stays.
     pub fn set_text_field(&self, field: Option<TextField>) {
         self.update(|inner| {
@@ -419,6 +429,20 @@ mod tests {
         hub.set_panel_shown(true);
         hub.request_keyboard(Visibility::Show);
         hub.set_panel_shown(false);
+        assert!(hub.state().keyboard_visible);
+    }
+
+    #[test]
+    fn going_to_another_program_puts_the_keyboard_away() {
+        let hub = Hub::new(Config::default());
+        hub.set_switch(Mode::Tablet);
+        hub.set_text_field(Some(TextField::Text));
+        assert!(hub.state().keyboard_visible);
+        hub.leave_field();
+        hub.set_text_field(None);
+        hub.set_text_field(Some(TextField::Text));
+        assert!(!hub.state().keyboard_visible);
+        hub.request_keyboard(Visibility::Show);
         assert!(hub.state().keyboard_visible);
     }
 

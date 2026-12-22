@@ -97,16 +97,22 @@ Drag a popup away and it stays where it was dropped. Throw it over an edge of th
 
 ### Touch
 
-Swipes work in tablet mode, from the very edge of the screen:
+In tablet mode a program takes the whole screen, without gaps and borders, and has a workspace of its own. An empty workspace is the home: the clock, the search and the programs used most.
+
+The bar at the bottom has back, home and the open windows on the left, the programs in the middle, and all the programs and the keyboard on the right; while a pen is in use its tools are there too. The programs are those of `dock.apps`, or the ones used most, and what runs besides. A tap goes to the window of a program or starts it. Hold a program, here or anywhere else, for its menu: a new window, a place beside the current program, keeping it in the bar, and closing. While the keyboard is open only a thin strip of the bar stays.
+
+The line at the top has three parts. Tap one or pull it down: the left one brings the notifications, the middle one the dashboard, the right one the controls. The tabs of the dashboard turn with a swipe to the side. The icon of Wi-Fi or Bluetooth switches it, and its name opens the list. Push a card up, or tap beside it, to put it away.
+
+Swipes start at the edge of the screen, and do the same as the buttons:
 
 | Swipe | Does |
 |---|---|
-| down from the top | opens the shade: modes, brightness, volume, notifications, and the dashboard in tabs |
-| up from the bottom | opens the menu of apps |
+| down from the top | opens the notifications on the left, the dashboard in the middle, the controls on the right |
+| up from the bottom | goes home; from home it opens all the programs, and over a panel it closes the panel |
 | up from the bottom, and hold | opens the workspaces and their windows |
 | from the left or the right | goes back: closes a panel or the keyboard, or presses Back in the program |
 
-In an open panel a swipe up from the bottom returns to the desktop. A tap on the status line opens the shade too. In the overview hold a window and drag it to a workspace at the side, to the edge or to a number below; drop it on the bin at the top to close it. The status line has a button for the keyboard, and one for pen tools while a pen is in use.
+At home these swipes up and down work anywhere. The keyboard goes away when you change the program. In the overview throw a window up to close it, or hold it and drag it to a workspace at the side, to the edge or to a number below; drop it on the bin at the top to close it.
 
 ### Toasts
 

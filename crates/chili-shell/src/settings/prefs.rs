@@ -75,6 +75,16 @@ impl Prefs {
         self.plan(key, Some(next));
     }
 
+    /// One setting from elsewhere, written at once.
+    pub fn put(config: &Config, key: &str, next: Value) {
+        let mut prefs = Self::new();
+        prefs.write(config, key, next);
+        prefs.save();
+        if !prefs.trouble.is_empty() {
+            log::warn!("{}", prefs.trouble);
+        }
+    }
+
     pub fn reset(&mut self, key: &str) {
         self.asked.remove(key);
         self.plan(key, None);

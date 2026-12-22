@@ -9,5 +9,6 @@ pub mod theme;
 pub mod tube;
 pub mod marks;
 pub mod field;
+pub mod flick;
 pub mod input;
 pub mod leaf;

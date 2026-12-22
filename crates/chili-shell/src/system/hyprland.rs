@@ -4,7 +4,7 @@ use std::{
     os::unix::net::UnixStream,
     path::PathBuf,
     sync::{
-        OnceLock,
+        Mutex, OnceLock,
         atomic::{AtomicU32, Ordering},
         mpsc,
     },
@@ -282,6 +282,73 @@ pub fn dress(dress: Option<Dress>) {
     });
 }
 
+/// What the windows wore before they went bare: the gaps, the border and the corners.
+#[derive(Clone)]
+struct Worn {
+    out: Vec<i64>,
+    inside: Vec<i64>,
+    border: i64,
+    corner: i64,
+}
+
+fn worn() -> Option<Worn> {
+    let read = |name: &str| json(&format!("getoption {name}")).ok();
+    let sides = |v: Value| -> Vec<i64> {
+        let text = v["css"].as_str().or(v["custom"].as_str()).unwrap_or("").to_owned();
+        text.split_whitespace().filter_map(|w| w.parse().ok()).collect()
+    };
+    Some(Worn {
+        out: Some(sides(read("general:gaps_out")?)).filter(|s| s.len() == 4)?,
+        inside: Some(sides(read("general:gaps_in")?)).filter(|s| s.len() == 4)?,
+        border: read("general:border_size")?["int"].as_i64()?,
+        corner: read("decoration:rounding")?["int"].as_i64()?,
+    })
+}
+
+fn wear(to: &Worn) {
+    if lua() {
+        let sides = |s: &[i64]| format!("{{ top = {}, right = {}, bottom = {}, left = {} }}", s[0], s[1], s[2], s[3]);
+        tell(&format!(
+            "eval hl.config({{ general = {{ gaps_out = {}, gaps_in = {}, border_size = {} }}, decoration = {{ rounding = {} }} }})",
+            sides(&to.out),
+            sides(&to.inside),
+            to.border,
+            to.corner
+        ));
+    } else {
+        let sides = |s: &[i64]| s.iter().map(i64::to_string).collect::<Vec<_>>().join(" ");
+        tell(&format!(
+            "[[BATCH]]keyword general:gaps_out {}; keyword general:gaps_in {}; keyword general:border_size {}; keyword decoration:rounding {}",
+            sides(&to.out),
+            sides(&to.inside),
+            to.border,
+            to.corner
+        ));
+    }
+}
+
+/// On a tablet a window goes from edge to edge, with nothing around it. `fresh` tells that the
+/// config was read again, so what the windows wear now is its own.
+pub fn bare(on: bool, fresh: bool) {
+    static BEFORE: Mutex<Option<Worn>> = Mutex::new(None);
+    later(move || {
+        let Ok(mut before) = BEFORE.lock() else { return };
+        if on {
+            if fresh || before.is_none() {
+                *before = worn();
+            }
+            wear(&Worn { out: vec![0; 4], inside: vec![2; 4], border: 0, corner: 0 });
+        } else if let Some(worn) = before.take() {
+            // A shell that began while they were bare does not know what they wore.
+            if worn.out.iter().all(|s| *s == 0) {
+                tell("reload config-only");
+            } else {
+                wear(&worn);
+            }
+        }
+    });
+}
+
 fn json(command: &str) -> Result<Value> {
     Ok(serde_json::from_str(&request(&format!("j/{command}"))?)?)
 }
@@ -407,10 +474,24 @@ pub fn next_layout(keyboard: &str) {
     later(move || tell(&command));
 }
 
+/// Windows change their size without an event when the shell takes or gives back room.
+pub fn look_again() {
+    if let Ok(asker) = ASKER.lock()
+        && let Some(asker) = asker.as_ref()
+    {
+        let _ = asker.send(true);
+    }
+}
+
+static ASKER: Mutex<Option<mpsc::Sender<bool>>> = Mutex::new(None);
+
 /// Follows Hyprland and sends a new picture of it after every change that matters.
 pub fn spawn(send: impl Fn(Hypr) + Send + 'static) {
     thread::spawn(move || {
         let (tx, rx) = mpsc::channel::<bool>();
+        if let Ok(mut asker) = ASKER.lock() {
+            *asker = Some(tx.clone());
+        }
         thread::spawn(move || {
             loop {
                 if let Err(error) = listen(&tx) {

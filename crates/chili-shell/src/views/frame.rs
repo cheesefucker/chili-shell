@@ -141,7 +141,7 @@ impl Frame {
         } else {
             shell.thickness()
         });
-        self.bottom.set(shell.thickness());
+        self.bottom.set(shell.floor());
     }
 
     /// Moves the springs; returns whether anything still moves.

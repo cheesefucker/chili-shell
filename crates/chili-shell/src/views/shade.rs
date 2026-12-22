@@ -1,102 +1,206 @@
-//! The shade of a tablet: everything of the drawer and the dashboard in one sheet pulled down
-//! from the top. The quick things on the left, the news or a theme of the dashboard on the right.
+//! What comes down from the top of a tablet, as on a phone: the notifications on the left, the
+//! dashboard in the middle and the controls on the right. Each is a card as tall as what is in it, and its lower edge goes with
+//! the finger.
+
+use std::time::Instant;
 
 use chili_gfx::{Pass, renderer::Renderer};
 use chili_ipc::Request;
 
+use super::board::{self, Board};
 use crate::{
-    parts::{self, Part},
+    parts::{self, Part, modes},
     shell::Shell,
-    system::{audio::Ask, time},
+    system::{audio::Ask, mpris},
     ui::{
-        button::Button,
         input::{Input, LEFT, inside, offset},
-        marks::Plate,
-        motion::Spring,
+        marks::{Plate, charge},
+        motion::{Spring, crisp},
         paint::Paint,
         slider::{Slid, Slider},
         text::Font,
-        theme::{LETTERS, STATUS_HEIGHT, alpha},
+        theme::{LETTERS, RADIUS, STATUS_HEIGHT, Theme, alpha},
     },
 };
 
-const MARGIN: f32 = 24.0;
-const GAP: f32 = 16.0;
-const HEADER: f32 = 92.0;
-const TABS: f32 = 60.0;
+const WIDE: f32 = 460.0;
+const PAD: f32 = 16.0;
+const GAP: f32 = 10.0;
+const HEAD: f32 = 64.0;
+const KEY: f32 = 48.0;
+const BIG: f32 = 72.0;
+const SMALL: f32 = 72.0;
 const LEVEL: f32 = 56.0;
+const MUSIC: f32 = 84.0;
+const PAGE: f32 = 620.0;
+/// From the status line to the card.
+const DROP: f32 = 8.0;
+/// The finger has gone so far when it is clear where to.
+const SURE: f32 = 10.0;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Hit {
-    Header(&'static str),
-    Tab(String),
+    /// Buttons of the head of the controls.
+    Panel(&'static str),
+    Lock,
+    /// The switch of a mode.
+    Mode(&'static str),
+    /// What is behind a mode: networks, devices.
+    Page(&'static str),
+    Back,
     Level(usize),
+    Music(usize),
+    Silent,
+    Clear,
 }
 
-struct Held {
+/// One card: how far it is out, how tall it is, and what is in it.
+struct Card {
+    name: &'static str,
+    open: bool,
+    shown: bool,
+    slide: Spring,
+    tall: Spring,
+    /// Where it was drawn.
+    rect: [f32; 4],
+    hits: Vec<(Hit, [f32; 4])>,
+}
+
+impl Card {
+    fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            open: false,
+            shown: false,
+            slide: Spring::new(0.0, 340.0, 34.0).precision(0.0015),
+            tall: Spring::new(200.0, 420.0, 38.0).precision(0.2),
+            rect: [0.0; 4],
+            hits: Vec::new(),
+        }
+    }
+
+    fn seen(&self) -> bool {
+        self.open || self.shown || self.slide.value > 0.001
+    }
+
+    /// Follows the panels; returns whether it moves.
+    fn step(&mut self, shell: &Shell, screen: &str, dt: f32) -> bool {
+        let panels = shell.panels.borrow();
+        let here = shell.tablet() && panels.screen == screen;
+        let pulled = panels.pulled(self.name, screen).filter(|_| shell.tablet());
+        self.open = here && panels.open == self.name;
+        self.shown = self.open || pulled.is_some();
+        // It leaves a little faster than it comes.
+        (self.slide.stiffness, self.slide.damping) = if self.open { (340.0, 34.0) } else { (460.0, 43.0) };
+        self.slide.set(pulled.unwrap_or(if self.open { 1.0 } else { 0.0 }));
+        self.slide.hold(pulled.is_some());
+        self.slide.step(dt)
+    }
+
+    /// A card that is not seen yet has its height at once.
+    fn stretch(&mut self, tall: f32, dt: f32) -> bool {
+        if self.slide.value < 0.05 {
+            self.tall.jump(tall);
+        }
+        self.tall.set(tall);
+        self.tall.step(dt)
+    }
+
+    fn place(&mut self, x: f32, wide: f32) {
+        let tall = self.tall.value;
+        let out = self.slide.value;
+        // Pulled too far it only gives way a little.
+        let y = STATUS_HEIGHT - tall + (tall + DROP) * out;
+        self.rect = [x, crisp(y, self.slide.moving() || self.tall.moving()), wide, tall];
+    }
+
+    fn hit(&self, p: Option<[f32; 2]>) -> Option<Hit> {
+        let p = p?;
+        let p = [p[0] - self.rect[0], p[1] - self.rect[1]];
+        self.hits.iter().find(|(_, r)| inside(*r, p)).map(|(h, _)| h.clone())
+    }
+}
+
+struct Leaf {
     name: String,
     part: Box<dyn Part>,
     rect: [f32; 4],
 }
 
 pub struct Shade {
-    open: bool,
-    /// Open, or on its way with a finger.
-    shown: bool,
-    slide: Spring,
-    tab: String,
-    held: Vec<Held>,
+    notes: Card,
+    middle: Card,
+    control: Card,
+    board: Board,
+    news: Option<Box<dyn Part>>,
+    /// The page behind a mode, and how far it has come in from the side.
+    leaf: Option<Leaf>,
+    turn: Spring,
     dropped: Vec<Box<dyn Part>>,
-    scroll: f32,
-    tall: f32,
     pointer: Option<[f32; 2]>,
-    /// The part that took the press.
-    grabbed: Option<usize>,
-    under: Option<usize>,
-    hits: Vec<(Hit, [f32; 4])>,
     pressed: Option<Hit>,
+    /// The press belongs to the part, up to the release.
+    grabbed: bool,
+    /// The press was beside the cards.
+    beside: bool,
     sliders: [Slider; 2],
     asked: [Option<f32>; 2],
+    /// A finger went down on a level here: it may still be on its way up with the card.
+    waiting: Option<[f32; 2]>,
     size: [f32; 2],
+    floor: f32,
 }
 
 impl Shade {
     pub fn new() -> Self {
         Self {
-            open: false,
-            shown: false,
-            slide: Spring::new(0.0, 260.0, 30.0).precision(0.002),
-            tab: "news".into(),
-            held: Vec::new(),
+            notes: Card::new("notes"),
+            middle: Card::new("board"),
+            control: Card::new("shade"),
+            board: Board::new(),
+            news: None,
+            leaf: None,
+            turn: Spring::new(0.0, 380.0, 37.0).precision(0.002),
             dropped: Vec::new(),
-            scroll: 0.0,
-            tall: 0.0,
             pointer: None,
-            grabbed: None,
-            under: None,
-            hits: Vec::new(),
             pressed: None,
+            grabbed: false,
+            beside: false,
             sliders: [Slider::new(), Slider::new()],
             asked: [None; 2],
+            waiting: None,
             size: [0.0; 2],
+            floor: 0.0,
         }
     }
 
     pub fn open(&self) -> bool {
-        self.open
+        self.notes.open || self.middle.open || self.control.open
     }
 
     pub fn seen(&self) -> bool {
-        self.open || self.slide.value > 0.001
+        self.notes.seen() || self.middle.seen() || self.control.seen()
     }
 
-    fn two(&self) -> bool {
-        let [w, h] = self.size;
-        w > h && w - 2.0 * MARGIN > 530.0 + GAP + 500.0
+    /// Which card is open.
+    pub fn which(&self) -> &'static str {
+        if self.notes.open {
+            "notes"
+        } else if self.middle.open {
+            "board"
+        } else {
+            "shade"
+        }
     }
 
-    fn quick_width(&self) -> f32 {
-        if self.two() { 530.0 } else { self.size[0] - 2.0 * MARGIN }
+    /// How far a finger goes from the status line until this card is out.
+    pub fn reach(&self, name: &str) -> f32 {
+        let card = match name {
+            "notes" => &self.notes,
+            "board" => &self.middle,
+            _ => &self.control,
+        };
+        card.tall.target + DROP
     }
 
     fn levels(shell: &Shell) -> Vec<usize> {
@@ -110,90 +214,146 @@ impl Shade {
         rows
     }
 
-    /// The parts it shows now.
-    fn wanted(&self, shell: &Shell) -> Vec<String> {
-        let mut all = vec!["modes".to_owned()];
-        if self.two() && shell.players.borrow().active().is_some() {
-            all.push("player".into());
-        }
-        let panels = shell.panels.borrow();
-        if let Some(page) = &panels.shade_page {
-            all.push(page.clone());
-            return all;
-        }
-        match panels.themes().find(|t| t.name == self.tab) {
-            Some(theme) => all.extend(
-                theme.left.iter().chain(theme.right).chain(theme.wide).filter(|n| panels.exists(n)).map(|n| (*n).to_owned()),
-            ),
-            None => all.push("news".into()),
-        }
-        all
+    /// The modes with something behind them, and the ones that are only switches.
+    fn modes(shell: &Shell) -> (Vec<&'static str>, Vec<&'static str>) {
+        modes::names(shell)
+            .into_iter()
+            .filter(|n| !matches!(*n, "keyboard" | "effects"))
+            .partition(|n| matches!(*n, "wifi" | "bluetooth" | "models" | "phosphor"))
     }
 
-    pub fn update(&mut self, shell: &Shell, screen: &str, size: [f32; 2], dt: f32) -> bool {
+    fn control_tall(shell: &Shell) -> f32 {
+        let (big, small) = Self::modes(shell);
+        let rows = |n: usize, tall: f32| n as f32 * (tall + GAP);
+        let music = shell.players.borrow().active().is_some();
+        HEAD + rows(big.len().div_ceil(2), BIG)
+            + rows(small.len().div_ceil(4), SMALL)
+            + rows(Self::levels(shell).len(), LEVEL)
+            + if music { MUSIC + GAP } else { 0.0 }
+            + PAD
+            - GAP
+    }
+
+    pub fn update(&mut self, shell: &Shell, screen: &str, size: [f32; 2], floor: f32, dt: f32) -> bool {
         self.size = size;
-        let (open, pulled) = {
-            let panels = shell.panels.borrow();
-            (
-                panels.open == "shade" && panels.screen == screen && shell.tablet(),
-                panels.pulled("shade", screen).filter(|_| shell.tablet()),
-            )
-        };
-        self.open = open;
-        let shown = open || pulled.is_some();
-        if shown != self.shown {
-            self.shown = shown;
-            if !shown {
-                for held in &mut self.held {
-                    held.part.close(shell);
-                }
-            }
+        self.floor = floor;
+        let room = size[1] - floor - STATUS_HEIGHT - 2.0 * DROP;
+        let mut busy = self.notes.step(shell, screen, dt) | self.middle.step(shell, screen, dt) | self.control.step(shell, screen, dt);
+        // The notifications.
+        if self.notes.shown && self.news.is_none() {
+            self.news = parts::make(shell, "news", WIDE, room).map(|(mut part, _)| {
+                part.bare();
+                part
+            });
         }
-        self.slide.set(pulled.unwrap_or(if open { 1.0 } else { 0.0 }));
-        self.slide.hold(pulled.is_some());
-        let mut busy = self.slide.step(dt);
-        if !shown {
-            if self.slide.value <= 0.001 {
-                self.dropped.extend(self.held.drain(..).map(|h| h.part));
-            }
-            return busy;
+        if !self.notes.seen()
+            && let Some(mut news) = self.news.take()
+        {
+            news.close(shell);
+            self.dropped.push(news);
         }
-        let wanted = self.wanted(shell);
-        if wanted.iter().ne(self.held.iter().map(|h| &h.name)) {
-            let mut old: Vec<Held> = std::mem::take(&mut self.held);
-            for name in wanted {
-                if let Some(at) = old.iter().position(|h| h.name == name) {
-                    self.held.push(old.remove(at));
-                } else if let Some((part, part_size)) = parts::make(shell, &name, self.quick_width(), size[1]) {
-                    self.held.push(Held { name, part, rect: [0.0, 0.0, part_size[0], part_size[1]] });
-                }
-            }
-            for mut gone in old {
-                gone.part.close(shell);
-                self.dropped.push(gone.part);
-            }
-            self.grabbed = None;
-            self.under = None;
+        if let Some(news) = &mut self.news {
+            busy |= news.update(shell, dt);
+            let empty = shell.notes.borrow().list.is_empty();
+            let tall = if empty { HEAD + 128.0 } else { HEAD + news.natural().unwrap_or(200.0) };
+            busy |= self.notes.stretch(tall.min(room), dt);
         }
-        for held in &mut self.held {
-            busy |= held.part.update(shell, dt);
+        // The dashboard.
+        let broad = board::WIDE.min(size[0] - 2.0 * DROP);
+        if self.middle.seen() {
+            let (moves, tall) = self.board.update(shell, broad, &mut self.dropped, dt);
+            busy |= moves | self.middle.stretch(tall.min(room), dt);
+        } else {
+            self.board.clear(shell, &mut self.dropped);
+        }
+        // The controls, or a page of them.
+        let page = shell.panels.borrow().shade_page.clone().filter(|_| self.control.shown);
+        if let Some(page) = &page
+            && self.leaf.as_ref().is_none_or(|l| l.name != *page)
+        {
+            self.drop_leaf(shell);
+            self.leaf = parts::make(shell, page, WIDE + 60.0, room).map(|(mut part, _)| {
+                part.bare();
+                Leaf { name: page.clone(), part, rect: [0.0; 4] }
+            });
+        }
+        self.turn.set(if page.is_some() && self.leaf.is_some() { 1.0 } else { 0.0 });
+        busy |= self.turn.step(dt);
+        if page.is_none() && self.turn.value <= 0.002 || !self.control.seen() {
+            self.drop_leaf(shell);
+            self.turn.jump(0.0);
+        }
+        if let Some(leaf) = &mut self.leaf {
+            busy |= leaf.part.update(shell, dt);
+        }
+        if self.control.seen() {
+            let tall = if page.is_some() { PAGE } else { Self::control_tall(shell) };
+            busy |= self.control.stretch(tall.min(room), dt);
         }
         for slider in &mut self.sliders {
             busy |= slider.step(dt);
         }
+        let wide = WIDE.min(size[0] - 2.0 * DROP);
+        self.notes.place(DROP, wide);
+        self.middle.place(((size[0] - broad) / 2.0).round(), broad);
+        self.control.place(size[0] - DROP - wide, wide);
         busy
     }
 
-    pub fn deadline(&self) -> Option<std::time::Instant> {
-        self.held.iter().filter_map(|h| h.part.deadline()).min()
+    fn drop_leaf(&mut self, shell: &Shell) {
+        if let Some(mut leaf) = self.leaf.take() {
+            leaf.part.close(shell);
+            self.dropped.push(leaf.part);
+            self.grabbed = false;
+        }
     }
 
-    fn part_at(&self, p: [f32; 2]) -> Option<usize> {
-        self.held.iter().position(|h| inside(h.rect, p))
+    pub fn deadline(&self) -> Option<Instant> {
+        let news = self.news.as_ref().and_then(|p| p.deadline());
+        let leaf = self.leaf.as_ref().and_then(|l| l.part.deadline());
+        [news, leaf, self.board.deadline()].into_iter().flatten().min()
+    }
+
+    /// The part that lives in the open card, and its place on the screen.
+    fn inner(&mut self) -> Option<(&mut Box<dyn Part>, [f32; 4])> {
+        if self.notes.open {
+            let [x, y, w, h] = self.notes.rect;
+            return self.news.as_mut().map(|n| (n, [x, y + HEAD, w, h - HEAD]));
+        }
+        let [x, y, ..] = self.control.rect;
+        let leaf = self.leaf.as_mut().filter(|_| self.turn.target > 0.5)?;
+        let r = leaf.rect;
+        Some((&mut leaf.part, [x + r[0], y + r[1], r[2], r[3]]))
+    }
+
+    /// Whether there is something to scroll at this point.
+    pub fn scrolls(&mut self, shell: &Shell, p: [f32; 2]) -> bool {
+        if self.middle.open {
+            let [x, y, ..] = self.middle.rect;
+            return inside(self.middle.rect, p) && self.board.scrolls(shell, [p[0] - x, p[1] - y]);
+        }
+        self.inner().is_some_and(|(part, rect)| inside(rect, p) && part.scrolls())
+    }
+
+    pub fn key(&mut self, shell: &Shell, key: &crate::ui::input::Key) -> bool {
+        self.inner().is_some_and(|(part, _)| part.key(shell, key))
+    }
+
+    /// A page may ask for something to be typed.
+    pub fn typing(&self) -> bool {
+        self.control.open && self.leaf.as_ref().is_some_and(|l| l.part.typing())
+    }
+
+    fn set_level(shell: &Shell, row: usize, part: f32) {
+        if row == 0 {
+            shell.ask(Request::Brightness { percent: (part * 100.0).round().max(1.0) as u8 });
+        } else {
+            parts::sound::set_volume(shell, part);
+        }
     }
 
     pub fn input(&mut self, shell: &Shell, input: Input) -> bool {
-        if !self.open {
+        if !self.open() {
             return false;
         }
         match input {
@@ -201,104 +361,80 @@ impl Shade {
             Input::Leave => self.pointer = None,
             _ => {}
         }
-        // The levels.
-        for (row, slider) in self.sliders.iter_mut().enumerate() {
-            match slider.input(input) {
-                Some(Slid::Moved(part)) => {
-                    let part = part.clamp(0.0, 1.0);
-                    self.asked[row] = Some(part);
-                    if row == 0 {
-                        shell.ask(Request::Brightness { percent: (part * 100.0).round().max(1.0) as u8 });
-                    } else {
-                        parts::sound::set_volume(shell, part);
+        if self.middle.open {
+            self.middle_input(shell, input);
+            return true;
+        }
+        let card = if self.notes.open { &self.notes } else { &self.control };
+        let (rect, hit) = (card.rect, card.hit(self.pointer));
+        // The levels, unless a page is over them.
+        if self.control.open && self.turn.target < 0.5 {
+            let mut told = vec![input];
+            match (input, self.waiting, self.pointer) {
+                (Input::Press(LEFT), _, Some(p)) => {
+                    self.waiting = Some(p);
+                    told.clear();
+                }
+                // To the side it is for the level.
+                (Input::Move(p), Some(from), _) if (p[0] - from[0]).abs() > SURE && (p[0] - from[0]).abs() > (p[1] - from[1]).abs() => {
+                    self.waiting = None;
+                    told = vec![Input::Move(from), Input::Press(LEFT), input];
+                }
+                (Input::Release(LEFT), Some(from), at) => {
+                    self.waiting = None;
+                    if at.is_some_and(|p| (p[0] - from[0]).hypot(p[1] - from[1]) < SURE) {
+                        told = vec![Input::Press(LEFT), input];
                     }
-                    return true;
                 }
-                Some(Slid::Turned(step)) => {
-                    let now = if row == 0 {
-                        shell.state.brightness.unwrap_or(0) as f32 / 100.0
-                    } else {
-                        shell.audio.sink.as_ref().map_or(0.0, |s| s.volume)
-                    };
-                    let part = (now + step as f32 * 0.05).clamp(0.0, 1.0);
-                    if row == 0 {
-                        shell.ask(Request::Brightness { percent: (part * 100.0).round().max(1.0) as u8 });
-                    } else {
-                        parts::sound::set_volume(shell, part);
+                _ => {}
+            }
+            let mut held = false;
+            for (told, row) in told.into_iter().flat_map(|t| [(t, 0), (t, 1)]) {
+                match self.sliders[row].input(offset(told, rect[0], rect[1])) {
+                    Some(Slid::Moved(part)) => {
+                        self.asked[row] = Some(part);
+                        Self::set_level(shell, row, part);
+                        held = true;
                     }
-                    return true;
-                }
-                Some(Slid::Dropped) => {
-                    self.asked[row] = None;
-                    return true;
-                }
-                None => {}
-            }
-        }
-        // The part under the pointer, or the one that holds the press.
-        let at = self.pointer.and_then(|p| self.part_at(p));
-        let target = self.grabbed.or(at);
-        if self.under != target && self.grabbed.is_none() {
-            if let Some(before) = self.under.and_then(|i| self.held.get_mut(i)) {
-                before.part.input(shell, Input::Leave);
-            }
-            self.under = target;
-        }
-        match input {
-            Input::Press(LEFT) => self.grabbed = at,
-            Input::Release(LEFT) => {
-                if let Some(i) = self.grabbed.take() {
-                    let held = &mut self.held[i];
-                    held.part.input(shell, offset(input, held.rect[0], held.rect[1]));
-                    return true;
+                    Some(Slid::Turned(step)) => {
+                        let now = Self::level(shell, row).0;
+                        Self::set_level(shell, row, (now + step as f32 * 0.05).clamp(0.0, 1.0));
+                        held = true;
+                    }
+                    Some(Slid::Dropped) => {
+                        self.asked[row] = None;
+                        held = true;
+                    }
+                    None => {}
                 }
             }
-            _ => {}
-        }
-        if let Some(held) = target.and_then(|i| self.held.get_mut(i)) {
-            let taken = held.part.input(shell, offset(input, held.rect[0], held.rect[1]));
-            if taken || !matches!(input, Input::Scroll { .. }) {
+            if held {
                 return true;
             }
         }
-        if let Input::Scroll { dy, fingers } = input {
-            let room = self.size[1] - MARGIN - (STATUS_HEIGHT + MARGIN + TABS + GAP);
-            self.scroll = (self.scroll + crate::ui::input::scrolled(dy, fingers, 60.0)).clamp(0.0, (self.tall - room).max(0.0));
-            return true;
+        let (pointer, grabbed) = (self.pointer, self.grabbed);
+        let mut taken = false;
+        if hit.is_none() || grabbed {
+            if let Some((part, r)) = self.inner() {
+                let over = pointer.is_some_and(|p| inside(r, p));
+                if over || grabbed || input == Input::Leave {
+                    part.input(shell, offset(input, r[0], r[1]));
+                    taken = over || grabbed;
+                }
+            }
         }
-        let over = self.pointer.and_then(|p| self.hits.iter().find(|(_, r)| inside(*r, p))).map(|(h, _)| h.clone());
         match input {
-            Input::Press(LEFT) => self.pressed = over,
+            Input::Press(LEFT) => {
+                self.grabbed = taken;
+                self.beside = !pointer.is_some_and(|p| inside(rect, p));
+                self.pressed = hit;
+            }
             Input::Release(LEFT) => {
-                if self.pressed.take().is_some_and(|p| Some(&p) == over.as_ref()) {
-                    match over {
-                        Some(Hit::Header(what)) => match what {
-                            "lock" => shell.ask(Request::Lock),
-                            other => {
-                                let screen = shell.panels.borrow().screen.clone();
-                                shell.panels.borrow_mut().show(other, &screen, true);
-                            }
-                        },
-                        Some(Hit::Tab(name)) => {
-                            shell.panels.borrow_mut().shade_page = None;
-                            self.tab = name;
-                            self.scroll = 0.0;
-                        }
-                        Some(Hit::Level(row)) => {
-                            if row == 1
-                                && let Some(sink) = &shell.audio.sink
-                            {
-                                let _ = shell.sound.send(Ask::Mute { sink: true, name: sink.name.clone(), muted: !sink.muted });
-                            } else if row == 0 {
-                                let mut tools = shell.tools.borrow_mut();
-                                if tools.has_night {
-                                    let on = tools.night();
-                                    tools.set_night(!on);
-                                }
-                            }
-                        }
-                        None => {}
-                    }
+                let pressed = self.pressed.take();
+                if std::mem::take(&mut self.beside) && !pointer.is_some_and(|p| inside(rect, p)) && pointer.is_some() {
+                    shell.panels.borrow_mut().close();
+                } else if !std::mem::take(&mut self.grabbed) && pressed.is_some() && pressed == hit {
+                    self.run(shell, hit);
                 }
             }
             _ => {}
@@ -306,74 +442,84 @@ impl Shade {
         true
     }
 
-    /// Lays out the parts: the quick ones in a column, the rest beside them or under them.
-    /// Returns where the header, the levels and the tabs are.
-    fn place(&mut self, shell: &Shell, top: f32) -> ([f32; 4], [f32; 4], [f32; 4]) {
-        let [w, h] = self.size;
-        let two = self.two();
-        let quick_w = self.quick_width();
-        let mut y = top + MARGIN;
-        let header = [MARGIN, y, quick_w, HEADER];
-        y += HEADER + GAP;
-        let rows = Self::levels(shell).len() as f32;
-        let mut levels = [0.0; 4];
-        // The modes first, then the levels, then the player if it fits.
-        for held in &mut self.held {
-            if held.name == "modes" {
-                held.rect = [MARGIN, y, quick_w, held.rect[3]];
-                y += held.rect[3] + GAP;
-                levels = [MARGIN, y, quick_w, rows * LEVEL + (rows - 1.0).max(0.0) * 6.0 + 24.0];
-                y += levels[3] + GAP;
+    /// A tap beside the dashboard puts it away, everything else is for what is in it.
+    fn middle_input(&mut self, shell: &Shell, input: Input) {
+        let rect = self.middle.rect;
+        let outside = self.pointer.is_some_and(|p| !inside(rect, p));
+        if input == Input::Press(LEFT) {
+            self.beside = outside;
+        }
+        if !self.beside {
+            self.board.input(shell, offset(input, rect[0], rect[1]));
+        } else if input == Input::Release(LEFT) {
+            self.beside = false;
+            if outside {
+                shell.panels.borrow_mut().close();
             }
         }
-        for held in &mut self.held {
-            if held.name == "player" {
-                let fits = y + held.rect[3] <= h - MARGIN;
-                held.rect = if fits { [MARGIN, y, 530.0, held.rect[3]] } else { [-10000.0, 0.0, 0.0, 0.0] };
+    }
+
+    fn run(&mut self, shell: &Shell, hit: Option<Hit>) {
+        match hit {
+            Some(Hit::Panel(name)) => {
+                let screen = shell.panels.borrow().screen.clone();
+                shell.panels.borrow_mut().show(name, &screen, true);
             }
-        }
-        let (rest_x, rest_y) = if two { (MARGIN + quick_w + GAP, top + MARGIN) } else { (MARGIN, y) };
-        let rest_w = w - MARGIN - rest_x;
-        let tabs = [rest_x, rest_y, rest_w, TABS];
-        let content_y = rest_y + TABS + GAP;
-        let content_h = h - MARGIN - content_y;
-        let left = rest_x + ((rest_w - 929.0) / 2.0).max(0.0);
-        let panels = shell.panels.borrow();
-        let theme = panels.themes().find(|t| t.name == self.tab);
-        let page = panels.shade_page.clone();
-        let mut columns = [content_y - self.scroll; 2];
-        let mut tall: f32 = 0.0;
-        for held in &mut self.held {
-            match held.name.as_str() {
-                "modes" | "player" => {}
-                "news" => held.rect = [rest_x, content_y, rest_w, content_h],
-                name if page.as_deref() == Some(name) => held.rect = [rest_x, content_y, rest_w, content_h],
-                name => {
-                    let Some(theme) = theme else { continue };
-                    let column = if theme.left.contains(&name) {
-                        Some(0)
-                    } else if theme.right.contains(&name) {
-                        Some(1)
-                    } else {
-                        None
-                    };
-                    let (x, at) = match column {
-                        Some(c) => (left + c as f32 * 554.0, columns[c]),
-                        None => (left, columns[0].max(columns[1])),
-                    };
-                    held.rect = [x, at, held.rect[2], held.rect[3]];
-                    let below = at + held.rect[3] + 24.0;
-                    match column {
-                        Some(c) => columns[c] = below,
-                        None => columns = [below; 2],
-                    }
-                    tall = tall.max(below - (content_y - self.scroll));
+            Some(Hit::Lock) => {
+                shell.panels.borrow_mut().close();
+                shell.ask(Request::Lock);
+            }
+            Some(Hit::Mode("models")) => shell.llama.borrow().toggle_service(),
+            Some(Hit::Mode(name)) => modes::run(shell, name),
+            Some(Hit::Page(name)) => {
+                let mut panels = shell.panels.borrow_mut();
+                panels.shade_page = Some(name.to_owned());
+                panels.changed = true;
+            }
+            Some(Hit::Back) => {
+                let mut panels = shell.panels.borrow_mut();
+                panels.shade_page = None;
+                panels.changed = true;
+            }
+            Some(Hit::Level(1)) => {
+                if let Some(sink) = &shell.audio.sink {
+                    let _ = shell.sound.send(Ask::Mute { sink: true, name: sink.name.clone(), muted: !sink.muted });
                 }
             }
+            Some(Hit::Level(_)) => {
+                let mut tools = shell.tools.borrow_mut();
+                if tools.has_night {
+                    let on = tools.night();
+                    tools.set_night(!on);
+                }
+            }
+            Some(Hit::Music(key)) => {
+                let players = shell.players.borrow();
+                let Some(player) = players.active() else { return };
+                let bus = player.bus.clone();
+                let _ = shell.music.send(match key {
+                    0 => mpris::Ask::Previous(bus),
+                    1 => mpris::Ask::Toggle(bus),
+                    2 => mpris::Ask::Next(bus),
+                    _ => mpris::Ask::Raise(bus),
+                });
+                drop(players);
+                if key > 2 {
+                    shell.panels.borrow_mut().clear();
+                }
+            }
+            Some(Hit::Silent) => modes::run(shell, "silent"),
+            Some(Hit::Clear) => shell.notes.borrow_mut().dismiss_all(),
+            None => {}
         }
-        self.tall = tall;
-        let _ = content_h;
-        (header, levels, tabs)
+    }
+
+    fn level(shell: &Shell, row: usize) -> (f32, bool) {
+        if row == 0 {
+            (shell.state.brightness.unwrap_or(0) as f32 / 100.0, false)
+        } else {
+            shell.audio.sink.as_ref().map_or((0.0, false), |s| (s.volume, s.muted))
+        }
     }
 
     pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>) {
@@ -385,108 +531,276 @@ impl Shade {
         }
         let theme = &shell.theme;
         let [w, h] = self.size;
-        let shift = -(1.0 - self.slide.value) * h;
-        let top = STATUS_HEIGHT + shift;
-        paint.rect([0.0, shift, w, h], alpha(theme.surface, 0.94 * self.slide.value.clamp(0.0, 1.0)), 0.0);
-        let (header, levels, tabs) = self.place(shell, top);
-        let mut hits = Vec::new();
-        let plate = |paint: &mut Paint, rect: [f32; 4]| {
-            Plate::default().draw(paint, theme, shell.look.drift, rect);
+        let veil = self.notes.slide.value.max(self.middle.slide.value).max(self.control.slide.value).clamp(0.0, 1.0);
+        let under = [0.0, STATUS_HEIGHT, w, h - STATUS_HEIGHT - self.floor];
+        paint.rect(under, alpha(theme.surface, 0.6 * veil), 0.0);
+        // The cards come from behind the status line.
+        paint.with_clip(under, |paint| {
+            if self.notes.slide.value > 0.001 {
+                self.draw_notes(shell, paint, passes);
+            }
+            if self.middle.slide.value > 0.001 {
+                let rect = self.middle.rect;
+                Plate::default().draw(paint, theme, shell.look.drift, rect);
+                paint.with_origin([rect[0], rect[1]], |paint| self.board.draw(shell, paint, passes, [rect[2], rect[3]]));
+            }
+            if self.control.slide.value > 0.001 {
+                self.draw_control(shell, paint, passes);
+            }
+        });
+    }
+
+    fn draw_notes(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>) {
+        let theme = &shell.theme;
+        let rect = self.notes.rect;
+        let [_, _, w, h] = rect;
+        Plate::default().draw(paint, theme, shell.look.drift, rect);
+        let (silent, count) = {
+            let notes = shell.notes.borrow();
+            (notes.silent, notes.list.len())
         };
-        // The clock and the buttons.
-        plate(paint, header);
-        let now = time::now();
-        let clock = format!("{}:{}", now.hours(), now.minutes());
-        let big = Font::mono(52.0);
-        let s = paint.measure(&clock, big);
-        paint.label(&clock, big, header[0] + 20.0, header[1] + (HEADER - s[1]) / 2.0, theme.text);
-        let x = header[0] + 20.0 + s[0] + 20.0;
-        let font = Font::mono(LETTERS);
-        paint.label(&now.weekday_name().to_uppercase(), font, x, header[1] + 20.0, theme.text);
-        paint.label(&format!("{} {}", now.day, now.month_name()).to_uppercase(), font, x, header[1] + 48.0, theme.text_dim);
-        let over = self.pointer.and_then(|p| self.hits.iter().find(|(_, r)| inside(*r, p))).map(|(h, _)| h.clone());
-        for (i, (icon, what)) in [("settings", "settings"), ("lock", "lock"), ("power_settings_new", "power")].into_iter().enumerate() {
-            let rect = [header[0] + header[2] - 14.0 - (3 - i) as f32 * 64.0 + 8.0, header[1] + 18.0, 56.0, 56.0];
-            let hit = Hit::Header(what);
-            let mut button = Button::icon(icon);
-            button.hovered = over.as_ref() == Some(&hit);
-            button.pressed = button.hovered && self.pressed.as_ref() == Some(&hit);
-            button.draw(paint, theme, rect);
-            hits.push((hit, rect));
-        }
-        // The levels.
-        if levels[3] > 24.0 {
-            plate(paint, levels);
-            for (n, row) in Self::levels(shell).into_iter().enumerate() {
-                let y = levels[1] + 12.0 + n as f32 * (LEVEL + 6.0);
-                let (level, off, icon) = if row == 0 {
-                    let night = shell.tools.borrow_mut().night();
-                    (shell.state.brightness.unwrap_or(0) as f32 / 100.0, false, if night { "bedtime" } else { "light_mode" })
-                } else {
-                    let sink = shell.audio.sink.as_ref();
-                    let volume = sink.map_or(0.0, |s| s.volume);
-                    let muted = sink.is_some_and(|s| s.muted);
-                    (volume, muted, crate::views::levels::volume_icon(volume, muted))
-                };
-                let level = self.asked[row].unwrap_or(level);
-                let icon_rect = [levels[0] + 14.0, y, 56.0, 56.0];
-                let mut button = Button::icon(icon);
-                button.hovered = over.as_ref() == Some(&Hit::Level(row));
-                button.draw(paint, theme, icon_rect);
-                hits.push((Hit::Level(row), icon_rect));
-                let slider = [levels[0] + 14.0 + 68.0, y + 6.0, levels[2] - 28.0 - 68.0 - 62.0, 44.0];
-                let fill = if off { theme.text_dim } else { theme.text };
-                self.sliders[row].draw(paint, theme, slider, level, fill, shell.look.time);
-                let words = format!("{}", (level.clamp(0.0, 1.0) * 100.0).round());
-                let size = paint.measure(&words, Font::mono(22.0));
-                paint.label(&words, Font::mono(22.0), levels[0] + levels[2] - 14.0 - 6.0 - size[0], y + (LEVEL - size[1]) / 2.0, theme.text);
+        let pressed = self.pressed.clone();
+        let mut hits = Vec::new();
+        paint.with_origin([rect[0], rect[1]], |paint| {
+            heading(paint, theme, if count > 0 { format!("Notifications {count}") } else { "Notifications".into() }, PAD + 4.0);
+            let mut x = w - PAD - KEY + 4.0;
+            if count > 0 {
+                let words = "Clear all";
+                let wide = paint.measure(words, Font::mono(LETTERS))[0] + 32.0;
+                x = w - PAD - wide + 4.0;
+                let r = [x, 8.0, wide, KEY];
+                key(paint, theme, r, words, false, false, pressed == Some(Hit::Clear));
+                hits.push((Hit::Clear, r));
+                x -= KEY + 8.0;
             }
-        }
-        // The tabs: the news and the themes of the dashboard.
-        plate(paint, tabs);
-        let news = shell.notes.borrow().list.len();
-        let mut names = vec![("news".to_owned(), if news > 0 { format!("News {news}") } else { "News".into() })];
-        names.extend(shell.panels.borrow().themes().map(|t| (t.name.to_owned(), t.name.to_owned())));
-        let mut x = tabs[0] + 6.0;
-        for (name, title) in names {
-            let words = title.to_uppercase();
-            let width = paint.measure(&words, font)[0] + 2.0 * 26.0_f32.min(tabs[2] / 30.0);
-            let rect = [x, tabs[1] + 6.0, width, 48.0];
-            let mut button = Button::words(&words);
-            button.active = self.tab == name && shell.panels.borrow().shade_page.is_none();
-            let hit = Hit::Tab(name);
-            button.hovered = over.as_ref() == Some(&hit);
-            button.draw(paint, theme, rect);
-            hits.push((hit, rect));
-            x += width + 6.0;
-        }
-        self.hits = hits;
-        // The parts on their plates.
-        let content_top = tabs[1] + TABS + GAP;
-        for held in &mut self.held {
-            let r = held.rect;
-            if r[2] <= 0.0 {
-                continue;
+            let r = [x, 8.0, KEY, KEY];
+            key(paint, theme, r, if silent { "notifications_off" } else { "notifications" }, true, silent, pressed == Some(Hit::Silent));
+            hits.push((Hit::Silent, r));
+            if count == 0 {
+                paint.centered(
+                    if silent { "Silent: nothing will pop up" } else { "Nothing new" },
+                    Font::mono(LETTERS),
+                    [0.0, HEAD, w, 112.0],
+                    theme.text_dim,
+                );
             }
-            let page = shell.panels.borrow().shade_page.clone();
-            let scrolled = !matches!(held.name.as_str(), "modes" | "player" | "news") && page.as_deref() != Some(held.name.as_str());
-            let clip = if scrolled { [r[0] - 4.0, content_top, r[2] + 8.0, h - content_top] } else { [0.0, 0.0, w, h] };
-            paint.with_clip(clip, |paint| {
-                if held.name != "modes" {
-                    Plate::default().draw(paint, theme, shell.look.drift, r);
+            if let Some(news) = &mut self.news {
+                let inner = [w, h - HEAD];
+                paint.with_clip([2.0, HEAD, w - 4.0, inner[1] - 2.0], |paint| {
+                    paint.with_origin([0.0, HEAD], |paint| news.draw(shell, paint, passes, inner));
+                });
+            }
+        });
+        self.notes.hits = hits;
+    }
+
+    fn draw_control(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>) {
+        let theme = &shell.theme;
+        let rect = self.control.rect;
+        let [_, _, w, h] = rect;
+        Plate::default().draw(paint, theme, shell.look.drift, rect);
+        let turn = self.turn.value.clamp(0.0, 1.0);
+        let mut hits = Vec::new();
+        paint.with_origin([rect[0], rect[1]], |paint| {
+            paint.with_clip([2.0, 2.0, w - 4.0, h - 4.0], |paint| {
+                // The page pushes the controls out to the side.
+                if turn < 0.998 {
+                    let mut found = Vec::new();
+                    paint.with_origin([-turn * w, 0.0], |paint| self.draw_modes(shell, paint, w, &mut found));
+                    if self.turn.target < 0.5 {
+                        hits = found;
+                    }
                 }
-                let part = &mut held.part;
-                paint.with_origin([r[0], r[1]], |paint| part.draw(shell, paint, passes, [r[2], r[3]]));
+                if turn > 0.002 && self.leaf.is_some() {
+                    let mut found = Vec::new();
+                    paint.with_origin([(1.0 - turn) * w, 0.0], |paint| self.draw_leaf(shell, paint, passes, [w, h], &mut found));
+                    if self.turn.target > 0.5 {
+                        hits = found;
+                    }
+                }
             });
+        });
+        self.control.hits = hits;
+    }
+
+    fn draw_leaf(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, [w, h]: [f32; 2], hits: &mut Vec<(Hit, [f32; 4])>) {
+        let theme = &shell.theme;
+        let Some(leaf) = &mut self.leaf else { return };
+        let back = [8.0, 8.0, KEY, KEY];
+        key(paint, theme, back, "arrow_back", true, false, self.pressed == Some(Hit::Back));
+        hits.push((Hit::Back, back));
+        let (title, switch): (&str, Option<(&'static str, bool)>) = match leaf.name.as_str() {
+            "wifi" => ("Wi-Fi", Some(("wifi", shell.system.network.wifi_enabled))),
+            "bluetooth" => ("Bluetooth", Some(("bluetooth", shell.system.bluetooth.as_ref().is_some_and(|b| b.enabled)))),
+            "models" => ("Models", Some(("models", shell.llama.borrow().running()))),
+            _ => ("Appearance", None),
+        };
+        heading(paint, theme, title.to_owned(), 8.0 + KEY + 16.0);
+        if let Some((name, on)) = switch {
+            let r = [w - PAD - 64.0, 14.0, 64.0, 36.0];
+            paint.outline(r, if on { theme.text } else { theme.low }, if on { theme.text } else { theme.text_dim }, 1.0, 18.0);
+            let x = if on { r[0] + r[2] - 32.0 } else { r[0] + 4.0 };
+            paint.rect([x, r[1] + 4.0, 28.0, 28.0], if on { theme.surface } else { theme.text_dim }, 14.0);
+            hits.push((Hit::Mode(name), [r[0] - 8.0, 4.0, r[2] + 16.0, 56.0]));
+        }
+        leaf.rect = [0.0, HEAD, w, h - HEAD];
+        let part = &mut leaf.part;
+        paint.with_origin([0.0, HEAD], |paint| part.draw(shell, paint, passes, [w, h - HEAD]));
+    }
+
+    fn draw_modes(&mut self, shell: &Shell, paint: &mut Paint, w: f32, hits: &mut Vec<(Hit, [f32; 4])>) {
+        let theme = &shell.theme;
+        let system = &shell.system;
+        let pressed = self.pressed.clone();
+        let is = |hit: &Hit| pressed.as_ref() == Some(hit);
+        let line = paint.measure("A", Font::mono(LETTERS))[1];
+        // The battery, and where to go from here.
+        if let Some(battery) = &system.battery {
+            let tone = if system.battery_low() { theme.error } else { theme.text };
+            paint.centered(&system.battery_icon(), Font::icons(20.0), [PAD, 8.0, 24.0, KEY], tone);
+            let words = format!("{}%{}", battery.percent, if system.on_battery { "" } else { " charging" });
+            paint.label(&words, Font::mono(LETTERS), PAD + 32.0, 8.0 + (KEY - line) / 2.0, tone);
+        }
+        let mut x = w - PAD - KEY + 4.0;
+        for (hit, icon) in [
+            (Hit::Panel("power"), "power_settings_new"),
+            (Hit::Lock, "lock"),
+            (Hit::Panel("settings"), "settings"),
+        ] {
+            let r = [x, 8.0, KEY, KEY];
+            key(paint, theme, r, icon, true, false, is(&hit));
+            hits.push((hit, r));
+            x -= KEY + 8.0;
+        }
+        let mut y = HEAD;
+        let inner = w - 2.0 * PAD;
+        let (big, small) = Self::modes(shell);
+        // The icon is the switch, and the words open what is behind it.
+        for (i, name) in big.iter().enumerate() {
+            let alone = i + 1 == big.len() && i % 2 == 0;
+            let wide = if alone { inner } else { (inner - GAP) / 2.0 };
+            let r = [PAD + (i % 2) as f32 * (wide + GAP), y + (i / 2) as f32 * (BIG + GAP), wide, BIG];
+            let mode = modes::tile(shell, name);
+            let (title, detail, icon, on) = match *name {
+                "models" => {
+                    let on = shell.llama.borrow().running();
+                    ("Models", if on { "On".to_owned() } else { "Off".to_owned() }, mode.icon, on)
+                }
+                "phosphor" => ("Look", mode.title, mode.icon, false),
+                "wifi" => ("Wi-Fi", mode.detail, mode.icon, mode.active),
+                _ => ("Bluetooth", mode.detail, mode.icon, mode.active),
+            };
+            let page: &'static str = if *name == "phosphor" { "wallpapers" } else { name };
+            let (switch, open) = (Hit::Mode(name), Hit::Page(page));
+            paint.outline(r, if is(&open) { theme.hover() } else { theme.low }, theme.edge(), 1.0, RADIUS + 4.0);
+            let knob = [r[0] + 8.0, r[1] + 8.0, BIG - 16.0, BIG - 16.0];
+            paint.outline(knob, if is(&switch) { theme.hover() } else { theme.surface }, theme.edge(), 1.0, RADIUS);
+            if on {
+                charge(paint, theme, shell.look.drift, knob, RADIUS);
+            }
+            paint.centered(&icon, Font::icons(20.0), knob, if on { theme.text } else { theme.dull() });
+            let left = knob[0] + knob[2] + 12.0;
+            let room = r[0] + r[2] - left - 26.0;
+            let title = paint.elided(title, Font::mono(LETTERS), room);
+            let detail = paint.elided(&detail, Font::mono(14.0), room);
+            paint.label(&title, Font::mono(LETTERS), left, r[1] + BIG / 2.0 - line, theme.text);
+            paint.label(&detail, Font::mono(14.0), left, r[1] + BIG / 2.0 + 2.0, theme.text_dim);
+            paint.centered("chevron_right", Font::icons(20.0), [r[0] + r[2] - 26.0, r[1], 20.0, BIG], theme.text_dim);
+            // The look has nothing to switch.
+            if *name != "phosphor" {
+                hits.push((switch, [r[0], r[1], BIG, BIG]));
+            }
+            hits.push((open, r));
+        }
+        y += big.len().div_ceil(2) as f32 * (BIG + GAP);
+        let wide = (inner - 3.0 * GAP) / 4.0;
+        for (i, name) in small.iter().enumerate() {
+            let r = [PAD + (i % 4) as f32 * (wide + GAP), y + (i / 4) as f32 * (SMALL + GAP), wide, SMALL];
+            let mode = modes::tile(shell, name);
+            let hit = Hit::Mode(name);
+            crate::ui::tile::Tile {
+                icon: &mode.icon,
+                title: &mode.title,
+                active: mode.active,
+                hovered: is(&hit),
+                paged: false,
+                tone: None,
+            }
+            .draw(paint, theme, shell.look.drift, r);
+            hits.push((hit, r));
+        }
+        y += small.len().div_ceil(4) as f32 * (SMALL + GAP);
+        for row in Self::levels(shell) {
+            let (level, off) = Self::level(shell, row);
+            let icon = if row == 0 {
+                if shell.tools.borrow_mut().night() { "bedtime" } else { "light_mode" }
+            } else {
+                super::levels::volume_icon(level, off)
+            };
+            let level = self.asked[row].unwrap_or(level);
+            let r = [PAD, y, LEVEL, LEVEL];
+            key(paint, theme, r, icon, true, false, is(&Hit::Level(row)));
+            hits.push((Hit::Level(row), r));
+            let slider = [PAD + LEVEL + 14.0, y + 4.0, inner - LEVEL - 14.0 - 58.0, LEVEL - 8.0];
+            self.sliders[row].draw(paint, theme, slider, level, if off { theme.text_dim } else { theme.text }, shell.look.time);
+            let words = format!("{}", (level.clamp(0.0, 1.0) * 100.0).round());
+            let wide = paint.measure(&words, Font::mono(20.0));
+            paint.label(&words, Font::mono(20.0), w - PAD - wide[0], y + (LEVEL - wide[1]) / 2.0, theme.text);
+            y += LEVEL + GAP;
+        }
+        // What plays.
+        let players = shell.players.borrow();
+        let Some(player) = players.active() else { return };
+        let r = [PAD, y, inner, MUSIC];
+        paint.outline(r, theme.low, theme.edge(), 1.0, RADIUS + 4.0);
+        let cover = [r[0] + 10.0, r[1] + 10.0, MUSIC - 20.0, MUSIC - 20.0];
+        match shell.art(&player.art) {
+            Some(texture) => paint.image(texture, cover, RADIUS, 1.0),
+            None => {
+                paint.rect(cover, theme.surface, RADIUS);
+                paint.centered("music_note", Font::icons(20.0), cover, theme.text_dim);
+            }
+        }
+        let mut x = r[0] + r[2] - 8.0 - 3.0 * KEY;
+        let left = cover[0] + cover[2] + 12.0;
+        let room = x - left - 8.0;
+        for (i, icon) in ["skip_previous", if player.playing { "pause" } else { "play_arrow" }, "skip_next"].into_iter().enumerate() {
+            let k = [x, r[1] + (MUSIC - KEY) / 2.0, KEY, KEY];
+            if is(&Hit::Music(i)) {
+                paint.rect(k, theme.hover(), KEY / 2.0);
+            }
+            paint.centered(icon, Font::icons(20.0), k, theme.text);
+            hits.push((Hit::Music(i), k));
+            x += KEY;
+        }
+        let title = if player.title.is_empty() { &player.identity } else { &player.title };
+        let title = paint.elided(title, Font::mono(LETTERS), room);
+        let artist = paint.elided(&player.artist, Font::mono(14.0), room);
+        paint.label(&title, Font::mono(LETTERS), left, r[1] + MUSIC / 2.0 - line, theme.text);
+        paint.label(&artist, Font::mono(14.0), left, r[1] + MUSIC / 2.0 + 2.0, theme.text_dim);
+        if player.can_raise {
+            hits.push((Hit::Music(3), r));
         }
     }
 
     pub fn free(&mut self, renderer: &mut Renderer) {
-        for held in &mut self.held {
-            held.part.free(renderer);
-        }
-        for part in &mut self.dropped {
+        self.board.free(renderer);
+        let leaf = self.leaf.as_mut().map(|l| &mut l.part);
+        for part in self.news.iter_mut().chain(leaf).chain(&mut self.dropped) {
             part.free(renderer);
         }
     }
+}
+
+fn heading(paint: &mut Paint, theme: &Theme, words: String, x: f32) {
+    let tall = paint.measure("A", Font::mono(20.0))[1];
+    paint.label(&words, Font::mono(20.0), x, 8.0 + (KEY - tall) / 2.0, theme.text);
+}
+
+/// A round button for a finger.
+fn key(paint: &mut Paint, theme: &Theme, rect: [f32; 4], words: &str, icon: bool, on: bool, pressed: bool) {
+    let fill = if on { theme.text } else if pressed { theme.hover() } else { theme.low };
+    paint.outline(rect, fill, if pressed || on { theme.text } else { theme.edge() }, 1.0, rect[3] / 2.0);
+    let font = if icon { Font::icons(20.0) } else { Font::mono(LETTERS) };
+    paint.centered(words, font, rect, if on { theme.surface } else { theme.text });
 }

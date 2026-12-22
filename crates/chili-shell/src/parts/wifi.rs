@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use chili_gfx::Pass;
+use chili_ipc::{Request, Visibility};
 
 use super::{
     Part,
@@ -75,6 +76,9 @@ impl Wifi {
         let Some(point) = self.asking.take() else {
             return;
         };
+        if shell.tablet() {
+            shell.ask(Request::Keyboard { keyboard: Visibility::Hide });
+        }
         let password = std::mem::take(&mut self.password.text);
         self.password.clear();
         act(
@@ -90,6 +94,18 @@ impl Wifi {
 }
 
 impl Part for Wifi {
+    fn bare(&mut self) {
+        self.list.head = 0.0;
+    }
+
+    fn typing(&self) -> bool {
+        self.asking.is_some()
+    }
+
+    fn scrolls(&self) -> bool {
+        self.list.scrolls()
+    }
+
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
         let network = &shell.system.network;
         if network.wifi_enabled
@@ -136,6 +152,11 @@ impl Part for Wifi {
                         } else {
                             Some(path)
                         };
+                        // A tablet has nothing else to type with.
+                        if shell.tablet() {
+                            let keyboard = if self.asking.is_some() { Visibility::Show } else { Visibility::Hide };
+                            shell.ask(Request::Keyboard { keyboard });
+                        }
                     }
                 }
             }

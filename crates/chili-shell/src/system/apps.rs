@@ -21,6 +21,8 @@ pub struct Entry {
     pub keywords: Vec<String>,
     pub icon: String,
     pub command: Vec<String>,
+    /// The class that its windows say they have.
+    pub class: String,
     pub terminal: bool,
     pub directory: Option<String>,
 }
@@ -44,6 +46,21 @@ fn desktops() -> Vec<String> {
         .split(':')
         .map(str::to_lowercase)
         .collect()
+}
+
+impl Entry {
+    /// Whether a window with this class is one of its own.
+    pub fn owns(&self, class: &str) -> bool {
+        let class = class.to_lowercase();
+        if class.is_empty() || self.terminal {
+            return false;
+        }
+        let id = self.id.to_lowercase();
+        let program = self.command.first().and_then(|c| c.rsplit('/').next()).unwrap_or("").to_lowercase();
+        [self.class.to_lowercase(), id.clone(), program].contains(&class)
+            || id.rsplit('.').next() == Some(class.as_str())
+            || class.rsplit('.').next() == Some(id.as_str())
+    }
 }
 
 /// Splits `Exec` into words as the specification quotes them, and drops the field codes.
@@ -126,6 +143,7 @@ pub fn parse(id: &str, text: &str, desktops: &[String]) -> Option<Entry> {
             "Keywords" => entry.keywords = list(),
             "Icon" => entry.icon = value.to_owned(),
             "Exec" => exec = value.to_owned(),
+            "StartupWMClass" => entry.class = value.to_owned(),
             "Path" if !value.is_empty() => entry.directory = Some(value.to_owned()),
             "Terminal" => entry.terminal = value == "true",
             "NoDisplay" | "Hidden" => hidden |= value == "true",
@@ -256,6 +274,23 @@ impl Apps {
         (4.0 * (1.0 + count).log2()).min(19.0)
     }
 
+    pub fn entry(&self, id: &str) -> Option<&Entry> {
+        let id = id.trim_end_matches(".desktop");
+        self.list.iter().find(|e| e.id == id)
+    }
+
+    /// The programs that were started, the most often first.
+    pub fn usual(&self) -> Vec<&Entry> {
+        let mut all: Vec<&Entry> = self.list.iter().filter(|e| self.often(e) > 0.0).collect();
+        all.sort_by(|a, b| self.often(b).total_cmp(&self.often(a)));
+        all
+    }
+
+    /// The program that a window belongs to.
+    pub fn owner(&self, class: &str) -> Option<&Entry> {
+        self.list.iter().find(|e| e.class.eq_ignore_ascii_case(class) && !class.is_empty()).or_else(|| self.list.iter().find(|e| e.owns(class)))
+    }
+
     /// The programs for a query, the best first.
     pub fn search(&self, query: &str) -> Vec<&Entry> {
         let wanted = query.trim().to_lowercase();
@@ -359,6 +394,7 @@ mod tests {
         let entry = parse("org.gnome.Nautilus", text, &[]).unwrap();
         assert_eq!(entry.command, ["nautilus", "--new-window"]);
         assert_eq!(entry.keywords, ["folder", "manager"]);
+        assert!(entry.owns("org.gnome.Nautilus") && entry.owns("nautilus") && !entry.owns("") && !entry.owns("files"));
         assert!(parse("x", "[Desktop Entry]\nType=Application\nName=X\nExec=x\nNoDisplay=true\n", &[]).is_none());
         assert!(parse("x", "[Desktop Entry]\nType=Application\nName=X\nExec=x\nOnlyShowIn=KDE;\n", &["hyprland".into()]).is_none());
     }

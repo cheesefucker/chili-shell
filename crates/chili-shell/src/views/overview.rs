@@ -299,6 +299,8 @@ struct Drag {
     lift: f32,
     /// Where it was taken, until the hand has moved away from there.
     still: Option<[f32; 2]>,
+    /// A finger throws it up out of the room.
+    toss: bool,
     trail: Vec<(Instant, [f32; 2])>,
 }
 
@@ -388,6 +390,8 @@ pub struct Overview {
     /// The hand turns the room to the next workspaces.
     turn: Option<Turn>,
     fingers: Fingers,
+    /// Where a window was taken, from the top.
+    tossed: f32,
     /// A window that was taken under the bin has to leave it first.
     bin_armed: bool,
 }
@@ -427,6 +431,7 @@ impl Overview {
             fall: Spring::new(0.0, 260.0, 22.0).precision(0.002),
             binned: false,
             bin_armed: false,
+            tossed: 0.0,
             turn: None,
             fingers: Fingers::default(),
         }
@@ -724,7 +729,7 @@ impl Overview {
             self.take();
         }
         self.aim(shell, &room);
-        self.fall.set(if shell.tablet() && self.drag.is_some() { 1.0 } else { 0.0 });
+        self.fall.set(if shell.tablet() && self.drag.as_ref().is_some_and(|d| !d.toss) { 1.0 } else { 0.0 });
         let mut busy = self.away.step(dt) | self.fall.step(dt);
         if let Some(stroke) = self.fingers.rest() {
             self.stroke(&room, stroke);
@@ -829,11 +834,12 @@ impl Overview {
         };
         let p = self.pointer.unwrap_or(at);
         let grip = under(&d.place, p, 0.0);
-        self.drag = Some(Drag { address, from: station, grip, lift: d.lift, still: Some(p), trail: Vec::new() });
+        self.drag = Some(Drag { address, from: station, grip, lift: d.lift, still: Some(p), toss: false, trail: Vec::new() });
         self.bin_armed = false;
         self.binned = false;
         // The edge does not call the next workspace at once.
         self.looked = Instant::now();
+        self.tossed = p[1];
         self.carry(p);
     }
 
@@ -856,7 +862,7 @@ impl Overview {
     fn edge_at(&self) -> Option<Instant> {
         let [x, _] = self.pointer?;
         let edge = x < self.size[0] * 0.1 || x > self.size[0] * 0.9;
-        (edge && self.drag.as_ref().is_some_and(|d| d.still.is_none())).then(|| self.looked + EDGE)
+        (edge && self.drag.as_ref().is_some_and(|d| d.still.is_none() && !d.toss)).then(|| self.looked + EDGE)
     }
 
     /// What is under a window in the hand. The camera may move below a hand that stands still.
@@ -864,6 +870,9 @@ impl Overview {
         let Some(p) = self.pointer.filter(|_| self.drag.as_ref().is_some_and(|d| d.still.is_none())) else {
             return;
         };
+        if self.drag.as_ref().is_some_and(|d| d.toss) {
+            return;
+        }
         let over_bin = shell.tablet() && inside(self.bin(), p);
         self.bin_armed |= !over_bin;
         self.binned = over_bin && self.bin_armed;
@@ -890,7 +899,16 @@ impl Overview {
                 {
                     let (dx, dy) = (p[0] - from[0], p[1] - from[1]);
                     if self.turn.is_none() && dx.abs().max(dy.abs()) > SLIP {
-                        self.begin_turn(dy.abs() > dx.abs());
+                        // As a card of the recent programs of a phone.
+                        let card = matches!(&self.press, Some(Press { hit: Hit::Window(id, _), .. }) if *id == self.current);
+                        if shell.tablet() && card && -dy > dx.abs() {
+                            self.take();
+                            if let Some(drag) = &mut self.drag {
+                                drag.toss = true;
+                            }
+                        } else {
+                            self.begin_turn(dy.abs() > dx.abs());
+                        }
                     }
                     if let Some(turn) = self.turn {
                         self.move_turn(&room, if turn.upright { dy } else { dx });
@@ -1013,6 +1031,16 @@ impl Overview {
             hyprland::run(Do::Close(format!("address:{}", drag.address)));
             return;
         }
+        if drag.toss {
+            let (Some((t0, a)), Some((t1, b))) = (drag.trail.first(), drag.trail.last()) else { return };
+            let speed = (b[1] - a[1]) / t1.duration_since(*t0).as_secs_f32().max(0.016);
+            let far = b[1] - self.tossed;
+            if speed < 300.0 && (speed < -900.0 || far < -self.size[1] * 0.2) {
+                hyprland::run(Do::Close(format!("address:{}", drag.address)));
+                self.onward(shell, room, &drag);
+            }
+            return;
+        }
         let flick = drag.trail.first().zip(drag.trail.last()).is_some_and(|((t0, a), (t1, b))| {
             let dt = t1.duration_since(*t0).as_secs_f32().max(0.016);
             (b[1] - a[1]) / dt < -1800.0 && b[1] - a[1] < -60.0
@@ -1025,6 +1053,19 @@ impl Overview {
             && id != drag.from
         {
             hyprland::run(Do::Move { window: format!("address:{}", drag.address), workspace: room.name_of(id) });
+        }
+    }
+
+    /// The last window of a workspace was thrown away: the nearest program comes instead, and
+    /// without any it goes home.
+    fn onward(&mut self, shell: &Shell, room: &Room, drag: &Drag) {
+        let left = |id: i64| shell.hypr.windows_of(id).iter().any(|c| c.address != drag.address);
+        if drag.from < 1 || left(drag.from) {
+            return;
+        }
+        match (1..=room.count).filter(|id| left(*id)).min_by_key(|id| (id - drag.from).abs()) {
+            Some(id) => self.set_current(id),
+            None => shell.panels.borrow_mut().close(),
         }
     }
 
@@ -1260,7 +1301,7 @@ impl Overview {
         let widths: Vec<f32> = (room.first..=room.count).map(|id| (paint.measure(&room.title_of(id), font)[0] + 24.0).max(58.0)).collect();
         let total = widths.iter().sum::<f32>() + 6.0 * (widths.len().saturating_sub(1)) as f32;
         let mut x = ((w - total) / 2.0).round();
-        let y = h - (44.0 + 26.0) * part.min(1.0);
+        let y = h - (44.0 + if shell.tablet() { shell.floor() + 12.0 } else { 26.0 }) * part.min(1.0);
         let fade = (part * 1.5).min(1.0);
         for (i, id) in (room.first..=room.count).enumerate() {
             let rect = [x, y, widths[i], 44.0];

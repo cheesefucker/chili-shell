@@ -309,6 +309,10 @@ impl Shelf {
 }
 
 impl Part for Shelf {
+    fn scrolls(&self) -> bool {
+        self.list.scrolls()
+    }
+
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
         self.watching.start(shell);
         let running = shell.llama.borrow().running();
@@ -455,6 +459,14 @@ impl Models {
 }
 
 impl Part for Models {
+    fn bare(&mut self) {
+        self.list.head = 0.0;
+    }
+
+    fn scrolls(&self) -> bool {
+        self.list.scrolls()
+    }
+
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
         self.watching.start(shell);
         self.list.top = Self::card_height(shell);
@@ -497,7 +509,7 @@ impl Part for Models {
             return;
         }
         let (x, width) = (18.0, w - 36.0);
-        let mut y = 46.0;
+        let mut y = self.list.head.max(6.0);
         let (has_model, gpu) = {
             let llama = shell.llama.borrow();
             let gpu = llama.gpu().map(|g| (number(g, "llamaVram"), number(g, "otherVram"), number(g, "vramTotal")));

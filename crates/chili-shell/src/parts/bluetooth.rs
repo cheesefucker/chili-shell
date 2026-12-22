@@ -63,6 +63,14 @@ impl Bluetooth {
 }
 
 impl Part for Bluetooth {
+    fn bare(&mut self) {
+        self.list.head = 0.0;
+    }
+
+    fn scrolls(&self) -> bool {
+        self.list.scrolls()
+    }
+
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
         let bluetooth = shell.system.bluetooth.as_ref();
         let on = bluetooth.is_some_and(|b| b.enabled);

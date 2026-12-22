@@ -17,12 +17,12 @@ use crate::{
     },
 };
 
-struct Tile {
+pub struct Tile {
     name: &'static str,
-    icon: String,
-    title: String,
-    detail: String,
-    active: bool,
+    pub icon: String,
+    pub title: String,
+    pub detail: String,
+    pub active: bool,
     page: Option<&'static str>,
 }
 
@@ -68,7 +68,7 @@ pub fn height(shell: &Shell) -> f32 {
     138.0 + small.div_ceil(5) as f32 * 68.0
 }
 
-fn tile(shell: &Shell, name: &'static str) -> Tile {
+pub fn tile(shell: &Shell, name: &'static str) -> Tile {
     let system = &shell.system;
     let state = &shell.state;
     let t = |icon: &str, title: &str, active: bool| Tile {
@@ -159,7 +159,7 @@ fn tile(shell: &Shell, name: &'static str) -> Tile {
     }
 }
 
-fn run(shell: &Shell, name: &str) {
+pub fn run(shell: &Shell, name: &str) {
     let system = &shell.system;
     let state = &shell.state;
     match name {
@@ -237,12 +237,6 @@ impl Modes {
 
     fn open(shell: &Shell, page: &str) {
         let mut panels = shell.panels.borrow_mut();
-        // In the shade of a tablet the page opens inside it.
-        if panels.open == "shade" {
-            panels.shade_page = if panels.shade_page.as_deref() == Some(page) { None } else { Some(page.to_owned()) };
-            panels.changed = true;
-            return;
-        }
         let screen = panels.parts_screen.clone();
         panels.part(page, &screen);
     }

@@ -32,7 +32,7 @@ use crate::{
         paint::Paint,
         tube::Tube,
         text::{Font, Text},
-        theme::{LETTERS, RADIUS, Theme},
+        theme::{LETTERS, NAV_HEIGHT, RADIUS, Theme},
     },
 };
 use layouts::{Action, Kind, Page, Spec};
@@ -315,6 +315,10 @@ impl Keyboard {
         layer.set_anchor(Anchor::LEFT | Anchor::RIGHT | Anchor::BOTTOM);
         layer.set_size(0, (tall + HEADROOM) as u32);
         layer.set_exclusive_zone(tall as i32);
+        // The strip of a tablet stays under it.
+        if app.shell.tablet() {
+            layer.set_margin(0, 0, NAV_HEIGHT as i32, 0);
+        }
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.commit();
         let surface = Surface::new(app, qh, layer);

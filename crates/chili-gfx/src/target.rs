@@ -670,7 +670,7 @@ fn pixel_rect(r: &[f32; 4], origin: [f32; 2], scale: f32, extent: vk::Extent2D) 
     let y0 = (((r[1] - origin[1]) * scale).floor().max(0.0)) as u32;
     let x1 = (((r[0] + r[2] - origin[0]) * scale).ceil().max(0.0) as u32).min(extent.width);
     let y1 = (((r[1] + r[3] - origin[1]) * scale).ceil().max(0.0) as u32).min(extent.height);
-    (x1 > x0 && y1 > y0).then_some(vk::Rect2D {
+    (x1 > x0 && y1 > y0).then(|| vk::Rect2D {
         offset: vk::Offset2D {
             x: x0 as i32,
             y: y0 as i32,
@@ -727,4 +727,17 @@ fn matrix(rect: [f32; 4], size: [f32; 2], origin: [f32; 2]) -> [f32; 16] {
         0.0,
         1.0,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_beside_the_screen_has_no_pixels() {
+        let extent = vk::Extent2D { width: 100, height: 50 };
+        assert!(pixel_rect(&[140.0, 0.0, 20.0, 20.0], [0.0; 2], 1.0, extent).is_none());
+        assert!(pixel_rect(&[0.0, 80.0, 20.0, 20.0], [0.0; 2], 1.0, extent).is_none());
+        assert_eq!(pixel_rect(&[90.0, 0.0, 20.0, 20.0], [0.0; 2], 1.0, extent).map(|r| r.extent.width), Some(10));
+    }
 }

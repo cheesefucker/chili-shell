@@ -29,6 +29,10 @@ pub struct News {
     pointer: Pointer,
     scroll: Spring,
     more: f32,
+    /// How tall the line with the title is; without one somebody else draws it.
+    head: f32,
+    /// All of the rows.
+    total: f32,
     hits: Vec<(Hit, [f32; 4])>,
     pressed: Option<Hit>,
     /// Rows pushed aside by the hand.
@@ -46,6 +50,8 @@ impl News {
             pointer: Pointer::default(),
             scroll: Spring::new(0.0, 520.0, 40.0).precision(0.1),
             more: 0.0,
+            head: 50.0,
+            total: 0.0,
             hits: Vec::new(),
             pressed: None,
             sides: HashMap::new(),
@@ -172,46 +178,48 @@ impl Part for News {
         let count = notes.list.len();
         let mut hits = Vec::new();
         let line = paint.measure("A", Font::mono(LETTERS))[1];
-        let title_y = (50.0 - line) / 2.0;
-        words(paint, "Notifications", LETTERS, 18.0, title_y, theme.text);
-        if count > 0 {
-            let x = 18.0 + words_width(paint, "Notifications", LETTERS) + 10.0;
-            paint.label(&count.to_string(), Font::mono(LETTERS), x, title_y, theme.accent);
-        }
-        let hovered = self.hit();
-        let pressed = self.pressed.clone();
-        let mut clear = Button::words("CLEAR");
-        clear.enabled = count > 0;
-        clear.hovered = hovered == Some(Hit::Clear);
-        clear.pressed = pressed == Some(Hit::Clear) && clear.hovered;
-        let clear_w = clear.width(paint);
-        let clear_rect = [w - 14.0 - clear_w, 9.0, clear_w, 32.0];
-        clear.draw(paint, theme, clear_rect);
-        if count > 0 {
-            hits.push((Hit::Clear, clear_rect));
-        }
-        let mut silent = Button::icon(if notes.silent { "notifications_off" } else { "notifications" });
-        silent.active = notes.silent;
-        silent.hovered = hovered == Some(Hit::Silent);
-        silent.pressed = pressed == Some(Hit::Silent) && silent.hovered;
-        let silent_rect = [clear_rect[0] - 8.0 - 46.0, 9.0, 46.0, 32.0];
-        silent.draw(paint, theme, silent_rect);
-        hits.push((Hit::Silent, silent_rect));
-        rule(paint, theme, 0.0, 50.0, w, false);
-        if count == 0 {
-            let mid = 50.0 + (h - 50.0) / 2.0;
-            paint.centered(
-                if notes.silent { "notifications_off" } else { "notifications" },
-                Font::icons(40.0),
-                [0.0, mid - 40.0, w, 40.0],
-                theme.text_dim,
-            );
-            paint.centered(
-                if notes.silent { "SILENT" } else { "NOTHING NEW" },
-                Font::mono(LETTERS),
-                [0.0, mid + 6.0, w, line],
-                theme.text_dim,
-            );
+        if self.head > 0.0 {
+            let title_y = (50.0 - line) / 2.0;
+            words(paint, "Notifications", LETTERS, 18.0, title_y, theme.text);
+            if count > 0 {
+                let x = 18.0 + words_width(paint, "Notifications", LETTERS) + 10.0;
+                paint.label(&count.to_string(), Font::mono(LETTERS), x, title_y, theme.accent);
+            }
+            let hovered = self.hit();
+            let pressed = self.pressed.clone();
+            let mut clear = Button::words("CLEAR");
+            clear.enabled = count > 0;
+            clear.hovered = hovered == Some(Hit::Clear);
+            clear.pressed = pressed == Some(Hit::Clear) && clear.hovered;
+            let clear_w = clear.width(paint);
+            let clear_rect = [w - 14.0 - clear_w, 9.0, clear_w, 32.0];
+            clear.draw(paint, theme, clear_rect);
+            if count > 0 {
+                hits.push((Hit::Clear, clear_rect));
+            }
+            let mut silent = Button::icon(if notes.silent { "notifications_off" } else { "notifications" });
+            silent.active = notes.silent;
+            silent.hovered = hovered == Some(Hit::Silent);
+            silent.pressed = pressed == Some(Hit::Silent) && silent.hovered;
+            let silent_rect = [clear_rect[0] - 8.0 - 46.0, 9.0, 46.0, 32.0];
+            silent.draw(paint, theme, silent_rect);
+            hits.push((Hit::Silent, silent_rect));
+            rule(paint, theme, 0.0, 50.0, w, false);
+            if count == 0 {
+                let mid = 50.0 + (h - 50.0) / 2.0;
+                paint.centered(
+                    if notes.silent { "notifications_off" } else { "notifications" },
+                    Font::icons(40.0),
+                    [0.0, mid - 40.0, w, 40.0],
+                    theme.text_dim,
+                );
+                paint.centered(
+                    if notes.silent { "SILENT" } else { "NOTHING NEW" },
+                    Font::mono(LETTERS),
+                    [0.0, mid + 6.0, w, line],
+                    theme.text_dim,
+                );
+            }
         }
         // Pictures of notifications that are gone go too.
         let gone: Vec<u32> = self.pictures.keys().copied().filter(|id| notes.get(*id).is_none()).collect();
@@ -220,7 +228,7 @@ impl Part for News {
                 paint.renderer.remove(texture);
             }
         }
-        let list = [4.0, 54.0, w - 8.0, h - 54.0 - 6.0];
+        let list = [4.0, self.head + 4.0, w - 8.0, h - self.head - 10.0];
         let mut y = list[1] - self.scroll.value;
         let mut total = 0.0;
         let at = self.pointer.at;
@@ -274,11 +282,24 @@ impl Part for News {
                 y += tall;
             }
         });
+        self.total = total;
         self.more = total - list[3];
         if self.scroll.target > self.more.max(0.0) {
             self.scroll.set(self.more.max(0.0));
         }
         self.hits = hits;
+    }
+
+    fn scrolls(&self) -> bool {
+        self.more > 1.0
+    }
+
+    fn bare(&mut self) {
+        self.head = 0.0;
+    }
+
+    fn natural(&self) -> Option<f32> {
+        (self.total > 0.0).then_some(self.head + self.total + 10.0)
     }
 
     fn close(&mut self, _shell: &Shell) {

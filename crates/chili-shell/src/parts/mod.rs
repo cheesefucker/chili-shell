@@ -67,6 +67,24 @@ pub trait Part {
         false
     }
 
+    /// There is more of it than fits, so a finger scrolls it.
+    fn scrolls(&self) -> bool {
+        false
+    }
+
+    /// Somebody else draws its head, with the title and the switch.
+    fn bare(&mut self) {}
+
+    /// It waits for words from the keyboard.
+    fn typing(&self) -> bool {
+        false
+    }
+
+    /// How tall it would be with everything in sight, once it was drawn.
+    fn natural(&self) -> Option<f32> {
+        None
+    }
+
     /// A key; returns whether it was taken.
     fn key(&mut self, _shell: &Shell, _key: &crate::ui::input::Key) -> bool {
         false
