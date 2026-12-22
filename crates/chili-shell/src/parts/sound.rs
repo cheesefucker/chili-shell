@@ -8,7 +8,7 @@ use crate::{
     system::audio::{self, Ask},
     ui::{
         button::Button,
-        input::{Input, LEFT, Pointer, inside},
+        input::{Input, LEFT, Pointer, Stroke, inside},
         marks::Marks,
         motion::Spring,
         paint::Paint,
@@ -58,6 +58,18 @@ pub fn set_volume(shell: &Shell, volume: f32) {
 impl Part for Sound {
     fn busy(&self) -> bool {
         self.slider.held()
+    }
+
+    fn fingers(&mut self, shell: &Shell, stroke: Stroke) -> bool {
+        match self.slider.stroke(stroke, self.mark.value) {
+            Some(Slid::Moved(part)) => {
+                self.asked = Some(part);
+                set_volume(shell, part);
+                true
+            }
+            Some(_) => true,
+            None => false,
+        }
     }
 
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
@@ -121,7 +133,7 @@ impl Part for Sound {
             }
             _ => {}
         }
-        true
+        !matches!(input, Input::Scroll { fingers: true, .. })
     }
 
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, _passes: &mut Vec<Pass>, size: [f32; 2]) {

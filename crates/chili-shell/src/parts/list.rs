@@ -120,7 +120,7 @@ impl ListPart {
                 (true, done)
             }
             Input::Scroll { dy, fingers } => {
-                let step = if fingers { dy * 15.0 } else { dy * 58.0 };
+                let step = crate::ui::input::scrolled(dy, fingers, 58.0);
                 let to = (self.scroll.target + step).clamp(0.0, self.more.max(0.0));
                 if fingers {
                     self.scroll.jump(to);

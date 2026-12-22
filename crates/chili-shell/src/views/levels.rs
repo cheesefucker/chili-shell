@@ -10,7 +10,7 @@ use crate::{
     shell::Shell,
     system::audio::Ask,
     ui::{
-        input::{Input, LEFT, inside},
+        input::{Fingers, Input, LEFT, Stroke, inside},
         marks::{Marks, Plate},
         motion::Spring,
         paint::Paint,
@@ -56,6 +56,27 @@ enum Hit {
     Icon(usize),
 }
 
+/// What two fingers over the island do.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Taken {
+    Nothing,
+    /// The drawer comes out of the edge, or goes back.
+    Drawer,
+    /// A level goes on from where it was; the way is short beside the island.
+    Column { index: usize, from: f32, way: f32 },
+}
+
+/// The hand on the handle: a click opens the drawer, and a pull takes it out.
+struct Handle {
+    from: f32,
+    /// It was open when it was taken.
+    back: bool,
+    moved: bool,
+    past: f32,
+    at: Instant,
+    speed: f32,
+}
+
 pub struct Levels {
     tube: Tube,
     out: Spring,
@@ -70,6 +91,9 @@ pub struct Levels {
     seen: Option<(String, f32, bool, Option<u8>)>,
     at: Option<[f32; 2]>,
     held: Option<usize>,
+    handle: Option<Handle>,
+    fingers: Fingers,
+    stroke: Option<Taken>,
     strain: f32,
     sent_brightness: Option<u8>,
     island: [f32; 4],
@@ -106,6 +130,9 @@ impl Levels {
             seen: None,
             at: None,
             held: None,
+            handle: None,
+            fingers: Fingers::default(),
+            stroke: None,
             strain: 0.0,
             sent_brightness: None,
             island: [0.0; 4],
@@ -142,18 +169,97 @@ impl Levels {
         panels.drawer_open() && panels.parts_screen == screen
     }
 
+    fn pulled(shell: &Shell, screen: &str) -> Option<f32> {
+        shell.panels.borrow().pulled("control", screen).filter(|_| !shell.tablet())
+    }
+
     fn open(&self, shell: &Shell, screen: &str) -> bool {
-        self.hovered || self.flash_until.is_some() || self.held.is_some() || Self::drawn(shell, screen)
+        self.hovered
+            || self.flash_until.is_some()
+            || self.held.is_some()
+            || self.going()
+            || Self::drawn(shell, screen)
+            || Self::pulled(shell, screen).is_some()
+    }
+
+    fn holds(&self, index: usize) -> bool {
+        self.held == Some(index) || matches!(self.stroke, Some(Taken::Column { index: i, .. }) if i == index)
+    }
+
+    /// Two fingers hold something here, also when it has run out from under them.
+    pub fn going(&self) -> bool {
+        self.stroke.is_some_and(|taken| taken != Taken::Nothing)
+    }
+
+    /// Two fingers over the island: to the side they pull the drawer, up and down they are for
+    /// the levels. Returns whether they are for it.
+    pub fn fingers(&mut self, shell: &Shell, screen: &str, delta: Option<[f32; 2]>) -> bool {
+        match self.fingers.feed(delta) {
+            Some(stroke) => self.follow(shell, screen, stroke),
+            None => false,
+        }
+    }
+
+    fn whose(&self, shell: &Shell, stroke: Stroke) -> Taken {
+        if !stroke.upright {
+            return if shell.tablet() { Taken::Nothing } else { Taken::Drawer };
+        }
+        let Some(p) = self.at else {
+            return Taken::Nothing;
+        };
+        if let Some(Hit::Field(index)) = self.hit(shell, p) {
+            return Taken::Column { index, from: self.columns[index].mark.value, way: self.field_height / 1.3 };
+        }
+        // Beside the island they are for the sound.
+        if p[0] >= self.island[0] + self.island[2] && shell.audio.sink.is_some() {
+            return Taken::Column { index: 0, from: self.columns[0].mark.value, way: 300.0 };
+        }
+        Taken::Nothing
+    }
+
+    fn follow(&mut self, shell: &Shell, screen: &str, stroke: Stroke) -> bool {
+        let taken = self.stroke.take().unwrap_or_else(|| self.whose(shell, stroke));
+        match taken {
+            Taken::Nothing => {}
+            Taken::Drawer => {
+                let width = super::popups::Popups::drawer(self.area[0]);
+                shell.panels.borrow_mut().reel(screen, width, stroke);
+            }
+            Taken::Column { index, from, way } => self.ask(shell, index, from - stroke.far / way.max(1.0)),
+        }
+        if !stroke.done {
+            self.stroke = Some(taken);
+        }
+        taken != Taken::Nothing
+    }
+
+    /// The hand has let the handle go.
+    fn drop_handle(&mut self, shell: &Shell, screen: &str) {
+        let Some(handle) = self.handle.take() else {
+            return;
+        };
+        let mut panels = shell.panels.borrow_mut();
+        if handle.moved {
+            let still = handle.at.elapsed() > Duration::from_millis(90);
+            panels.let_go(handle.back, if still { 0.0 } else { -handle.speed });
+        } else if handle.back {
+            panels.close();
+        } else {
+            panels.show_group("control", screen);
+        }
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        [self.flash_until, self.leave_at, (Instant::now() < self.ready_at).then_some(self.ready_at)]
+        [self.flash_until, self.leave_at, self.fingers.rest_at(), (Instant::now() < self.ready_at).then_some(self.ready_at)]
             .into_iter()
             .flatten()
             .min()
     }
 
     pub fn update(&mut self, shell: &Shell, screen: &str, area: [f32; 2], insets: [f32; 2], dt: f32) -> bool {
+        if let Some(stroke) = self.fingers.rest() {
+            self.follow(shell, screen, stroke);
+        }
         let now = Instant::now();
         let focused = shell.hypr.focused().map_or(true, |m| m.name == screen);
         let sink = shell.audio.sink.as_ref();
@@ -187,9 +293,15 @@ impl Levels {
         let shown = self.shown_columns(shell);
         let width = HANDLE + shown.len() as f32 * COLUMN + shown.len().saturating_sub(1) as f32 * SPACING + 12.0;
         let height = 400.0_f32.min(area[1] - insets[0] - insets[1] - 40.0);
-        let far = 475.0_f32.min(area[0] - 60.0) + 34.0;
+        let far = super::popups::Popups::drawer(area[0]) + 34.0;
+        let pulled = Self::pulled(shell, screen);
         self.out.set(if open { 1.0 } else { 0.0 });
-        self.shift.set(if drawn { far } else { 0.0 });
+        self.shift.set(match pulled {
+            Some(pulled) => pulled * far,
+            None if drawn => far,
+            None => 0.0,
+        });
+        self.shift.hold(pulled.is_some());
         self.give.hold(self.held.is_some());
         self.give.set(if self.held.is_some() { self.strain } else { 0.0 });
         let mut busy = self.out.step(dt) | self.shift.step(dt) | self.give.step(dt);
@@ -203,7 +315,7 @@ impl Levels {
         for i in 0..2 {
             let kind = self.columns[i].kind;
             let (level, _) = self.level(shell, kind);
-            let held = self.held == Some(i);
+            let held = self.holds(i);
             let column = &mut self.columns[i];
             if column.asked.is_some_and(|(_, t)| !held && now.duration_since(t) > Duration::from_millis(800)) {
                 column.asked = None;
@@ -215,7 +327,7 @@ impl Levels {
         }
         self.tube.warm = (self.out.value * 1.2).clamp(0.0, 1.0);
         self.tube.place = [self.island[0], self.island[1]];
-        self.tube.held = self.held.is_some();
+        self.tube.held = self.held.is_some() || pulled.is_some();
         self.tube.moving = self.out.moving() || self.shift.moving() || self.give.moving();
         busy |= self.tube.step(dt, &shell.theme);
         busy || self.out.value > 0.001
@@ -252,7 +364,7 @@ impl Levels {
 
     /// The pointer belongs to the levels.
     pub fn hovered(&self) -> bool {
-        self.over || self.held.is_some()
+        self.over || self.held.is_some() || self.handle.is_some() || self.going()
     }
 
     fn part(&mut self, i: usize, y: f32) -> f32 {
@@ -316,7 +428,7 @@ impl Levels {
         if on_edge && !self.hovered {
             self.hovered = true;
         }
-        if self.over || self.held.is_some() {
+        if self.over || self.held.is_some() || self.handle.is_some() {
             self.leave_at = None;
         } else if self.hovered && self.leave_at.is_none() {
             self.leave_at = Some(Instant::now() + Duration::from_millis(400));
@@ -335,18 +447,28 @@ impl Levels {
                     changed = true;
                 }
                 Some(Hit::Handle) => {
-                    let drawn = Self::drawn(shell, screen);
-                    let mut panels = shell.panels.borrow_mut();
-                    if drawn {
-                        panels.close();
-                    } else {
-                        panels.show_group("control", screen);
-                    }
+                    let x = self.at.map_or(0.0, |p| p[0]);
+                    let back = Self::drawn(shell, screen);
+                    self.handle = Some(Handle { from: x, back, moved: false, past: x, at: Instant::now(), speed: 0.0 });
                     changed = true;
                 }
                 None => {}
             },
             Input::Move(p) => {
+                if let Some(handle) = self.handle.as_mut() {
+                    let now = Instant::now();
+                    let dt = now.duration_since(handle.at).as_secs_f32().max(0.001);
+                    handle.speed += ((p[0] - handle.past) / dt - handle.speed) * 0.5;
+                    handle.past = p[0];
+                    handle.at = now;
+                    handle.moved |= (p[0] - handle.from).abs() > 4.0 && !shell.tablet();
+                    if handle.moved {
+                        let far = super::popups::Popups::drawer(self.area[0]) + 34.0;
+                        let from = if handle.back { 1.0 } else { 0.0 };
+                        shell.panels.borrow_mut().drag("control", screen, from - (p[0] - handle.from) / far);
+                    }
+                    changed = true;
+                }
                 if let Some(i) = self.held {
                     let part = self.part(i, p[1]);
                     self.ask(shell, i, part);
@@ -354,6 +476,10 @@ impl Levels {
                 }
             }
             Input::Release(LEFT) => {
+                if self.handle.is_some() {
+                    self.drop_handle(shell, screen);
+                    changed = true;
+                }
                 if self.held.take().is_some() {
                     self.strain = 0.0;
                     changed = true;
@@ -458,7 +584,7 @@ impl Levels {
                 self.area[1] as i32,
             ]);
         }
-        if self.held.is_some() {
+        if self.held.is_some() || self.handle.is_some() || self.going() {
             region.push([0, 0, self.area[0] as i32, self.area[1] as i32]);
         }
         region

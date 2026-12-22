@@ -8,8 +8,8 @@ use crate::{
     system::time,
     ui::{
         button::Button,
-        input::{Input, LEFT, Pointer, inside},
-        motion::Spring,
+        input::{Input, LEFT, Pointer, Stroke, inside},
+        leaf::Leaf,
         paint::Paint,
         text::Font,
         theme::LETTERS,
@@ -52,7 +52,9 @@ enum Hit {
 pub struct Calendar {
     pointer: Pointer,
     at: i32,
-    leaf: Spring,
+    /// The pages are counted from this month: a spring cannot rest among numbers as large as `at`.
+    base: i32,
+    leaf: Leaf,
     /// Seconds since a month came in, for the days to pop up one by one.
     wave: f32,
     hits: Vec<(Hit, [f32; 4])>,
@@ -66,7 +68,8 @@ impl Calendar {
         Self {
             pointer: Pointer::default(),
             at,
-            leaf: Spring::new(at as f32, 260.0, 32.0).precision(0.001),
+            base: at,
+            leaf: Leaf::new(0, 260.0),
             wave: 0.0,
             hits: Vec::new(),
             pressed: None,
@@ -142,11 +145,18 @@ impl Calendar {
 
 impl Part for Calendar {
     fn update(&mut self, _shell: &Shell, dt: f32) -> bool {
-        self.leaf.set(self.at as f32);
-        let moving = self.leaf.step(dt);
+        let moving = self.leaf.step(self.at - self.base, dt);
         let popping = self.wave < 1.1;
         self.wave = (self.wave + dt).min(1.1);
         moving || popping
+    }
+
+    /// The months are pages, to the sides and up and down.
+    fn fingers(&mut self, _shell: &Shell, stroke: Stroke) -> bool {
+        if let Some(at) = self.leaf.stroke(stroke) {
+            self.at = self.base + at;
+        }
+        true
     }
 
     fn input(&mut self, _shell: &Shell, input: Input) -> bool {
@@ -170,7 +180,7 @@ impl Part for Calendar {
             Input::Scroll { dy, fingers: false } => self.turn(if dy < 0.0 { -1 } else { 1 }),
             _ => {}
         }
-        true
+        !matches!(input, Input::Scroll { fingers: true, .. })
     }
 
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, _passes: &mut Vec<Pass>, size: [f32; 2]) {
@@ -198,12 +208,12 @@ impl Part for Calendar {
             paint.centered(letter, Font::mono(LETTERS), [15.0 + i as f32 * 50.0, 50.0, 45.0, th], color);
         }
         rule(paint, theme, 0.0, 80.0, w, false);
-        let low = self.leaf.value.floor() as i32;
-        let busy = (self.leaf.value - self.at as f32).abs() > 0.001;
+        let low = self.base + self.leaf.value().floor() as i32;
+        let busy = self.leaf.busy();
         let area = [0.0, 81.0, w, h - 83.0];
         paint.with_clip(area, |paint| {
             for at in [low, low + 1] {
-                let shift = at as f32 - self.leaf.value;
+                let shift = (at - self.base) as f32 - self.leaf.value();
                 if shift.abs() < 1.0 && (busy || at == self.at) {
                     self.days(paint, shell, at, shift * w, 81.0);
                 }

@@ -32,7 +32,7 @@ use chili_gfx::{Pass, scene::Scene, renderer::Renderer, Output};
 use crate::{
     shell::Shell,
     ui::{
-        input::Input,
+        input::{Input, Stroke},
         paint::Paint,
         text::Font,
         theme::{Color, Theme, alpha},
@@ -53,6 +53,12 @@ pub trait Part {
     }
 
     fn input(&mut self, _shell: &Shell, _input: Input) -> bool {
+        false
+    }
+
+    /// Two fingers over it. The first stroke asks whether they are for it, and it has the rest of
+    /// them, up to the last one.
+    fn fingers(&mut self, _shell: &Shell, _stroke: Stroke) -> bool {
         false
     }
 
@@ -111,7 +117,7 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
         "models" if shell.has_llama => Some((Box::new(llama::Models::new(shell)), [drawer, 620.0_f32.min(tall)])),
         "sound" => Some((Box::new(sound::Sound::new()), [375.0, 148.0])),
         "mixer" => Some((Box::new(mixer::Mixer::new()), [375.0, 170.0])),
-        "topics" => Some((Box::new(topics::Topics::new(shell)), [929.0, 52.0])),
+        "topics" => Some((Box::new(topics::Topics::new()), [929.0, 52.0])),
         "modes" => Some((Box::new(modes::Modes::new()), [drawer, modes::height(shell)])),
         "news" => Some((
             Box::new(news::News::new()),

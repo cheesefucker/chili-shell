@@ -17,7 +17,8 @@ use crate::{
     shell::Shell,
     ui::{
         field::{Edit, Field},
-        input::{Input, Key, Keysym, LEFT, inside},
+        input::{FINGER, Fingers, Input, Key, Keysym, LEFT, Stroke, inside},
+        leaf::Leaf,
         marks::{Marks, charge},
         motion::{Curve, Spring, Tween},
         paint::{Paint, Uniforms},
@@ -28,6 +29,11 @@ use crate::{
 
 const WIDE: f32 = 929.0;
 const GAP: f32 = 24.0;
+/// The width of the list, which is a page.
+const FOUND: f32 = 535.0;
+/// The way of the fingers for one page, and for one row.
+const PITCH: f32 = 330.0;
+const STEP: f32 = 30.0;
 const ROW: f32 = 58.0;
 const KIND: f32 = 44.0;
 /// The emoji stand in a grid of cells this big.
@@ -42,6 +48,75 @@ enum Hit {
     Row(usize),
     Tab(&'static str),
     Block,
+}
+
+/// The hand beside the blocks: a click closes the launcher, and a pull to the side turns its kinds.
+struct Ground {
+    from: f32,
+    past: f32,
+    at: Instant,
+    speed: f32,
+    turning: bool,
+}
+
+/// What was found of one kind, as it is seen.
+struct Page<'a> {
+    items: &'a [Found],
+    grid: bool,
+    first: usize,
+    current: usize,
+    /// Where the light is.
+    mark: [f32; 2],
+    aside: f32,
+}
+
+impl Page<'_> {
+    fn draw(&self, shell: &Shell, paint: &mut Paint, mut row: impl FnMut(usize, [f32; 4])) {
+        let theme = &shell.theme;
+        let (w, x) = (FOUND, self.aside);
+        if self.items.is_empty() {
+            let size = paint.measure("Nothing found", Font::mono(LETTERS));
+            paint.label("Nothing found", Font::mono(LETTERS), x + 20.0, (64.0 - size[1]) / 2.0, theme.text_dim);
+            return;
+        }
+        let shown = self.items.iter().enumerate().skip(self.first);
+        if self.grid {
+            let cell_w = (w - 12.0) / COLUMNS as f32;
+            charge(paint, theme, shell.look.drift, [x + 6.0 + self.mark[0], 6.0 + self.mark[1], cell_w, CELL], RADIUS);
+            for (i, item) in shown.take(COLUMNS * GRID_ROWS) {
+                let at = i - self.first;
+                let rect = [x + 6.0 + (at % COLUMNS) as f32 * cell_w, 6.0 + (at / COLUMNS) as f32 * CELL, cell_w, CELL];
+                let size = if i == self.current { CELL * 0.6 } else { CELL * 0.5 };
+                paint.centered(&item.title, Font::mono(size), rect, theme.text);
+                row(i, rect);
+            }
+            return;
+        }
+        charge(paint, theme, shell.look.drift, [x + 6.0, 6.0 + self.mark[1], w - 12.0, ROW], RADIUS);
+        for (i, item) in shown.take(LIMIT) {
+            let y = 6.0 + (i - self.first) as f32 * ROW;
+            let selected = i == self.current;
+            Launcher::emblem(shell, paint, [x + 18.0, y + 13.0, 32.0, 32.0], item, theme.text);
+            let tag = (!item.tag.is_empty()).then(|| paint.measure(&item.tag, Font::mono(LETTERS)));
+            let text_w = w - 12.0 - 58.0 - 14.0 - tag.map_or(0.0, |size| size[0] + 12.0);
+            let title = paint.layout(&item.title, Font::mono(LETTERS), None);
+            let line = title.height;
+            let two = !item.detail.is_empty();
+            let ty = y + (ROW - if two { line * 2.0 } else { line }) / 2.0;
+            let dull = if selected { theme.text } else { theme.dull() };
+            paint.with_clip([x + 64.0, y, text_w, ROW], |paint| {
+                paint.draw_layout(&title, x + 64.0, ty, theme.text);
+                if two {
+                    let detail = paint.layout(&item.detail, Font::mono(LETTERS), None);
+                    paint.draw_layout(&detail, x + 64.0, ty + line, dull);
+                }
+            });
+            if let Some(size) = tag {
+                paint.label(&item.tag, Font::mono(LETTERS), x + w - 20.0 - size[0], y + (ROW - size[1]) / 2.0, dull);
+            }
+            row(i, [x + 6.0, y, w - 12.0, ROW]);
+        }
+    }
 }
 
 pub struct Launcher {
@@ -63,7 +138,19 @@ pub struct Launcher {
     /// Across, in the grid of the emoji.
     place_x: Spring,
     grid: bool,
-    tab_place: Spring,
+    /// The kinds are pages.
+    leaf: Leaf,
+    /// The page beside the chosen one: which way it is, whether it is a grid, and what is there.
+    beside: Option<(i32, bool, Vec<Found>)>,
+    /// The page beside that was asked for.
+    beside_asked: String,
+    fingers: Fingers,
+    /// Whether the stroke that goes on now turns the kinds.
+    turning: Option<bool>,
+    ground: Option<Ground>,
+    /// What two fingers went up or down since the last row.
+    rolled: f32,
+    tug: Spring,
     /// What was asked of the services last.
     asked: (String, String),
     hits: Vec<(Hit, [f32; 4])>,
@@ -98,7 +185,14 @@ impl Launcher {
             place: Spring::new(0.0, 520.0, 44.0).precision(0.05),
             place_x: Spring::new(0.0, 420.0, 26.0).precision(0.05),
             grid: false,
-            tab_place: Spring::new(0.0, 520.0, 44.0).precision(0.05),
+            leaf: Leaf::new(0, PITCH),
+            beside: None,
+            beside_asked: String::new(),
+            fingers: Fingers::default(),
+            turning: None,
+            ground: None,
+            rolled: 0.0,
+            tug: Spring::new(0.0, 520.0, 21.0).precision(0.05),
             asked: (String::new(), String::new()),
             hits: Vec::new(),
             at: None,
@@ -140,22 +234,26 @@ impl Launcher {
         }
         let tab_changed = self.asked.0 != tab;
         self.asked = (tab.to_owned(), query.clone());
+        Self::ask_for(shell, tab, &query, tab_changed);
+    }
+
+    fn ask_for(shell: &Shell, tab: &str, query: &str, tab_changed: bool) {
         let long = query.chars().count() > 1;
         if tab == "all" && long {
-            Self::ask(shell, SearchKind::Folders, &query);
+            Self::ask(shell, SearchKind::Folders, query);
         }
         if tab == "emoji" || (tab == "clipboard" && tab_changed) {
             Self::ask(
                 shell,
                 if tab == "emoji" { SearchKind::Emoji } else { SearchKind::Clipboard },
-                &query,
+                query,
             );
         }
         if tab == "music" || (tab == "all" && long) {
-            Self::ask(shell, SearchKind::Music, &query);
+            Self::ask(shell, SearchKind::Music, query);
         }
         if (tab == "all" || tab == "commands") && long {
-            Self::ask(shell, SearchKind::Commands, &query);
+            Self::ask(shell, SearchKind::Commands, query);
         }
     }
 
@@ -214,7 +312,76 @@ impl Launcher {
         }
     }
 
+    /// Two fingers over the launcher; returns whether they turn its kinds.
+    pub fn fingers(&mut self, shell: &Shell, delta: Option<[f32; 2]>) -> bool {
+        if self.tablet {
+            return false;
+        }
+        match self.fingers.feed(delta) {
+            Some(stroke) => self.follow(shell, stroke),
+            None => false,
+        }
+    }
+
+    fn follow(&mut self, shell: &Shell, stroke: Stroke) -> bool {
+        let turning = *self.turning.get_or_insert(!stroke.upright);
+        if turning && let Some(page) = self.leaf.stroke(stroke) {
+            self.turn_to(shell, page);
+        }
+        if stroke.done {
+            self.turning = None;
+        }
+        turning
+    }
+
+    fn turn_to(&self, shell: &Shell, page: i32) {
+        if let Some(tab) = tabs().get(page.max(0) as usize) {
+            shell.panels.borrow_mut().tab = tab.0.into();
+        }
+    }
+
+    /// The hand beside the blocks, one to one with the cursor.
+    fn aside(&mut self, shell: &Shell, input: Input) {
+        let gain = PITCH / FOUND;
+        let Some(ground) = self.ground.as_mut() else {
+            return;
+        };
+        match input {
+            Input::Move([x, _]) => {
+                let now = Instant::now();
+                let dt = now.duration_since(ground.at).as_secs_f32().max(0.001);
+                ground.speed += ((x - ground.past) / dt - ground.speed) * 0.5;
+                ground.past = x;
+                ground.at = now;
+                if !ground.turning && (x - ground.from).abs() > 12.0 {
+                    ground.turning = true;
+                    self.leaf.take();
+                }
+                if ground.turning {
+                    self.leaf.pull((x - ground.from) * gain);
+                }
+            }
+            Input::Release(LEFT) | Input::Leave => {
+                let still = ground.at.elapsed().as_millis() > 90;
+                let speed = if still { 0.0 } else { ground.speed * gain };
+                let turning = ground.turning;
+                self.ground = None;
+                if turning {
+                    let page = self.leaf.drop(speed);
+                    self.turn_to(shell, page);
+                } else if input != Input::Leave {
+                    shell.panels.borrow_mut().close();
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub fn update(&mut self, shell: &Shell, screen: &str, area: [f32; 2], dt: f32) -> bool {
+        if let Some(stroke) = self.fingers.rest() {
+            self.follow(shell, stroke);
+        }
+        let tug = shell.panels.borrow().tugged("launcher", screen);
         let (open, pulled, taken) = {
             let panels = shell.panels.borrow();
             (
@@ -235,7 +402,21 @@ impl Launcher {
         }
         self.open = open;
         self.shown = shown;
+        let mut busy = false;
         let tab = Self::tab(shell);
+        let tab_at = tabs().iter().position(|t| t.0 == tab).unwrap_or(0) as i32;
+        self.leaf.first = 0.0;
+        self.leaf.last = tabs().len() as f32 - 1.0;
+        if open {
+            busy |= self.leaf.step(tab_at, dt);
+        } else {
+            self.leaf.jump(tab_at);
+            self.ground = None;
+            self.turning = None;
+        }
+        self.tug.hold(tug.is_some());
+        self.tug.set(tug.unwrap_or(0.0));
+        busy |= self.tug.step(dt);
         let grid = tab == "emoji";
         if grid != self.grid {
             self.grid = grid;
@@ -255,6 +436,21 @@ impl Launcher {
                 self.select(self.current);
             }
         }
+        // The page that comes into sight beside the chosen one.
+        let way = if self.leaf.value() > tab_at as f32 { 1 } else { -1 };
+        let near = (self.leaf.busy() && (self.leaf.value() - tab_at as f32).abs() > 0.002)
+            .then(|| usize::try_from(tab_at + way).ok().and_then(|at| tabs().get(at)))
+            .flatten();
+        self.beside = near.map(|near| {
+            if self.beside_asked != near.0 {
+                self.beside_asked = near.0.into();
+                Self::ask_for(shell, near.0, self.field.text.trim(), true);
+            }
+            (way, near.0 == "emoji", found::list(shell, near.0, &self.field.text))
+        });
+        if self.beside.is_none() {
+            self.beside_asked.clear();
+        }
         // Where the blocks are.
         let [w, h] = area;
         let start = ((w - WIDE) / 32.0).round() * 16.0;
@@ -271,12 +467,13 @@ impl Launcher {
             self.found.home[0] + self.found.size[0] + GAP,
             floor - self.glance.size[1],
         ];
-        let mut busy = false;
         let classic = open && !self.tablet;
         // Only the search goes with the fingers, the others jump out when it is let go.
         let hand = pulled.filter(|_| !self.tablet);
+        let sag = -self.tug.value;
         for (i, block) in self.blocks().into_iter().enumerate() {
             block.area = area;
+            block.sag = sag;
             block.source = (i > 0).then_some(hub);
             block.pulled = hand.filter(|_| i == 0);
             block.gather = if i > 0 { taken.map_or(0.0, |t| 0.4 * t.min(1.0)) } else { 0.0 };
@@ -289,9 +486,6 @@ impl Launcher {
         }
         busy |= self.canvas.step(dt);
         busy |= self.pad.step(open && self.tablet, pulled.filter(|_| self.tablet), dt);
-        let tab_at = tabs().iter().position(|t| t.0 == tab).unwrap_or(0) as f32;
-        self.tab_place.set(tab_at);
-        busy |= self.tab_place.step(dt);
         if self.grid {
             let at = self.current.saturating_sub(self.first);
             self.place.set((at / COLUMNS) as f32 * CELL);
@@ -305,7 +499,7 @@ impl Launcher {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        self.field.deadline(self.open)
+        [self.field.deadline(self.open), self.fingers.rest_at()].into_iter().flatten().min()
     }
 
     pub fn key(&mut self, shell: &Shell, key: &Key) -> bool {
@@ -367,6 +561,7 @@ impl Launcher {
             .at
             .and_then(|p| self.hits.iter().find(|(_, r)| inside(*r, p)))
             .map(|(h, _)| h.clone());
+        self.aside(shell, input);
         for block in self.blocks() {
             let rect = block.rect();
             block.hovered = false;
@@ -380,7 +575,12 @@ impl Launcher {
                     self.current = i;
                 }
             }
-            Input::Press(LEFT) => self.pressed = hit,
+            Input::Press(LEFT) => {
+                if let (None, Some([x, _])) = (&hit, self.at) {
+                    self.ground = Some(Ground { from: x, past: x, at: Instant::now(), speed: 0.0, turning: false });
+                }
+                self.pressed = hit;
+            }
             Input::Release(LEFT) => {
                 let pressed = self.pressed.take();
                 match (pressed, hit) {
@@ -391,13 +591,22 @@ impl Launcher {
                     (Some(Hit::Tab(a)), Some(Hit::Tab(b))) if a == b => {
                         shell.panels.borrow_mut().tab = a.into();
                     }
-                    (None, None) => shell.panels.borrow_mut().close(),
                     _ => {}
                 }
             }
-            Input::Scroll { dy, fingers } if !fingers || dy.abs() >= 1.0 => {
-                let row = if self.grid { COLUMNS as i32 } else { 1 };
-                self.step(dy.signum() as i32 * row);
+            Input::Scroll { dy, fingers } => {
+                // Two fingers go a row at a time, and what is left of their way is kept.
+                let rows = if fingers {
+                    self.rolled += dy * FINGER;
+                    let rows = (self.rolled / STEP).trunc();
+                    self.rolled -= rows * STEP;
+                    rows as i32
+                } else {
+                    dy.signum() as i32
+                };
+                if rows != 0 {
+                    self.step(rows * if self.grid { COLUMNS as i32 } else { 1 });
+                }
             }
             _ => {}
         }
@@ -482,7 +691,7 @@ impl Launcher {
 
         // The kinds.
         let kinds_rect = self.kinds.rect();
-        let place = self.tab_place.value;
+        let place = self.leaf.value();
         let at = self.at;
         let mut tab_hits = Vec::new();
         self.kinds.draw(shell, paint, passes, |paint, _| {
@@ -515,51 +724,24 @@ impl Launcher {
         let place = self.place.value;
         let place_x = self.place_x.value;
         let in_grid = self.grid;
+        let beside = &self.beside;
+        let leaf = self.leaf.value();
+        let at_tab = tabs().iter().position(|t| t.0 == tab).unwrap_or(0) as f32;
+        let tall = found_rect[3];
         let mut row_hits = Vec::new();
         self.found.draw(shell, paint, passes, |paint, _| {
-            let w = 535.0;
-            if list.is_empty() {
-                let size = paint.measure("Nothing found", Font::mono(LETTERS));
-                paint.label("Nothing found", Font::mono(LETTERS), 20.0, (64.0 - size[1]) / 2.0, theme.text_dim);
-                return;
-            }
-            if in_grid {
-                let cell_w = (w - 12.0) / COLUMNS as f32;
-                let mark = [6.0 + (place_x / 2.0).round() * 2.0, 6.0 + (place / 2.0).round() * 2.0, cell_w, CELL];
-                charge(paint, theme, shell.look.drift, mark, RADIUS);
-                for (i, item) in list.iter().enumerate().skip(first).take(COLUMNS * GRID_ROWS) {
-                    let at = i - first;
-                    let rect = [6.0 + (at % COLUMNS) as f32 * cell_w, 6.0 + (at / COLUMNS) as f32 * CELL, cell_w, CELL];
-                    let size = if i == current { CELL * 0.6 } else { CELL * 0.5 };
-                    paint.centered(&item.title, Font::mono(size), rect, theme.text);
+            let mark = [(place_x / 2.0).round() * 2.0, (place / 2.0).round() * 2.0];
+            let look = Page { items: list, grid: in_grid, first, current, mark, aside: (at_tab - leaf) * FOUND };
+            paint.with_clip([0.0, 0.0, FOUND, tall], |paint| {
+                look.draw(shell, paint, |i, rect| {
                     row_hits.push((Hit::Row(i), [found_rect[0] + rect[0], found_rect[1] + rect[1], rect[2], rect[3]]));
-                }
-                return;
-            }
-            charge(paint, theme, shell.look.drift, [6.0, 6.0 + (place / 2.0).round() * 2.0, w - 12.0, ROW], RADIUS);
-            for (row, item) in list.iter().enumerate().skip(first).take(LIMIT) {
-                let y = 6.0 + (row - first) as f32 * ROW;
-                let selected = row == current;
-                Self::emblem(shell, paint, [18.0, y + 13.0, 32.0, 32.0], item, theme.text);
-                let tag_w = if item.tag.is_empty() { 0.0 } else { paint.measure(&item.tag, Font::mono(LETTERS))[0] + 12.0 };
-                let text_w = w - 12.0 - 58.0 - 14.0 - tag_w;
-                let title = paint.layout(&item.title, Font::mono(LETTERS), None);
-                let line = title.height;
-                let two = !item.detail.is_empty();
-                let ty = y + (ROW - if two { line * 2.0 } else { line }) / 2.0;
-                paint.with_clip([64.0, y, text_w, ROW], |paint| {
-                    paint.draw_layout(&title, 64.0, ty, theme.text);
-                    if two {
-                        let detail = paint.layout(&item.detail, Font::mono(LETTERS), None);
-                        paint.draw_layout(&detail, 64.0, ty + line, if selected { theme.text } else { theme.dull() });
-                    }
                 });
-                if !item.tag.is_empty() {
-                    let size = paint.measure(&item.tag, Font::mono(LETTERS));
-                    paint.label(&item.tag, Font::mono(LETTERS), w - 6.0 - 14.0 - size[0], y + (ROW - size[1]) / 2.0, if selected { theme.text } else { theme.dull() });
+                // The page that comes or goes beside this one.
+                if let Some((way, grid, items)) = beside {
+                    let aside = (at_tab + *way as f32 - leaf) * FOUND;
+                    Page { items, grid: *grid, first: 0, current: 0, mark: [0.0; 2], aside }.draw(shell, paint, |_, _| {});
                 }
-                row_hits.push((Hit::Row(row), [found_rect[0] + 6.0, found_rect[1] + y, w - 12.0, ROW]));
-            }
+            });
         });
         self.hits.splice(0..0, row_hits);
 

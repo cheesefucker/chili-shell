@@ -261,9 +261,9 @@ impl Shade {
                 return true;
             }
         }
-        if let Input::Scroll { dy, .. } = input {
+        if let Input::Scroll { dy, fingers } = input {
             let room = self.size[1] - MARGIN - (STATUS_HEIGHT + MARGIN + TABS + GAP);
-            self.scroll = (self.scroll - dy * 60.0).clamp(0.0, (self.tall - room).max(0.0));
+            self.scroll = (self.scroll + crate::ui::input::scrolled(dy, fingers, 60.0)).clamp(0.0, (self.tall - room).max(0.0));
             return true;
         }
         let over = self.pointer.and_then(|p| self.hits.iter().find(|(_, r)| inside(*r, p))).map(|(h, _)| h.clone());

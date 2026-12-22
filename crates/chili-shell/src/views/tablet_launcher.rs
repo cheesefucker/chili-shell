@@ -153,7 +153,7 @@ impl Launcher {
                 }
             }
             Input::Scroll { dy, fingers } => {
-                let step = if fingers { dy * 4.0 } else { dy * 60.0 };
+                let step = crate::ui::input::scrolled(dy, fingers, 60.0);
                 self.pad.scroll = (self.pad.scroll + step).clamp(0.0, self.pad.most);
             }
             _ => return false,

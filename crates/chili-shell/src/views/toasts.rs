@@ -12,7 +12,7 @@ use crate::{
     },
     ui::{
         field::{Edit, Field},
-        input::{Input, Key, Keysym, LEFT, MIDDLE, inside},
+        input::{Fingers, Input, Key, Keysym, LEFT, MIDDLE, Stroke, inside},
         marks::Plate,
         motion::Spring,
         paint::Paint,
@@ -98,6 +98,9 @@ pub struct Toasts {
     speed: f32,
     /// The card an answer is written in.
     typing: Option<(u32, Field)>,
+    fingers: Fingers,
+    /// The card two fingers push.
+    pushed: Option<u32>,
 }
 
 impl Toasts {
@@ -112,6 +115,8 @@ impl Toasts {
             last_move: None,
             speed: 0.0,
             typing: None,
+            fingers: Fingers::default(),
+            pushed: None,
         }
     }
 
@@ -126,6 +131,9 @@ impl Toasts {
     }
 
     pub fn update(&mut self, shell: &Shell, screen: &str, area: [f32; 2], top: f32, dt: f32) -> bool {
+        if let Some(stroke) = self.fingers.rest() {
+            self.follow(shell, stroke);
+        }
         self.width = 400.0_f32.min(area[0] - 48.0);
         self.right = area[0] - 24.0 - shell.thickness();
         self.top = top + 34.0;
@@ -166,7 +174,7 @@ impl Toasts {
             busy |= card.out.step(dt);
             busy |= card.side.step(dt);
             busy |= card.y.step(dt);
-            let held = self.grab.is_some_and(|g| g.0 == card.id && g.2);
+            let held = self.grab.is_some_and(|g| g.0 == card.id && g.2) || self.pushed == Some(card.id);
             card.tube.warm = if card.leaving {
                 1.0
             } else {
@@ -237,6 +245,7 @@ impl Toasts {
             .filter_map(|c| c.left)
             .map(|left| Instant::now() + Duration::from_secs_f32(left.max(0.0)))
             .chain(blink)
+            .chain(self.fingers.rest_at())
             .min()
     }
 
@@ -248,6 +257,36 @@ impl Toasts {
 
     pub fn hovered(&self) -> bool {
         self.at.is_some_and(|p| self.card_at(p).is_some()) || self.grab.is_some()
+    }
+
+    /// Two fingers push the card under them aside; returns whether they are for one.
+    pub fn fingers(&mut self, shell: &Shell, delta: Option<[f32; 2]>) -> bool {
+        match self.fingers.feed(delta) {
+            Some(stroke) => self.follow(shell, stroke),
+            None => false,
+        }
+    }
+
+    pub fn going(&self) -> bool {
+        self.pushed.is_some()
+    }
+
+    fn follow(&mut self, shell: &Shell, stroke: Stroke) -> bool {
+        if self.pushed.is_none() && !stroke.upright && !stroke.done {
+            self.pushed = self.at.and_then(|p| self.card_at(p)).map(|i| self.cards[i].id);
+        }
+        let Some(id) = self.pushed else {
+            return false;
+        };
+        if let Some(card) = self.cards.iter_mut().find(|c| c.id == id) {
+            card.side.hold(true);
+            card.side.jump(stroke.far * 1.6);
+        }
+        if stroke.done {
+            self.pushed = None;
+            self.let_go(shell, id, stroke.speed * 1.6);
+        }
+        true
     }
 
     fn let_go(&mut self, shell: &Shell, id: u32, speed: f32) {
@@ -408,7 +447,7 @@ impl Toasts {
                 ]
             })
             .collect();
-        if self.grab.is_some() {
+        if self.grab.is_some() || self.pushed.is_some() {
             region.push([0, 0, 1 << 15, 1 << 15]);
         }
         region

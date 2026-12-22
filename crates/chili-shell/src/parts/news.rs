@@ -9,7 +9,7 @@ use crate::{
     shell::Shell,
     ui::{
         button::Button,
-        input::{Input, LEFT, MIDDLE, Pointer, inside},
+        input::{Input, LEFT, MIDDLE, Pointer, Stroke, inside},
         motion::Spring,
         paint::Paint,
         text::Font,
@@ -35,6 +35,8 @@ pub struct News {
     sides: HashMap<u32, Spring>,
     /// The row the hand drags, and where it took it.
     drag: Option<(u32, f32, bool)>,
+    /// The row two fingers push.
+    pushed: Option<u32>,
     pictures: HashMap<u32, TextureId>,
 }
 
@@ -48,7 +50,28 @@ impl News {
             pressed: None,
             sides: HashMap::new(),
             drag: None,
+            pushed: None,
             pictures: HashMap::new(),
+        }
+    }
+
+    fn push(&mut self, id: u32, far: f32) {
+        let side = self.sides.entry(id).or_insert_with(|| Spring::new(0.0, 520.0, 44.0).precision(0.1));
+        side.hold(true);
+        side.jump(far);
+        side.set(far);
+    }
+
+    /// Far enough it is gone.
+    fn let_go(&mut self, shell: &Shell, id: u32, speed: f32) {
+        if let Some(side) = self.sides.get_mut(&id) {
+            side.hold(false);
+            if (side.target + speed * 0.16).abs() > 140.0 {
+                shell.notes.borrow_mut().dismiss(id);
+                self.sides.remove(&id);
+            } else {
+                side.set(0.0);
+            }
         }
     }
 
@@ -68,6 +91,24 @@ impl Part for News {
         busy
     }
 
+    fn fingers(&mut self, shell: &Shell, stroke: Stroke) -> bool {
+        if self.pushed.is_none() {
+            let Some(Hit::Card(id, _)) = self.hit().filter(|_| !stroke.upright && !stroke.done) else {
+                return false;
+            };
+            self.pushed = Some(id);
+        }
+        let Some(id) = self.pushed else {
+            return false;
+        };
+        self.push(id, stroke.far * 1.6);
+        if stroke.done {
+            self.pushed = None;
+            self.let_go(shell, id, stroke.speed * 1.6);
+        }
+        true
+    }
+
     fn input(&mut self, shell: &Shell, input: Input) -> bool {
         self.pointer.feed(input);
         let hit = self.hit();
@@ -83,25 +124,14 @@ impl Part for News {
                     let far = p[0] - from;
                     if dragging || far.abs() > 5.0 {
                         self.drag = Some((id, from, true));
-                        let side = self.sides.entry(id).or_insert_with(|| Spring::new(0.0, 520.0, 44.0).precision(0.1));
-                        side.hold(true);
-                        side.jump(far);
-                        side.set(far);
+                        self.push(id, far);
                     }
                 }
             }
             Input::Release(LEFT) => {
                 let pressed = self.pressed.take();
                 if let Some((id, _, true)) = self.drag.take() {
-                    if let Some(side) = self.sides.get_mut(&id) {
-                        side.hold(false);
-                        if side.target.abs() > 140.0 {
-                            shell.notes.borrow_mut().dismiss(id);
-                            self.sides.remove(&id);
-                        } else {
-                            side.set(0.0);
-                        }
-                    }
+                    self.let_go(shell, id, 0.0);
                     return true;
                 }
                 if pressed.is_some() && pressed == hit {
@@ -122,7 +152,7 @@ impl Part for News {
                 }
             }
             Input::Scroll { dy, fingers } => {
-                let step = if fingers { dy * 15.0 } else { dy * 72.0 };
+                let step = crate::ui::input::scrolled(dy, fingers, 72.0);
                 let to = (self.scroll.target + step).clamp(0.0, self.more.max(0.0));
                 if fingers {
                     self.scroll.jump(to);

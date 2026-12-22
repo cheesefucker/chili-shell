@@ -367,7 +367,7 @@ impl Screen {
                 } else if vertical.value120 != 0 {
                     vertical.value120 as f32 / 120.0
                 } else {
-                    vertical.absolute as f32 / 15.0
+                    vertical.absolute as f32 / crate::ui::input::FINGER
                 },
                 fingers: touchpad(&vertical, source),
             },
@@ -386,7 +386,7 @@ impl Screen {
                 }
                 return;
             }
-            if self.frame.fingers(shell, fingers) {
+            if self.frame.fingers(shell, fingers) || self.fingers(shell, (!lifted).then_some(delta)) {
                 self.overlay.surface.damage_all();
                 return;
             }
@@ -464,13 +464,32 @@ impl Screen {
             return;
         }
         let popups = self.popups.input(shell, input) || toasts || levels;
-        let frame = if self.popups.hovered() && !matches!(input, Input::Leave) {
+        let frame = if (self.popups.hovered() || self.popups.takes_all(shell)) && !matches!(input, Input::Leave) {
             self.frame.input(shell, Input::Leave)
         } else {
             self.frame.input(shell, input)
         };
         if popups || frame {
             self.overlay.surface.damage_all();
+        }
+    }
+
+    /// Two fingers over what is open. They stay with what they hold, also when it has run out from
+    /// under them; returns whether they are for something here.
+    fn fingers(&mut self, shell: &Shell, delta: Option<[f32; 2]>) -> bool {
+        if shell.tablet() || self.shade.open() || self.power.open() || self.pen.open() || self.settings.open() {
+            return false;
+        }
+        if self.launcher.open() {
+            return self.launcher.fingers(shell, delta);
+        }
+        let held = self.toasts.going() || self.levels.going() || self.popups.going();
+        if self.toasts.going() || !held && self.toasts.hovered() {
+            self.toasts.fingers(shell, delta)
+        } else if self.levels.going() || !held && self.levels.hovered() {
+            self.levels.fingers(shell, &self.name, delta)
+        } else {
+            self.popups.fingers(shell, delta)
         }
     }
 
@@ -647,7 +666,7 @@ impl Screen {
             self.tablet.draw(shell, &mut paint, [w, h]);
         }
         let mut region = self.frame.input_region(shell, w, h);
-        region.extend(self.popups.input_region());
+        region.extend(self.popups.input_region(shell));
         region.extend(self.toasts.input_region());
         region.extend(self.levels.input_region(shell, &self.name));
         region.extend(self.tray_menu.input_region());

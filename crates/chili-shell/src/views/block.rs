@@ -60,7 +60,20 @@ pub struct Block {
     /// How much it shrinks while its neighbour is taken away.
     pub gather: f32,
     gathering: Spring,
+    /// It stands on a page that is turned: how far aside it is now, in pixels.
+    pub aside: f32,
+    /// The same in pages, if it is on one.
+    pub away: Option<f32>,
+    was_away: Option<f32>,
+    /// The fingers tug it out of its place, and it springs back.
+    pub sag: f32,
+    /// Two fingers push it to the side.
+    pub pushed_by: Option<f32>,
+    side: Spring,
 }
+
+/// Further from its page than this, a block comes and goes with the page and not by itself.
+const TURNED: f32 = 0.02;
 
 impl Block {
     pub fn new(size: [f32; 2], edge: Edge) -> Self {
@@ -89,6 +102,12 @@ impl Block {
             reached: false,
             gather: 0.0,
             gathering: Spring::new(0.0, 420.0, 40.0).precision(0.002),
+            aside: 0.0,
+            away: None,
+            was_away: None,
+            sag: 0.0,
+            pushed_by: None,
+            side: Spring::new(0.0, 420.0, 40.0).precision(0.05),
         }
     }
 
@@ -125,11 +144,20 @@ impl Block {
     }
 
     pub fn rect(&self) -> [f32; 4] {
-        [self.across.value, self.down.value, self.size[0], self.size[1]]
+        [
+            self.across.value + self.aside + self.side.value,
+            self.down.value + self.sag,
+            self.size[0],
+            self.size[1],
+        ]
     }
 
     /// Opens or closes it.
     pub fn set_open(&mut self, shell: &Shell, open: bool) {
+        if open != self.started && self.away.is_some_and(|away| away > TURNED) {
+            self.turn_in(open);
+            return;
+        }
         if open && !self.started && self.waiting.is_none() {
             if self.delay > 0.0 {
                 self.waiting = Some(self.delay);
@@ -142,6 +170,37 @@ impl Block {
                 self.leave();
             }
         }
+    }
+
+    /// It is at its place on a page that comes into sight, or leaves it.
+    fn turn_in(&mut self, open: bool) {
+        self.waiting = None;
+        self.leaving = false;
+        self.pushed = false;
+        self.started = open;
+        self.last = self.home;
+        self.across.jump(self.home[0]);
+        self.down.jump(self.home[1]);
+        self.swell.jump(1.0);
+        self.gathering.jump(0.0);
+        self.warm.jump(0.0);
+        self.was_away = None;
+    }
+
+    /// On the way between two pages the picture falls apart into a line, or gathers itself out of
+    /// it. The ones below are out a little earlier.
+    fn tune(&mut self) {
+        if self.away == self.was_away {
+            return;
+        }
+        let turned = self.was_away.is_some() || self.away.is_some_and(|away| away > 0.0);
+        self.was_away = self.away;
+        let Some(away) = self.away.filter(|_| self.started && turned) else {
+            return;
+        };
+        self.tube.fault = if away > 0.0 { 1.5 } else { 0.7 };
+        let part = 1.0 - (away - 0.06) / (0.7 - self.delay * 0.6);
+        self.warm.jump(if away == 0.0 { 1.0 } else { (0.3 + 0.7 * part).clamp(0.01, 1.0) });
     }
 
     fn appear(&mut self, shell: &Shell) {
@@ -183,7 +242,14 @@ impl Block {
 
     /// It is open and stands where it goes.
     pub fn settled(&self) -> bool {
-        self.started && self.pulled.is_none() && !self.across.moving() && !self.down.moving() && self.tube.warm > 0.9
+        // The long tail of the springs is not waited for.
+        let near = |spring: &Spring, most: f32| (spring.value - spring.target).abs() < most;
+        self.started
+            && self.pulled.is_none()
+            && near(&self.across, 8.0)
+            && near(&self.down, 8.0)
+            && (!self.jumps() || near(&self.swell, 0.05))
+            && self.tube.warm > 0.9
     }
 
     /// It is dark and goes nowhere.
@@ -219,6 +285,10 @@ impl Block {
             self.last = self.home;
             self.light(if self.started { 0.06 + 0.2 * (1.0 - self.tube.warm) } else { 0.12 });
         }
+        self.tune();
+        self.side.hold(self.pushed_by.is_some());
+        self.side.set(self.pushed_by.unwrap_or(0.0));
+        busy |= self.side.step(dt);
         let goal = if let Some(pulled) = self.pulled {
             let off = self.off();
             [off[0] + (self.home[0] - off[0]) * pulled, off[1] + (self.home[1] - off[1]) * pulled]
@@ -263,8 +333,9 @@ impl Block {
         let gather = self.gathering.value.clamp(0.0, 1.0);
         self.tube.warm = self.warm.value * if self.started { 1.0 - gather } else { 1.0 };
         self.tube.zoom = if self.jumps() { self.swell.value } else { 1.0 } * (1.0 - 0.6 * gather);
-        self.tube.place = [self.across.value, self.down.value];
-        self.tube.moving = self.across.moving() || self.down.moving();
+        let rect = self.rect();
+        self.tube.place = [rect[0], rect[1]];
+        self.tube.moving = self.across.moving() || self.down.moving() || self.aside != 0.0 || self.side.moving();
         busy |= self.tube.step(dt, &shell.theme);
         busy || self.tube.alive() && self.tube.warm > 0.0
     }

@@ -7,7 +7,7 @@ use crate::{
     shell::Shell,
     system::audio::Ask,
     ui::{
-        input::{Input, LEFT, Pointer, inside},
+        input::{Input, LEFT, Pointer, Stroke, inside},
         paint::Paint,
         slider::{Slid, Slider},
         text::Font,
@@ -46,6 +46,24 @@ impl Mixer {
 impl Part for Mixer {
     fn busy(&self) -> bool {
         self.sliders.iter().any(|(_, s)| s.held())
+    }
+
+    fn fingers(&mut self, shell: &Shell, stroke: Stroke) -> bool {
+        for stream in &shell.audio.streams {
+            match self.slider(stream.index).stroke(stroke, stream.volume) {
+                Some(Slid::Moved(part)) => {
+                    let _ = shell.sound.send(Ask::StreamVolume {
+                        index: stream.index,
+                        channels: stream.channels,
+                        volume: part,
+                    });
+                    return true;
+                }
+                Some(_) => return true,
+                None => {}
+            }
+        }
+        false
     }
 
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
@@ -97,7 +115,7 @@ impl Part for Mixer {
             }
             Input::Scroll { dy, fingers } => {
                 let rows = shell.audio.streams.len() as f32 * 80.0;
-                let step = if fingers { dy } else { dy * 40.0 };
+                let step = crate::ui::input::scrolled(dy, fingers, 40.0);
                 self.scroll = (self.scroll + step).clamp(0.0, (rows - 150.0).max(0.0));
             }
             _ => {}

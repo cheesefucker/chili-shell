@@ -476,7 +476,7 @@ impl Settings {
             Input::Scroll { dy, fingers } => {
                 if in_view {
                     let most = (self.content_height - self.view_height).max(0.0);
-                    let step = if fingers { dy } else { dy * 60.0 };
+                    let step = crate::ui::input::scrolled(dy, fingers, 60.0);
                     let next = (self.scroll.target + step).clamp(0.0, most);
                     self.scroll.set(next);
                     if fingers {

@@ -6,6 +6,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::ui::{
+    input::Stroke,
     motion::Spring,
     theme::{read_state, write_state},
 };
@@ -91,6 +92,10 @@ struct Pull {
 const ENOUGH: f64 = 0.6;
 /// Taken away as far as this, the panel goes when the fingers are gone.
 const GONE: f32 = 0.25;
+/// The drawer stretches this much further than its place.
+const STRETCH: f32 = 0.14;
+/// How far the fingers tug an open panel at most, in pixels.
+pub const TUG: f32 = 64.0;
 /// Fingers that are silent for so long are gone.
 const SILENCE: Duration = Duration::from_secs(5);
 
@@ -132,6 +137,12 @@ pub struct Panels {
     /// The messages of the touchpad come unevenly, and the panel goes evenly between them.
     glide: Spring,
     pulled: Option<Pull>,
+    /// The fingers go the way of the panel that is open: they only tug it, from 0 toward 1.
+    tug: f32,
+    /// Two fingers pull the drawer: where it was when they began, and whether it was open.
+    reeled: Option<(f32, bool)>,
+    /// The page of the dashboard that is seen, also between two themes.
+    pub leaf: f32,
     saved: Saved,
     /// Something changed that the screens have to see.
     pub changed: bool,
@@ -160,6 +171,9 @@ impl Panels {
             swipe: None,
             glide: Spring::new(0.0, 1800.0, 85.0).precision(0.0005),
             pulled: None,
+            tug: 0.0,
+            reeled: None,
+            leaf: 0.0,
             saved: read_state("dashboard.json").unwrap_or_default(),
             changed: true,
         }
@@ -175,6 +189,16 @@ impl Panels {
         self.themes()
             .find(|t| t.name == self.theme)
             .unwrap_or(&THEMES[0])
+    }
+
+    /// The page a block of the dashboard is on.
+    pub fn page_of(&self, part: &str) -> Option<usize> {
+        self.themes().position(|t| t.left.iter().chain(t.right).chain(t.wide).any(|n| *n == part))
+    }
+
+    /// The themes of the dashboard are open on this screen, as pages.
+    pub fn board(&self, screen: &str) -> bool {
+        self.parts_screen == screen && self.parts.iter().any(|p| p == "topics")
     }
 
     pub fn theme_index(&self) -> usize {
@@ -443,6 +467,7 @@ impl Panels {
         .to_owned();
         self.release();
         self.glide.jump(0.0);
+        self.tug = 0.0;
         self.swipe = Some(Swipe { id, at, panel: panel.to_owned(), shown, screen, amount, over: closes, heard: Instant::now() });
         if closes {
             self.close();
@@ -456,6 +481,7 @@ impl Panels {
         };
         swipe.over = true;
         self.pulled = None;
+        self.tug = 0.0;
         self.changed = true;
         let far = speed > -5000.0 && (swipe.amount >= ENOUGH || swipe.amount > 0.1 && speed > 600.0);
         let (panel, shown) = (swipe.panel.clone(), swipe.shown.clone());
@@ -472,12 +498,16 @@ impl Panels {
 
     /// Moves the panel after the fingers; returns whether it still moves.
     pub fn follow(&mut self, screen: &str, dt: f32) -> bool {
-        let Some(swipe) = self.swipe.as_ref().filter(|s| !s.over && s.screen == screen && s.shown != s.panel) else {
+        let Some(swipe) = self.swipe.as_ref().filter(|s| !s.over && s.screen == screen) else {
             return false;
         };
         self.glide.set(swipe.amount as f32);
         let moving = self.glide.step(dt);
         let whole = (self.glide.value / ENOUGH as f32).max(0.0);
+        if swipe.shown == swipe.panel {
+            self.tug = 1.0 - (-whole * 0.8).exp();
+            return moving;
+        }
         let taking = !swipe.shown.is_empty();
         let amount = match (taking, whole <= 1.0) {
             (false, true) => whole,
@@ -488,6 +518,14 @@ impl Panels {
         let panel = if taking { &swipe.shown } else { &swipe.panel };
         self.pulled = Some(Pull { panel: panel.clone(), screen: screen.to_owned(), amount, taking });
         moving
+    }
+
+    /// How far the fingers tug the open panel out of its place, in pixels.
+    pub fn tugged(&self, panel: &str, screen: &str) -> Option<f32> {
+        self.swipe
+            .as_ref()
+            .filter(|s| !s.over && s.shown == s.panel && s.shown == panel && s.screen == screen)
+            .map(|_| self.tug * TUG)
     }
 
     /// When the fingers count as gone, though nobody told it.
@@ -513,15 +551,59 @@ impl Panels {
         self.pulled = Some(Pull {
             panel: panel.to_owned(),
             screen: screen.to_owned(),
-            amount: amount.clamp(0.0, 1.0),
+            amount: if panel == "control" && amount > 1.0 {
+                1.0 + STRETCH * (1.0 - ((1.0 - amount) * 4.0).exp())
+            } else {
+                amount.clamp(0.0, 1.0)
+            },
             taking: false,
         });
         self.changed = true;
     }
 
+    /// Two fingers pull the drawer out of the right edge, or push it back. Their way is short.
+    pub fn reel(&mut self, screen: &str, width: f32, stroke: Stroke) {
+        const GAIN: f32 = 2.4;
+        let (from, back) = match self.reeled {
+            Some(reeled) => reeled,
+            None => {
+                let back = self.drawer_open() && self.parts_screen == screen;
+                (self.pulled("control", screen).unwrap_or(if back { 1.0 } else { 0.0 }), back)
+            }
+        };
+        if stroke.done {
+            self.reeled = None;
+            self.let_go(back, -stroke.speed * GAIN);
+            return;
+        }
+        self.reeled = Some((from, back));
+        self.drag("control", screen, from - stroke.far * GAIN / (width + 34.0));
+    }
+
+    /// The hand lets the drawer of the right edge go. The speed is to the left, in pixels a
+    /// second, and `back` tells that it was open before.
+    pub fn let_go(&mut self, back: bool, speed: f32) {
+        let Some(pull) = self.pulled.take_if(|p| p.panel == "control") else {
+            return;
+        };
+        self.changed = true;
+        let enough = if back {
+            pull.amount > 0.75 && speed > -500.0 || speed > 500.0
+        } else {
+            pull.amount > 0.3 && speed > -300.0 || pull.amount > 0.05 && speed > 500.0
+        };
+        if back && !enough {
+            self.close();
+        } else if enough && !back {
+            self.hovering = false;
+            self.show_group("control", &pull.screen);
+        }
+    }
+
     /// Nothing is in the hand any more.
     pub fn release(&mut self) {
         self.pulled = None;
+        self.tug = 0.0;
         self.changed = true;
     }
 

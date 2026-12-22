@@ -70,7 +70,7 @@ impl Part for Wallpapers {
             }
             Input::Scroll { dy, fingers } => {
                 let most = self.height;
-                let step = if fingers { dy } else { dy * 60.0 };
+                let step = crate::ui::input::scrolled(dy, fingers, 60.0);
                 let next = (self.scroll.target + step).clamp(0.0, most);
                 self.scroll.set(next);
                 if fingers {

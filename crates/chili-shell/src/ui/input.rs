@@ -6,6 +6,9 @@ pub const LEFT: u32 = 0x110;
 pub const RIGHT: u32 = 0x111;
 pub const MIDDLE: u32 = 0x112;
 
+/// Pixels of a touchpad in a line of `Input::Scroll`.
+pub const FINGER: f32 = 15.0;
+
 /// What the pointer did, in the coordinates of whoever is told.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Input {
@@ -13,7 +16,7 @@ pub enum Input {
     Leave,
     Press(u32),
     Release(u32),
-    /// Lines of a wheel; `fingers` is true for a touchpad.
+    /// Lines of a wheel; `fingers` is true for a touchpad, and then a line is `FINGER` pixels.
     Scroll { dy: f32, fingers: bool },
     /// Two fingers went this far over the touchpad, to the right and down, or were lifted.
     Fingers(Option<[f32; 2]>),
@@ -30,6 +33,11 @@ pub struct Key {
     pub ctrl: bool,
     pub shift: bool,
     pub alt: bool,
+}
+
+/// How far a list goes, in pixels: `line` for a step of a wheel, and as far as two fingers went.
+pub fn scrolled(dy: f32, fingers: bool, line: f32) -> f32 {
+    dy * if fingers { FINGER } else { line }
 }
 
 /// Where the pointer is and which button is held.
@@ -88,6 +96,8 @@ pub struct Stroke {
     pub upright: bool,
     /// The way since the beginning, along the direction.
     pub far: f32,
+    /// In pixels a second, along the direction.
+    pub speed: f32,
     pub done: bool,
 }
 
@@ -95,6 +105,7 @@ pub struct Stroke {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Fingers {
     way: [f32; 2],
+    speed: [f32; 2],
     upright: Option<bool>,
     last: Option<Instant>,
 }
@@ -107,7 +118,12 @@ impl Fingers {
         let Some([dx, dy]) = delta else {
             return self.finish();
         };
-        self.last = Some(Instant::now());
+        let now = Instant::now();
+        let dt = self.last.map_or(0.1, |last| now.duration_since(last).as_secs_f32()).clamp(0.004, 0.1);
+        for (speed, delta) in self.speed.iter_mut().zip([dx, dy]) {
+            *speed += (delta / dt - *speed) * 0.4;
+        }
+        self.last = Some(now);
         self.way = [self.way[0] + dx, self.way[1] + dy];
         let [x, y] = self.way;
         if self.upright.is_none() && x.abs() + y.abs() >= 5.0 {
@@ -118,10 +134,15 @@ impl Fingers {
 
     fn stroke(&self, done: bool) -> Option<Stroke> {
         let upright = self.upright?;
-        Some(Stroke { upright, far: if upright { self.way[1] } else { self.way[0] }, done })
+        let along = usize::from(upright);
+        Some(Stroke { upright, far: self.way[along], speed: self.speed[along], done })
     }
 
     fn finish(&mut self) -> Option<Stroke> {
+        // They have stopped before they were lifted.
+        if self.last.is_some_and(|last| last.elapsed() > Duration::from_millis(90)) {
+            self.speed = [0.0; 2];
+        }
         let stroke = self.stroke(true);
         *self = Self::default();
         stroke
@@ -148,11 +169,12 @@ mod tests {
     fn the_first_direction_of_two_fingers_decides() {
         let mut fingers = Fingers::default();
         assert_eq!(fingers.feed(Some([1.0, 2.0])), None);
+        let told = |stroke: Option<Stroke>| stroke.map(|s| (s.upright, s.far, s.done));
         let stroke = fingers.feed(Some([0.0, 6.0]));
-        assert_eq!(stroke, Some(Stroke { upright: true, far: 8.0, done: false }));
-        let stroke = fingers.feed(Some([40.0, 1.0]));
-        assert_eq!(stroke, Some(Stroke { upright: true, far: 9.0, done: false }));
-        assert_eq!(fingers.feed(None), Some(Stroke { upright: true, far: 9.0, done: true }));
+        assert!(stroke.is_some_and(|s| s.speed > 0.0));
+        assert_eq!(told(stroke), Some((true, 8.0, false)));
+        assert_eq!(told(fingers.feed(Some([40.0, 1.0]))), Some((true, 9.0, false)));
+        assert_eq!(told(fingers.feed(None)), Some((true, 9.0, true)));
         assert_eq!(fingers.feed(None), None);
         assert_eq!(fingers.rest_at(), None);
     }

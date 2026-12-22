@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use chili_gfx::{Pass, renderer::Renderer};
+use chili_gfx::{Pass, renderer::Renderer, shaders};
 
 use super::block::{Block, Edge};
 use crate::{
@@ -8,8 +8,10 @@ use crate::{
     parts::{self, Part},
     shell::Shell,
     ui::{
-        input::{Input, LEFT},
-        paint::Paint,
+        input::{Fingers, Input, LEFT, Stroke},
+        leaf::Leaf,
+        motion::{Curve, Spring, Tween},
+        paint::{Paint, Uniforms},
         theme::BAR_WIDTH,
     },
 };
@@ -93,7 +95,53 @@ pub struct Popups {
     /// The room the blocks may be dropped in.
     floor: [f32; 4],
     grab: Option<Grab>,
+    /// The themes of the dashboard are pages.
+    leaf: Leaf,
+    /// The grid under the blocks, while the dashboard or the drawer is open.
+    canvas: Tween,
+    tug: Spring,
+    /// The hand that pushes the drawer back shrinks its blocks where they stand.
+    backing: Spring,
+    fingers: Fingers,
+    stroke: Option<Taken>,
+    /// A press beside the blocks.
+    ground: Option<Ground>,
 }
+
+/// What two fingers over the popups do. The popup under the pointer tells it.
+#[derive(Clone, PartialEq)]
+enum Taken {
+    /// It is not for the popups: the lists scroll.
+    Nothing,
+    /// The themes of the dashboard turn.
+    Themes,
+    /// What a button of the bar has called goes home.
+    Shove(String),
+    /// The drawer goes back behind its edge.
+    Drawer,
+    /// The part itself has it.
+    Part(String),
+}
+
+fn crosses(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+}
+
+/// The hand beside the blocks: a click closes them, and a pull to the side turns the themes.
+struct Ground {
+    from: f32,
+    past: f32,
+    at: Instant,
+    speed: f32,
+    turning: bool,
+}
+
+/// From one theme to the next: far enough to be out of the screen.
+const APART: f32 = 60.0;
+/// The themes are wide, and the fingers turn them calmly.
+const PITCH: f32 = 460.0;
+/// `Easing.OutCubic`.
+const OUT_CUBIC: Curve = Curve([0.33, 1.0, 0.68, 1.0]);
 
 /// A block of the dashboard held still for a moment is taken, and then goes with the hand.
 struct Grab {
@@ -192,6 +240,34 @@ impl Popups {
             homes: Default::default(),
             floor: [0.0; 4],
             grab: None,
+            leaf: Leaf::new(0, PITCH),
+            canvas: Tween::new(0.0, 0.28, OUT_CUBIC),
+            tug: Spring::new(0.0, 520.0, 21.0).precision(0.05),
+            backing: Spring::new(0.0, 900.0, 45.0).precision(0.002),
+            fingers: Fingers::default(),
+            stroke: None,
+            ground: None,
+        }
+    }
+
+    /// The width of the drawer of the right edge.
+    pub fn drawer(width: f32) -> f32 {
+        475.0_f32.min(width - 60.0)
+    }
+
+    /// The dashboard or the drawer is open here: it has the whole screen.
+    fn floored(&self, shell: &Shell) -> bool {
+        let panels = shell.panels.borrow();
+        panels.parts_screen == self.screen && !panels.hovering && (panels.board(&self.screen) || panels.drawer_open())
+    }
+
+    /// Turns the themes with the hand, and chooses the one it leaves them at.
+    fn turn_to(&mut self, shell: &Shell, page: Option<i32>) {
+        if let Some(page) = page {
+            let name = shell.panels.borrow().themes().nth(page.max(0) as usize).map(|t| t.name);
+            if let Some(name) = name {
+                shell.panels.borrow_mut().choose(name);
+            }
         }
     }
 
@@ -215,14 +291,63 @@ impl Popups {
             self.list.push(popup);
             shell.panels.borrow_mut().hold();
         }
+        if let Some(stroke) = self.fingers.rest() {
+            self.follow(shell, stroke);
+        }
+        let mut busy = false;
+        {
+            let mut panels = shell.panels.borrow_mut();
+            let current = panels.theme_index() as i32;
+            self.leaf.first = 0.0;
+            self.leaf.last = panels.themes().count() as f32 - 1.0;
+            if panels.board(screen) {
+                busy |= self.leaf.step(current, dt);
+                panels.leaf = self.leaf.value();
+            } else {
+                self.leaf.jump(current);
+                if panels.parts_screen != screen || !self.open() {
+                    panels.leaf = current as f32;
+                }
+            }
+        }
+        let floored = self.floored(shell);
         let panels = shell.panels.borrow();
         let here = panels.parts_screen == screen;
         let tablet = shell.tablet();
+        let board = panels.board(screen);
+        let page = self.room.width + APART;
+        let leaf = self.leaf.value();
+        // How far the page of a block is from the one that is seen, in pages.
+        let sheet = |name: &str| {
+            let bound = board && !panels.beside.contains_key(name);
+            panels.page_of(name).filter(|_| bound).map(|at| at as f32 - leaf)
+        };
+        let tug = panels.tugged("dashboard", screen);
+        self.tug.hold(tug.is_some());
+        self.tug.set(tug.unwrap_or(0.0));
+        busy |= self.tug.step(dt);
+        let pushed_back = panels.pulled("control", screen).filter(|_| here && panels.drawer_open());
+        self.backing.set(pushed_back.map_or(0.0, |pull| 0.6 * (1.0 - pull).clamp(0.0, 1.0)));
+        busy |= self.backing.step(dt);
+        self.canvas.set(match (self.carrying(), floored) {
+            (true, _) => 1.0,
+            (_, true) => 0.9,
+            _ => 0.0,
+        });
+        busy |= self.canvas.step(dt);
         // Only the themes of the dashboard come with the fingers, the blocks jump out on release.
         let pulled = panels.pulled("dashboard", screen);
         let gather = panels.taken("dashboard", screen).map_or(0.0, |t| 0.4 * t.min(1.0));
         let topics = pulled.map(|_| "topics".to_owned());
-        for name in panels.parts.iter().filter(|_| here).chain(&topics) {
+        // The page beside the one that is chosen comes with the hand.
+        let beside: Vec<String> = panels
+            .themes()
+            .filter(|_| board)
+            .flat_map(|t| t.left.iter().chain(t.right).chain(t.wide))
+            .filter(|name| panels.exists(name) && sheet(name).is_some_and(|far| far.abs() < 0.98))
+            .map(|name| (*name).to_owned())
+            .collect();
+        for name in panels.parts.iter().filter(|_| here).chain(&topics).chain(&beside) {
             if !self.list.iter().any(|p| &p.name == name)
                 && let Some(popup) = Popup::new(shell, name, &self.room)
             {
@@ -233,7 +358,7 @@ impl Popups {
         let upper = room.upper(tablet);
         let lower = room.lower();
         let end = room.width - shell.thickness() - 24.0;
-        let drawer = 475.0_f32.min(room.width - 60.0);
+        let drawer = Self::drawer(room.width);
         let modes_tall = parts::modes::height(shell);
         let right = end - drawer;
         let modes_y = upper.max(lower - modes_tall);
@@ -242,9 +367,13 @@ impl Popups {
         // The blocks of the dashboard: the left and the right stacks, and the wide ones under them.
         let mut dash: std::collections::HashMap<String, [f32; 2]> = std::collections::HashMap::new();
         {
-            let theme = ();
             let start = if tablet { 24.0 } else { BAR_WIDTH + 28.0 };
-            let x = if start + 929.0 > end { 14.0_f32.max((room.width - 929.0) / 2.0) } else { start };
+            // The group for the top edge is in the middle, on the lines of the grid.
+            let x = if panels.central || pulled.is_some() || start + 929.0 > end {
+                (((room.width - 929.0) / 2.0 / GRID).round() * GRID).max(14.0)
+            } else {
+                start
+            };
             let size_of = |name: &str| self.list.iter().find(|p| p.name == name).map(|p| p.block.size);
             let top = upper + 52.0 + 24.0;
             let mut stack = |names: &[&str], x: f32, mut y: f32| {
@@ -256,23 +385,41 @@ impl Popups {
                 }
                 y
             };
-            let _ = theme;
             for theme in crate::panels::THEMES {
                 let left = stack(theme.left, x, top);
                 let right_end = stack(theme.right, x + 554.0, top);
                 stack(theme.wide, x, left.max(right_end));
             }
             dash.insert("topics".into(), [x, upper]);
-            // Where the hand put them.
-            for (name, home) in dash.iter_mut() {
-                if name != "topics"
-                    && let Some(spot) = panels.spot(screen, name)
-                {
-                    *home = spot;
+            // The blocks go anywhere inside of the frame, beside the bar, on the lines of the grid.
+            let up = |at: f32| (at / GRID).ceil() * GRID;
+            let down = |at: f32| (at / GRID).floor() * GRID;
+            let left = up(if tablet { shell.thickness() } else { BAR_WIDTH } + 12.0);
+            let top = up(room.top + 12.0);
+            let floor = [left, top, down(room.width - shell.thickness() - 12.0) - left, down(lower) - top];
+            self.floor = floor;
+            // Where the hand put them comes first, and the others make room for them.
+            for theme in crate::panels::THEMES {
+                let names: Vec<&str> = theme.left.iter().chain(theme.right).chain(theme.wide).copied().filter(|n| dash.contains_key(*n)).collect();
+                let (moved, rest): (Vec<&str>, Vec<&str>) = names.into_iter().partition(|n| panels.spot(screen, n).is_some());
+                if moved.is_empty() {
+                    continue;
                 }
+                let mut taken = vec![[x, upper, 929.0, 52.0]];
+                let mut homes = Vec::new();
+                for name in moved.into_iter().chain(rest) {
+                    let size = size_of(name).unwrap_or([0.0; 2]);
+                    let at = clear(panels.spot(screen, name).unwrap_or(dash[name]), size, floor, &taken);
+                    // On a screen too small for that they all stand as they do by themselves.
+                    if taken.iter().any(|t| crosses([at[0], at[1], size[0], size[1]], *t)) {
+                        homes.clear();
+                        break;
+                    }
+                    homes.push((name.to_owned(), at));
+                    taken.push([at[0], at[1], size[0], size[1]]);
+                }
+                dash.extend(homes);
             }
-            let left = if tablet { 16.0 } else { BAR_WIDTH + 16.0 };
-            self.floor = [left, upper, (end - left).max(0.0), (lower - upper).max(0.0)];
         }
         self.homes = dash
             .iter()
@@ -283,7 +430,9 @@ impl Popups {
             .collect();
         let hub = {
             let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-            for popup in self.list.iter().filter(|p| p.name != "topics") {
+            let theme = panels.current_theme();
+            let shown = |name: &str| name == "topics" || theme.left.iter().chain(theme.right).chain(theme.wide).any(|n| *n == name);
+            for popup in self.list.iter().filter(|p| shown(&p.name)) {
                 if let Some(home) = dash.get(&popup.name) {
                     bounds = [
                         bounds[0].min(home[0]),
@@ -299,9 +448,15 @@ impl Popups {
                 [room.width / 2.0, room.height / 2.0]
             }
         };
-        let mut busy = false;
+        let tug = self.tug.value;
+        let backing = self.backing.value;
         for popup in &mut self.list {
-            let open = here && panels.part_open(&popup.name);
+            let called = panels.beside.contains_key(&popup.name);
+            let far = sheet(&popup.name);
+            let mut open = match far {
+                Some(far) => far.abs() < 0.98 && panels.exists(&popup.name),
+                None => here && panels.part_open(&popup.name),
+            };
             let block = &mut popup.block;
             block.area = [room.width, room.height];
             if !panels.beside.contains_key(&popup.name)
@@ -334,11 +489,30 @@ impl Popups {
                     .round();
                 block.home = [BAR_WIDTH + 40.0, y];
             }
+            // What does not fit on a low screen is left out.
+            if !called && dash.contains_key(&popup.name) && block.home[1] + block.size[1] > lower + 2.0 {
+                open = false;
+            }
+            let order = panels.group(panels.group_of(&popup.name)).and_then(|all| all.iter().position(|n| *n == popup.name)).unwrap_or(0) as f32;
+            let slab = !called && dash.contains_key(&popup.name);
+            block.delay = match (called, slab) {
+                (true, _) => 0.0,
+                (_, true) => order * 0.018,
+                _ => order * 0.045,
+            };
+            block.aside = far.map_or(0.0, |far| far * page);
+            block.away = far.map(f32::abs);
+            block.sag = if slab { tug } else { 0.0 };
             if !open && block.started {
                 popup.part.close(shell);
             }
             block.pulled = pulled.filter(|_| popup.name == "topics");
-            block.gather = if block.source.is_some() && popup.name != "topics" { gather } else { 0.0 };
+            block.gather = match popup.name.as_str() {
+                "news" | "modes" if !called => backing,
+                "topics" => 0.0,
+                _ if block.source.is_some() => gather,
+                _ => 0.0,
+            };
             block.set_open(shell, open);
             busy |= block.step(shell, dt);
             // What is inside does nothing more once it leaves.
@@ -373,17 +547,19 @@ impl Popups {
         for (from, to) in chain(&blocks) {
             wanted.push((from, to, spread));
         }
-        if open("modes") {
+        if self.backing.value == 0.0 && open("modes") {
             for list in crate::panels::LISTS {
                 if open(list) && !panels.beside.contains_key(*list) {
                     wanted.push(("modes".into(), (*list).into(), neat));
                 }
             }
         }
-        if self.island.is_some() && open("news") && !panels.beside.contains_key("news") {
+        // The hand that pushes the drawer back cuts its wires.
+        let whole = self.backing.value == 0.0;
+        if whole && self.island.is_some() && open("news") && !panels.beside.contains_key("news") {
             wanted.push(("island".into(), "news".into(), neat));
         }
-        if open("news") && open("modes") && !panels.beside.contains_key("news") && !panels.beside.contains_key("modes") {
+        if whole && open("news") && open("modes") && !panels.beside.contains_key("news") && !panels.beside.contains_key("modes") {
             wanted.push(("news".into(), "modes".into(), neat));
         }
         for (name, middle) in &panels.beside {
@@ -413,6 +589,130 @@ impl Popups {
             lit(&w.from) && lit(&w.to)
         });
         seen && (shell.theme.motion() || self.wires.iter().any(Wire::coming))
+    }
+
+    /// Two fingers over the popups; returns whether they are for them.
+    pub fn fingers(&mut self, shell: &Shell, delta: Option<[f32; 2]>) -> bool {
+        match self.fingers.feed(delta) {
+            Some(stroke) => self.follow(shell, stroke),
+            None => false,
+        }
+    }
+
+    /// Two fingers hold something here, also when it has run out from under them.
+    pub fn going(&self) -> bool {
+        self.stroke.as_ref().is_some_and(|taken| *taken != Taken::Nothing)
+    }
+
+    /// Whose a new stroke is. The empty ground belongs to the themes, or to the drawer.
+    fn whose(&mut self, shell: &Shell, stroke: Stroke) -> Taken {
+        let screen = self.screen.clone();
+        let Some(popup) = self.list.iter_mut().rev().find(|p| p.block.hovered) else {
+            let panels = shell.panels.borrow();
+            return match stroke.upright {
+                false if panels.board(&screen) => Taken::Themes,
+                false if panels.drawer_open() && panels.parts_screen == screen => Taken::Drawer,
+                _ => Taken::Nothing,
+            };
+        };
+        if popup.part.fingers(shell, stroke) {
+            return Taken::Part(popup.name.clone());
+        }
+        let panels = shell.panels.borrow();
+        if popup.name == "topics" {
+            return Taken::Themes;
+        }
+        if stroke.upright {
+            return Taken::Nothing;
+        }
+        if panels.beside.contains_key(&popup.name) {
+            return Taken::Shove(popup.name.clone());
+        }
+        if panels.board(&screen) && panels.page_of(&popup.name).is_some() {
+            return Taken::Themes;
+        }
+        if panels.drawer_open() && matches!(popup.name.as_str(), "news" | "modes") {
+            return Taken::Drawer;
+        }
+        Taken::Nothing
+    }
+
+    fn follow(&mut self, shell: &Shell, stroke: Stroke) -> bool {
+        let fresh = self.stroke.is_none();
+        let taken = match self.stroke.take() {
+            Some(taken) => taken,
+            None => self.whose(shell, stroke),
+        };
+        match &taken {
+            Taken::Nothing => {}
+            Taken::Themes => {
+                let page = self.leaf.stroke(stroke);
+                self.turn_to(shell, page);
+            }
+            Taken::Drawer => {
+                let width = Self::drawer(self.room.width);
+                shell.panels.borrow_mut().reel(&self.screen, width, stroke);
+            }
+            Taken::Shove(name) => {
+                if let Some(popup) = self.list.iter_mut().find(|p| &p.name == name) {
+                    let far = stroke.far;
+                    let by = if far < 0.0 { far * 1.6 } else { 24.0 * (1.0 - (-far / 60.0).exp()) };
+                    popup.block.pushed_by = (!stroke.done).then_some(by);
+                    if stroke.done && by + stroke.speed * 0.25 < -popup.block.size[0] * 0.3 {
+                        shell.panels.borrow_mut().shut(name);
+                    }
+                }
+            }
+            Taken::Part(name) => {
+                if !fresh && let Some(popup) = self.list.iter_mut().find(|p| &p.name == name) {
+                    popup.part.fingers(shell, stroke);
+                }
+            }
+        }
+        let ours = taken != Taken::Nothing;
+        if !stroke.done {
+            self.stroke = Some(taken);
+        }
+        ours
+    }
+
+    /// The hand beside the blocks: a click closes them, and a pull to the side turns the themes,
+    /// one to one with the cursor.
+    fn beside(&mut self, shell: &Shell, input: Input) {
+        let gain = PITCH / (self.room.width + APART);
+        let board = shell.panels.borrow().board(&self.screen);
+        let Some(ground) = self.ground.as_mut() else {
+            return;
+        };
+        match input {
+            Input::Move([x, _]) => {
+                let now = Instant::now();
+                let dt = now.duration_since(ground.at).as_secs_f32().max(0.001);
+                ground.speed += ((x - ground.past) / dt - ground.speed) * 0.5;
+                ground.past = x;
+                ground.at = now;
+                if !ground.turning && board && (x - ground.from).abs() > 12.0 {
+                    ground.turning = true;
+                    self.leaf.take();
+                }
+                if ground.turning {
+                    self.leaf.pull((x - ground.from) * gain);
+                }
+            }
+            Input::Release(LEFT) | Input::Leave => {
+                let still = ground.at.elapsed() > std::time::Duration::from_millis(90);
+                let speed = if still { 0.0 } else { ground.speed * gain };
+                let turning = ground.turning;
+                self.ground = None;
+                if turning {
+                    let page = self.leaf.drop(speed);
+                    self.turn_to(shell, Some(page));
+                } else if input != Input::Leave {
+                    shell.panels.borrow_mut().close();
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Where the block would stand if it was dropped at `at`.
@@ -460,6 +760,7 @@ impl Popups {
             .iter()
             .filter(|p| p.block.started)
             .filter_map(|p| p.part.deadline())
+            .chain(self.fingers.rest_at())
             .min()
     }
 
@@ -545,6 +846,15 @@ impl Popups {
         if taken.is_some() {
             self.grab = taken;
         }
+        if self.ground.is_some() {
+            self.beside(shell, input);
+            changed = true;
+        } else if let (Input::Press(LEFT), Some([x, _])) = (input, self.hand)
+            && !over
+            && self.floored(shell)
+        {
+            self.ground = Some(Ground { from: x, past: x, at: Instant::now(), speed: 0.0, turning: false });
+        }
         self.hovered = over;
         changed
     }
@@ -556,6 +866,28 @@ impl Popups {
             .rev()
             .filter(|p| p.block.started)
             .any(|p| p.part.key(shell, key))
+            || self.turn_by_key(shell, key)
+    }
+
+    /// The arrows and Tab go through the themes.
+    fn turn_by_key(&self, shell: &Shell, key: &crate::ui::input::Key) -> bool {
+        use crate::ui::input::Keysym;
+        let step = match key.sym {
+            Keysym::Left | Keysym::ISO_Left_Tab => -1,
+            Keysym::Right | Keysym::Tab => 1,
+            _ => return false,
+        };
+        let mut panels = shell.panels.borrow_mut();
+        let board = panels.board(&self.screen);
+        if board {
+            panels.turn(step);
+        }
+        board
+    }
+
+    /// The blocks have the whole screen for themselves.
+    pub fn takes_all(&self, shell: &Shell) -> bool {
+        self.floored(shell) || self.going() || self.ground.is_some()
     }
 
     pub fn hovered(&self) -> bool {
@@ -568,6 +900,12 @@ impl Popups {
             popup.block.free(paint.renderer);
         }
         self.list.retain(|p| !p.block.gone());
+        if self.canvas.value > 0.0 {
+            let area = [self.room.width, self.room.height];
+            let mut u = Uniforms::new(self.canvas.value);
+            u.vec2(area).vec4(shell.theme.surface).vec4(shell.theme.text_dim);
+            paint.effect("grid", shaders::GRID_FRAG, [0.0, 0.0, area[0], area[1]], &mut u, [None; 4]);
+        }
         for popup in &mut self.list {
             let size = popup.block.size;
             let part = &mut popup.part;
@@ -616,7 +954,10 @@ impl Popups {
     }
 
     /// Where the popups take the pointer.
-    pub fn input_region(&self) -> Vec<[i32; 4]> {
+    pub fn input_region(&self, shell: &Shell) -> Vec<[i32; 4]> {
+        if self.takes_all(shell) {
+            return vec![[0, 0, self.room.width as i32, self.room.height as i32]];
+        }
         self.list
             .iter()
             .filter(|p| p.block.started)

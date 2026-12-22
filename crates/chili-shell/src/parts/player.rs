@@ -8,7 +8,7 @@ use crate::{
     system::mpris::{Ask, Player as Playing},
     ui::{
         button::Button,
-        input::{Input, LEFT, Pointer, inside},
+        input::{Input, LEFT, Pointer, Stroke, inside},
         marks::Marks,
         motion::Spring,
         paint::Paint,
@@ -30,6 +30,8 @@ pub struct Player {
     grab: Spring,
     /// Where the hand drags the track to, from 0 to 1.
     sought: Option<f32>,
+    /// Where it was when two fingers took the field.
+    from: Option<f32>,
     hits: Vec<(Hit, [f32; 4])>,
     pressed: Option<Hit>,
     field: [f32; 4],
@@ -58,6 +60,7 @@ impl Player {
             place: Spring::new(0.0, 400.0, 40.0).precision(0.0005),
             grab: Spring::new(0.0, 260.0, 20.0),
             sought: None,
+            from: None,
             hits: Vec::new(),
             pressed: None,
             field: [0.0; 4],
@@ -74,6 +77,30 @@ impl Player {
 impl Part for Player {
     fn busy(&self) -> bool {
         self.sought.is_some()
+    }
+
+    fn fingers(&mut self, shell: &Shell, stroke: Stroke) -> bool {
+        if self.from.is_none() {
+            let over = self.pointer.at.is_some_and(|p| self.hits.iter().any(|(h, r)| *h == Hit::Field && inside(*r, p)));
+            let able = shell.players.borrow().active().is_some_and(|p| finite(p) && p.can_seek);
+            if stroke.upright || stroke.done || !over || !able {
+                return false;
+            }
+            self.from = Some(self.place.value);
+        }
+        let from = self.from.unwrap_or(0.0);
+        if !stroke.done {
+            self.sought = Some((from + stroke.far * 1.3 / self.field[2].max(1.0)).clamp(0.0, 1.0));
+            return true;
+        }
+        self.from = None;
+        let players = shell.players.borrow();
+        if let Some(part) = self.sought.take()
+            && let Some(player) = players.active()
+        {
+            let _ = shell.music.send(Ask::SetPosition(player.bus.clone(), part as f64 * player.length));
+        }
+        true
     }
 
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
@@ -174,7 +201,7 @@ impl Part for Player {
             }
             _ => {}
         }
-        true
+        !matches!(input, Input::Scroll { fingers: true, .. })
     }
 
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, _passes: &mut Vec<Pass>, size: [f32; 2]) {

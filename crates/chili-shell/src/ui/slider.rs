@@ -1,7 +1,7 @@
 //! A level to drag along, drawn by the `level` shader.
 
 use super::{
-    input::{Input, LEFT, inside},
+    input::{Input, LEFT, Stroke, inside},
     marks::Marks,
     motion::Spring,
     paint::Paint,
@@ -21,6 +21,8 @@ pub struct Slider {
     /// Where it was last drawn.
     rect: [f32; 4],
     margin: f32,
+    /// Where the level was when two fingers took it.
+    from: Option<f32>,
 }
 
 impl Slider {
@@ -31,6 +33,7 @@ impl Slider {
             at: None,
             rect: [0.0; 4],
             margin: 14.0,
+            from: None,
         }
     }
 
@@ -79,6 +82,27 @@ impl Slider {
             _ => {}
         }
         None
+    }
+
+    /// Two fingers to the side move the level on from where it is. The first stroke is asked
+    /// where the pointer is; returns `None` if it is not for this one.
+    pub fn stroke(&mut self, stroke: Stroke, level: f32) -> Option<Slid> {
+        if self.from.is_none() {
+            let [x, y, w, h] = self.rect;
+            let felt = [x - self.margin, y, w + 2.0 * self.margin, h];
+            if stroke.upright || stroke.done || !self.at.is_some_and(|p| inside(felt, p)) {
+                return None;
+            }
+            self.from = Some(level);
+            self.held = true;
+        }
+        if stroke.done {
+            self.from = None;
+            self.held = false;
+            return Some(Slid::Dropped);
+        }
+        let from = self.from?;
+        Some(Slid::Moved((from + stroke.far * 1.3 / self.rect[2].max(1.0)).clamp(0.0, 1.0)))
     }
 
     pub fn draw(&mut self, paint: &mut Paint, theme: &Theme, rect: [f32; 4], level: f32, fill: Color, time: f32) {

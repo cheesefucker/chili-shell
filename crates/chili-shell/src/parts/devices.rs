@@ -7,7 +7,7 @@ use crate::{
     shell::Shell,
     system::audio::{Ask, Node},
     ui::{
-        input::{Input, LEFT, Pointer, inside},
+        input::{Input, LEFT, Pointer, Stroke, inside},
         marks::charge,
         paint::Paint,
         slider::{Slid, Slider},
@@ -107,6 +107,28 @@ impl Part for Devices {
         self.sliders.iter().any(Slider::held)
     }
 
+    fn fingers(&mut self, shell: &Shell, stroke: Stroke) -> bool {
+        for (i, sink) in [true, false].into_iter().enumerate() {
+            let Some(node) = Self::node(shell, sink) else {
+                continue;
+            };
+            match self.sliders[i].stroke(stroke, node.volume) {
+                Some(Slid::Moved(part)) => {
+                    let _ = shell.sound.send(Ask::Volume {
+                        sink,
+                        name: node.name.clone(),
+                        channels: node.channels.0,
+                        volume: part,
+                    });
+                    return true;
+                }
+                Some(_) => return true,
+                None => {}
+            }
+        }
+        false
+    }
+
     fn update(&mut self, _shell: &Shell, dt: f32) -> bool {
         let a = self.sliders[0].step(dt);
         let b = self.sliders[1].step(dt);
@@ -160,7 +182,7 @@ impl Part for Devices {
             }
             _ => {}
         }
-        true
+        !matches!(input, Input::Scroll { fingers: true, .. })
     }
 
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, _passes: &mut Vec<Pass>, size: [f32; 2]) {
