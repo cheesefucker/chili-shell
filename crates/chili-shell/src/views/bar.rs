@@ -118,10 +118,6 @@ impl Bar {
         self.pointer.feed(Input::Move(at));
     }
 
-    pub fn pointer_at(&self) -> Option<[f32; 2]> {
-        self.pointer.at
-    }
-
     fn count(shell: &Shell) -> usize {
         shell.config.bar.workspaces.max(1) as usize
     }
@@ -320,6 +316,15 @@ impl Bar {
         if !items.is_empty() {
             let arrow_y = lower_top - 12.0 - 36.0;
             let arrow = [0.0, arrow_y, BAR_WIDTH, 36.0];
+            let room = arrow_y - 12.0 - upper_bottom - 24.0;
+            let unit = (room / (36.0 * items.len() as f32)).clamp(0.6, 1.0);
+            let row = 36.0 * unit;
+            let column = row * items.len() as f32;
+            let shown = (((column + 6.0) * self.unfold.value.max(0.0)) / 2.0).round() * 2.0;
+            let top = arrow_y - shown;
+            self.tray_rect = [0.0, top, BAR_WIDTH, shown + 36.0];
+            lower_top = top;
+            quiet.draw(paint, theme, drift, [10.0, top, 52.0, shown + 36.0]);
             let hovered = self.pointer.over(arrow);
             self.small(
                 shell,
@@ -333,14 +338,6 @@ impl Bar {
                 theme.dull(),
             );
             self.hits.push((Hit::Unfold, arrow));
-            let room = arrow_y - 12.0 - upper_bottom - 24.0;
-            let unit = (room / (36.0 * items.len() as f32)).clamp(0.6, 1.0);
-            let row = 36.0 * unit;
-            let column = row * items.len() as f32;
-            let shown = (((column + 6.0) * self.unfold.value.max(0.0)) / 2.0).round() * 2.0;
-            let top = arrow_y - shown;
-            self.tray_rect = [0.0, top, BAR_WIDTH, shown + 36.0];
-            lower_top = top;
             if shown > 0.5 {
                 let px = (44.0 * paint.scale).round() as u32;
                 paint.with_clip([0.0, top, BAR_WIDTH, shown], |paint| {

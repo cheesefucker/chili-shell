@@ -14,6 +14,8 @@ use crate::{
 
 /// Where the hidden bar's edge is: its shadow is out of the screen too.
 const BAR_AWAY: f32 = -46.0;
+/// The islands of the bar end where the windows begin.
+const BAR_LEAN: f32 = 10.0;
 
 /// The border around the screen and what lives on it.
 pub struct Frame {
@@ -138,7 +140,7 @@ impl Frame {
         let c = self.bottom.step(dt);
         // The bar moves under a pointer that stands still.
         if a && let Some([x, y]) = self.at {
-            self.bar.pointer_moved([x - self.bar_x(), y]);
+            self.bar.pointer_moved([(x - self.bar_x()).max(0.0), y]);
             self.hovered |= self.bar_open(shell) && x < self.edge_width(shell);
         }
         let d = self.bar.step(shell, screen, dt);
@@ -152,7 +154,7 @@ impl Frame {
     }
 
     fn bar_x(&self) -> f32 {
-        self.left.value - BAR_WIDTH
+        self.left.value - BAR_WIDTH + BAR_LEAN
     }
 
     fn edge_width(&self, shell: &Shell) -> f32 {
@@ -266,7 +268,7 @@ impl Frame {
             Input::Leave => self.hovered = self.taken,
             Input::Press(_) => {
                 if self.hovered {
-                    self.press = self.bar.pointer_at().map(|p| [p[0] + self.bar_x(), p[1]]);
+                    self.press = self.at;
                 }
             }
             Input::Release(_) => {
@@ -296,9 +298,15 @@ impl Frame {
         if self.taken {
             return true;
         }
-        self.bar.input(shell, offset(input, self.bar_x(), 0.0)) || was != self.hovered
+        // The very edge of the screen belongs to the buttons too.
+        let input = match offset(input, self.bar_x(), 0.0) {
+            Input::Move([x, y]) => Input::Move([x.max(0.0), y]),
+            other => other,
+        };
+        self.bar.input(shell, input) || was != self.hovered
     }
 
+    /// How far the bar reaches into the screen. The border stays thin under it.
     pub fn left_inset(&self, shell: &Shell) -> f32 {
         shell.thickness().max(self.left.value)
     }
@@ -321,10 +329,10 @@ impl Frame {
         screen: &str,
     ) {
         self.size = [width, height];
-        let left = self.left_inset(shell);
         let top = self.top_inset();
         let bottom = self.bottom_inset();
         let thickness = shell.thickness();
+        let left = thickness;
         let radius = shell.rounding();
         let inner = [left, top, width - thickness, height - bottom];
         let left_w = (left + radius).ceil();
@@ -359,7 +367,7 @@ impl Frame {
                 &shell.theme,
                 &shell.look,
                 [x, 0.0, BAR_WIDTH, height],
-                |paint, _| bar.draw(shell, paint, height, screen),
+                |paint, _| paint.with_origin([BAR_LEAN, 0.0], |paint| bar.draw(shell, paint, height, screen)),
             );
         }
     }
