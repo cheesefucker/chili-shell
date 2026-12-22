@@ -152,6 +152,11 @@ impl Block {
         self.warm.set(if self.started { 1.0 } else { 0.0 });
     }
 
+    /// It is open and stands where it goes.
+    pub fn settled(&self) -> bool {
+        self.started && !self.across.moving() && !self.down.moving() && self.tube.warm > 0.9
+    }
+
     /// It is dark and goes nowhere.
     pub fn gone(&self) -> bool {
         !self.started && self.waiting.is_none() && self.tube.warm <= 0.0 && !self.warm.moving()

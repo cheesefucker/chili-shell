@@ -10,3 +10,4 @@ pub mod power;
 pub mod toasts;
 pub mod traymenu;
 pub mod wallpaper;
+pub mod wire;

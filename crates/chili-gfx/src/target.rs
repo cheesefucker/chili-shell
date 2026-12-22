@@ -594,8 +594,8 @@ impl Target {
                     let size: [f32; 2] = [rect[2], rect[3]];
                     let mesh = renderer.effects[effect.0 as usize].mesh;
                     let mut count = 4;
-                    if mesh {
-                        let vertices = grid(rect[2], rect[3], 24);
+                    if let Some((columns, rows)) = mesh {
+                        let vertices = grid(rect[2], rect[3], columns, rows);
                         count = vertices.len() as u32 / 6;
                         let at = slot.quads.push(cast_slice(&vertices), 16);
                         unsafe {
@@ -683,20 +683,24 @@ fn pixel_rect(r: &[f32; 4], origin: [f32; 2], scale: f32, extent: vk::Extent2D) 
 }
 
 /// Qt's `GridMesh` with one column: `qt_Vertex` in item pixels and `qt_MultiTexCoord0`.
-fn grid(width: f32, height: f32, rows: u32) -> Vec<f32> {
-    let mut out = Vec::with_capacity(rows as usize * 36);
+fn grid(width: f32, height: f32, columns: u32, rows: u32) -> Vec<f32> {
+    let mut out = Vec::with_capacity((columns * rows) as usize * 36);
     let point = |out: &mut Vec<f32>, u: f32, v: f32| {
         out.extend_from_slice(&[u * width, v * height, 0.0, 1.0, u, v]);
     };
     for row in 0..rows {
         let v0 = row as f32 / rows as f32;
         let v1 = (row + 1) as f32 / rows as f32;
-        point(&mut out, 0.0, v0);
-        point(&mut out, 1.0, v0);
-        point(&mut out, 0.0, v1);
-        point(&mut out, 1.0, v0);
-        point(&mut out, 1.0, v1);
-        point(&mut out, 0.0, v1);
+        for column in 0..columns {
+            let u0 = column as f32 / columns as f32;
+            let u1 = (column + 1) as f32 / columns as f32;
+            point(&mut out, u0, v0);
+            point(&mut out, u1, v0);
+            point(&mut out, u0, v1);
+            point(&mut out, u1, v0);
+            point(&mut out, u1, v1);
+            point(&mut out, u0, v1);
+        }
     }
     out
 }

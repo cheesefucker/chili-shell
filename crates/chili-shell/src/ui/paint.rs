@@ -206,6 +206,25 @@ impl Paint<'_> {
         self.draw_layout(&layout, x, y, color);
     }
 
+    /// An effect with its own vertex shader over a grid of columns and rows.
+    pub fn grid(
+        &mut self,
+        name: &'static str,
+        shaders: (&[u8], &[u8]),
+        cells: (u32, u32),
+        rect: [f32; 4],
+        uniforms: &mut Uniforms,
+    ) {
+        match self.renderer.grid_effect(name, shaders.0, shaders.1, cells) {
+            Ok(effect) => {
+                let clip = self.clip;
+                let rect = self.at(rect);
+                self.scene.effect(effect, rect, uniforms.finish(), [None; 4], clip);
+            }
+            Err(error) => log::error!("{error:#}"),
+        }
+    }
+
     pub fn effect(
         &mut self,
         name: &'static str,

@@ -36,8 +36,8 @@ pub(crate) struct Upload {
 
 pub(crate) struct Effect {
     pub pipeline: vk::Pipeline,
-    /// Drawn as a grid of rows with its own vertex shader.
-    pub mesh: bool,
+    /// Drawn as a grid of columns and rows with its own vertex shader.
+    pub mesh: Option<(u32, u32)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -167,7 +167,7 @@ impl Renderer {
         let id = EffectId(self.effects.len() as u32);
         self.effects.push(Effect {
             pipeline: pipeline.with_context(|| format!("effect {name}"))?,
-            mesh: false,
+            mesh: None,
         });
         self.effect_names.insert(name, id);
         Ok(id)
@@ -175,6 +175,11 @@ impl Renderer {
 
     /// An effect with its own vertex shader, drawn over a grid as Qt's `GridMesh`.
     pub fn mesh_effect(&mut self, name: &'static str, vert: &[u8], frag: &[u8]) -> Result<EffectId> {
+        self.grid_effect(name, vert, frag, (1, 24))
+    }
+
+    /// The same over a grid of this many columns and rows.
+    pub fn grid_effect(&mut self, name: &'static str, vert: &[u8], frag: &[u8], cells: (u32, u32)) -> Result<EffectId> {
         if let Some(id) = self.effect_names.get(name) {
             return Ok(*id);
         }
@@ -188,7 +193,7 @@ impl Renderer {
         let id = EffectId(self.effects.len() as u32);
         self.effects.push(Effect {
             pipeline: pipeline.with_context(|| format!("effect {name}"))?,
-            mesh: true,
+            mesh: Some(cells),
         });
         self.effect_names.insert(name, id);
         Ok(id)

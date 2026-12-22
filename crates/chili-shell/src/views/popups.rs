@@ -4,6 +4,7 @@ use chili_gfx::{Pass, renderer::Renderer};
 
 use super::block::{Block, Edge};
 use crate::{
+    views::wire::{self, Style, Wire},
     parts::{self, Part},
     shell::Shell,
     ui::{
@@ -79,6 +80,38 @@ pub struct Popups {
     list: Vec<Popup>,
     pub room: Room,
     hovered: bool,
+    wires: Vec<Wire>,
+    /// The middles of the buttons of the bar that called the popups beside them.
+    leashes: std::collections::HashMap<String, f32>,
+}
+
+/// The blocks of the theme, each tied to the nearest one already hung, from the first one on.
+fn chain(blocks: &[(String, [f32; 4])]) -> Vec<(String, String)> {
+    let apart = |a: [f32; 4], b: [f32; 4]| {
+        let dx = (a[0] - b[0] - b[2]).max(b[0] - a[0] - a[2]).max(0.0);
+        let dy = (a[1] - b[1] - b[3]).max(b[1] - a[1] - a[3]).max(0.0);
+        let cx = a[0] + a[2] / 2.0 - b[0] - b[2] / 2.0;
+        let cy = a[1] + a[3] / 2.0 - b[1] - b[3] / 2.0;
+        (dx * dx + dy * dy).sqrt() + 0.01 * (cx * cx + cy * cy).sqrt()
+    };
+    let mut hung: Vec<&(String, [f32; 4])> = blocks.iter().take(1).collect();
+    let mut rest: Vec<&(String, [f32; 4])> = blocks.iter().skip(1).collect();
+    let mut pairs = Vec::new();
+    while !rest.is_empty() {
+        let mut best: Option<(usize, usize, f32)> = None;
+        for (i, from) in hung.iter().enumerate() {
+            for (j, to) in rest.iter().enumerate() {
+                let far = apart(from.1, to.1);
+                if best.is_none_or(|b| far < b.2) {
+                    best = Some((i, j, far));
+                }
+            }
+        }
+        let (i, j, _) = best.expect("there is a rest");
+        pairs.push((hung[i].0.clone(), rest[j].0.clone()));
+        hung.push(rest.remove(j));
+    }
+    pairs
 }
 
 impl Popups {
@@ -87,6 +120,8 @@ impl Popups {
             list: Vec::new(),
             room: Room::default(),
             hovered: false,
+            wires: Vec::new(),
+            leashes: Default::default(),
         }
     }
 
@@ -200,7 +235,70 @@ impl Popups {
                 busy |= popup.part.update(shell, dt);
             }
         }
+        busy |= self.tie(shell);
         busy
+    }
+
+    /// Which wires there are now; returns whether one of them is seen and moves.
+    fn tie(&mut self, shell: &Shell) -> bool {
+        let panels = shell.panels.borrow();
+        let open = |name: &str| self.list.iter().any(|p| p.name == name && p.block.started);
+        let spread = Style { spread: true, ..Style::default() };
+        let neat = Style { spread: true, neat: true, ..Style::default() };
+        let mut wanted: Vec<(String, String, Style)> = Vec::new();
+        let theme = panels.current_theme();
+        let blocks: Vec<(String, [f32; 4])> = theme
+            .left
+            .iter()
+            .chain(theme.right)
+            .chain(theme.wide)
+            .filter_map(|name| {
+                self.list
+                    .iter()
+                    .find(|p| p.name == *name && p.block.started && !panels.beside.contains_key(*name))
+                    .map(|p| (p.name.clone(), [p.block.home[0], p.block.home[1], p.block.size[0], p.block.size[1]]))
+            })
+            .collect();
+        for (from, to) in chain(&blocks) {
+            wanted.push((from, to, spread));
+        }
+        if open("modes") {
+            for list in crate::panels::LISTS {
+                if open(list) && !panels.beside.contains_key(*list) {
+                    wanted.push(("modes".into(), (*list).into(), neat));
+                }
+            }
+        }
+        if open("news") && open("modes") && !panels.beside.contains_key("news") && !panels.beside.contains_key("modes") {
+            wanted.push(("news".into(), "modes".into(), neat));
+        }
+        for (name, middle) in &panels.beside {
+            self.leashes.insert(name.clone(), *middle);
+        }
+        // A leash holds until its popup is gone.
+        self.leashes.retain(|name, _| self.list.iter().any(|p| &p.name == name && !p.block.gone()));
+        for name in self.leashes.keys() {
+            wanted.push((String::new(), name.clone(), Style { leash: true, ..Style::default() }));
+        }
+        let mut wires = std::mem::take(&mut self.wires);
+        self.wires = wanted
+            .into_iter()
+            .map(|(from, to, style)| {
+                match wires.iter().position(|w| w.from == from && w.to == to) {
+                    Some(at) => {
+                        let mut wire = wires.swap_remove(at);
+                        wire.style = style;
+                        wire
+                    }
+                    None => Wire::new(&from, &to, style),
+                }
+            })
+            .collect();
+        let seen = self.wires.iter().any(|w| {
+            let lit = |name: &str| name.is_empty() || self.list.iter().any(|p| p.name == name && p.block.tube.warm > 0.0);
+            lit(&w.from) && lit(&w.to)
+        });
+        seen && (shell.theme.motion() || self.wires.iter().any(Wire::coming))
     }
 
     pub fn deadline(&self) -> Option<Instant> {
@@ -270,6 +368,23 @@ impl Popups {
             popup
                 .block
                 .draw(shell, paint, passes, |paint, passes| part.draw(shell, paint, passes, size));
+        }
+        for wire in &mut self.wires {
+            let find = |name: &str| self.list.iter().find(|p| p.name == name);
+            let Some(to) = find(&wire.to) else { continue };
+            let (from_rect, from_open, from_settled, from_lit) = if wire.from.is_empty() {
+                let middle = self.leashes.get(&wire.to).copied().unwrap_or(0.0);
+                ([BAR_WIDTH, middle, 0.0, 0.0], true, true, 1.0)
+            } else {
+                let Some(from) = find(&wire.from) else { continue };
+                (from.block.rect(), from.block.started, from.block.settled(), from.block.tube.warm)
+            };
+            let open = from_open && to.block.started;
+            let come = wire.come(open, from_settled && to.block.settled());
+            let share = from_lit.min(to.block.tube.warm);
+            let tone = if to.block.hovered { shell.theme.accent } else { shell.theme.text_dim };
+            let route = wire::path(from_rect, to.block.rect(), wire.style);
+            wire::draw(shell, paint, &route, tone, share * come);
         }
     }
 
