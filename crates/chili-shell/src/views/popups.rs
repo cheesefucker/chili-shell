@@ -85,6 +85,8 @@ pub struct Popups {
     leashes: std::collections::HashMap<String, f32>,
     /// The island of the levels beside the drawer, and whether it stands still.
     pub island: Option<([f32; 4], bool)>,
+    /// The pointer, as a light for the wires.
+    hand: Option<[f32; 2]>,
 }
 
 /// The blocks of the theme, each tied to the nearest one already hung, from the first one on.
@@ -125,6 +127,7 @@ impl Popups {
             wires: Vec::new(),
             leashes: Default::default(),
             island: None,
+            hand: None,
         }
     }
 
@@ -326,6 +329,17 @@ impl Popups {
     /// Takes the pointer if it is over a popup.
     pub fn input(&mut self, shell: &Shell, input: Input) -> bool {
         let mut changed = false;
+        match input {
+            Input::Move(p) => {
+                self.hand = Some(p);
+                // The light on the wires follows it.
+                changed |= !self.wires.is_empty();
+            }
+            Input::Leave => {
+                changed |= self.hand.take().is_some() && !self.wires.is_empty();
+            }
+            _ => {}
+        }
         let mut over = false;
         for popup in self.list.iter_mut().rev() {
             let block = &mut popup.block;
@@ -394,7 +408,7 @@ impl Popups {
             let share = from_lit.min(to.block.tube.warm);
             let tone = if to.block.hovered { shell.theme.accent } else { shell.theme.text_dim };
             let route = wire::path(from_rect, to.block.rect(), wire.style);
-            wire::draw(shell, paint, &route, tone, share * come);
+            wire::draw(shell, paint, &route, tone, share * come, self.hand);
         }
     }
 

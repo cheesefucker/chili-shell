@@ -716,7 +716,7 @@ impl Settings {
             let from = [side[0] + side[2], side[1] + y, 0.0, 0.0];
             let route = crate::views::wire::path(from, self.plate_rect(), crate::views::wire::Style { leash: true, ..Default::default() });
             let tone = if self.pointer.at.is_some_and(|p| inside(self.plate_rect(), p)) { theme.accent } else { theme.text_dim };
-            crate::views::wire::draw(shell, paint, &route, tone, warm);
+            crate::views::wire::draw(shell, paint, &route, tone, warm, None);
         }
     }
 

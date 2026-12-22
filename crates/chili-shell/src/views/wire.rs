@@ -166,8 +166,38 @@ pub fn flare(paint: &mut Paint, middle: [f32; 2], size: [f32; 2], tone: Color, p
     );
 }
 
-/// Draws the wire along `path` in `tone`, this much seen.
-pub fn draw(shell: &Shell, paint: &mut Paint, path: &Path, tone: Color, opacity: f32) {
+/// Where the light of the pointer is thrown back, and how strongly: the point of the wire
+/// nearest to it.
+fn shine(path: &Path, light: [f32; 2]) -> (f32, f32) {
+    let far = |t: f32| {
+        let p = path.spot(t);
+        (p[0] - light[0]).powi(2) + (p[1] - light[1]).powi(2)
+    };
+    let (mut best, mut near) = (0.0, f32::MAX);
+    for i in 0..=20 {
+        let here = far(i as f32 / 20.0);
+        if here < near {
+            near = here;
+            best = i as f32 / 20.0;
+        }
+    }
+    let mut step = 1.0 / 40.0;
+    while step > 0.002 {
+        for t in [(best - step).max(0.0), (best + step).min(1.0)] {
+            let here = far(t);
+            if here < near {
+                near = here;
+                best = t;
+            }
+        }
+        step /= 2.0;
+    }
+    (best, (-near.sqrt() / 320.0).exp())
+}
+
+/// Draws the wire along `path` in `tone`, this much seen. With the pointer as a light the
+/// packet stands where the wire bends towards it; without it the packet runs by itself.
+pub fn draw(shell: &Shell, paint: &mut Paint, path: &Path, tone: Color, opacity: f32, light: Option<[f32; 2]>) {
     if opacity <= 0.0 {
         return;
     }
@@ -190,11 +220,19 @@ pub fn draw(shell: &Shell, paint: &mut Paint, path: &Path, tone: Color, opacity:
         paint.outline(socket, fade(theme.surface), fade(tone), 2.0, 0.0);
         flare(paint, at, [110.0, 44.0], tone, 0.55, opacity);
     }
-    if theme.motion() && !shell.system.on_battery {
-        let along = (shell.look.time * 1000.0 / (700.0 + path.bend * 8.0)).rem_euclid(1.0);
+    let packet = match light {
+        Some(light) => Some(shine(path, light)).filter(|(_, power)| *power > 0.03),
+        None if theme.motion() && !shell.system.on_battery => {
+            Some(((shell.look.time * 1000.0 / (700.0 + path.bend * 8.0)).rem_euclid(1.0), 1.0))
+        }
+        None => None,
+    };
+    if let Some((along, power)) = packet {
         let at = path.spot(along);
-        paint.rect([at[0] - 3.0, at[1] - 3.0, 6.0, 6.0], fade(theme.text), 0.0);
-        flare(paint, at, [180.0, 60.0], tone, 1.0, opacity);
+        let seen = opacity * power;
+        let lit = |c: Color| [c[0] * seen, c[1] * seen, c[2] * seen, c[3] * seen];
+        paint.rect([at[0] - 3.0, at[1] - 3.0, 6.0, 6.0], lit(theme.text), 0.0);
+        flare(paint, at, [180.0, 60.0], tone, 1.0, seen);
     }
 }
 

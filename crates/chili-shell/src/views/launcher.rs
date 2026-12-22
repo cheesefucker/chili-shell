@@ -408,7 +408,7 @@ impl Launcher {
             let come = wire.come(self.open && from.started && to.started, from.settled() && to.settled());
             let tone = if to.hovered { shell.theme.accent } else { shell.theme.text_dim };
             let route = crate::views::wire::path(from.rect(), to.rect(), style);
-            crate::views::wire::draw(shell, paint, &route, tone, come * from.tube.warm.min(to.tube.warm));
+            crate::views::wire::draw(shell, paint, &route, tone, come * from.tube.warm.min(to.tube.warm), self.at);
         }
     }
 
