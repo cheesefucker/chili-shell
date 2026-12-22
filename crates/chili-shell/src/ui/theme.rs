@@ -81,7 +81,7 @@ pub const PANEL_EFFECTS: &[Effect] = &[
 pub const WALL_EFFECTS: &[Effect] = &[
     effect("wall_crt", "CRT", "Lines and dark corners of an old screen", 200),
     effect("parallax", "Parallax", "Near things follow the pointer more", 200),
-    effect("breaks", "Glitch", "Things and layers break for a moment", 200),
+    effect("breaks", "Glitch", "Lines tear the edges of single things", 200),
     effect("vision", "Vision", "Frames around the things on the picture", 100),
 ];
 

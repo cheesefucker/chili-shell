@@ -24,8 +24,6 @@ const FRAMES: usize = 2;
 const TICK: Duration = Duration::from_millis(50);
 /// The shader breaks no more things at once.
 const BREAKS: usize = 4;
-/// How they break, see layers.frag.
-const KINDS: f32 = 5.0;
 /// Seconds of peace between two breaks, and how much longer it may last.
 const PEACE: f32 = 5.0;
 const MORE_PEACE: f32 = 11.0;
@@ -72,7 +70,6 @@ struct Frame {
 struct Break {
     thing: Option<usize>,
     depths: [f32; 2],
-    kind: f32,
     seed: f32,
     far: f32,
     start: Instant,
@@ -365,14 +362,11 @@ impl Backdrop {
         }
         let low = self.dice.next() * 0.75;
         let depths = [low, low + 0.12 + 0.2 * self.dice.next()];
-        // A layer has no shape to be left alone with.
-        let kinds = if thing.is_some() { KINDS } else { KINDS - 1.0 };
         self.breaks.push(Break {
             thing,
             depths,
-            kind: (self.dice.next() * kinds).floor().min(kinds - 1.0),
             seed: (self.dice.next() * 90.0).floor(),
-            far: (34.0 + 60.0 * self.dice.next()) * (0.4 + 0.6 * power),
+            far: (24.0 + 36.0 * self.dice.next()) * (0.4 + 0.6 * power),
             start: Instant::now() + Duration::from_secs_f32(wait),
             life: 0.6 + 1.1 * self.dice.next(),
         });
@@ -418,13 +412,12 @@ impl Backdrop {
         let mut what = [[0.0; 4]; BREAKS];
         let mut how = [[0.0; 4]; BREAKS];
         for (i, one) in self.breaks.iter().take(BREAKS).enumerate() {
-            what[i] = [one.thing.map_or(-1.0, |t| t as f32), one.depths[0], one.depths[1], one.kind];
+            what[i] = [one.thing.map_or(-1.0, |t| t as f32), one.depths[0], one.depths[1], 0.0];
             how[i] = [one.seed, one.power() * theme.breaks().min(1.0), one.far, 0.0];
         }
         let mut u = Uniforms::new(1.0);
         u.float(if self.breaks.is_empty() { 0.0 } else { self.began.elapsed().as_secs_f32() })
             .vec2(self.size)
-            .vec4(theme.accent)
             .vec2(self.shift)
             .float(self.breaks.len() as f32)
             .float(DOT);

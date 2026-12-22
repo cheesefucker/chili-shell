@@ -142,7 +142,7 @@ The last tiles of the modes popup change the screen itself. One goes through the
 |---|---|
 | CRT | lines, colours and dark corners of an old screen |
 | Parallax | near things on the picture go after the pointer more than far ones, over an empty workspace |
-| Glitch | single things of the picture, or a whole layer of it, break for a moment while the rest stands: now and then over an empty workspace, or after a click on one; never on battery by itself |
+| Glitch | the lines of single things on the picture, or of a whole layer of it, slide aside and tear its edges for a moment, while the rest stands: now and then over an empty workspace, or after a click on one; never on battery by itself |
 | Vision | a couple of frames around the things on the wallpaper, like a computer looks at it. They follow the pointer, and stand still a few seconds after it. They move only over an empty workspace; on battery only when you come to it |
 
 The choice is remembered. Other programs do not change.
