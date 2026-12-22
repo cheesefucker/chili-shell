@@ -179,6 +179,7 @@ impl Services {
             SearchKind::Emoji => search::emoji(text),
             SearchKind::Commands => search::commands(text),
             SearchKind::Wallpapers => wallpaper::list(&self.hub.config().wallpaper.dirs),
+            SearchKind::Music => crate::nia::search(&self.hub.config().nia.server, text),
         }
     }
 

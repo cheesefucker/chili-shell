@@ -258,6 +258,8 @@ pub fn load(path: &Path, size: u32) -> Option<Picture> {
     match path.extension().and_then(|e| e.to_str()) {
         Some("svg") | Some("svgz") => svg(path, size),
         Some("png") => png(path),
+        // Covers and photos: cut square to the size asked.
+        Some("jpg" | "jpeg" | "webp") => super::picture::cover(path, size, size),
         _ => None,
     }
 }

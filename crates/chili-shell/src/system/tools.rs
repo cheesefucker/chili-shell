@@ -6,7 +6,7 @@ use std::{
     time::Instant,
 };
 
-fn found(tool: &str) -> bool {
+pub fn found(tool: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|dir| Path::new(&dir).join(tool).is_file()))
 }
 

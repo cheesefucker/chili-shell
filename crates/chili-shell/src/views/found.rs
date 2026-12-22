@@ -34,14 +34,24 @@ pub struct Found {
     pub remove: Option<String>,
 }
 
-pub const TABS: [(&str, &str, &str); 6] = [
+const ALL_TABS: [(&str, &str, &str); 7] = [
     ("all", "All", "search"),
     ("apps", "Apps", "apps"),
     ("projects", "Projects", "folder_code"),
+    ("music", "Music", "music_note"),
     ("clipboard", "Clips", "content_paste"),
     ("emoji", "Emoji", ""),
     ("commands", "Run", "terminal"),
 ];
+
+/// The tabs of the launcher: music only with nia.
+pub fn tabs() -> &'static [(&'static str, &'static str, &'static str)] {
+    static TABS: std::sync::LazyLock<Vec<(&str, &str, &str)>> = std::sync::LazyLock::new(|| {
+        let nia = crate::system::tools::found("nia");
+        ALL_TABS.into_iter().filter(|t| nia || t.0 != "music").collect()
+    });
+    &TABS
+}
 
 pub const LIMIT: usize = 7;
 
@@ -49,7 +59,7 @@ fn answers<'a>(shell: &'a Shell, kind: SearchKind, query: &str) -> &'a [Item] {
     match shell.answers.get(&kind) {
         // What came for another text is late.
         Some((text, items))
-            if !matches!(kind, SearchKind::Emoji | SearchKind::Commands | SearchKind::Folders)
+            if !matches!(kind, SearchKind::Emoji | SearchKind::Commands | SearchKind::Folders | SearchKind::Music)
                 || text == query.trim() =>
         {
             items
@@ -146,6 +156,27 @@ fn emoji(shell: &Shell, query: &str) -> Vec<Found> {
             ..Found::default()
         })
         .collect()
+}
+
+/// Albums and artists of nia: they play at once, or open in the player.
+fn music(shell: &Shell, query: &str) -> Vec<Found> {
+    let wanted = query.trim().to_lowercase();
+    let mut found: Vec<Found> = answers(shell, SearchKind::Music, query)
+        .iter()
+        .map(|i| Found {
+            title: i.title.clone(),
+            detail: i.detail.clone(),
+            icon: i.icon.clone(),
+            picture: i.image.clone().unwrap_or_default(),
+            open: Some(Act::Start(vec!["nia".into(), "--play".into(), i.id.clone()])),
+            alternative: Some((Act::Start(vec!["nia".into(), "--open".into(), i.id.clone()]), "player".into())),
+            ..Found::default()
+        })
+        .collect();
+    if !wanted.is_empty() {
+        found.sort_by(|a, b| best(&b.title, &wanted).total_cmp(&best(&a.title, &wanted)));
+    }
+    found
 }
 
 fn commands(shell: &Shell, query: &str) -> Vec<Found> {
@@ -331,6 +362,7 @@ pub fn list(shell: &Shell, tab: &str, query: &str) -> Vec<Found> {
         "projects" => return projects(shell, query),
         "clipboard" => return clipboard(shell, query),
         "emoji" => return emoji(shell, query),
+        "music" => return music(shell, query),
         "commands" => return commands(shell, query),
         _ => {}
     }
@@ -354,6 +386,7 @@ pub fn list(shell: &Shell, tab: &str, query: &str) -> Vec<Found> {
     rated.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut rest = folders(shell, query);
     rest.truncate(2);
+    rest.extend(music(shell, query).into_iter().take(2));
     rest.extend(commands(shell, query).into_iter().take(2));
     let mut all = calculation(query);
     all.extend(

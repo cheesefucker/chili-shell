@@ -8,6 +8,7 @@ pub mod hub;
 pub mod hyprland;
 pub mod keymap;
 pub mod leds;
+pub mod nia;
 pub mod palette;
 pub mod pen;
 pub mod programs;

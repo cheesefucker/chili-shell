@@ -120,6 +120,8 @@ pub enum SearchKind {
     Emoji,
     Commands,
     Wallpapers,
+    /// Albums and artists of the server of nia.
+    Music,
 }
 
 /// A search result.

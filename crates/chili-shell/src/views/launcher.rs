@@ -8,7 +8,7 @@ use chili_ipc::{Request, SearchKind};
 
 use super::{
     block::{Block, Edge},
-    found::{self, Act, Found, LIMIT, TABS},
+    found::{self, Act, Found, LIMIT, tabs},
 };
 use crate::{
     shell::Shell,
@@ -27,6 +27,10 @@ const WIDE: f32 = 929.0;
 const GAP: f32 = 24.0;
 const ROW: f32 = 58.0;
 const KIND: f32 = 44.0;
+/// The emoji stand in a grid of cells this big.
+const CELL: f32 = 52.0;
+const COLUMNS: usize = 10;
+const GRID_ROWS: usize = 7;
 /// `Easing.OutCubic`.
 const OUT_CUBIC: Curve = Curve([0.33, 1.0, 0.68, 1.0]);
 
@@ -50,6 +54,9 @@ pub struct Launcher {
     /// The first row in sight.
     first: usize,
     place: Spring,
+    /// Across, in the grid of the emoji.
+    place_x: Spring,
+    grid: bool,
     tab_place: Spring,
     /// What was asked of the services last.
     asked: (String, String),
@@ -60,7 +67,7 @@ pub struct Launcher {
 
 impl Launcher {
     pub fn new() -> Self {
-        let mut kinds = Block::new([150.0, TABS.len() as f32 * KIND + 12.0], Edge::Bottom);
+        let mut kinds = Block::new([150.0, tabs().len() as f32 * KIND + 12.0], Edge::Bottom);
         kinds.delay = 2.0 * 0.024;
         let mut found = Block::new([535.0, LIMIT as f32 * ROW + 12.0], Edge::Bottom);
         found.delay = 0.024;
@@ -78,6 +85,8 @@ impl Launcher {
             current: 0,
             first: 0,
             place: Spring::new(0.0, 520.0, 44.0).precision(0.05),
+            place_x: Spring::new(0.0, 420.0, 26.0).precision(0.05),
+            grid: false,
             tab_place: Spring::new(0.0, 520.0, 44.0).precision(0.05),
             asked: (String::new(), String::new()),
             hits: Vec::new(),
@@ -129,6 +138,9 @@ impl Launcher {
                 &query,
             );
         }
+        if tab == "music" || (tab == "all" && long) {
+            Self::ask(shell, SearchKind::Music, &query);
+        }
         if (tab == "all" || tab == "commands") && long {
             Self::ask(shell, SearchKind::Commands, &query);
         }
@@ -143,6 +155,16 @@ impl Launcher {
             return;
         }
         self.current = index.min(self.list.len() - 1);
+        if self.grid {
+            let row = self.current / COLUMNS;
+            let first = self.first / COLUMNS;
+            if row < first {
+                self.first = row * COLUMNS;
+            } else if row >= first + GRID_ROWS {
+                self.first = (row + 1 - GRID_ROWS) * COLUMNS;
+            }
+            return;
+        }
         if self.current < self.first {
             self.first = self.current;
         } else if self.current >= self.first + LIMIT {
@@ -159,9 +181,9 @@ impl Launcher {
 
     fn switch_tab(&mut self, shell: &Shell, by: i32) {
         let tab = Self::tab(shell);
-        let at = TABS.iter().position(|t| t.0 == tab).unwrap_or(0) as i32;
-        let next = (at + by).rem_euclid(TABS.len() as i32) as usize;
-        shell.panels.borrow_mut().tab = TABS[next].0.into();
+        let at = tabs().iter().position(|t| t.0 == tab).unwrap_or(0) as i32;
+        let next = (at + by).rem_euclid(tabs().len() as i32) as usize;
+        shell.panels.borrow_mut().tab = tabs()[next].0.into();
     }
 
     fn launch(&mut self, shell: &Shell, alternative: bool) {
@@ -193,6 +215,12 @@ impl Launcher {
         }
         self.open = open;
         let tab = Self::tab(shell);
+        let grid = tab == "emoji";
+        if grid != self.grid {
+            self.grid = grid;
+            self.first = 0;
+            self.select(self.current);
+        }
         if open {
             self.refresh(shell, &tab);
             let list = found::list(shell, &tab, &self.field.text);
@@ -231,10 +259,17 @@ impl Launcher {
         }
         self.canvas.set(if open { 0.9 } else { 0.0 });
         busy |= self.canvas.step(dt);
-        let tab_at = TABS.iter().position(|t| t.0 == tab).unwrap_or(0) as f32;
+        let tab_at = tabs().iter().position(|t| t.0 == tab).unwrap_or(0) as f32;
         self.tab_place.set(tab_at);
         busy |= self.tab_place.step(dt);
-        self.place.set((self.current.saturating_sub(self.first)) as f32 * ROW);
+        if self.grid {
+            let at = self.current.saturating_sub(self.first);
+            self.place.set((at / COLUMNS) as f32 * CELL);
+            self.place_x.set((at % COLUMNS) as f32 * (535.0 - 12.0) / COLUMNS as f32);
+            busy |= self.place_x.step(dt);
+        } else {
+            self.place.set((self.current.saturating_sub(self.first)) as f32 * ROW);
+        }
         busy |= self.place.step(dt);
         busy
     }
@@ -250,8 +285,8 @@ impl Launcher {
         let grid = Self::tab(shell) == "emoji";
         let ctrl = key.ctrl;
         match key.sym {
-            Keysym::Up => self.step(-1),
-            Keysym::Down => self.step(1),
+            Keysym::Up => self.step(if grid { -(COLUMNS as i32) } else { -1 }),
+            Keysym::Down => self.step(if grid { COLUMNS as i32 } else { 1 }),
             Keysym::p if ctrl => self.step(-1),
             Keysym::n if ctrl => self.step(1),
             Keysym::Left if grid => self.step(-1),
@@ -324,7 +359,8 @@ impl Launcher {
                 }
             }
             Input::Scroll { dy, fingers } if !fingers || dy.abs() >= 1.0 => {
-                self.step(dy.signum() as i32);
+                let row = if self.grid { COLUMNS as i32 } else { 1 };
+                self.step(dy.signum() as i32 * row);
             }
             _ => {}
         }
@@ -374,7 +410,7 @@ impl Launcher {
             }
         }
         let tab = Self::tab(shell);
-        let tab_name = TABS.iter().find(|t| t.0 == tab).map_or("", |t| t.1);
+        let tab_name = tabs().iter().find(|t| t.0 == tab).map_or("", |t| t.1);
         let count = self.list.len();
 
         // The field.
@@ -395,7 +431,7 @@ impl Launcher {
         self.kinds.draw(shell, paint, passes, |paint, _| {
             let w = 150.0;
             charge(paint, theme, shell.look.drift, [6.0, 6.0 + (place * KIND / 2.0).round() * 2.0, w - 12.0, KIND], RADIUS);
-            for (i, (name, title, icon)) in TABS.iter().enumerate() {
+            for (i, (name, title, icon)) in tabs().iter().enumerate() {
                 let y = 6.0 + i as f32 * KIND;
                 let rect = [6.0, y, w - 12.0, KIND];
                 let global = [kinds_rect[0] + rect[0], kinds_rect[1] + rect[1], rect[2], rect[3]];
@@ -420,12 +456,27 @@ impl Launcher {
         let first = self.first;
         let current = self.current;
         let place = self.place.value;
+        let place_x = self.place_x.value;
+        let in_grid = self.grid;
         let mut row_hits = Vec::new();
         self.found.draw(shell, paint, passes, |paint, _| {
             let w = 535.0;
             if list.is_empty() {
                 let size = paint.measure("Nothing found", Font::mono(LETTERS));
                 paint.label("Nothing found", Font::mono(LETTERS), 20.0, (64.0 - size[1]) / 2.0, theme.text_dim);
+                return;
+            }
+            if in_grid {
+                let cell_w = (w - 12.0) / COLUMNS as f32;
+                let mark = [6.0 + (place_x / 2.0).round() * 2.0, 6.0 + (place / 2.0).round() * 2.0, cell_w, CELL];
+                charge(paint, theme, shell.look.drift, mark, RADIUS);
+                for (i, item) in list.iter().enumerate().skip(first).take(COLUMNS * GRID_ROWS) {
+                    let at = i - first;
+                    let rect = [6.0 + (at % COLUMNS) as f32 * cell_w, 6.0 + (at / COLUMNS) as f32 * CELL, cell_w, CELL];
+                    let size = if i == current { CELL * 0.6 } else { CELL * 0.5 };
+                    paint.centered(&item.title, Font::mono(size), rect, theme.text);
+                    row_hits.push((Hit::Row(i), [found_rect[0] + rect[0], found_rect[1] + rect[1], rect[2], rect[3]]));
+                }
                 return;
             }
             charge(paint, theme, shell.look.drift, [6.0, 6.0 + (place / 2.0).round() * 2.0, w - 12.0, ROW], RADIUS);
