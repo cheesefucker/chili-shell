@@ -293,6 +293,7 @@ dependencies = [
  "chili-services",
  "cosmic-text",
  "env_logger",
+ "evdev",
  "futures-util",
  "image",
  "libc",

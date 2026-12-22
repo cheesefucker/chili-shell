@@ -28,7 +28,7 @@ use smithay_client_toolkit::{
     seat::{
         Capability, SeatHandler, SeatState,
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
-        pointer::{PointerEvent, PointerHandler},
+        pointer::{PointerEvent, PointerEventKind, PointerHandler},
         touch::TouchHandler,
     },
     shell::{
@@ -76,6 +76,8 @@ pub struct App {
     pub keyboard_focus: Option<wl_surface::WlSurface>,
     pub modifiers: Modifiers,
     pub touch: Option<wl_touch::WlTouch>,
+    /// The finger that acts as the pointer: its number, surface and place.
+    pub finger: Option<(i32, wl_surface::WlSurface, (f64, f64))>,
     pub started: Instant,
     pub exit: bool,
     /// The one timer that wakes the views when they asked.
@@ -134,6 +136,7 @@ impl App {
             keyboard_focus: None,
             modifiers: Modifiers::default(),
             touch: None,
+            finger: None,
             started: Instant::now(),
             look_at: Instant::now(),
             degauss_at: Instant::now(),
@@ -817,6 +820,14 @@ impl PointerHandler for App {
         _: &wl_pointer::WlPointer,
         events: &[PointerEvent],
     ) {
+        self.route_pointer(events);
+        self.draw(qh);
+    }
+}
+
+impl App {
+    /// Pointer events to whatever surface they are on: those of the touches as well.
+    fn route_pointer(&mut self, events: &[PointerEvent]) {
         for event in events {
             if self.locker.owns(&event.surface) {
                 self.locker.pointer(&self.shell, event);
@@ -834,6 +845,15 @@ impl PointerHandler for App {
                 screen.pointer(&self.shell, event);
             }
         }
+    }
+
+    /// A touch as the left button: only the newest finger is followed.
+    fn touch_events(&mut self, qh: &QueueHandle<Self>, surface: wl_surface::WlSurface, position: (f64, f64), kinds: Vec<PointerEventKind>) {
+        let events: Vec<PointerEvent> = kinds
+            .into_iter()
+            .map(|kind| PointerEvent { surface: surface.clone(), position, kind })
+            .collect();
+        self.route_pointer(&events);
         self.draw(qh);
     }
 }
@@ -842,34 +862,64 @@ impl TouchHandler for App {
     fn down(
         &mut self,
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
         _: &wl_touch::WlTouch,
-        _: u32,
-        _: u32,
-        _: wl_surface::WlSurface,
-        _: i32,
-        _: (f64, f64),
+        serial: u32,
+        time: u32,
+        surface: wl_surface::WlSurface,
+        id: i32,
+        position: (f64, f64),
     ) {
+        self.finger = Some((id, surface.clone(), position));
+        let kinds = vec![
+            PointerEventKind::Enter { serial },
+            PointerEventKind::Motion { time },
+            PointerEventKind::Press { time, button: crate::ui::input::LEFT, serial },
+        ];
+        self.touch_events(qh, surface, position, kinds);
     }
 
-    fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, _: i32) {}
+    fn up(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_touch::WlTouch, serial: u32, time: u32, id: i32) {
+        let Some((_, surface, position)) = self.finger.take_if(|f| f.0 == id) else {
+            return;
+        };
+        let kinds = vec![
+            PointerEventKind::Release { time, button: crate::ui::input::LEFT, serial },
+            PointerEventKind::Leave { serial },
+        ];
+        self.touch_events(qh, surface, position, kinds);
+    }
 
     fn motion(
         &mut self,
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
         _: &wl_touch::WlTouch,
-        _: u32,
-        _: i32,
-        _: (f64, f64),
+        time: u32,
+        id: i32,
+        position: (f64, f64),
     ) {
+        let Some(finger) = self.finger.as_mut().filter(|f| f.0 == id) else {
+            return;
+        };
+        finger.2 = position;
+        let surface = finger.1.clone();
+        self.touch_events(qh, surface, position, vec![PointerEventKind::Motion { time }]);
     }
 
     fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64, _: f64) {}
 
     fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64) {}
 
-    fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {}
+    fn cancel(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_touch::WlTouch) {
+        if let Some((_, surface, position)) = self.finger.take() {
+            let kinds = vec![
+                PointerEventKind::Release { time: 0, button: crate::ui::input::LEFT, serial: 0 },
+                PointerEventKind::Leave { serial: 0 },
+            ];
+            self.touch_events(qh, surface, position, kinds);
+        }
+    }
 }
 
 impl smithay_client_toolkit::dispatch2::Dispatch2<wp_fractional_scale_v1::WpFractionalScaleV1, App>
