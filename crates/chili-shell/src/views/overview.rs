@@ -1,6 +1,7 @@
 //! The desktop taken apart: the camera goes back, and the windows rise over their workspace.
-//! The other workspaces stand at the sides, the special ones above and below. Windows can be
-//! dragged between them; a flick up closes one.
+//! The other workspaces stand at the sides, the special ones above and below. The desktop goes
+//! along to the one the camera stands before. A window that is held for a moment can be dragged
+//! to another workspace; a flick up closes it.
 
 use std::{
     collections::HashMap,
@@ -24,6 +25,14 @@ use crate::{
 
 /// How near to the desktop it begins to be seen through.
 const MELTS: f32 = 0.025;
+/// A window comes into the hand after it was held this long. Moved sooner, the hand turns the room.
+const HOLD: Duration = Duration::from_millis(280);
+/// How far a hand that stands still may slip, in pixels.
+const SLIP: f32 = 10.0;
+/// A window that waits at the edge calls the next workspace so often.
+const EDGE: Duration = Duration::from_millis(480);
+/// So long after a command the workspaces may not be known yet as they are.
+const ECHO: Duration = Duration::from_millis(500);
 
 /// A matrix of four rows, as Qt writes them.
 type M = [[f32; 4]; 4];
@@ -158,6 +167,10 @@ struct Room {
     count: i64,
     active: i64,
     special: Option<String>,
+    /// The usual workspace, also while a special one is over it.
+    column: i64,
+    /// Those that are on other screens.
+    elsewhere: Vec<i64>,
     monitor: [f32; 2],
 }
 
@@ -183,14 +196,16 @@ impl Room {
             Some(index) => -(index as i64),
             None => current,
         };
-        // The last one is always empty, as a place for something new.
+        // The last one is always empty, as a place for something new. Standing on it does not
+        // add another.
         let used = hypr
             .workspaces
             .iter()
-            .filter(|w| w.id > 0 && (w.windows > 0 || w.id == current))
+            .filter(|w| w.id > 0 && w.windows > 0)
             .map(|w| w.id + 1)
             .max()
-            .unwrap_or(0);
+            .unwrap_or(0)
+            .max(current);
         let count = (shell.config.bar.workspaces as i64).max(used).max(1);
         Self {
             first: 1 - specials.len() as i64,
@@ -198,6 +213,8 @@ impl Room {
             count,
             active,
             special,
+            column: current.max(1),
+            elsewhere: hypr.workspaces.iter().filter(|w| w.id > 0 && w.monitor != screen).map(|w| w.id).collect(),
             monitor: monitor.map_or([0.0; 2], |m| [m.x as f32, m.y as f32]),
         }
     }
@@ -280,7 +297,8 @@ struct Drag {
     /// The point of the window in the hand, in its own pixels.
     grip: [f32; 2],
     lift: f32,
-    started: bool,
+    /// Where it was taken, until the hand has moved away from there.
+    still: Option<[f32; 2]>,
     trail: Vec<(Instant, [f32; 2])>,
 }
 
@@ -301,6 +319,21 @@ struct Drawn {
     lift: f32,
 }
 
+/// The button went down here.
+#[derive(Clone)]
+struct Press {
+    at: [f32; 2],
+    hit: Hit,
+    since: Instant,
+}
+
+/// What Hyprland was told last.
+struct Told {
+    at: Instant,
+    special: Option<String>,
+    column: i64,
+}
+
 /// The hand turns everything, along the row or across the rows.
 #[derive(Clone, Copy)]
 struct Turn {
@@ -315,8 +348,6 @@ pub struct Overview {
     melting: Canvas,
     /// Open, or on its way with the fingers.
     shown: bool,
-    /// The fingers were taking it away a frame ago.
-    taken: bool,
     /// From 0, when it looks exactly like the desktop, to 1. It goes a little over on its way.
     away: Spring,
     current: i64,
@@ -330,7 +361,7 @@ pub struct Overview {
     held: HashMap<i64, Spring>,
     lit: HashMap<i64, f32>,
     drag: Option<Drag>,
-    press: Option<([f32; 2], Hit)>,
+    press: Option<Press>,
     /// The workspace under a dragged window.
     hovered: Option<i64>,
     over_window: Option<String>,
@@ -339,8 +370,13 @@ pub struct Overview {
     drawn: Vec<Drawn>,
     looked: Instant,
     waiting: Option<Instant>,
-    /// Where to go once it has left the screen, and the window to focus there.
-    go: Option<(i64, Option<String>)>,
+    /// The workspace that the desktop went to.
+    stands: i64,
+    /// The workspace that Hyprland showed a frame ago.
+    active: i64,
+    told: Option<Told>,
+    /// The window to focus once it has left the screen.
+    focus: Option<String>,
     turned: f32,
     size: [f32; 2],
     /// How often the pictures of the windows are taken again.
@@ -362,7 +398,6 @@ impl Overview {
             open: false,
             melting: Canvas::default(),
             shown: false,
-            taken: false,
             away: Spring::new(0.0, 210.0, 21.0).precision(0.001),
             current: 1,
             column: 1,
@@ -382,7 +417,10 @@ impl Overview {
             drawn: Vec::new(),
             looked: Instant::now(),
             waiting: None,
-            go: None,
+            stands: 1,
+            active: 1,
+            told: None,
+            focus: None,
             turned: 0.0,
             size: [1.0; 2],
             every: Duration::from_millis(125),
@@ -462,7 +500,7 @@ impl Overview {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        if let Some(at) = self.fingers.rest_at() {
+        if let Some(at) = [self.fingers.rest_at(), self.hold_at(), self.edge_at()].into_iter().flatten().min() {
             return Some(at);
         }
         if let Some(until) = self.waiting {
@@ -472,17 +510,55 @@ impl Overview {
     }
 
     /// As it was before the overview opened.
-    fn settle(&mut self, shell: &Shell, screen: &str) {
-        self.home(shell, screen);
+    fn settle(&mut self, room: &Room) {
+        self.column = room.column;
+        self.set_current(room.active);
+        self.stands = room.active;
+        self.active = room.active;
         self.slide.jump(self.column as f32);
         self.rise.jump(row_of(self.current) as f32);
     }
 
-    /// Back to the workspace that is shown, as nothing was chosen.
-    fn home(&mut self, shell: &Shell, screen: &str) {
-        let room = Room::read(shell, screen);
-        self.column = shell.hypr.monitor(screen).map_or(self.column, |m| m.workspace.max(1));
-        self.set_current(room.active);
+    /// The desktop goes to the workspace that the camera stands before. One on another screen
+    /// would take the pointer there, so that waits until the overview closes.
+    fn follow(&mut self, room: &Room) {
+        if self.current != self.stands && self.turn.is_none() && self.drag.is_none() && !room.elsewhere.contains(&self.current) {
+            self.tell(room, self.current);
+        }
+    }
+
+    fn tell(&mut self, room: &Room, id: i64) {
+        let (special, column) = match self.told.take() {
+            Some(told) if told.at.elapsed() < ECHO => (told.special, told.column),
+            _ => (room.special.clone(), room.column),
+        };
+        let wanted = room.special_at(id).map(str::to_owned);
+        // An open special workspace would stay over the other one.
+        if special != wanted
+            && let Some(name) = wanted.clone().or(special)
+        {
+            hyprland::run(Do::Special(name));
+        }
+        let usual = if wanted.is_none() { id } else { column };
+        if usual != column {
+            hyprland::run(Do::Workspace(usual));
+        }
+        self.stands = id;
+        self.told = Some(Told { at: Instant::now(), special: wanted, column: usual });
+    }
+
+    /// Something else changed the workspace, like a key of Hyprland: the camera goes there.
+    fn heed(&mut self, room: &Room) {
+        if room.active == self.active {
+            return;
+        }
+        self.active = room.active;
+        if room.active != self.stands && self.told.as_ref().is_none_or(|t| t.at.elapsed() >= ECHO) {
+            self.stands = room.active;
+            if self.turn.is_none() && self.drag.is_none() {
+                self.set_current(room.active);
+            }
+        }
     }
 
     fn level(&self) -> i64 {
@@ -519,31 +595,14 @@ impl Overview {
 
     fn enter(&mut self, shell: &Shell, id: i64, then: Option<String>) {
         self.set_current(id);
-        self.go = Some((id, then));
+        self.focus = then;
         shell.panels.borrow_mut().close();
     }
 
-    /// Goes to the chosen workspace while the overview still covers the screen.
-    fn change_desktop(&mut self, shell: &Shell, screen: &str) {
-        let Some((id, _)) = self.go else {
-            return;
-        };
-        let room = Room::read(shell, screen);
-        let wanted = room.special_at(id).map(str::to_owned);
-        // An open special workspace would stay over the other one.
-        if room.special != wanted
-            && let Some(name) = wanted.clone().or(room.special.clone())
-        {
-            hyprland::run(Do::Special(name));
-        }
-        if wanted.is_none() && id >= 1 {
-            hyprland::run(Do::Workspace(id));
-        }
-    }
-
-    /// The overview has left the screen and does not hold the keys any more.
+    /// The overview has left the screen and does not hold the keys any more, which Hyprland would
+    /// not give to a window before.
     fn arrive(&mut self) {
-        if let Some((_, Some(address))) = self.go.take() {
+        if let Some(address) = self.focus.take() {
             hyprland::run(Do::Focus(format!("address:{address}")));
         }
     }
@@ -585,12 +644,11 @@ impl Overview {
     pub fn update(&mut self, shell: &Shell, screen: &str, size: [f32; 2], dt: f32) -> bool {
         self.size = size;
         self.every = Self::interval(shell);
-        let (open, pulled, taken) = {
+        let (open, pulled) = {
             let panels = shell.panels.borrow();
             (
                 panels.open == "overview" && panels.screen == screen,
                 panels.pulled("overview", screen),
-                panels.taken("overview", screen).is_some(),
             )
         };
         let shown = open || pulled.is_some();
@@ -603,7 +661,7 @@ impl Overview {
             (320.0, 36.0)
         };
         if shown && !self.shown {
-            self.settle(shell, screen);
+            self.settle(&Room::read(shell, screen));
             self.away.jump(0.0);
             self.wins.clear();
             self.drag = None;
@@ -612,7 +670,7 @@ impl Overview {
             self.fingers = Fingers::default();
             self.slide.hold(false);
             self.rise.hold(false);
-            self.go = None;
+            self.focus = None;
             self.waiting = Some(Instant::now() + Duration::from_millis(220));
             // Where the pointer is when it opens, before it has moved.
             if let Ok(answer) = hyprland::request("cursorpos")
@@ -628,22 +686,25 @@ impl Overview {
             self.look(shell, &room, true);
         }
         if !shown && self.shown {
-            // The fingers took it back down into the workspace it looks at.
-            if self.taken && self.go.is_none() && self.current != Room::read(shell, screen).active {
-                self.go = Some((self.current, None));
-            }
             self.away.set(0.0);
             self.waiting = None;
-            // The desktop changes behind the overview, and stands still when it is seen again.
-            self.change_desktop(shell, screen);
             self.drag = None;
+            self.press = None;
+            self.turn = None;
+            self.slide.hold(false);
+            self.rise.hold(false);
             self.hovered = None;
+            // However it was closed, the desktop is where the camera stood. It changes behind the
+            // overview, and stands still when it is seen again.
+            if self.current != self.stands {
+                self.tell(&Room::read(shell, screen), self.current);
+            }
         }
         self.open = open;
         self.shown = shown;
-        self.taken = taken;
         let room = Room::read(shell, screen);
         if self.shown {
+            self.heed(&room);
             self.current = self.current.clamp(room.first, room.count);
             if let Some(until) = self.waiting {
                 let shots = shell.shots.borrow();
@@ -659,10 +720,17 @@ impl Overview {
                 self.look(shell, &room, false);
             }
         }
+        if self.hold_at().is_some_and(|at| at <= Instant::now()) {
+            self.take();
+        }
+        self.aim(shell, &room);
         self.fall.set(if shell.tablet() && self.drag.is_some() { 1.0 } else { 0.0 });
         let mut busy = self.away.step(dt) | self.fall.step(dt);
         if let Some(stroke) = self.fingers.rest() {
             self.stroke(&room, stroke);
+        }
+        if self.shown {
+            self.follow(&room);
         }
         if !self.slide.held {
             self.slide.set(self.column as f32);
@@ -683,7 +751,7 @@ impl Overview {
                     window.at[0] as f32 - monitor[0] - size[0] / 2.0,
                     window.at[1] as f32 - monitor[1] - size[1] / 2.0,
                 ];
-                let carried = self.drag.as_ref().is_some_and(|d| d.started && d.address == window.address);
+                let carried = self.drag.as_ref().is_some_and(|d| d.address == window.address);
                 let lit = id == self.current && (self.over_window.as_deref() == Some(&window.address) || carried);
                 let win = self.wins.entry(window.address.clone()).or_insert_with(Win::new);
                 if !win.known {
@@ -702,7 +770,7 @@ impl Overview {
                 busy |= win.across.step(dt) | win.down.step(dt) | win.raised.step(dt) | win.grab.step(dt);
             }
         }
-        if !self.seen() && self.go.is_some() {
+        if !self.seen() && self.focus.is_some() {
             self.arrive();
         }
         busy || self.waiting.is_some()
@@ -744,6 +812,68 @@ impl Overview {
         }
     }
 
+    /// When the window under the button comes into the hand.
+    fn hold_at(&self) -> Option<Instant> {
+        let press = self.press.as_ref()?;
+        (matches!(press.hit, Hit::Window(..)) && self.drag.is_none() && self.turn.is_none()).then(|| press.since + HOLD)
+    }
+
+    /// The window under the button comes into the hand.
+    fn take(&mut self) {
+        let Some(Press { hit: Hit::Window(station, address), at, .. }) = self.press.clone() else {
+            return;
+        };
+        let Some(d) = self.drawn.iter().find(|d| d.address == address) else {
+            self.press = None;
+            return;
+        };
+        let p = self.pointer.unwrap_or(at);
+        let grip = under(&d.place, p, 0.0);
+        self.drag = Some(Drag { address, from: station, grip, lift: d.lift, still: Some(p), trail: Vec::new() });
+        self.bin_armed = false;
+        self.binned = false;
+        // The edge does not call the next workspace at once.
+        self.looked = Instant::now();
+        self.carry(p);
+    }
+
+    /// The window in the hand goes with it.
+    fn carry(&mut self, p: [f32; 2]) {
+        let front = self.camera().stand(0.0, 0.0);
+        let Some(drag) = &mut self.drag else { return };
+        drag.trail.push((Instant::now(), p));
+        drag.trail.retain(|(t, _)| t.elapsed() < Duration::from_millis(120));
+        let plane = under(&front, p, -drag.lift);
+        if let Some(win) = self.wins.get_mut(&drag.address) {
+            win.across.hold(true);
+            win.down.hold(true);
+            win.across.set(plane[0] - drag.grip[0]);
+            win.down.set(plane[1] - drag.grip[1]);
+        }
+    }
+
+    /// When a window at the edge calls the next workspace.
+    fn edge_at(&self) -> Option<Instant> {
+        let [x, _] = self.pointer?;
+        let edge = x < self.size[0] * 0.1 || x > self.size[0] * 0.9;
+        (edge && self.drag.as_ref().is_some_and(|d| d.still.is_none())).then(|| self.looked + EDGE)
+    }
+
+    /// What is under a window in the hand. The camera may move below a hand that stands still.
+    fn aim(&mut self, shell: &Shell, room: &Room) {
+        let Some(p) = self.pointer.filter(|_| self.drag.as_ref().is_some_and(|d| d.still.is_none())) else {
+            return;
+        };
+        let over_bin = shell.tablet() && inside(self.bin(), p);
+        self.bin_armed |= !over_bin;
+        self.binned = over_bin && self.bin_armed;
+        self.hovered = if self.binned { None } else { self.workspace_at(p) };
+        if self.edge_at().is_some_and(|at| at <= Instant::now()) {
+            self.step(room, if p[0] < self.size[0] / 2.0 { -1 } else { 1 });
+            self.looked = Instant::now();
+        }
+    }
+
     pub fn input(&mut self, shell: &Shell, screen: &str, input: Input) -> bool {
         if !self.open {
             return false;
@@ -754,49 +884,26 @@ impl Overview {
                 self.pointer = Some(p);
                 self.at = p;
                 self.over_window = self.window_at(p).filter(|d| d.station == self.current).map(|d| d.address.clone());
-                if let Some((from, Hit::Window(station, address))) = self.press.clone()
-                    && self.drag.is_none()
-                    && (p[0] - from[0]).hypot(p[1] - from[1]) > 8.0
-                    && let Some(d) = self.drawn.iter().find(|d| d.address == address)
+                // The hand turns the room, unless it has taken a window.
+                if self.drag.is_none()
+                    && let Some(Press { at: from, hit: Hit::Window(..) | Hit::Plate(_) | Hit::Room, .. }) = self.press
                 {
-                    let grip = under(&d.place, from, 0.0);
-                    self.drag = Some(Drag { address, from: station, grip, lift: d.lift, started: true, trail: Vec::new() });
-                    self.bin_armed = false;
-                    self.binned = false;
-                }
-                // Away from the windows the hand turns the room.
-                if let Some((from, Hit::Plate(_) | Hit::Room)) = self.press.clone() {
                     let (dx, dy) = (p[0] - from[0], p[1] - from[1]);
-                    if self.turn.is_none() && dx.abs().max(dy.abs()) > 10.0 {
+                    if self.turn.is_none() && dx.abs().max(dy.abs()) > SLIP {
                         self.begin_turn(dy.abs() > dx.abs());
                     }
                     if let Some(turn) = self.turn {
                         self.move_turn(&room, if turn.upright { dy } else { dx });
                     }
                 }
-                let front = self.camera().stand(0.0, 0.0);
+                self.carry(p);
                 if let Some(drag) = &mut self.drag {
-                    drag.trail.push((Instant::now(), p));
-                    drag.trail.retain(|(t, _)| t.elapsed() < Duration::from_millis(120));
-                    let plane = under(&front, p, -drag.lift);
-                    let [gx, gy] = drag.grip;
-                    if let Some(win) = self.wins.get_mut(&drag.address) {
-                        win.across.hold(true);
-                        win.down.hold(true);
-                        win.across.set(plane[0] - gx);
-                        win.down.set(plane[1] - gy);
+                    if drag.still.is_some_and(|from| (p[0] - from[0]).hypot(p[1] - from[1]) <= SLIP) {
+                        return true;
                     }
-                    let over_bin = shell.tablet() && inside(self.bin(), p);
-                    self.bin_armed |= !over_bin;
-                    self.binned = over_bin && self.bin_armed;
-                    self.hovered = if self.binned { None } else { self.workspace_at(p) };
-                    // A window at the edge calls the next workspace.
-                    let edge = p[0] < self.size[0] * 0.1 || p[0] > self.size[0] * 0.9;
-                    if edge && self.looked.elapsed() > Duration::from_millis(480) {
-                        self.step(&room, if p[0] < self.size[0] / 2.0 { -1 } else { 1 });
-                        self.looked = Instant::now();
-                    }
+                    drag.still = None;
                 }
+                self.aim(shell, &room);
             }
             Input::Leave => {
                 self.pointer = None;
@@ -804,7 +911,7 @@ impl Overview {
             }
             Input::Press(LEFT) => {
                 let p = self.pointer.unwrap_or(self.at);
-                self.press = Some((p, self.hit(p)));
+                self.press = Some(Press { at: p, hit: self.hit(p), since: Instant::now() });
             }
             Input::Release(LEFT) => {
                 let press = self.press.take();
@@ -812,15 +919,20 @@ impl Overview {
                     self.end_turn(&room);
                     return true;
                 }
-                if let Some(drag) = self.drag.take() {
+                let drag = self.drag.take();
+                // One that was held and not moved is a click.
+                let held = drag.as_ref().is_some_and(|d| d.still.is_some());
+                if let Some(drag) = drag
+                    && !held
+                {
                     self.drop(shell, &room, drag);
                     return true;
                 }
                 let p = self.pointer.unwrap_or(self.at);
-                let Some((_, hit)) = press else {
+                let Some(Press { hit, .. }) = press else {
                     return true;
                 };
-                if hit != self.hit(p) {
+                if !held && hit != self.hit(p) {
                     return true;
                 }
                 match hit {
@@ -833,10 +945,7 @@ impl Overview {
                     }
                     Hit::Window(id, address) if id == self.current => self.enter(shell, id, Some(address)),
                     Hit::Window(id, _) | Hit::Plate(id) => self.enter(shell, id, None),
-                    Hit::Room => {
-                        self.home(shell, screen);
-                        shell.panels.borrow_mut().close();
-                    }
+                    Hit::Room => shell.panels.borrow_mut().close(),
                 }
             }
             Input::Fingers(delta) => {
@@ -925,10 +1034,7 @@ impl Overview {
         }
         let room = Room::read(shell, screen);
         match key.sym {
-            Keysym::Escape => {
-                self.home(shell, screen);
-                shell.panels.borrow_mut().close();
-            }
+            Keysym::Escape => shell.panels.borrow_mut().close(),
             Keysym::Left => self.step(&room, -1),
             Keysym::Right => self.step(&room, 1),
             Keysym::Up => self.climb(&room, -1),
@@ -1006,7 +1112,7 @@ impl Overview {
             })
             .collect();
         order.sort_by(|a, b| b.1.total_cmp(&a.1));
-        let carried = self.drag.as_ref().filter(|d| d.started).map(|d| d.address.clone());
+        let carried = self.drag.as_ref().map(|d| d.address.clone());
         let mut in_hand = None;
         for (id, far) in order {
             let offset = self.offset_of(id);

@@ -86,6 +86,8 @@ pub struct Screen {
     /// The workspace shown, and when the wallpaper looks again after it changed.
     workspace: i64,
     settle_at: Option<Instant>,
+    /// The shell is over windows that take the whole screen.
+    raised: bool,
     /// The wallpaper takes the pointer: it is behind the windows.
     back_input: bool,
     briefs: crate::views::briefs::BriefsView,
@@ -165,6 +167,7 @@ impl Screen {
             overview: crate::views::overview::Overview::new(),
             workspace: 0,
             settle_at: None,
+            raised: false,
             back_input: false,
             briefs: crate::views::briefs::BriefsView::new(),
             tray_menu: crate::views::traymenu::TrayMenu::new(),
@@ -570,6 +573,18 @@ impl Screen {
     ) -> Result<()> {
         if let Err(error) = self.draw_back(shell, text, renderer, compositor, display, qh) {
             log::error!("cannot draw the wallpaper: {error:#}");
+        }
+        // A window over the whole screen hides what is on the layer below, and what is hidden
+        // gets no frames. The overview comes by such windows on its way.
+        let raised = self.overview.seen() || {
+            let panels = shell.panels.borrow();
+            panels.open == "overview" && panels.screen == self.name || panels.pulled("overview", &self.name).is_some()
+        };
+        if raised != self.raised && std::env::var_os("CHILI_ABOVE").is_none() {
+            self.raised = raised;
+            let layer = self.overlay.surface.layer();
+            layer.set_layer(if raised { Layer::Overlay } else { Layer::Top });
+            layer.commit();
         }
         let drawn = &mut self.overlay;
         if !drawn.surface.ready() {
