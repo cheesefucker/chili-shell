@@ -428,7 +428,7 @@ pub fn pages() -> Vec<Page> {
                 switch("tablet.swipe", "Swipe for programs", "Up from the bottom. Two resting fingers bring them without it").words("launcher menu"),
             ]),
             section("On-screen keyboard", vec![
-                switch("keyboard.auto", "Open for text", "In tablet mode"),
+                switch("keyboard.auto", "Open for text", "When a field is touched, in tablet mode"),
                 switch("keyboard.split", "Split", "Halves at the sides, for thumbs"),
                 Row::new(
                     Kind::Slider(Range { from: 0.6, to: 1.6, step: 0.05, unit: "", stops: &[], show: Some(|size| format!("{}%", (size * 100.0).round())) }),

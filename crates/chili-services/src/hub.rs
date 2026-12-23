@@ -18,6 +18,11 @@ pub type Listener = Box<dyn Fn(&Event<Config>) + Send>;
 /// The time in which a window gets the focus back from a panel.
 const FOCUS_RETURN: Duration = Duration::from_millis(600);
 
+/// A field that was touched gets the focus not later than this.
+const TOUCHED: Duration = Duration::from_millis(800);
+/// Between two fields of one program there is none for a moment.
+const BETWEEN: Duration = Duration::from_millis(400);
+
 /// Owns the state and tells subscribers about every change.
 pub struct Hub {
     inner: Mutex<Inner>,
@@ -32,6 +37,12 @@ struct Inner {
     /// Whether the keyboard goes back on the screen after a panel closes.
     keyboard_after_panel: Option<bool>,
     panel_closed: Option<Instant>,
+    /// Touches of the programs are seen, so that the keyboard can wait for one.
+    touch: bool,
+    /// When a program was touched and had no field yet.
+    touched: Option<Instant>,
+    /// When the keyboard went away with its field.
+    lost: Option<Instant>,
     rotation_locked: bool,
     /// Last reading of the accelerometer.
     orientation: u8,
@@ -62,6 +73,9 @@ impl Hub {
             text_field: None,
             keyboard_after_panel: None,
             panel_closed: None,
+            touch: false,
+            touched: None,
+            lost: None,
             rotation_locked: !config.rotation.auto,
             orientation: 0,
             transform: 0,
@@ -172,18 +186,44 @@ impl Hub {
             inner.keyboard_visible = false;
             inner.keyboard_after_panel = None;
             inner.panel_closed = Some(Instant::now());
+            inner.touched = None;
+            inner.lost = None;
         });
     }
 
-    /// The keyboard follows the focus, but one opened by hand in the laptop mode stays.
+    /// Whether touches of the programs are told with `touch_program`.
+    pub fn set_touch(&self, seen: bool) {
+        self.update(|inner| inner.touch = seen);
+    }
+
+    /// Somebody has touched a program. The keyboard comes if that is a field, or becomes one.
+    pub fn touch_program(&self) {
+        self.update(|inner| {
+            if inner.text_field.is_none() {
+                inner.touched = Some(Instant::now());
+            } else if inner.follows() {
+                inner.keyboard_visible = true;
+            }
+        });
+    }
+
+    /// The keyboard goes away with the field. It comes only with a touch of one: a window that gets
+    /// the focus is no reason. Where touches are not seen, it comes with the focus.
     pub fn set_text_field(&self, field: Option<TextField>) {
         self.update(|inner| {
-            let follows = inner.config.keyboard.auto && inner.state().mode == Mode::Tablet;
             let returned = inner
                 .panel_closed
                 .is_some_and(|closed| closed.elapsed() < FOCUS_RETURN);
-            if follows && !returned && field.is_some() != inner.text_field.is_some() {
-                inner.keyboard_visible = field.is_some();
+            if inner.follows() && field.is_some() != inner.text_field.is_some() {
+                let within = |at: Option<Instant>, time: Duration| at.is_some_and(|at| at.elapsed() < time);
+                if field.is_none() {
+                    if !returned {
+                        inner.lost = inner.keyboard_visible.then(Instant::now);
+                        inner.keyboard_visible = false;
+                    }
+                } else if within(inner.touched.take(), TOUCHED) || !returned && (!inner.touch || within(inner.lost.take(), BETWEEN)) {
+                    inner.keyboard_visible = true;
+                }
             }
             inner.text_field = field;
         });
@@ -335,14 +375,18 @@ impl Inner {
         if mode == old_mode {
             return;
         }
-        self.keyboard_visible =
-            mode == Mode::Tablet && self.config.keyboard.auto && self.text_field.is_some();
+        self.keyboard_visible = self.follows() && !self.touch && self.text_field.is_some();
         if mode == Mode::Laptop {
             self.orientation = 0;
         }
         if !self.rotation_locked {
             self.transform = self.sensed_transform();
         }
+    }
+
+    /// The keyboard comes and goes with the fields. One opened by hand in the laptop mode stays.
+    fn follows(&self) -> bool {
+        self.config.keyboard.auto && self.state().mode == Mode::Tablet
     }
 
     /// A laptop stands on its base, whatever the accelerometer says.
@@ -465,6 +509,37 @@ mod tests {
         assert!(hub.state().keyboard_visible);
         hub.set_switch(Mode::Laptop);
         assert!(!hub.state().keyboard_visible);
+    }
+
+    #[test]
+    fn the_keyboard_waits_for_a_touch() {
+        let hub = Hub::new(Config::default());
+        hub.set_touch(true);
+        hub.set_text_field(Some(TextField::Text));
+        hub.set_switch(Mode::Tablet);
+        assert!(!hub.state().keyboard_visible, "the mode is no touch");
+        hub.set_text_field(None);
+        hub.set_text_field(Some(TextField::Text));
+        assert!(!hub.state().keyboard_visible, "nor is the focus");
+        hub.touch_program();
+        assert!(hub.state().keyboard_visible);
+
+        // On to the next field of a form.
+        hub.set_text_field(None);
+        assert!(!hub.state().keyboard_visible);
+        hub.set_text_field(Some(TextField::Text));
+        assert!(hub.state().keyboard_visible);
+
+        // To another program, and into its field.
+        hub.leave_field();
+        hub.set_text_field(None);
+        hub.set_text_field(Some(TextField::Text));
+        assert!(!hub.state().keyboard_visible);
+        hub.set_text_field(None);
+        hub.touch_program();
+        assert!(!hub.state().keyboard_visible);
+        hub.set_text_field(Some(TextField::Text));
+        assert!(hub.state().keyboard_visible);
     }
 
     #[test]

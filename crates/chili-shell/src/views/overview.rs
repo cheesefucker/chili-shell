@@ -1009,8 +1009,13 @@ impl Overview {
             self.stroke(&room, stroke);
         }
         self.fly(&room, dt);
+        let stood = self.stands;
         if self.shown {
             self.follow(&room);
+        }
+        // Fingers that go to another desk leave the field that they typed into.
+        if self.flown && self.stands != stood && shell.tablet() {
+            shell.services.hub.leave_field();
         }
         if !self.slide.held {
             self.slide.set(self.column as f32);

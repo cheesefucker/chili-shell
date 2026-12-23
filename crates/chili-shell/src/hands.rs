@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use calloop::timer::{TimeoutAction, Timer};
 use chili_services::{
     config::PenButton,
     hand::{Button, Phase, Told},
@@ -109,7 +110,9 @@ impl App {
             Told::Touch => {
                 self.trail.stop();
                 self.draw(qh);
+                self.touched(Instant::now());
             }
+            Told::Tap(since) => self.touched(since),
             Told::Button { button, down } => {
                 let menu = match self.shell.config.pen.button {
                     PenButton::First => button == Button::First,
@@ -208,6 +211,23 @@ impl App {
                 }
             }
         }
+    }
+
+    /// A finger or the pen has touched something. The shell hears of its own a little later than the
+    /// kernel tells, and a program takes the focus away from a field that was left.
+    fn touched(&mut self, since: Instant) {
+        const SETTLES: Duration = Duration::from_millis(120);
+        if !self.shell.tablet() || self.locker.active {
+            return;
+        }
+        let Some(handle) = self.loop_handle.clone() else { return };
+        let timer = Timer::from_duration(SETTLES);
+        let _ = handle.insert_source(timer, move |_, _, app: &mut App| {
+            if app.felt.is_none_or(|at| at + SETTLES / 3 < since) {
+                app.shell.services.hub.touch_program();
+            }
+            TimeoutAction::Drop
+        });
     }
 
     /// Chooses the cursor: the arrow for a mouse, and for a pen the dot, or nothing while the dot is

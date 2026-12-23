@@ -66,6 +66,9 @@ pub enum Told {
     /// A finger that came down on the very brim of the glass, at its zero. On a turned screen that is
     /// one step outside, and the compositor gives it to nobody.
     Brim { id: i32, phase: Phase, at: [f32; 2] },
+    /// One finger has touched the screen for a moment, since then, and did not slip. Only what the
+    /// compositor has seen as well.
+    Tap(Instant),
     /// So many fingers rest, one or two, with this point between them.
     Rest { at: [f32; 2], fingers: usize },
     /// Those that rested go on without leaving the screen, and are here now.
@@ -142,8 +145,9 @@ pub fn touch() -> bool {
 
 pub fn spawn(hub: &Arc<Hub>) {
     let near = crate::pen::spawn(hub);
+    let hub = hub.clone();
     crate::keep::thread("hand", move || {
-        if let Err(error) = follow(&near) {
+        if let Err(error) = follow(&near, &hub) {
             log::error!("the pen and the fingers are not followed: {error:#}");
         }
     });
@@ -229,10 +233,12 @@ impl Fingers {
 
     /// A finger begins in the slot, or the one that was there is gone.
     fn track(&mut self, id: i32, now: Instant, dead: bool, tell: &mut impl FnMut(Told)) {
-        if let Some(old) = self.slots.remove(&self.slot)
-            && old.told
-        {
-            tell(old.says(Phase::Up));
+        if let Some(old) = self.slots.remove(&self.slot) {
+            if old.told {
+                tell(old.says(Phase::Up));
+            } else if id < 0 && !old.dead && !self.done && self.slots.is_empty() && now - old.since < HOLD && self.far(old.at, old.from) < SLIP {
+                tell(Told::Tap(old.since));
+            }
         }
         if id < 0 && self.held.take().is_some() {
             tell(Told::Lift);
@@ -451,7 +457,7 @@ struct Devices {
 
 impl Devices {
     /// Finds those that came. What has gone fails when it is read.
-    fn find(&mut self) {
+    fn find(&mut self, hub: &Hub) {
         for (path, device) in evdev::enumerate() {
             if self.pens.contains_key(&path) || self.panels.contains_key(&path) || device.set_nonblocking(true).is_err() {
                 continue;
@@ -467,10 +473,11 @@ impl Devices {
                 self.panels.insert(path, panel);
             }
         }
-        self.report();
+        self.report(hub);
     }
 
-    fn report(&self) {
+    fn report(&self, hub: &Hub) {
+        hub.set_touch(!self.panels.is_empty());
         let mut shared = shared();
         let shared = shared.get_or_insert_default();
         shared.pens = self.pens.values().map(|p| p.name.clone()).collect();
@@ -478,7 +485,7 @@ impl Devices {
     }
 }
 
-fn follow(near: &Sender<bool>) -> Result<()> {
+fn follow(near: &Sender<bool>, hub: &Hub) -> Result<()> {
     let (ours, mut woken) = UnixStream::pair()?;
     ours.set_nonblocking(true)?;
     woken.set_nonblocking(true)?;
@@ -487,7 +494,7 @@ fn follow(near: &Sender<bool>) -> Result<()> {
     // The rights to a new device come a little after it.
     inotify.watches().add("/dev/input", WatchMask::CREATE | WatchMask::ATTRIB)?;
     let mut devices = Devices::default();
-    devices.find();
+    devices.find(hub);
     let mut buffer = [0; 4096];
     let mut close = false;
     let mut left: Option<Instant> = None;
@@ -562,11 +569,11 @@ fn follow(near: &Sender<bool>) -> Result<()> {
         for path in lost {
             devices.pens.remove(&path);
             devices.panels.remove(&path);
-            devices.report();
+            devices.report(hub);
         }
         if ready(inotify.as_raw_fd()) {
             let _ = inotify.read_events(&mut buffer).map(Iterator::count);
-            devices.find();
+            devices.find(hub);
         }
     }
 }
@@ -596,7 +603,7 @@ fn read_pen(pen: &mut Pen, near: &Sender<bool>, trail: bool) -> io::Result<Optio
         }
         if key == KeyCode::BTN_TOUCH {
             pen.down = down;
-            if down && trail {
+            if down {
                 tell(Told::Touch);
             }
         }
@@ -656,6 +663,32 @@ mod tests {
         fingers.track(-1, now, false, &mut |t| told.push(t));
         assert_eq!(told.first(), Some(&Told::Drag([0.75, 0.5])));
         assert_eq!(told.last(), Some(&Told::Lift));
+    }
+
+    #[test]
+    fn a_tap_is_one_finger_that_does_not_slip() {
+        let begin = Instant::now();
+        let tapped = |fingers: i32, slip: f32, ms: u64| {
+            let mut all = Fingers::new([290.0, 165.0]);
+            let mut told = Vec::new();
+            for slot in 0..fingers {
+                all.slot = slot;
+                all.track(slot + 1, begin, false, &mut |t| told.push(t));
+                all.go(0, 0.3 + slot as f32 * 0.1);
+                all.go(1, 0.5);
+                all.frame(false, &mut |t| told.push(t));
+            }
+            for slot in 0..fingers {
+                all.slot = slot;
+                all.go(0, 0.3 + slot as f32 * 0.1 + slip);
+                all.track(-1, begin + Duration::from_millis(ms), false, &mut |t| told.push(t));
+            }
+            told.contains(&Told::Tap(begin))
+        };
+        assert!(tapped(1, 0.0, 80));
+        assert!(!tapped(1, 0.1, 80), "a swipe");
+        assert!(!tapped(1, 0.0, 600), "a rest");
+        assert!(!tapped(2, 0.0, 80));
     }
 
     #[test]

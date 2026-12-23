@@ -50,7 +50,7 @@ bin/chili-shell
 chili status                             # add --json for scripts
 chili mode auto|laptop|tablet|toggle     # auto follows the tablet switch
 chili bar show|hide|toggle               # show pins the bar
-chili keyboard show|hide|toggle          # opens by itself for text fields in tablet mode
+chili keyboard show|hide|toggle          # opens by itself when a text field is touched in tablet mode
 chili rotate auto|lock|normal|left|inverted|right
 chili toggle launcher|search|clipboard|emoji|power|overview|pen|settings
 chili toggle control|dashboard           # groups of popups
@@ -110,7 +110,7 @@ One menu around the hand has everything. Rest two fingers on the screen for half
 | Pen | drawing on the screen, a note, a cut-out, only the pen, its settings; only when a pen calls the menu |
 | Shell | controls, keyboard, clipboard, settings, power, lock, notifications, windows |
 
-Nothing has to be pressed: point at an item, and the middle tells its name; pull it farther out, and it is chosen, or its ring opens there, so the whole way can be one stroke. A line leads to the rings before, and pulling along it takes you back. Taps work as well; one in the middle goes a ring back, and closes the first one.
+Nothing has to be pressed: point at an item, and the middle tells its name; pull it farther out, and it is chosen, or its ring opens there, so the whole way can be one stroke. A line leads to the ring before, and pulling along it takes you back. Taps work as well; one in the middle goes a ring back, and closes the first one.
 
 The frequent programs are those of `dock.apps`, filled up to six with the ones used most. What does not fit is behind "More". A line under a program tells that it runs; it shows its window then, and starts otherwise. Hold a program for its menu: a new window, a place beside the current program, pinning it to the frequent ones, and closing. With `tablet.swipe` a swipe up from the bottom brings the programs too. It does so anyway when `pen.fingers` is off or the shell does not see the fingers, which needs the group `input`.
 

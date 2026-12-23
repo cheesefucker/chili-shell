@@ -40,7 +40,8 @@ special = []
 apps = []
 
 [keyboard]
-# Show the on-screen keyboard in tablet mode when a text field gets focus.
+# Show the on-screen keyboard in tablet mode when a text field is touched. Without the group input
+# touches are not seen, and it comes when a field gets the focus.
 auto = true
 # The layouts need a restart of the shell. Keys are drawn for "us" and "ru".
 layouts = ["us", "ru"]

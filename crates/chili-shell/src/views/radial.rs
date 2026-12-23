@@ -63,8 +63,8 @@ pub struct Under {
 enum Hit {
     Middle,
     Item(usize),
-    /// So many rings back.
-    Back(usize),
+    /// To the ring before.
+    Back,
 }
 
 /// What is shown around the hand.
@@ -270,7 +270,7 @@ impl Radial {
         if let Some(p) = self.at.filter(|_| self.gone) {
             match self.hit(p, true) {
                 Some(Hit::Item(index)) => self.choose(shell, screen, index, p),
-                Some(Hit::Back(count)) => self.back(shell, count, p),
+                Some(Hit::Back) => self.back(shell, p),
                 _ => {}
             }
         }
@@ -290,18 +290,11 @@ impl Radial {
         (first + index as f32 / count.max(1) as f32 * TAU).rem_euclid(TAU)
     }
 
-    /// The middles of the rings before, the nearest one first.
-    fn knots(&self, middle: [f32; 2], link: f32) -> Vec<[f32; 2]> {
-        let mut at = middle;
-        let mut long = link;
-        (1..self.ways.len())
-            .rev()
-            .map(|index| {
-                at = toward(at, self.ways[index].angle, -long);
-                long = LINK;
-                at
-            })
-            .collect()
+    /// The middle of the ring before. Those before it are not shown: deep in the menu they would lie
+    /// under the items.
+    fn knot(&self, middle: [f32; 2], link: f32) -> Option<[f32; 2]> {
+        let level = self.ways.last().filter(|_| self.ways.len() > 1)?;
+        Some(toward(middle, level.angle, -link))
     }
 
     /// What is under a point. While the hand draws, the direction is enough.
@@ -312,9 +305,9 @@ impl Radial {
             return Some(Hit::Middle);
         }
         if !direction {
-            let knots = self.knots(self.middle, LINK);
-            if let Some(index) = knots.iter().position(|k| (p[0] - k[0]).hypot(p[1] - k[1]) < KNOT / 2.0 + 4.0) {
-                return Some(Hit::Back(index + 1));
+            let knot = self.knot(self.middle, LINK);
+            if knot.is_some_and(|k| (p[0] - k[0]).hypot(p[1] - k[1]) < KNOT / 2.0 + 4.0) {
+                return Some(Hit::Back);
             }
         }
         let (first, count) = self.slots();
@@ -324,7 +317,7 @@ impl Radial {
         let part = (x.atan2(-y) - first).rem_euclid(TAU) / TAU;
         let slot = (part * count as f32).round() as usize % count;
         Some(match (self.ways.len() > 1, slot) {
-            (true, 0) => Hit::Back(1),
+            (true, 0) => Hit::Back,
             (true, slot) => Hit::Item(slot - 1),
             (false, slot) => Hit::Item(slot),
         })
@@ -345,9 +338,9 @@ impl Radial {
         Some(Level { way, icon: icon.into(), title: title.into(), angle: self.angle(index) })
     }
 
-    fn back(&mut self, shell: &Shell, count: usize, at: [f32; 2]) {
-        let Some(start) = count.checked_sub(1).and_then(|index| self.knots(self.middle, LINK).get(index).copied()) else { return };
-        self.ways.truncate(self.ways.len() - count);
+    fn back(&mut self, shell: &Shell, at: [f32; 2]) {
+        let Some(start) = self.knot(self.middle, LINK) else { return };
+        self.ways.pop();
         self.turned(shell, start, LINK, at);
     }
 
@@ -407,7 +400,7 @@ impl Radial {
         }
         match self.hit(p, true) {
             Some(Hit::Item(index)) => self.choose(shell, screen, index, p),
-            Some(Hit::Back(count)) => self.back(shell, count, p),
+            Some(Hit::Back) => self.back(shell, p),
             _ => {}
         }
     }
@@ -448,8 +441,8 @@ impl Radial {
                 let same = hit == pressed.hit && !pressed.went;
                 match hit {
                     Some(Hit::Item(index)) if same || pressed.went || pressed.hit == Some(Hit::Middle) => self.choose(shell, screen, index, p),
-                    Some(Hit::Back(count)) if same => self.back(shell, count, p),
-                    Some(Hit::Middle) if same && self.ways.len() > 1 => self.back(shell, 1, p),
+                    Some(Hit::Back) if same => self.back(shell, p),
+                    Some(Hit::Middle) if same && self.ways.len() > 1 => self.back(shell, p),
                     Some(Hit::Middle) | None if same => self.leave(shell),
                     _ => {}
                 }
@@ -579,7 +572,7 @@ impl Radial {
         let wide = 2.0 * REACH * (0.6 + 0.4 * grow);
         paint.shadow([middle[0] - wide / 2.0, middle[1] - wide / 2.0, wide, wide], alpha(theme.surface, 0.55 * fade), wide / 2.0, 60.0);
 
-        let knots = self.knots(middle, self.link + (LINK - self.link) * turn);
+        let knot = self.knot(middle, self.link + (LINK - self.link) * turn);
         let current = self.current();
         // An item goes along with the hand that takes it farther.
         let reach = |at: usize, hit: Hit| -> f32 {
@@ -590,21 +583,19 @@ impl Radial {
         // The nearer it is to be chosen, the larger it is.
         let ripe = |lit: f32| self.at.filter(|_| self.armed || self.held).map_or(0.0, |p| self.drawn(p) * lit);
         let line = alpha(theme.text_dim, fade);
-        let mut from = middle;
-        for knot in &knots {
-            draw_line(paint, from, *knot, line);
-            from = *knot;
+        if let Some(knot) = knot {
+            draw_line(paint, middle, knot, line);
         }
         if let Some(hit @ Hit::Item(index)) = current {
             let lit = self.lit.get(index).map_or(0.0, |l| l.value.clamp(0.0, 1.0));
             draw_line(paint, middle, toward(middle, self.angle(index), reach(index, hit)), alpha(mix(theme.text_dim, theme.accent, ripe(1.0)), shown * lit));
         }
-        for (index, knot) in knots.iter().enumerate() {
-            let level = &self.ways[self.ways.len() - 2 - index];
-            let lit = if current == Some(Hit::Back(index + 1)) { 1.0 } else { 0.0 };
+        if let Some(knot) = knot {
+            let level = &self.ways[self.ways.len() - 2];
+            let lit = if current == Some(Hit::Back) { 1.0 } else { 0.0 };
             let icon = if level.icon == "close" { "arrow_back" } else { &level.icon };
             let face = if level.way == Way::Part(Part::Program) { Face::Under } else { Face::Icon(icon) };
-            self.token(shell, paint, *knot, KNOT + 14.0 * ripe(lit), lit, fade, face);
+            self.token(shell, paint, knot, KNOT + 14.0 * ripe(lit), lit, fade, face);
         }
         for (index, spot) in self.items.iter().enumerate() {
             let lit = self.lit.get(index).map_or(0.0, |l| l.value.clamp(0.0, 1.0));
@@ -625,7 +616,7 @@ impl Radial {
         let ink = alpha(theme.text, fade);
         let name = match current {
             Some(Hit::Item(index)) => self.items.get(index).map(|spot| words(spot).1),
-            Some(Hit::Back(_)) => Some("Back"),
+            Some(Hit::Back) => Some("Back"),
             _ => None,
         };
         if let Some(name) = name {
@@ -747,14 +738,14 @@ mod tests {
         // The ring was opened to the right, so what was before is at the left.
         let mut radial = open(3);
         deeper(&mut radial, TAU / 4.0);
-        assert_eq!(radial.hit([380.0, 500.0], true), Some(Hit::Back(1)));
+        assert_eq!(radial.hit([380.0, 500.0], true), Some(Hit::Back));
         assert_eq!(radial.hit([500.0, 380.0], true), Some(Hit::Item(0)));
         assert_eq!(radial.hit([620.0, 500.0], true), Some(Hit::Item(1)));
         assert_eq!(radial.hit([500.0, 620.0], true), Some(Hit::Item(2)));
         for index in 0..3 {
             assert_eq!(radial.hit(toward(radial.middle, radial.angle(index), FAR), false), Some(Hit::Item(index)));
         }
-        let knot = radial.knots(radial.middle, LINK)[0];
+        let knot = radial.knot(radial.middle, LINK).unwrap();
         assert!((knot[0] - 350.0).abs() < 0.1 && (knot[1] - 500.0).abs() < 0.1, "{knot:?}");
     }
 

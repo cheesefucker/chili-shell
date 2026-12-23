@@ -96,6 +96,8 @@ pub struct App {
     pub trail: crate::trail::Trail,
     /// The fingers that called the menu are still on the screen.
     pub fingers_hold: bool,
+    /// When something of the shell was pressed for the last time.
+    pub felt: Option<Instant>,
     /// The screen whose desks three fingers hold, and where they took them.
     pub swiping: Option<(String, f32)>,
     /// The finger that acts as the pointer: its number, surface and place.
@@ -262,6 +264,7 @@ impl App {
             pen_near: false,
             trail: crate::trail::Trail::new(),
             fingers_hold: false,
+            felt: None,
             swiping: None,
             presence: Default::default(),
             finger: None,
@@ -1070,6 +1073,9 @@ impl PointerHandler for App {
 impl App {
     /// Pointer events to whatever surface they are on: those of the touches as well.
     pub fn route_pointer(&mut self, events: &[PointerEvent]) {
+        if events.iter().any(|e| matches!(e.kind, PointerEventKind::Press { .. })) {
+            self.felt = Some(Instant::now());
+        }
         for event in events {
             if self.locker.owns(&event.surface) {
                 self.locker.pointer(&self.shell, event);
