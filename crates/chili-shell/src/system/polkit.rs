@@ -39,8 +39,7 @@ pub enum Told {
     Info { cookie: String, text: String, error: bool },
     /// The password was wrong; the next try begins.
     Failed(String),
-    /// It is over; whether the password was right.
-    Done { cookie: String, passed: bool },
+    Done(String),
 }
 
 pub enum Ask {
@@ -218,7 +217,7 @@ impl Agent {
             }
         };
         self.routes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&cookie);
-        (self.tell)(Told::Done { cookie, passed: result.is_ok() });
+        (self.tell)(Told::Done(cookie));
         result
     }
 

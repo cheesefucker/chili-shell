@@ -247,16 +247,6 @@ impl Greeter {
         self.sessions.iter().map(|one| one.name.as_str()).collect()
     }
 
-    pub fn current_session(&self) -> usize {
-        self.session
-    }
-
-    pub fn pick_session(&mut self, index: usize) {
-        if index < self.sessions.len() {
-            self.session = index;
-        }
-    }
-
     pub fn turn_user(&mut self, back: bool) {
         self.user = turned(self.user, self.users.len(), back);
     }
