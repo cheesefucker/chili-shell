@@ -176,6 +176,12 @@ impl App {
                     self.draw(qh);
                 }
             }
+            Told::Crowd(crowd) => {
+                for screen in &mut self.screens {
+                    screen.crowd(&self.shell, crowd);
+                }
+                self.draw(qh);
+            }
             Told::Swipe { phase, from, to } => {
                 let (Some((name, a)), Some((_, b))) = (self.glass(from), self.glass(to)) else { return };
                 if phase == Phase::Down {

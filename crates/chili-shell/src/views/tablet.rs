@@ -139,6 +139,8 @@ impl Swipe {
 }
 
 pub struct Tablet {
+    /// Three fingers are on the screen, and pull no card.
+    pub crowd: bool,
     swipe: Option<Swipe>,
     size: [f32; 2],
     rail: Rail,
@@ -188,6 +190,7 @@ impl Tablet {
     pub fn new() -> Self {
         let light = Spring::new(0.0, 500.0, 40.0).precision(0.01);
         Self {
+            crowd: false,
             swipe: None,
             size: [0.0; 2],
             rail: Rail::Top,
@@ -374,6 +377,11 @@ impl Tablet {
                 let Some(p) = self.pointer else { return false };
                 let over = others.iter().any(|r| inside(r.map(|v| v as f32), p));
                 let Some(side) = self.side_at(p, !over && Self::free(shell, screen), Self::corners(shell)) else { return false };
+                // A finger before this one may have pulled something already.
+                self.forget(shell);
+                if self.crowd {
+                    return true;
+                }
                 let now = Instant::now();
                 self.swipe = Some(Swipe { side, start: p, at: p, gone: false, rail: self.rail, pace: p.map(Pace::new), rest: (0.0, now) });
                 true

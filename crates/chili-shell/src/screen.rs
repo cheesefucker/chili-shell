@@ -385,6 +385,14 @@ impl Screen {
         self.overlay.surface.damage_all();
     }
 
+    /// Three fingers are here, or have gone. None of them pulls anything by itself.
+    pub fn crowd(&mut self, shell: &Shell, crowd: bool) {
+        self.tablet.crowd = crowd;
+        if crowd {
+            self.forget(shell);
+        }
+    }
+
     /// Three fingers have gone so far to the side, and the desks go with them.
     pub fn swipe(&mut self, phase: chili_services::hand::Phase, far: f32) {
         self.overview.swipe(phase, far);

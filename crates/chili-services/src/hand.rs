@@ -75,6 +75,8 @@ pub enum Told {
     Drag([f32; 2]),
     /// One of them has left it.
     Lift,
+    /// Three fingers or more are on the screen, or all of them have left it again.
+    Crowd(bool),
     /// Three fingers go together, and are now there between them. They came down around `from`.
     Swipe { phase: Phase, from: [f32; 2], to: [f32; 2] },
 }
@@ -216,11 +218,13 @@ struct Fingers {
     held: Option<(i32, [f32; 2])>,
     /// The three that swipe.
     swept: Option<Swept>,
+    /// It was told that there are three.
+    crowd: bool,
 }
 
 impl Fingers {
     fn new(size: [f32; 2]) -> Self {
-        Self { size, slot: 0, slots: BTreeMap::new(), places: BTreeMap::new(), touched: false, done: false, held: None, swept: None }
+        Self { size, slot: 0, slots: BTreeMap::new(), places: BTreeMap::new(), touched: false, done: false, held: None, swept: None, crowd: false }
     }
 
     fn idle(&self) -> bool {
@@ -262,6 +266,11 @@ impl Fingers {
 
     /// Everything of one moment has come.
     fn frame(&mut self, grabbed: bool, tell: &mut impl FnMut(Told)) {
+        let crowd = !self.slots.is_empty() && (self.crowd || self.slots.values().filter(|c| !c.dead).count() > 2);
+        if crowd != self.crowd {
+            self.crowd = crowd;
+            tell(Told::Crowd(crowd));
+        }
         for contact in self.slots.values_mut().filter(|c| c.moved) {
             contact.moved = false;
             if let Some((_, off)) = self.held.filter(|h| h.0 == contact.id) {
@@ -359,6 +368,9 @@ impl Fingers {
         self.done = false;
         if self.held.take().is_some() {
             tell(Told::Lift);
+        }
+        if std::mem::take(&mut self.crowd) {
+            tell(Told::Crowd(false));
         }
     }
 }
@@ -663,6 +675,29 @@ mod tests {
         fingers.track(-1, now, false, &mut |t| told.push(t));
         assert_eq!(told.first(), Some(&Told::Drag([0.75, 0.5])));
         assert_eq!(told.last(), Some(&Told::Lift));
+    }
+
+    #[test]
+    fn three_fingers_are_a_crowd_until_all_leave() {
+        let mut all = Fingers::new([290.0, 165.0]);
+        let (now, mut told) = (Instant::now(), Vec::new());
+        for slot in 0..3 {
+            assert!(told.is_empty());
+            all.slot = slot;
+            all.track(slot + 1, now, false, &mut |t| told.push(t));
+            all.go(0, 0.3 + slot as f32 * 0.1);
+            all.go(1, 0.5);
+            all.frame(false, &mut |t| told.push(t));
+        }
+        assert_eq!(told, [Told::Crowd(true)]);
+        for slot in 0..3 {
+            assert_eq!(told.len(), 1);
+            all.slot = slot;
+            all.track(-1, now, false, &mut |_| {});
+            all.frame(false, &mut |t| told.push(t));
+        }
+        all.clear(&mut |t| told.push(t));
+        assert_eq!(told, [Told::Crowd(true), Told::Crowd(false)]);
     }
 
     #[test]
