@@ -46,6 +46,13 @@ const BOUNCE: Duration = Duration::from_millis(700);
 const APART: f32 = 1.06;
 /// A program that asks something first gets its window back after this.
 const STAYS: Duration = Duration::from_millis(1600);
+/// A window that was put down waits so long in the air to hear where it belongs now.
+const LANDS: Duration = Duration::from_millis(250);
+/// A program needs this long to draw itself in its new size, and the pictures are taken one by one.
+const REDRAWS: Duration = Duration::from_millis(140);
+const APIECE: Duration = Duration::from_millis(40);
+/// One that has not drawn itself by then is looked at again, so many times.
+const LOOKS: u32 = 6;
 /// The cross of a window, large enough for a finger.
 const CROSS: f32 = 46.0;
 /// The camera leans to the pointer in about this many seconds.
@@ -312,6 +319,10 @@ fn row_of(id: i64) -> i64 {
 struct Win {
     across: Spring,
     down: Spring,
+    wide: Spring,
+    tall: Spring,
+    /// How high it lies over the workspace among the others.
+    lift: Spring,
     raised: Spring,
     grab: Spring,
     /// How far up it has gone since it was told to close, in its own pixels.
@@ -324,14 +335,39 @@ impl Win {
         Self {
             across: Spring::new(0.0, 170.0, 18.0).precision(0.05),
             down: Spring::new(0.0, 170.0, 18.0).precision(0.05),
+            wide: Spring::new(0.0, 170.0, 24.0).precision(0.05),
+            tall: Spring::new(0.0, 170.0, 24.0).precision(0.05),
+            lift: Spring::new(0.0, 170.0, 24.0).precision(0.05),
             raised: Spring::new(0.0, 260.0, 17.0).precision(0.001),
             grab: Spring::new(0.0, 280.0, 18.0).precision(0.001),
             thrown: Spring::new(0.0, 190.0, 24.0).precision(0.5),
             known: false,
         }
     }
+
+    fn size(&self) -> [f32; 2] {
+        [self.wide.value, self.tall.value]
+    }
+
+    fn moving(&self) -> bool {
+        [&self.across, &self.down, &self.wide, &self.tall].iter().any(|s| s.moving())
+    }
+
+    fn step(&mut self, dt: f32) -> bool {
+        [&mut self.across, &mut self.down, &mut self.wide, &mut self.tall, &mut self.lift, &mut self.raised, &mut self.grab, &mut self.thrown]
+            .into_iter()
+            .fold(false, |busy, spring| spring.step(dt) | busy)
+    }
+
+    /// How high it is, and how much smaller than on the desktop.
+    fn poise(&self, part: f32, near: f32, flat: bool) -> (f32, f32) {
+        let lift = self.lift.value * part * if flat { 0.25 } else { 0.35 + 0.65 * near };
+        let up = lift + self.raised.value * if flat { 70.0 } else { 170.0 } * part.min(1.0);
+        (up, 1.0 - 0.07 * part.min(1.0) - 0.25 * self.grab.value)
+    }
 }
 
+#[derive(Clone)]
 struct Drag {
     address: String,
     from: i64,
@@ -350,6 +386,70 @@ struct Spot {
     station: i64,
     /// To this side of it, or in its place.
     way: Option<Way>,
+}
+
+impl Spot {
+    /// What the window in the hand would take of this one, and what is left to it.
+    fn parts(&self, [x, y, w, h]: [f32; 4]) -> ([f32; 4], [f32; 4]) {
+        let (left, right) = ([x, y, w / 2.0, h], [x + w / 2.0, y, w / 2.0, h]);
+        let (upper, lower) = ([x, y, w, h / 2.0], [x, y + h / 2.0, w, h / 2.0]);
+        match self.way {
+            Some(Way::Left) => (left, right),
+            Some(Way::Right) => (right, left),
+            Some(Way::Up) => (upper, lower),
+            Some(Way::Down) => (lower, upper),
+            None => ([x, y, w, h], [x, y, w, h]),
+        }
+    }
+}
+
+/// A window that was let go. It stays in the air until Hyprland has told where it belongs.
+struct Landing {
+    drag: Drag,
+    at: Instant,
+    /// Where it was before: its workspace, its place and its size.
+    was: Option<(String, [i32; 2], [i32; 2])>,
+}
+
+/// The light over the place that a window would take. It glides from one to the next.
+struct Hint {
+    rect: [Spring; 4],
+    shown: Spring,
+    station: i64,
+    up: f32,
+}
+
+impl Hint {
+    fn new() -> Self {
+        Self {
+            rect: [Spring::new(0.0, 420.0, 38.0).precision(0.05); 4],
+            shown: Spring::new(0.0, 420.0, 40.0).precision(0.004),
+            station: 0,
+            up: 0.0,
+        }
+    }
+
+    fn go(&mut self, to: Option<(i64, [f32; 4], f32)>) {
+        self.shown.set(if to.is_some() { 1.0 } else { 0.0 });
+        let Some((station, rect, up)) = to else { return };
+        let fresh = self.shown.value < 0.01 || self.station != station;
+        for (spring, to) in self.rect.iter_mut().zip(rect) {
+            if fresh { spring.jump(to) } else { spring.set(to) }
+        }
+        self.station = station;
+        self.up = up;
+    }
+
+    fn step(&mut self, dt: f32) -> bool {
+        self.rect.iter_mut().fold(self.shown.step(dt), |busy, spring| spring.step(dt) | busy)
+    }
+}
+
+/// The part of a picture that fills a window of another shape without being stretched.
+fn filled(picture: [u32; 2], size: [f32; 2]) -> [f32; 4] {
+    let [pw, ph] = picture.map(|v| v.max(1) as f32);
+    let scale = (pw / size[0]).min(ph / size[1]);
+    [0.0, 0.0, size[0] * scale / pw, size[1] * scale / ph]
 }
 
 /// The side of a window that a point is near to, in parts of it. The middle is no side.
@@ -389,6 +489,11 @@ struct Drawn {
     cross: Option<[f32; 4]>,
     /// It is one of the tiles.
     tiled: bool,
+    /// Its workspace as it was drawn, how high over it the window is, and where it belongs there. What
+    /// is under the hand goes by that, for the window itself may be giving way.
+    stand: M,
+    up: f32,
+    home: [f32; 4],
 }
 
 /// The button went down here.
@@ -504,6 +609,10 @@ pub struct Overview {
     held: HashMap<i64, Spring>,
     lit: HashMap<i64, f32>,
     drag: Option<Drag>,
+    landing: Option<Landing>,
+    hint: Hint,
+    /// Windows that have another size now, when to take their pictures, and how often still.
+    stale: Vec<(Instant, String, u32)>,
     press: Option<Press>,
     /// The workspace under a dragged window.
     hovered: Option<i64>,
@@ -556,6 +665,9 @@ impl Overview {
             held: HashMap::new(),
             lit: HashMap::new(),
             drag: None,
+            landing: None,
+            hint: Hint::new(),
+            stale: Vec::new(),
             press: None,
             hovered: None,
             spot: None,
@@ -743,7 +855,7 @@ impl Overview {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        if let Some(at) = [self.fingers.rest_at(), self.hold_at(), self.edge_at(), self.closing.iter().map(|c| c.at + STAYS).min()].into_iter().flatten().min() {
+        if let Some(at) = [self.fingers.rest_at(), self.hold_at(), self.edge_at(), self.closing.iter().map(|c| c.at + STAYS).min(), self.stale.iter().map(|(at, ..)| *at).min()].into_iter().flatten().min() {
             return Some(at);
         }
         if let Some(until) = self.waiting {
@@ -946,6 +1058,8 @@ impl Overview {
             self.wins.clear();
             self.closing.clear();
             self.drag = None;
+            self.landing = None;
+            self.stale.clear();
             self.spot = None;
             self.press = None;
             self.turn = None;
@@ -977,6 +1091,8 @@ impl Overview {
             self.away.set(0.0);
             self.waiting = None;
             self.drag = None;
+            self.landing = None;
+            self.stale.clear();
             self.spot = None;
             self.press = None;
             self.turn = None;
@@ -1010,7 +1126,8 @@ impl Overview {
                 let height = self.flight.as_ref().map(|f| self.height(f));
                 self.away.set(pulled.or(height).unwrap_or(1.0));
             }
-            if self.calm() && self.drag.is_none() && self.looked.elapsed() >= Self::interval(shell) {
+            // Taking pictures would hold up what moves.
+            if self.calm() && self.drag.is_none() && self.landing.is_none() && self.stale.is_empty() && !self.wins.values().any(Win::moving) && self.looked.elapsed() >= Self::interval(shell) {
                 self.look(shell, &room, false);
             }
         }
@@ -1032,7 +1149,20 @@ impl Overview {
         }
         self.closed(shell, &room);
         self.aim(&room);
-        let mut busy = leans | self.away.step(dt);
+        self.land(shell, &room);
+        self.point(shell, &room);
+        if let Some(i) = self.stale.iter().position(|(at, ..)| *at <= Instant::now()) {
+            let (_, address, looks) = self.stale.remove(i);
+            // The first look is for all of them, for what they show may be older than their size.
+            let old = shell.hypr.clients.iter().find(|c| c.address == address).is_some_and(|c| Self::outgrown(shell, c));
+            if looks == LOOKS || old {
+                shell.shots.borrow_mut().want(&address);
+                if looks > 1 {
+                    self.stale.push((Instant::now() + REDRAWS, address, looks - 1));
+                }
+            }
+        }
+        let mut busy = leans | self.away.step(dt) | self.hint.step(dt) | self.landing.is_some();
         if let Some(stroke) = self.fingers.rest() {
             self.stroke(&room, stroke);
         }
@@ -1054,26 +1184,31 @@ impl Overview {
         self.over.set(self.column as f32);
         busy |= self.slide.step(dt) | self.rise.step(dt) | self.over.step(dt);
         // The windows follow their places.
-        let monitor = room.monitor;
         for id in room.first..=room.count {
             let target = self.hovered == Some(id) && id != self.current;
             let held = self.held.entry(id).or_insert_with(|| Spring::new(0.0, 300.0, 16.0).precision(0.01));
             held.set(if target { 1.0 } else { 0.0 });
             busy |= held.step(dt);
-            for window in room.windows(shell, id) {
-                let home = [
-                    window.at[0] as f32 - monitor[0] - size[0] / 2.0,
-                    window.at[1] as f32 - monitor[1] - size[1] / 2.0,
-                ];
+            let windows = room.windows(shell, id);
+            let step = (330.0 / windows.len().max(1) as f32).min(130.0);
+            for (i, window) in windows.into_iter().enumerate() {
+                let home = self.given(shell, &room, window);
                 let carried = self.drag.as_ref().is_some_and(|d| d.address == window.address);
+                let landing = self.landing.as_ref().is_some_and(|l| l.drag.address == window.address);
                 let lit = id == self.current && (self.over_window.as_deref() == Some(&window.address) || carried);
                 let win = self.wins.entry(window.address.clone()).or_insert_with(Win::new);
                 if !win.known {
                     win.known = true;
                     win.across.jump(home[0]);
                     win.down.jump(home[1]);
+                    win.wide.jump(home[2]);
+                    win.tall.jump(home[3]);
+                    win.lift.jump(90.0 + i as f32 * step);
                 }
-                if !carried {
+                win.wide.set(home[2]);
+                win.tall.set(home[3]);
+                win.lift.set(90.0 + i as f32 * step);
+                if !carried && !landing {
                     win.across.hold(false);
                     win.down.hold(false);
                     win.across.set(home[0]);
@@ -1081,7 +1216,7 @@ impl Overview {
                 }
                 win.raised.set(if carried { 1.0 } else if lit { 0.35 } else { 0.0 });
                 win.grab.set(if carried { 1.0 } else { 0.0 });
-                busy |= win.across.step(dt) | win.down.step(dt) | win.raised.step(dt) | win.grab.step(dt) | win.thrown.step(dt);
+                busy |= win.step(dt);
             }
         }
         self.insist(&room);
@@ -1138,6 +1273,10 @@ impl Overview {
 
     /// The window under the button comes into the hand.
     fn take(&mut self) {
+        // The last one is still on its way down.
+        if self.landing.is_some() {
+            return;
+        }
         let Some(Press { hit: Hit::Window(station, address), at, .. }) = self.press.clone() else {
             return;
         };
@@ -1194,11 +1333,99 @@ impl Overview {
             return None;
         }
         self.drawn.iter().rev().filter(|d| d.tiled && d.address != drag.address && Some(d.station) == self.hovered).find_map(|d| {
-            let [x, y] = under(&d.place, p, 0.0);
-            let at = [x / d.size[0], y / d.size[1]];
+            let [x, y] = under(&d.stand, p, -d.up);
+            let at = [(x - d.home[0]) / d.home[2], (y - d.home[1]) / d.home[3]];
             let within = at.iter().all(|v| (0.0..=1.0).contains(v));
             within.then(|| Spot { address: d.address.clone(), station: d.station, way: side(at) })
         })
+    }
+
+    /// Where a window belongs, from the middle of its workspace, and its size.
+    fn home(&self, room: &Room, window: &Client) -> [f32; 4] {
+        [
+            window.at[0] as f32 - room.monitor[0] - self.size[0] / 2.0,
+            window.at[1] as f32 - room.monitor[1] - self.size[1] / 2.0,
+            window.size[0] as f32,
+            window.size[1] as f32,
+        ]
+    }
+
+    /// The same, but the window under the hand makes room already, or goes where it would go.
+    fn given(&self, shell: &Shell, room: &Room, window: &Client) -> [f32; 4] {
+        let home = self.home(room, window);
+        let Some(spot) = self.spot.as_ref().filter(|s| s.address == window.address) else { return home };
+        if spot.way.is_some() {
+            return spot.parts(home).1;
+        }
+        self.held()
+            .filter(|d| d.from == spot.station)
+            .and_then(|d| shell.hypr.clients.iter().find(|c| c.address == d.address))
+            .map_or(home, |c| self.home(room, c))
+    }
+
+    /// The window that is in the hand, or was until now.
+    fn held(&self) -> Option<&Drag> {
+        self.drag.as_ref().or(self.landing.as_ref().map(|l| &l.drag))
+    }
+
+    /// The light goes over the place under the hand.
+    fn point(&mut self, shell: &Shell, room: &Room) {
+        let to = self.spot.as_ref().and_then(|spot| {
+            let window = shell.hypr.clients.iter().find(|c| c.address == spot.address)?;
+            let drawn = self.drawn.iter().find(|d| d.address == spot.address)?;
+            Some((spot.station, spot.parts(self.home(room, window)).0, drawn.up))
+        });
+        self.hint.go(to);
+    }
+
+    /// Once it is known where the window belongs that was let go, it goes there from where it is seen.
+    fn land(&mut self, shell: &Shell, room: &Room) {
+        let Some(landing) = &self.landing else { return };
+        let window = shell.hypr.clients.iter().find(|c| c.address == landing.drag.address);
+        let now = window.map(|c| (c.workspace_name.clone(), c.at, c.size));
+        if now == landing.was && landing.at.elapsed() < LANDS {
+            return;
+        }
+        let Some(Landing { drag, .. }) = self.landing.take() else { return };
+        self.spot = None;
+        let station = (room.first..=room.count).find(|id| room.windows(shell, *id).iter().any(|c| c.address == drag.address));
+        if let Some(id) = station {
+            self.put(&drag, id);
+        }
+        // Those that have another shape now draw themselves anew.
+        let begin = Instant::now() + REDRAWS;
+        let changed = room.windows(shell, self.current).into_iter().filter(|c| c.address == drag.address || Self::outgrown(shell, c));
+        self.stale = changed.enumerate().map(|(i, c)| (begin + APIECE * i as u32, c.address.clone(), LOOKS)).collect();
+    }
+
+    /// Its picture is of another shape than the window is now.
+    fn outgrown(shell: &Shell, window: &Client) -> bool {
+        let Some(shot) = shell.shots.borrow().get(&window.address) else { return true };
+        let [_, _, w, h] = filled(shot.size, window.size.map(|v| v.max(1) as f32));
+        w.min(h) < 0.99
+    }
+
+    /// From the hand onto a workspace, without a jump: the middle of the window stays where it is seen.
+    fn put(&mut self, drag: &Drag, id: i64) {
+        let camera = self.camera();
+        let offset = self.offset_of(id);
+        let near = (1.0 - offset[0].hypot(offset[1])).max(0.0);
+        let (part, flat) = (self.part(), self.flat);
+        let Some(win) = self.wins.get_mut(&drag.address) else { return };
+        let middle = win.size().map(|v| v / 2.0);
+        let (up, shrink) = win.poise(part, 1.0, flat);
+        let at = [win.across.value, win.down.value];
+        let there = [0, 1].map(|i| at[i] + drag.grip[i] * (1.0 - shrink) + middle[i] * shrink);
+        let to = seen(&camera.stand(0.0, 0.0), there[0], there[1], -up)
+            .map(|p| under(&camera.stand(offset[0], offset[1]), p, -win.poise(part, near, flat).0))
+            .filter(|p| p.iter().all(|v| v.is_finite() && v.abs() < 1e6))
+            .unwrap_or(there);
+        for (spring, value) in [&mut win.across, &mut win.down].into_iter().zip([to[0] - middle[0], to[1] - middle[1]]) {
+            let speed = spring.velocity;
+            spring.hold(false);
+            spring.value = value;
+            spring.velocity = speed;
+        }
     }
 
     /// Pixels of the screen for one of a window before the camera.
@@ -1364,21 +1591,24 @@ impl Overview {
     fn drop(&mut self, shell: &Shell, room: &Room, drag: Drag) {
         let target = self.hovered.take();
         let window = format!("address:{}", drag.address);
-        if let Some(spot) = self.spot.take()
-            && (spot.way.is_some() || spot.station == drag.from)
-        {
+        let was = shell.hypr.clients.iter().find(|c| c.address == drag.address).map(|c| (c.workspace_name.clone(), c.at, c.size));
+        self.landing = Some(Landing { drag: drag.clone(), at: Instant::now(), was });
+        // The place stays free until the window is there.
+        self.spot = self.spot.take().filter(|s| s.way.is_some() || s.station == drag.from);
+        if let Some(spot) = self.spot.clone() {
             let other = format!("address:{}", spot.address);
+            // The overview shows how they go, so they do not slide on the desktop behind it.
+            let mut windows: Vec<&Client> = room.windows(shell, spot.station);
+            windows.extend(shell.hypr.clients.iter().filter(|c| c.address == drag.address && spot.station != drag.from));
+            let glide = |on: bool| windows.iter().map(move |c| Do::Glide(format!("address:{}", c.address), on));
+            let mut all: Vec<Do> = glide(false).collect();
             // One that covers the others would stay over them.
-            let mut all: Vec<Do> = room
-                .windows(shell, spot.station)
-                .into_iter()
-                .filter(|c| c.fullscreen)
-                .map(|c| Do::Full { window: format!("address:{}", c.address), covers: c.covers })
-                .collect();
+            all.extend(windows.iter().filter(|c| c.fullscreen).map(|c| Do::Full { window: format!("address:{}", c.address), covers: c.covers }));
             match spot.way {
                 Some(way) => all.extend(hyprland::beside(&window, &other, way, room.name_of(spot.station))),
                 None => all.extend([Do::Focus(window.clone()), Do::Swap { window, with: other }]),
             }
+            all.extend(glide(true));
             hyprland::all(all);
             return;
         }
@@ -1392,13 +1622,18 @@ impl Overview {
                 let place = (to[i] + self.size[i] / 2.0).clamp(0.0, last);
                 (place + room.monitor[i]) as i32 - client.at[i]
             });
-            hyprland::run(Do::Shift { window, by });
+            hyprland::all(vec![Do::Shift { window, by }]);
             return;
         }
         if let Some(id) = target
             && id != drag.from
         {
-            hyprland::run(Do::Move { window, workspace: room.name_of(id) });
+            hyprland::all(vec![Do::Move { window, workspace: room.name_of(id) }]);
+            return;
+        }
+        // Nothing changes: it goes home.
+        if let Some(landing) = &mut self.landing {
+            landing.was = None;
         }
     }
 
@@ -1499,13 +1734,14 @@ impl Overview {
             })
             .collect();
         order.sort_by(|a, b| b.1.total_cmp(&a.1));
-        let carried = self.drag.as_ref().map(|d| d.address.clone());
+        let aloft = self.held().cloned();
+        let carried = aloft.as_ref().map(|d| d.address.clone());
         let mut in_hand = None;
         for (id, far) in order {
             let offset = self.offset_of(id);
             let near = (1.0 - far).max(0.0);
             self.lit.insert(id, near);
-            let carrying_here = self.drag.as_ref().is_some_and(|d| d.from == id);
+            let carrying_here = aloft.as_ref().is_some_and(|d| d.from == id);
             if far >= 2.6 && !carrying_here {
                 continue;
             }
@@ -1530,6 +1766,7 @@ impl Overview {
                 fade,
                 [w, h],
                 None,
+                WHOLE,
             );
             // The name stands over the upper edge.
             let title = room.title_of(id);
@@ -1540,7 +1777,7 @@ impl Overview {
             let tag = mul(&stand, &shift(-tw / 2.0, -h / 2.0 - 34.0 - th, -up));
             let tag_fade = (part * 2.0 - 1.0).max(0.0) * fade;
             if tag_fade > 0.01 {
-                card(paint, &tag, [tw, th], None, 18.0, 3.0, 0.0, theme.surface, tone, tag_fade, [w, h], None);
+                card(paint, &tag, [tw, th], None, 18.0, 3.0, 0.0, theme.surface, tone, tag_fade, [w, h], None, WHOLE);
                 if let (Some(a), Some(b)) = (seen(&tag, 0.0, 0.0, 0.0), seen(&tag, tw, th, 0.0)) {
                     let scale = ((b[0] - a[0]) / tw).max(0.05);
                     let rect = [a[0], a[1], b[0] - a[0], b[1] - a[1]];
@@ -1551,25 +1788,22 @@ impl Overview {
             // The windows, each at its own height; the last used one is the highest.
             let windows = room.windows(shell, id);
             let mist = self.mist(shell, [w, h]);
-            let step = (330.0 / windows.len().max(1) as f32).min(130.0);
-            for (i, window) in windows.iter().enumerate() {
+            for window in windows.iter() {
                 let Some(win) = self.wins.get(&window.address) else {
                     continue;
                 };
-                let size = [window.size[0] as f32, window.size[1] as f32];
+                let size = win.size();
                 if size[0] < 1.0 || size[1] < 1.0 {
                     continue;
                 }
-                let home = [
-                    window.at[0] as f32 - room.monitor[0] - w / 2.0,
-                    window.at[1] as f32 - room.monitor[1] - h / 2.0,
-                ];
+                let belongs = self.home(&room, window);
+                // The threads and the ground under it go along while it takes another place.
+                let home = if carried.as_deref() == Some(&window.address) { [belongs[0], belongs[1]] } else { [win.across.value, win.down.value] };
                 let in_air = carried.as_deref() == Some(&window.address);
                 let lit = current && (self.over_window.as_deref() == Some(&window.address) || in_air);
-                let lift = (90.0 + i as f32 * step) * part * if self.flat { 0.25 } else { 0.35 + 0.65 * near };
-                let up = lift + win.raised.value * if self.flat { 70.0 } else { 170.0 } * part.min(1.0);
-                let shrink = 1.0 - 0.07 * part.min(1.0) - 0.25 * win.grab.value;
-                let pivot = match &self.drag {
+                let (up, shrink) = win.poise(part, if in_air { 1.0 } else { near }, self.flat);
+                let lift = up - win.raised.value * if self.flat { 70.0 } else { 170.0 } * part.min(1.0);
+                let pivot = match &aloft {
                     Some(d) if in_air => d.grip,
                     _ => [size[0] / 2.0, size[1] / 2.0],
                 };
@@ -1584,7 +1818,7 @@ impl Overview {
                 if strength > 0.02 {
                     let home_m = mul(&stand, &shift(home[0], home[1], 0.0));
                     let line = if lit { theme.accent } else { theme.text_dim };
-                    card(paint, &home_m, size, None, 0.0, 2.0, 0.0, alpha(theme.surface, 0.5), line, strength, [w, h], None);
+                    card(paint, &home_m, size, None, 0.0, 2.0, 0.0, alpha(theme.surface, 0.5), line, strength, [w, h], None, WHOLE);
                     for k in 0..4 {
                         let side = (k % 2) as f32;
                         let edge = if k > 1 { 1.0 } else { 0.0 };
@@ -1612,7 +1846,7 @@ impl Overview {
                 let home_tone = if shell.hypr.active_window == window.address { theme.text } else { mix(theme.text_dim, theme.text, 0.25) };
                 let tone = mix(alpha(room_tone, (part * 2.0).min(1.0)), home_tone, desk);
                 // What is under the hand is seen through it while that chooses a place.
-                let opacity = if in_air { if self.spot.is_some() { 0.6 } else { 1.0 } } else { (1.0 - 0.35 * part.min(1.0) * (1.0 - near)) * fade } * (1.0 - thrown.clamp(0.0, 1.0)).powi(2);
+                let opacity = if in_air { 1.0 - 0.4 * self.hint.shown.value.clamp(0.0, 1.0) } else { (1.0 - 0.35 * part.min(1.0) * (1.0 - near)) * fade } * (1.0 - thrown.clamp(0.0, 1.0)).powi(2);
                 let shot = shots.get(&window.address);
                 let corner = 16.0 + (shell.rounding() - 16.0) * desk;
                 let veil = part.min(1.0) * if self.flat { 0.05 + 0.3 * (1.0 - near) } else if lit { 0.28 } else { 0.36 + 0.2 * (1.0 - near) };
@@ -1625,6 +1859,7 @@ impl Overview {
                     place,
                     size,
                     texture: shot.map(|s| s.texture),
+                    shows: shot.map_or(WHOLE, |s| filled(s.size, size)),
                     corner,
                     edge,
                     veil,
@@ -1646,20 +1881,16 @@ impl Overview {
                 } else {
                     drawn.draw(shell, paint, [w, h]);
                 }
-                if let Some(spot) = self.spot.as_ref().filter(|s| s.address == window.address) {
-                    let [sw, sh] = size;
-                    let [x, y, pw, ph] = match spot.way {
-                        Some(Way::Left) => [0.0, 0.0, sw / 2.0, sh],
-                        Some(Way::Right) => [sw / 2.0, 0.0, sw / 2.0, sh],
-                        Some(Way::Up) => [0.0, 0.0, sw, sh / 2.0],
-                        Some(Way::Down) => [0.0, sh / 2.0, sw, sh / 2.0],
-                        None => [0.0, 0.0, sw, sh],
-                    };
-                    card(paint, &mul(&place, &shift(x, y, 0.0)), [pw, ph], None, corner, 5.0, 0.0, alpha(theme.accent, 0.35), theme.accent, 1.0, [w, h], None);
-                }
                 if !leaves {
-                    self.drawn.push(Drawn { station: id, address: window.address.clone(), place, size, lift, cross, tiled: !window.floating });
+                    self.drawn.push(Drawn { station: id, address: window.address.clone(), place, size, lift, cross, tiled: !window.floating, stand, up, home: belongs });
                 }
+            }
+            let shown = self.hint.shown.value.clamp(0.0, 1.0);
+            if shown > 0.01 && self.hint.station == id {
+                let [x, y, pw, ph] = self.hint.rect.map(|s| s.value);
+                let shrink = 1.0 - 0.07 * part.min(1.0);
+                let place = mul(&mul(&stand, &shift(x + pw * (1.0 - shrink) / 2.0, y + ph * (1.0 - shrink) / 2.0, -self.hint.up)), &scaled(shrink));
+                card(paint, &place, [pw, ph], None, 16.0, 5.0, 0.0, alpha(theme.accent, 0.35), theme.accent, shown, [w, h], None, WHOLE);
             }
         }
         if let Some(card) = in_hand {
@@ -1710,6 +1941,8 @@ struct WindowCard {
     place: M,
     size: [f32; 2],
     texture: Option<TextureId>,
+    /// The part of the picture that is seen.
+    shows: [f32; 4],
     corner: f32,
     edge: f32,
     veil: f32,
@@ -1725,7 +1958,7 @@ struct WindowCard {
 impl WindowCard {
     fn draw(&self, shell: &Shell, paint: &mut Paint, screen: [f32; 2]) {
         let theme = &shell.theme;
-        card(paint, &self.place, self.size, self.texture, self.corner, self.edge, self.veil, theme.surface, self.tone, self.opacity, screen, self.under);
+        card(paint, &self.place, self.size, self.texture, self.corner, self.edge, self.veil, theme.surface, self.tone, self.opacity, screen, self.under, self.shows);
         let [sw, sh] = self.size;
         if self.texture.is_none()
             && let Some(middle) = seen(&self.place, sw / 2.0, sh / 2.0, 0.0)
@@ -1753,6 +1986,9 @@ impl WindowCard {
     }
 }
 
+/// All of a picture.
+const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+
 /// A card on a plane: `m` takes its pixels to the screen.
 #[allow(clippy::too_many_arguments)]
 fn card(
@@ -1768,6 +2004,7 @@ fn card(
     opacity: f32,
     screen: [f32; 2],
     under: Option<(TextureId, [f32; 4], f32)>,
+    shows: [f32; 4],
 ) {
     if opacity <= 0.005 {
         return;
@@ -1802,7 +2039,7 @@ fn card(
         .vec4([inv[2][0], inv[2][1], inv[2][2], 0.0])
         .vec2(size)
         .float(if texture.is_some() { 1.0 } else { 0.0 })
-        .vec4([0.0, 0.0, 1.0, 1.0])
+        .vec4(shows)
         .vec4(back)
         .vec4(tone);
     let (mist, below, fill) = match under {
@@ -1892,6 +2129,38 @@ mod tests {
         assert_eq!(side([0.5, 0.05]), Some(Way::Up));
         assert_eq!(side([0.6, 0.9]), Some(Way::Down));
         assert_eq!(side([0.5, 0.45]), None);
+    }
+
+    #[test]
+    fn a_picture_is_cut_and_not_stretched() {
+        assert_eq!(filled([1000, 500], [1000.0, 500.0]), [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(filled([1000, 500], [500.0, 500.0]), [0.0, 0.0, 0.5, 1.0]);
+        assert_eq!(filled([1000, 500], [1000.0, 250.0]), [0.0, 0.0, 1.0, 0.5]);
+    }
+
+    #[test]
+    fn a_window_lands_from_where_it_is_seen() {
+        for flat in [true, false] {
+            let mut all = Overview::new();
+            (all.size, all.flat) = ([1920.0, 1080.0], flat);
+            all.away.jump(1.0);
+            let mut win = Win::new();
+            for (spring, to) in [&mut win.across, &mut win.down, &mut win.wide, &mut win.tall, &mut win.lift, &mut win.grab].into_iter().zip([-300.0, 120.0, 900.0, 500.0, 200.0, 1.0]) {
+                spring.jump(to);
+            }
+            let middle = |all: &Overview, stand: M, pivot: [f32; 2], near: f32| {
+                let win = &all.wins["w"];
+                let (up, shrink) = win.poise(1.0, near, flat);
+                let place = mul(&mul(&stand, &shift(win.across.value + pivot[0] * (1.0 - shrink), win.down.value + pivot[1] * (1.0 - shrink), -up)), &scaled(shrink));
+                seen(&place, 450.0, 250.0, 0.0).unwrap()
+            };
+            all.wins.insert("w".into(), win);
+            let drag = Drag { address: "w".into(), from: 1, grip: [100.0, 400.0], lift: 0.0, still: None };
+            let before = middle(&all, all.camera().stand(0.0, 0.0), drag.grip, 1.0);
+            all.put(&drag, 2);
+            let after = middle(&all, all.camera().stand(1.0, 0.0), [450.0, 250.0], 0.0);
+            assert!((before[0] - after[0]).abs() < 0.5 && (before[1] - after[1]).abs() < 0.5, "{before:?} {after:?}");
+        }
     }
 
     #[test]

@@ -303,11 +303,17 @@ pub fn run(what: Do) {
     });
 }
 
-/// Does all of it at once, so that nothing is seen of what is between.
+/// Does all of it at once, so that nothing is seen of what is between, and looks right away how the
+/// windows stand after it: Hyprland does not tell when two of them have changed places.
 pub fn all(what: Vec<Do>) {
     later(move || {
         let lines: Vec<String> = what.iter().map(|w| format!("dispatch {}", if lua() { w.lua() } else { w.legacy() })).collect();
         tell(&format!("[[BATCH]]{}", lines.join(";")));
+        if let Ok(asker) = ASKER.lock()
+            && let Some(asker) = asker.as_ref()
+        {
+            let _ = asker.send(Due::Now);
+        }
     });
 }
 
@@ -626,21 +632,30 @@ pub fn next_layout(keyboard: &str) {
     later(move || tell(&command));
 }
 
+/// What has to be asked for anew.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Due {
+    Layout,
+    /// The windows, once Hyprland is through with what it does.
+    Soon,
+    Now,
+}
+
 /// Windows change their size without an event when the shell takes or gives back room.
 pub fn look_again() {
     if let Ok(asker) = ASKER.lock()
         && let Some(asker) = asker.as_ref()
     {
-        let _ = asker.send(true);
+        let _ = asker.send(Due::Soon);
     }
 }
 
-static ASKER: Mutex<Option<mpsc::Sender<bool>>> = Mutex::new(None);
+static ASKER: Mutex<Option<mpsc::Sender<Due>>> = Mutex::new(None);
 
 /// Follows Hyprland and sends a new picture of it after every change that matters.
 pub fn spawn(send: impl Fn(Hypr) + Send + 'static) {
     thread::spawn(move || {
-        let (tx, rx) = mpsc::channel::<bool>();
+        let (tx, rx) = mpsc::channel::<Due>();
         if let Ok(mut asker) = ASKER.lock() {
             *asker = Some(tx.clone());
         }
@@ -663,20 +678,16 @@ pub fn spawn(send: impl Fn(Hypr) + Send + 'static) {
             let mut changed = first;
             first = false;
             match rx.recv_timeout(wait) {
-                Ok(windows) => {
+                Ok(due) => {
                     changed = true;
-                    if windows {
-                        // Hyprland tells only that something changed: it is asked a little later.
-                        clients_due.get_or_insert(Instant::now() + Duration::from_millis(250));
-                    } else {
-                        layout_due = true;
-                    }
-                    while let Ok(windows) = rx.try_recv() {
-                        if windows {
-                            clients_due
-                                .get_or_insert(Instant::now() + Duration::from_millis(250));
-                        } else {
-                            layout_due = true;
+                    for due in std::iter::once(due).chain(rx.try_iter()) {
+                        match due {
+                            Due::Layout => layout_due = true,
+                            // Hyprland tells only that something changed: it is asked a little later.
+                            Due::Soon => {
+                                clients_due.get_or_insert(Instant::now() + Duration::from_millis(250));
+                            }
+                            Due::Now => clients_due = Some(Instant::now()),
                         }
                     }
                 }
@@ -712,7 +723,7 @@ pub fn spawn(send: impl Fn(Hypr) + Send + 'static) {
 static RELOADS: AtomicU32 = AtomicU32::new(0);
 
 /// Reads the event socket: `true` for changes of windows, `false` for the keyboard.
-fn listen(tx: &mpsc::Sender<bool>) -> Result<()> {
+fn listen(tx: &mpsc::Sender<Due>) -> Result<()> {
     let path = dir().context("not in Hyprland")?.join(".socket2.sock");
     let stream = UnixStream::connect(path)?;
     for line in BufReader::new(stream).lines() {
@@ -734,7 +745,7 @@ fn listen(tx: &mpsc::Sender<bool>) -> Result<()> {
         }
         let keyboard = name == "activelayout" || reloaded;
         if windows || keyboard || name.contains("workspace") || name.contains("mon") || name == "activespecial" {
-            if tx.send(!keyboard).is_err() {
+            if tx.send(if keyboard { Due::Layout } else { Due::Soon }).is_err() {
                 return Ok(());
             }
         }
