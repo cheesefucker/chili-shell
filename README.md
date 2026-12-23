@@ -141,7 +141,7 @@ us = "https://huggingface.co/onnx-community/SmolLM2-135M-ONNX"
 ru = "https://huggingface.co/onnx-community/rugpt3small_based_on_gpt2-ONNX"
 ```
 
-The model is loaded once, 140 and 280 MB for these two, into `~/.local/share/chili-shell/models/words`, and runs on the processor. Nothing you type leaves the computer. It has to be one that continues a text, in the ONNX format with a `tokenizer.json`; those of `onnx-community` are, and about 150 million parameters are enough. A link to one `.onnx` file takes that file. Without a model there is only a list of common words.
+The model is loaded once, 140 and 280 MB for these two, into `~/.local/share/chili-shell/models/words`, and runs on the processor. Only that of the current language is in memory, about 450 MB, while the keyboard is there. Nothing you type leaves the computer. It has to be one that continues a text, in the ONNX format with a `tokenizer.json`; those of `onnx-community` are, and about 150 million parameters are enough. A link to one `.onnx` file takes that file. Without a model there is only a list of common words.
 
 In a terminal the row has the signs of a command line, and beside `Esc` there are `^C` and others like it, as many as fit. `Fn` changes the signs for F1 to F12. A narrow keyboard gets a row with `Esc`, `Tab`, `Ctrl`, `Alt` and the arrows as well. A terminal begins with English and keeps its own language, and shortcuts work with the Russian letters too: `Ctrl` and `с` is Ctrl+C. `keyboard.terminals` has the classes of the terminals.
 

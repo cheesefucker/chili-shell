@@ -5,7 +5,7 @@
 use std::{
     collections::HashMap,
     fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::Command,
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     thread,
@@ -24,8 +24,9 @@ const SURE: f32 = 0.7;
 const SURE_ALONE: f32 = 0.5;
 /// How many words the model looks at.
 const LOOKS: usize = 16;
-/// The models are forgotten when nobody has typed for so long.
+/// The model is forgotten when nobody has typed for so long, and sooner without a keyboard.
 const RESTS: Duration = Duration::from_secs(600);
+const RESTS_HIDDEN: Duration = Duration::from_secs(60);
 /// No model for a keyboard is larger.
 const LARGEST: u64 = 1_500_000_000;
 
@@ -48,9 +49,11 @@ pub enum Told {
 enum Job {
     Ask(Ask),
     Learn(String, String),
-    Save,
-    /// The keyboard has come: the models by language, as they are in the settings.
-    Wake(Vec<(String, String)>),
+    /// The keyboard has gone.
+    Rest,
+    /// The keyboard has come with this language, or the settings have changed: the models by
+    /// language.
+    Wake(String, Vec<(String, String)>),
     Fetched(String, Result<()>),
 }
 
@@ -62,7 +65,7 @@ impl Guesser {
     pub fn start(tell: impl Fn(Told) + Send + 'static) -> Self {
         let (jobs, work) = channel();
         let own = jobs.clone();
-        thread::spawn(move || Worker { jobs: own, tell, words: Words::default(), links: HashMap::new(), models: HashMap::new(), fetching: Vec::new() }.run(&work));
+        thread::spawn(move || Worker { jobs: own, tell, words: Words::default(), links: HashMap::new(), reader: None, refused: Vec::new(), fetching: Vec::new(), rests: RESTS }.run(&work));
         Self { jobs }
     }
 
@@ -74,12 +77,12 @@ impl Guesser {
         let _ = self.jobs.send(Job::Learn(language.to_owned(), word.to_owned()));
     }
 
-    pub fn save(&self) {
-        let _ = self.jobs.send(Job::Save);
+    pub fn rest(&self) {
+        let _ = self.jobs.send(Job::Rest);
     }
 
-    pub fn wake(&self, links: Vec<(String, String)>) {
-        let _ = self.jobs.send(Job::Wake(links));
+    pub fn wake(&self, language: &str, links: Vec<(String, String)>) {
+        let _ = self.jobs.send(Job::Wake(language.to_owned(), links));
     }
 }
 
@@ -94,18 +97,21 @@ struct Worker<T> {
     tell: T,
     words: Words,
     links: HashMap<String, String>,
-    /// `None` for one that cannot be used.
-    models: HashMap<String, Option<Reader>>,
+    /// The model of one language: two would take too much memory.
+    reader: Option<(String, Reader)>,
+    /// Languages with a model that cannot be used.
+    refused: Vec<String>,
     fetching: Vec<String>,
+    rests: Duration,
 }
 
 impl<T: Fn(Told)> Worker<T> {
     fn run(mut self, work: &Receiver<Job>) {
         loop {
-            let first = match work.recv_timeout(RESTS) {
+            let first = match work.recv_timeout(self.rests) {
                 Ok(job) => job,
                 Err(RecvTimeoutError::Timeout) => {
-                    self.models.clear();
+                    self.forget();
                     continue;
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -116,39 +122,48 @@ impl<T: Fn(Told)> Worker<T> {
                 match job {
                     Job::Ask(ask) => last = Some(ask),
                     Job::Learn(language, word) => self.words.learn(&language, &word),
-                    Job::Save => self.words.save(),
-                    Job::Wake(links) => self.wake(links),
+                    Job::Rest => {
+                        self.words.save();
+                        self.rests = RESTS_HIDDEN;
+                    }
+                    Job::Wake(language, links) => {
+                        self.rests = RESTS;
+                        self.wake(links);
+                        self.open(&language);
+                    }
                     Job::Fetched(link, done) => self.fetched(&link, done),
                 }
             }
             if let Some(ask) = last {
-                // They have gone to rest, and somebody types again.
-                if self.models.is_empty() && self.links.contains_key(&ask.language) {
-                    self.wake(self.links.clone().into_iter().collect());
-                }
+                self.open(&ask.language);
                 let word = self.guess(&ask).map(|word| dressed(&word, &ask.word));
                 (self.tell)(Told::Word { count: ask.count, word });
             }
         }
     }
 
+    fn forget(&mut self) {
+        if self.reader.take().is_some() {
+            // Or the memory would stay with the shell.
+            unsafe { libc::malloc_trim(0) };
+        }
+    }
+
+    /// Loads the models that are not here yet.
     fn wake(&mut self, links: Vec<(String, String)>) {
         let links: HashMap<String, String> = links.into_iter().filter(|(_, link)| !link.trim().is_empty()).collect();
-        for (language, link) in &links {
-            if self.links.get(language) != Some(link) {
-                self.models.remove(language);
-            }
+        let old = std::mem::replace(&mut self.links, links);
+        self.refused.retain(|language| old.get(language) == self.links.get(language));
+        if self.reader.as_ref().is_some_and(|(language, _)| old.get(language) != self.links.get(language)) {
+            self.forget();
         }
-        self.models.retain(|language, _| links.contains_key(language));
-        self.links = links;
         for (language, link) in self.links.clone() {
-            if self.models.contains_key(&language) {
+            if self.refused.contains(&language) || self.fetching.contains(&link) {
                 continue;
             }
             match Source::parse(&link) {
                 Err(error) => self.refuse(&language, &format!("{error:#}")),
-                Ok(source) if source.dir().join("model.onnx").is_file() => self.open(&language, &source.dir()),
-                Ok(_) if self.fetching.contains(&link) => {}
+                Ok(source) if source.ready() => {}
                 Ok(source) => {
                     self.fetching.push(link.clone());
                     (self.tell)(Told::Note(format!("The model {} is on its way", source.repo), true));
@@ -164,42 +179,42 @@ impl<T: Fn(Told)> Worker<T> {
 
     fn fetched(&mut self, link: &str, done: Result<()>) {
         self.fetching.retain(|l| l != link);
-        let languages: Vec<String> = self.links.iter().filter(|(_, l)| *l == link).map(|(language, _)| language.clone()).collect();
-        for language in languages {
-            match (&done, Source::parse(link)) {
-                (Ok(()), Ok(source)) => {
-                    self.open(&language, &source.dir());
-                    if self.models.get(&language).is_some_and(Option::is_some) {
-                        (self.tell)(Told::Note(format!("The model {} is ready", source.repo), true));
-                    }
+        match done {
+            Ok(()) => (self.tell)(Told::Note(format!("The model {link} is ready"), true)),
+            Err(error) => {
+                let languages: Vec<String> = self.links.iter().filter(|(_, l)| *l == link).map(|(language, _)| language.clone()).collect();
+                for language in languages {
+                    self.refuse(&language, &format!("{error:#}"));
                 }
-                (Err(error), _) => self.refuse(&language, &format!("{error:#}")),
-                (_, Err(error)) => self.refuse(&language, &format!("{error:#}")),
             }
         }
     }
 
-    fn open(&mut self, language: &str, dir: &Path) {
-        let read = Lm::open(dir).map(|lm| {
+    /// Takes the model of a language, if it has one, in place of another.
+    fn open(&mut self, language: &str) {
+        if self.reader.as_ref().is_some_and(|(l, _)| l == language) || self.refused.iter().any(|l| l == language) {
+            return;
+        }
+        let Some(source) = self.links.get(language).and_then(|link| Source::parse(link).ok()).filter(Source::ready) else { return };
+        self.forget();
+        let read = Lm::open(&source.dir()).map(|lm| {
             let tokens = self.words.list(language).iter().map(|word| lm.tokens(&format!(" {word}"))).collect();
             Reader { lm, tokens }
         });
         match read {
-            Ok(reader) => {
-                self.models.insert(language.to_owned(), Some(reader));
-            }
+            Ok(reader) => self.reader = Some((language.to_owned(), reader)),
             Err(error) => self.refuse(language, &format!("{error:#}")),
         }
     }
 
     fn refuse(&mut self, language: &str, why: &str) {
         log::warn!("no language model for {language}: {why}");
-        self.models.insert(language.to_owned(), None);
+        self.refused.push(language.to_owned());
         (self.tell)(Told::Note(format!("No language model for {language}: {why}"), false));
     }
 
     fn guess(&mut self, ask: &Ask) -> Option<String> {
-        if let Some(Some(reader)) = self.models.get_mut(&ask.language) {
+        if let Some((_, reader)) = self.reader.as_mut().filter(|(language, _)| *language == ask.language) {
             match fits(reader, &mut self.words, ask) {
                 Ok((word, sure)) => return word.filter(|_| sure >= SURE),
                 Err(error) => log::warn!("the language model fails: {error:#}"),
@@ -290,6 +305,10 @@ impl Source {
             name = format!("{name}--{}", file.trim_end_matches(".onnx").replace('/', "--"));
         }
         data.join("chili-shell/models/words").join(name)
+    }
+
+    fn ready(&self) -> bool {
+        self.dir().join("model.onnx").is_file()
     }
 
     /// The file of the network among those of the model: a whole one, in 8 bits if there is.

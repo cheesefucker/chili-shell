@@ -10,6 +10,8 @@ use tokenizers::{EncodeOptions, Tokenizer};
 
 /// How many tokens before the caret it reads.
 const READS: usize = 64;
+/// The weights of a smaller file are packed.
+const PACKED: u64 = 200_000_000;
 
 pub struct Lm {
     model: Model,
@@ -36,7 +38,10 @@ impl Lm {
     /// Opens a folder with `model.onnx` and `tokenizer.json`.
     pub fn open(dir: &Path) -> Result<Self> {
         let tokenizer = tokenizers::from_file(dir.join("tokenizer.json")).map_err(|error| anyhow!("tokenizer.json: {error}"))?;
-        let model = ModelOptions::with_all_ops().prepack_weights(true).load_file(dir.join("model.onnx"))?;
+        let file = dir.join("model.onnx");
+        // Packed weights are faster and take as much memory again.
+        let pack = file.metadata()?.len() < PACKED;
+        let model = ModelOptions::with_all_ops().prepack_weights(pack).load_file(file)?;
         let mut memory = Vec::new();
         for id in model.input_ids() {
             let info = model.node_info(*id).context("an input without a node")?;

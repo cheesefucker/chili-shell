@@ -417,7 +417,7 @@ impl Keyboard {
         if self.guesser.is_none() {
             let post = shell.post();
             let guesser = Guesser::start(move |told| post(crate::shell::Message::Guess(told)));
-            guesser.wake(links(shell));
+            guesser.wake(self.language(shell), links(shell));
             self.guesser = Some(guesser);
         }
     }
@@ -425,7 +425,8 @@ impl Keyboard {
     /// The settings were read again.
     pub fn configured(&mut self, shell: &Shell) {
         if let Some(guesser) = &self.guesser {
-            guesser.wake(links(shell));
+            // Hidden, it needs no model in memory, only on the disk.
+            guesser.wake(if self.surface.is_some() { self.language(shell) } else { "" }, links(shell));
         }
     }
 
@@ -512,7 +513,7 @@ impl Keyboard {
                 surface.destroy(&mut app.renderer);
             }
             if let Some(guesser) = &board.guesser {
-                guesser.save();
+                guesser.rest();
             }
             board.press = None;
             board.offer = None;
@@ -602,12 +603,12 @@ impl Keyboard {
         layer.commit();
         let surface = Surface::new(app, qh, layer);
         let board = &mut app.board;
+        board.surface = Some(surface);
         if app.shell.config.keyboard.suggest {
             board.wake_guesser(&app.shell);
-            // They may have gone to rest.
+            // The model may have gone to rest.
             board.configured(&app.shell);
         }
-        board.surface = Some(surface);
         board.region = [0; 4];
         board.output = name;
         board.asked = (size[1], zone);
