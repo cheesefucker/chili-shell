@@ -36,6 +36,8 @@ const KITTY: &str = include_str!("../templates/kitty.conf");
 const NEOVIM: &str = include_str!("../templates/nvim.lua");
 const FIREFOX: &str = include_str!("../templates/firefox.css");
 const TELEGRAM: &str = include_str!("../templates/telegram.tdesktop-palette");
+/// The side of the picture under the chats of Telegram, in whole steps of its lattice.
+const PLATE: u32 = 1024;
 const CAVA: &str = include_str!("../templates/cava.conf");
 const HYPRFM: &str = include_str!("../templates/hyprfm.toml");
 const KAMINA: &str = include_str!("../templates/kamina.toml");
@@ -409,18 +411,58 @@ fn telegram(colours: &Colours, mode: &str) -> Result<()> {
     if !dir.is_dir() {
         return Ok(());
     }
-    let ground: Rgb = colours["surfaceContainerLowest"]
-        .parse()
-        .map_err(|_| anyhow::anyhow!("no ground"))?;
     let mut picture = Cursor::new(Vec::new());
-    RgbImage::from_pixel(2, 2, image::Rgb([ground.red, ground.green, ground.blue]))
-        .write_to(&mut picture, ImageFormat::Png)?;
+    plate(colours)?.write_to(&mut picture, ImageFormat::Png)?;
     let palette = fill(TELEGRAM, colours, mode);
     let archive = zip(&[
         ("colors.tdesktop-theme", palette.as_bytes()),
-        ("background.png", picture.get_ref()),
+        ("tiled.png", picture.get_ref()),
     ]);
     write(&dir.join("chili.tdesktop-theme"), archive)
+}
+
+/// The plate of the panels, as plate.frag and tube.frag draw it: waves that disturb each other
+/// under a lattice, the lines of the screen and a grain. Only the chats of Telegram can have a
+/// picture, so its mean is the colour of all the rest. Its edges meet, for it is laid side by side.
+fn plate(colours: &Colours) -> Result<RgbImage> {
+    let colour = |name: &str| -> Result<[f64; 3]> {
+        let colour: Rgb = colours[name]
+            .parse()
+            .map_err(|_| anyhow::anyhow!("{name} is not a colour"))?;
+        Ok([colour.red, colour.green, colour.blue].map(f64::from))
+    };
+    let (mean, ground, bright) =
+        (colour("surfaceContainerLow")?, colour("surface")?, colour("surfaceBright")?);
+    let turn = std::f64::consts::TAU / f64::from(PLATE);
+    let random = |x: u32, y: u32| {
+        let [x, y] = [x, y].map(|at| (f64::from(at) * 0.1031).fract());
+        let more = x * (y + 33.33) + y * (x + 33.33) + x * (x + 33.33);
+        let [x, y, z] = [x, y, x].map(|part| part + more);
+        ((x + y) * z).fract() - 0.5
+    };
+    // How far a dot is from the ground to the bright colour, and its grain.
+    let dot = |x: u32, y: u32| {
+        let (across, down) = (f64::from(x / 4 * 4) * turn, f64::from(y / 4 * 4) * turn);
+        let waves = (down * 17.0 - across * 6.0 + (across + down).sin() * 4.0).sin()
+            * (down * 21.0 - across * 13.0 + (across * 2.0 - down).cos() * 3.0).sin();
+        let share = ((waves - 0.25) / 0.75).clamp(0.0, 1.0);
+        let share = 0.34 * share * share * (3.0 - 2.0 * share);
+        let order = [[0.0, 8.0, 2.0, 10.0], [12.0, 4.0, 14.0, 6.0], [3.0, 11.0, 1.0, 9.0], [15.0, 7.0, 13.0, 5.0]];
+        let lit = order[(y / 2 % 4) as usize][(x / 2 % 4) as usize] / 16.0 + 0.03 < share;
+        let line = if y % 2 == 1 { 0.8 } else { 1.0 };
+        let part = if lit { 1.0 } else if x % 8 == 0 && y % 8 == 0 { 0.8 } else { 0.15 };
+        let grain = random(x, y) * 22.0 + random(x / 2 + 5000, y / 2) * 13.0;
+        (part * line, grain * line)
+    };
+    let dots: Vec<(f64, f64)> =
+        (0..PLATE * PLATE).map(|at| dot(at % PLATE, at / PLATE)).collect();
+    let usual = dots.iter().map(|(part, _)| part).sum::<f64>() / dots.len() as f64;
+    Ok(RgbImage::from_fn(PLATE, PLATE, |x, y| {
+        let (part, grain) = dots[(y * PLATE + x) as usize];
+        image::Rgb(std::array::from_fn(|i| {
+            (mean[i] + (bright[i] - ground[i]) * (part - usual) + grain).round() as u8
+        }))
+    }))
 }
 
 /// An archive that is not packed.
@@ -686,6 +728,11 @@ fn colours(tube: &Tube, mode: Mode) -> Colours {
             readable(mix(ground, middle, 0.8), ink, ground, 3.0),
         ),
         ("outlineVariant", mix(ground, middle, 0.42)),
+        // Between the ground and the letters, without the hue of the middle colour.
+        ("raised", mix(ground, ink, 0.13)),
+        ("line", mix(ground, ink, 0.17)),
+        ("faint", readable(mix(ground, ink, 0.4), ink, ground, 3.0)),
+        ("muted", text(mix(ground, ink, 0.58), mix(ground, ink, 0.13))),
         ("inverseSurface", ink),
         ("inverseOnSurface", ground),
         ("inversePrimary", mix(accent, ground, 0.5)),
@@ -827,6 +874,15 @@ mod tests {
                 for (letters, plate, least) in [
                     ("onSurface", "surface", 7.0),
                     ("onSurface", "surfaceContainerHighest", 4.5),
+                    ("onSurface", "primaryContainer", 4.5),
+                    ("onSurface", "secondaryContainer", 4.5),
+                    ("onSecondaryContainer", "surfaceContainerHighest", 4.0),
+                    ("onSurface", "raised", 4.5),
+                    ("muted", "raised", 4.5),
+                    ("muted", "surfaceContainerHighest", 4.5),
+                    ("muted", "secondaryContainer", 3.5),
+                    ("onPrimary", "muted", 3.0),
+                    ("onSecondaryContainer", "raised", 3.8),
                     ("onSurfaceVariant", "surfaceContainerHighest", 4.5),
                     ("onPrimary", "primary", 4.0),
                     ("onSecondary", "secondary", 4.0),
@@ -867,6 +923,30 @@ mod tests {
         let text = "[Profile0]\nPath=a\nDefault=1\n\n[Install4F96]\nDefault=b.release\nLocked=1\n";
         assert_eq!(main_profile(text), Some("b.release"));
         assert_eq!(main_profile("[Profile0]\nDefault=1\n"), None);
+    }
+
+    #[test]
+    fn the_plate_of_telegram_is_as_bright_as_the_rest_of_its_window() {
+        let check = |tube: Tube, mode: Mode| {
+            let all = colours(&tube, mode);
+            let picture = plate(&all).unwrap();
+            let wanted: Rgb = all["surfaceContainerLow"].parse().unwrap();
+            for (i, wanted) in [wanted.red, wanted.green, wanted.blue].into_iter().enumerate() {
+                let sum: u64 = picture.as_raw().iter().skip(i).step_by(3).map(|part| u64::from(*part)).sum();
+                let mean = sum as f64 / f64::from(PLATE * PLATE);
+                assert!(
+                    (mean - f64::from(wanted)).abs() < 3.0,
+                    "{mean:.1}, not {wanted}, {mode:?}, {tube:?}"
+                );
+            }
+        };
+        thread::scope(|scope| {
+            for tube in palettes() {
+                for mode in [Mode::Dark, Mode::Light] {
+                    scope.spawn(move || check(tube, mode));
+                }
+            }
+        });
     }
 
     #[test]
