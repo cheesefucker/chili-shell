@@ -3,7 +3,10 @@
 //! A view asks for windows by their address in `Shell::shots`; after the frame is drawn the app
 //! starts a capture of each, and the picture lands in a texture of the renderer.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    time::{Duration, Instant},
+};
 
 use chili_gfx::{Renderer, TextureId};
 use smithay_client_toolkit::{
@@ -20,7 +23,11 @@ use crate::{
         hyprland_toplevel_export_frame_v1::{self, Flags, HyprlandToplevelExportFrameV1},
         hyprland_toplevel_export_manager_v1::HyprlandToplevelExportManagerV1,
     },
+    system::hyprland::Client,
 };
+
+/// Hyprland says nothing at all of a capture when its window is closed already.
+const PATIENCE: Duration = Duration::from_secs(1);
 
 /// A picture of a window.
 #[derive(Clone, Copy)]
@@ -59,6 +66,7 @@ struct Frame {
     proxy: HyprlandToplevelExportFrameV1,
     format: Option<(wl_shm::Format, [u32; 2], u32)>,
     flipped: bool,
+    since: Instant,
 }
 
 #[derive(Default)]
@@ -66,6 +74,8 @@ pub struct Captures {
     manager: Option<HyprlandToplevelExportManagerV1>,
     frames: HashMap<String, Frame>,
     memory: HashMap<String, Memory>,
+    /// Which window had the address when its picture was asked for.
+    owners: HashMap<String, String>,
 }
 
 impl Captures {
@@ -79,6 +89,33 @@ impl Captures {
         }
     }
 
+    /// Lets go of the captures that do not answer, and of all that belongs to closed windows: a new
+    /// window can have the address of an old one, and would be shown with its picture.
+    pub fn sift(app: &mut App) {
+        let late: Vec<String> = app.captures.frames.iter().filter(|(_, f)| f.since.elapsed() >= PATIENCE).map(|(a, _)| a.clone()).collect();
+        for address in late {
+            log::debug!("no picture of the window {address} came");
+            Self::forget(app, &address);
+        }
+        let gone = strangers(&app.captures.owners, &app.shell.hypr.clients);
+        for address in gone {
+            Self::forget(app, &address);
+            app.captures.owners.remove(&address);
+            let shots = app.shell.shots.get_mut();
+            if let Some(shot) = shots.pictures.remove(&address) {
+                app.renderer.remove(shot.texture);
+                if app.shell.hypr.clients.iter().any(|c| c.address == address) {
+                    shots.want(&address);
+                }
+            }
+        }
+    }
+
+    /// When the oldest capture has had its time.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.frames.values().map(|f| f.since + PATIENCE).min()
+    }
+
     /// Starts the captures the views asked for.
     pub fn start(app: &mut App, qh: &QueueHandle<App>) {
         let wanted: Vec<String> = app.shell.shots.get_mut().wanted.drain().collect();
@@ -89,12 +126,16 @@ impl Captures {
             if app.captures.frames.contains_key(&address) {
                 continue;
             }
+            let Some(client) = app.shell.hypr.clients.iter().find(|c| c.address == address) else {
+                continue;
+            };
             // Hyprland knows a window by the low half of its address.
             let Ok(handle) = u64::from_str_radix(address.trim_start_matches("0x"), 16) else {
                 continue;
             };
             let proxy = manager.capture_toplevel(0, handle as u32, qh, FrameOf(address.clone()));
-            app.captures.frames.insert(address, Frame { proxy, format: None, flipped: false });
+            app.captures.owners.insert(address.clone(), client.identity.clone());
+            app.captures.frames.insert(address, Frame { proxy, format: None, flipped: false, since: Instant::now() });
         }
     }
 
@@ -104,6 +145,7 @@ impl Captures {
             app.renderer.remove(shot.texture);
         }
         app.captures.memory.clear();
+        app.captures.owners.clear();
     }
 
     pub fn busy(&self) -> bool {
@@ -184,11 +226,24 @@ impl Captures {
         shots.pictures.insert(address.to_owned(), Shot { texture, size: [w, h] });
     }
 
+    /// Leaves a capture without an answer. Its frame is not destroyed: Hyprland may never have made it,
+    /// and closes the connection when it hears of something that it does not know.
+    fn forget(app: &mut App, address: &str) {
+        app.captures.frames.remove(address);
+        app.captures.memory.remove(address);
+    }
+
     fn drop_frame(app: &mut App, address: &str) {
         if let Some(frame) = app.captures.frames.remove(address) {
             frame.proxy.destroy();
         }
     }
+}
+
+/// The addresses whose window is closed, also when another one has the address now.
+fn strangers(owners: &HashMap<String, String>, clients: &[Client]) -> Vec<String> {
+    let here = |address: &str, identity: &str| clients.iter().any(|c| c.address == address && c.identity == identity);
+    owners.iter().filter(|(address, identity)| !here(address, identity)).map(|(address, _)| address.clone()).collect()
 }
 
 /// The frame of one window.
@@ -198,13 +253,20 @@ impl smithay_client_toolkit::dispatch2::Dispatch2<HyprlandToplevelExportFrameV1,
     fn event(
         &self,
         app: &mut App,
-        _: &HyprlandToplevelExportFrameV1,
+        proxy: &HyprlandToplevelExportFrameV1,
         event: hyprland_toplevel_export_frame_v1::Event,
         _: &Connection,
         qh: &QueueHandle<App>,
     ) {
         use hyprland_toplevel_export_frame_v1::Event;
         let address = &self.0;
+        // The answer to a capture that was left comes too late.
+        if app.captures.frames.get(address).is_none_or(|f| f.proxy != *proxy) {
+            if matches!(event, Event::Ready { .. } | Event::Failed) {
+                proxy.destroy();
+            }
+            return;
+        }
         match event {
             Event::Buffer { format, width, height, stride } => {
                 let known = match format.into_result() {
@@ -233,5 +295,19 @@ impl smithay_client_toolkit::dispatch2::Dispatch2<HyprlandToplevelExportFrameV1,
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_window_does_not_get_the_picture_of_an_old_one() {
+        let window = |address: &str, identity: &str| Client { address: address.into(), identity: identity.into(), ..Client::default() };
+        let owners = HashMap::from([("0x1".to_owned(), "a".to_owned()), ("0x2".to_owned(), "b".to_owned()), ("0x3".to_owned(), "c".to_owned())]);
+        let mut gone = strangers(&owners, &[window("0x1", "a"), window("0x2", "d")]);
+        gone.sort();
+        assert_eq!(gone, ["0x2", "0x3"]);
     }
 }

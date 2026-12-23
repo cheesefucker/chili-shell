@@ -44,7 +44,10 @@ pub struct Workspace {
 #[allow(dead_code)] // read by the overview of windows, still to come
 #[derive(Debug, Clone, Default)]
 pub struct Client {
+    /// Another window can get it once this one is closed.
     pub address: String,
+    /// What tells it from every other window, also from an earlier one with the same address.
+    pub identity: String,
     pub workspace: i64,
     pub workspace_name: String,
     pub at: [i32; 2],
@@ -574,6 +577,8 @@ fn clients() -> Result<Vec<Client>> {
             };
             Client {
                 address: text(c, "address"),
+                // An older Hyprland does not number its windows.
+                identity: c["stableId"].as_str().map_or_else(|| format!("pid {}", int(c, "pid")), str::to_owned),
                 workspace: int(&c["workspace"], "id"),
                 workspace_name: text(&c["workspace"], "name"),
                 at: pair("at"),

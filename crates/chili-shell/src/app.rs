@@ -361,6 +361,7 @@ impl App {
                 screen.changed(&self.shell);
             }
         }
+        crate::capture::Captures::sift(self);
         for screen in &mut self.screens {
             if let Err(error) = screen.draw(
                 &self.shell,
@@ -463,6 +464,7 @@ impl App {
             .chain(self.shell.panels.borrow().silent_at())
             .chain(self.dresser.due)
             .chain(self.trail.deadline())
+            .chain(self.captures.deadline())
             .chain(look)
             .chain(degauss)
             .min()
