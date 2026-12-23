@@ -439,6 +439,7 @@ pub fn pages() -> Vec<Page> {
                     .detail("Its side while the screen is wide. On a tall one it is at the top"),
                 switch("tablet.desks", "Three fingers", "A swipe to the side takes the desks along").words("workspace desktop gesture"),
                 switch("tablet.swipe", "Swipe for programs", "Up from the bottom, in place of the desks. Two resting fingers bring them without it").words("launcher menu"),
+                list("tablet.hold", "Hold for the right button", "Programs that do not open their menu under a resting finger. Classes of their windows", "Add a class, like org.telegram.desktop"),
             ]),
             section("On-screen keyboard", vec![
                 switch("keyboard.auto", "Open by itself", "When a program with a text field is touched. In some, like Telegram, that is any touch"),

@@ -83,6 +83,17 @@ fn under(hypr: &Hypr, monitor: &Monitor, at: [f32; 2]) -> Option<Under> {
         .map(|c| Under { address: c.address.clone(), class: c.class.clone() })
 }
 
+/// Whether a finger that rests on a window of this class presses the right button.
+fn wants(classes: &[String], class: &str) -> bool {
+    classes.iter().any(|one| one.eq_ignore_ascii_case(class))
+}
+
+/// There is such a window.
+pub fn holds(shell: &Shell) -> bool {
+    // Fingers that the programs do not see press nothing there.
+    !shell.config.pen.only && shell.hypr.clients.iter().any(|c| wants(&shell.config.tablet.hold, &c.class))
+}
+
 /// Hears the pens and the fingers and tells the shell, with the place of the pointer when a button
 /// goes down. It is asked here and not in the shell, which would wait for the answer.
 pub fn follow(shell: &Shell) {
@@ -155,6 +166,8 @@ impl App {
                     if fingers > 1 || bare && !shown {
                         self.fingers_hold = true;
                         self.call_menu(qh, &name, p, false);
+                    } else if !bare {
+                        self.finger_rested(qh, name, p);
                     }
                 }
             }
@@ -169,6 +182,7 @@ impl App {
                 }
             }
             Told::Lift => {
+                self.finger_rests = false;
                 if std::mem::take(&mut self.fingers_hold) {
                     for screen in &mut self.screens {
                         screen.menu_lift(&self.shell);
@@ -239,6 +253,31 @@ impl App {
         let _ = handle.insert_source(timer, move |_, _, app: &mut App| {
             if app.felt.is_none_or(|at| at + SETTLES / 3 < since) {
                 app.shell.services.hub.touch_program();
+            }
+            TimeoutAction::Drop
+        });
+    }
+
+    /// One finger rests on a program. Some give up their own menu as soon as the finger slips a
+    /// little, so they get the right button. The program may take a finger that rests for a click up
+    /// to half a second, so it comes only after that.
+    fn finger_rested(&mut self, qh: &QueueHandle<Self>, screen: String, p: [f32; 2]) {
+        const LATER: Duration = Duration::from_millis(80);
+        if !holds(&self.shell) || !self.shell.panels.borrow().open.is_empty() || self.asker.on(&screen).is_some() || self.surface_at(&screen, p).is_some() {
+            return;
+        }
+        let Some(monitor) = self.shell.hypr.monitor(&screen) else { return };
+        let at = [p[0] + monitor.x as f32, p[1] + monitor.y as f32];
+        if !under(&self.shell.hypr, monitor, at).is_some_and(|u| wants(&self.shell.config.tablet.hold, &u.class)) {
+            return;
+        }
+        let Some(handle) = self.loop_handle.clone() else { return };
+        self.finger_rests = true;
+        let qh = qh.clone();
+        let _ = handle.insert_source(Timer::from_duration(LATER), move |_, _, app: &mut App| {
+            if std::mem::take(&mut app.finger_rests) {
+                log::debug!("a finger rests at {p:?}: the right button");
+                app.right_click(&qh, &screen, p);
             }
             TimeoutAction::Drop
         });
@@ -428,6 +467,13 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_chosen_programs_get_the_right_button() {
+        let classes = chili_services::config::Tablet::default().hold;
+        assert!(wants(&classes, "org.telegram.desktop") && wants(&classes, "org.Telegram.desktop"));
+        assert!(!wants(&classes, "firefox") && !wants(&classes, ""));
+    }
     use crate::system::hyprland::Client;
 
     #[test]

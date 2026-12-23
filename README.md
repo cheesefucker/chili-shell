@@ -135,6 +135,8 @@ Three fingers that go to the side anywhere on the screen take the workspaces alo
 
 On an empty workspace the swipes up and from the status work anywhere. The keyboard goes away when you change the program. In the overview a swipe goes to the next workspace, also over a window. The workspaces lie flat there, with the special ones above and below, and stay under the finger whatever way it goes, also aslant. Only the cross of a window closes it; one that asks something first comes back. Hold a window to take it, and drag it to a workspace at the side, to the edge or to a number.
 
+Hold a finger on a message in Telegram for its menu, with the reactions and the selection. Telegram itself gives up as soon as the finger slips a little, so the shell presses the right button there; `tablet.hold` has the classes of such programs. It needs the group `input`, and `pen.fingers`.
+
 Windows that share a workspace have a handle between them. Pull it to make one of them larger and the other smaller.
 
 ### Pen

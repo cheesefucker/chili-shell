@@ -137,11 +137,13 @@ pub struct Tablet {
     pub swipe: bool,
     /// Three fingers over the screen go to the desk beside, in any mode.
     pub desks: bool,
+    /// The classes of windows where a finger that rests presses the right button.
+    pub hold: Vec<String>,
 }
 
 impl Default for Tablet {
     fn default() -> Self {
-        Self { side: Side::default(), swipe: false, desks: true }
+        Self { side: Side::default(), swipe: false, desks: true, hold: vec!["org.telegram.desktop".into()] }
     }
 }
 

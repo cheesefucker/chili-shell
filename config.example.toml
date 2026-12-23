@@ -60,6 +60,9 @@ side = "right"
 swipe = false
 # Three fingers to the side take the desks along, in any mode, and let go over another one.
 desks = true
+# Classes of windows where a finger that rests presses the right button, for programs that do not
+# open their menu under a finger by themselves. Needs the group input, and pen.fingers.
+hold = ["org.telegram.desktop"]
 
 [rotation]
 # Follow the accelerometer in tablet mode. Needs iio-sensor-proxy.

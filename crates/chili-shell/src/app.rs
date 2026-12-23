@@ -96,6 +96,8 @@ pub struct App {
     pub trail: crate::trail::Trail,
     /// The fingers that called the menu are still on the screen.
     pub fingers_hold: bool,
+    /// A finger rests on a program that wants the right button for that.
+    pub finger_rests: bool,
     /// When something of the shell was pressed for the last time.
     pub felt: Option<Instant>,
     /// The screen whose desks three fingers hold, and where they took them.
@@ -264,6 +266,7 @@ impl App {
             pen_near: false,
             trail: crate::trail::Trail::new(),
             fingers_hold: false,
+            finger_rests: false,
             felt: None,
             swiping: None,
             presence: Default::default(),
@@ -341,7 +344,7 @@ impl App {
             only: pen.only,
             rest: pen.fingers,
             swipe: self.shell.config.tablet.desks && !self.locker.active,
-            hold: self.shell.tablet() && self.screens.iter().any(|s| self.shell.deserted(&s.name)),
+            hold: self.shell.tablet() && (crate::hands::holds(&self.shell) || self.screens.iter().any(|s| self.shell.deserted(&s.name))),
             trail: pen.trail && self.shell.theme.motion() > 0.0 && !self.locker.active,
         });
         let dt = now.saturating_duration_since(self.degauss_at).as_secs_f32();
