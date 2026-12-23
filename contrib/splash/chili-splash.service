@@ -5,8 +5,9 @@ Description=Logo Until the Login Screen
 DefaultDependencies=no
 IgnoreOnIsolate=yes
 SurviveFinalKillSignal=yes
-# Where words are to be read.
-Conflicts=emergency.service rescue.service getty@tty1.service ly@tty1.service shutdown.target
+# Where words are to be read. A login on the console stops it by itself, see chili-splash.conf: named
+# here, a getty that is only enabled would do so, even if greetd comes in its place.
+Conflicts=emergency.service rescue.service shutdown.target
 Before=shutdown.target
 
 [Service]

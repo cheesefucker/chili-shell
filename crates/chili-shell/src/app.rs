@@ -530,7 +530,11 @@ impl App {
                 if opens && self.shell.greeter.is_some() {
                     // The session starts once the login screen and its compositor are gone.
                     log::info!("logged in");
-                    self.exit = true;
+                    let (post, goes) = (self.shell.post(), self.locker.close());
+                    std::thread::spawn(move || {
+                        std::thread::sleep(goes + Duration::from_millis(40));
+                        post(Message::Quit);
+                    });
                 } else if opens && self.locker.active {
                     crate::lock::Locker::unlock(self);
                 } else if finger && self.locker.active && !opens {

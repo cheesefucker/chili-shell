@@ -7,6 +7,7 @@ pub mod paint;
 pub mod text;
 pub mod theme;
 pub mod tube;
+pub mod veil;
 pub mod marks;
 pub mod field;
 pub mod flick;

@@ -73,6 +73,7 @@ pub struct Screen {
     /// The wallpaper, behind everything.
     back: Drawn,
     wallpaper: crate::views::wallpaper::Wallpaper,
+    veil: crate::ui::veil::Veil,
     frame: Frame,
     popups: crate::views::popups::Popups,
     launcher: crate::views::launcher::Launcher,
@@ -160,6 +161,7 @@ impl Screen {
             overlay,
             back,
             wallpaper: crate::views::wallpaper::Wallpaper::new(),
+            veil: crate::ui::veil::Veil::new(std::env::var_os("CHILI_FIRST").is_some() && app.started.elapsed().as_secs() < 5),
             frame: Frame::new(&app.shell, &name_of),
             popups: crate::views::popups::Popups::new(),
             launcher: crate::views::launcher::Launcher::new(),
@@ -286,7 +288,8 @@ impl Screen {
         let dt = drawn.tick();
         let w = drawn.surface.width as f32;
         let h = drawn.surface.height as f32;
-        let moving = self.wallpaper.update(shell, dt);
+        let there = self.wallpaper.texture().is_some() || !shell.config.wallpaper.enabled;
+        let moving = self.wallpaper.update(shell, dt) | self.veil.update(there, dt);
         drawn.scene.clear();
         let mut passes = Vec::new();
         let mut done = Vec::new();
@@ -300,6 +303,7 @@ impl Screen {
                 origin: [0.0, 0.0],
             };
             self.wallpaper.draw(shell, &mut paint, &mut passes, [w, h], &mut done);
+            self.veil.draw(&mut paint, [w, h]);
         }
         for texture in done {
             renderer.remove(texture);

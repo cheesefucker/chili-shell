@@ -29,11 +29,14 @@ ending=
 trap 'ending=1; [ -z "$child" ] || kill "$child" 2>/dev/null' TERM INT HUP
 
 mkdir -p "$state"
+# The desktop comes out of the dark, but not again when the shell only starts anew.
+export CHILI_FIRST=1
 while [ -S "$display" ] && [ -z "$ending" ]; do
     # What the last one said is kept: it tells why it fell.
     [ ! -f "$state/shell.log" ] || mv -f "$state/shell.log" "$state/shell.log.1"
     "$shell" > "$state/shell.log" 2>&1 9>&- &
     child=$!
+    unset CHILI_FIRST
     [ -z "$ending" ] || kill "$child" 2>/dev/null
     # A signal ends the waiting before the child is gone.
     while kill -0 "$child" 2>/dev/null; do

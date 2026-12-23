@@ -81,6 +81,9 @@ package() {
     install -Dm755 target/release/chili-shell target/release/chili-splash -t "$pkgdir/usr/lib/chili-shell"
     install -Dm644 crates/chili-shell/pam/* -t "$pkgdir/usr/share/chili-shell/lock/pam"
     install -Dm644 contrib/splash/chili-splash.service -t "$pkgdir/usr/lib/systemd/system"
+    for login in getty@tty1 ly@; do
+        install -Dm644 contrib/splash/chili-splash.conf -t "$pkgdir/usr/lib/systemd/system/$login.service.d"
+    done
     install -Dm644 contrib/splash/initcpio -t "$pkgdir/usr/share/chili-shell/splash"
     install -Dm644 contrib/greeter/hyprland.lua -t "$pkgdir/usr/share/chili-shell/greeter"
     install -Dm644 config.example.toml contrib/hyprland.lua README.md -t "$pkgdir/usr/share/doc/chili-shell"

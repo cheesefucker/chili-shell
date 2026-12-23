@@ -72,9 +72,11 @@ impl Logo {
     }
 
     /// The logo at a time after the start: it breathes, and a light goes over it from the left.
-    pub fn frame(&self, seconds: f32) -> Vec<[u8; 3]> {
+    /// With less of `strength` it is darker, down to black.
+    pub fn frame(&self, seconds: f32, strength: f32) -> Vec<[u8; 3]> {
         let phase = (seconds / PERIOD).fract();
         let breath = 0.78 + 0.22 * (phase * std::f32::consts::TAU).cos();
+        let strength = strength.clamp(0.0, 1.0);
         let light = -0.4 + 2.2 * phase;
         let (width, height) = (self.width as f32, self.height as f32);
         self.pixels
@@ -86,11 +88,11 @@ impl Logo {
                 }
                 let (x, y) = ((i % self.width) as f32 / width, (i / self.width) as f32 / height);
                 let away = (x + 0.35 * y - light) / 0.13;
-                let strength = pixel.iter().max().map_or(0.0, |c| f32::from(*c) / 255.0);
-                let shine = 0.65 * (-away * away).exp() * strength;
+                let bright = pixel.iter().max().map_or(0.0, |c| f32::from(*c) / 255.0);
+                let shine = 0.65 * (-away * away).exp() * bright;
                 pixel.map(|c| {
                     let c = f32::from(c) * breath;
-                    (c + (255.0 - c) * shine).round() as u8
+                    ((c + (255.0 - c) * shine) * strength).round() as u8
                 })
             })
             .collect()
@@ -127,11 +129,12 @@ mod tests {
     fn begins_as_the_picture_and_stays_black_around() {
         let mut logo = logo(40, 40);
         logo.pixels[0] = [0; 3];
-        for (was, is) in logo.pixels.iter().zip(logo.frame(0.0)) {
+        for (was, is) in logo.pixels.iter().zip(logo.frame(0.0, 1.0)) {
             assert!(was.iter().zip(is).all(|(a, b)| a.abs_diff(b) <= 2), "{was:?} {is:?}");
         }
         for step in 0..30 {
-            assert_eq!(logo.frame(step as f32 / 10.0)[0], [0; 3]);
+            assert_eq!(logo.frame(step as f32 / 10.0, 1.0)[0], [0; 3]);
         }
+        assert!(logo.frame(1.0, 0.0).iter().all(|pixel| *pixel == [0; 3]));
     }
 }

@@ -27,7 +27,7 @@ use crate::{
     app::App,
     shell::Shell,
     surface::Surface,
-    ui::{input::{Input, Key}, paint::Paint, text::Text},
+    ui::{input::{Input, Key}, paint::Paint, text::Text, veil::Veil},
     views::lock::LockView,
 };
 
@@ -37,6 +37,7 @@ pub struct LockScreen {
     /// The name of the output.
     pub name: String,
     wallpaper: crate::views::wallpaper::Wallpaper,
+    veil: Veil,
     pub surface: Surface,
     view: LockView,
     scene: Scene,
@@ -63,7 +64,8 @@ impl LockScreen {
         }
         // It stands still while nobody is there, and does not drain the battery.
         self.wallpaper.alive = !(shell.system.battery.is_some() && !shell.system.charging());
-        let moving = self.view.update(shell, dt) | self.wallpaper.update(shell, dt);
+        let there = self.wallpaper.texture().is_some();
+        let moving = self.view.update(shell, dt) | self.wallpaper.update(shell, dt) | self.veil.update(there, dt);
         self.scene.clear();
         let mut passes = Vec::new();
         let mut done = Vec::new();
@@ -78,6 +80,7 @@ impl LockScreen {
             };
             self.wallpaper.draw(shell, &mut paint, &mut passes, size, &mut done);
             self.view.draw(shell, &mut paint, &mut passes, size);
+            self.veil.draw(&mut paint, size);
         }
         for texture in done {
             renderer.remove(texture);
@@ -177,6 +180,12 @@ impl Locker {
         }
     }
 
+    /// The login screen goes into the dark. Says how long that takes.
+    pub fn close(&mut self) -> Duration {
+        self.wake();
+        self.screens.iter_mut().map(|screen| screen.veil.close()).max().unwrap_or_default()
+    }
+
     pub fn changed(&mut self) {
         self.wake();
     }
@@ -229,6 +238,7 @@ impl Locker {
             output: output.clone(),
             name,
             wallpaper: crate::views::wallpaper::Wallpaper::new(),
+            veil: Veil::new(app.locker.greets),
             surface,
             view: LockView::new(),
             scene: Scene::default(),

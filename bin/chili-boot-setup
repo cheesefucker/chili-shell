@@ -158,8 +158,11 @@ if [[ $chili_hooks != *" systemd "* ]]; then
     chili_hooks=${chili_hooks/ consolefont / }
     chili_hooks=${chili_hooks/ keymap / sd-vconsole }
 fi
-# The driver of the card comes from the real root: the picture does not need it, and the image is smaller.
-chili_hooks=${chili_hooks/ kms / }
+# A driver of Intel is small and comes at once, so that the screen changes hands before anything moves
+# on it. Those of others bring too much with them and come from the real root.
+if [[ ! -d /sys/module/i915 && ! -d /sys/module/xe ]]; then
+    chili_hooks=${chili_hooks/ kms / }
+fi
 chili_hooks=${chili_hooks/ systemd / systemd chili-splash }
 read -ra HOOKS <<< "$chili_hooks"
 unset chili_part chili_hooks
