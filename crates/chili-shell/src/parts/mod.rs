@@ -23,6 +23,7 @@ pub mod storage;
 pub mod player;
 pub mod sound;
 pub mod topics;
+pub mod tray;
 pub mod wallpapers;
 pub mod wifi;
 
@@ -137,6 +138,7 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
         "models" if shell.has_llama => Some((Box::new(llama::Models::new(shell)), [drawer, 620.0_f32.min(tall)])),
         "sound" => Some((Box::new(sound::Sound::new()), [375.0, 148.0])),
         "mixer" => Some((Box::new(mixer::Mixer::new()), [375.0, 170.0])),
+        "tray" => Some((Box::new(tray::Tray::new(shell)), [drawer, 620.0_f32.min(tall)])),
         "topics" => Some((Box::new(topics::Topics::new()), [929.0, 52.0])),
         "modes" => Some((Box::new(modes::Modes::new()), [drawer, modes::height(shell)])),
         "news" => Some((

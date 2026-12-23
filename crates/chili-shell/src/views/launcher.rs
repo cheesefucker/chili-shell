@@ -19,7 +19,7 @@ use crate::{
         field::{Edit, Field},
         input::{FINGER, Fingers, Input, Key, Keysym, LEFT, Stroke, inside},
         leaf::Leaf,
-        marks::{Marks, charge},
+        marks::{charge, phosphor},
         motion::{Curve, Spring, Tween},
         paint::{Paint, Uniforms},
         text::Font,
@@ -651,16 +651,7 @@ impl Launcher {
         }
         if !found.image.is_empty() {
             if let Some(texture) = shell.icons.borrow_mut().get_or_any(&found.image, px) {
-                // Its light needs room around it.
-                let room = (rect[2] / 8.0).round();
-                let crt = shell.theme.crt().min(1.5);
-                Marks::new(&shell.theme, "phosphor")
-                    .dot(1.0)
-                    .opacity(ink[3])
-                    .texture(1, texture)
-                    .draw(paint, [rect[0] - room, rect[1] - room, rect[2] + 2.0 * room, rect[3] + 2.0 * room], |u| {
-                        u.float(room).float(crt);
-                    });
+                phosphor(paint, &shell.theme, texture, rect, ink[3]);
             }
             return;
         }

@@ -162,3 +162,17 @@ pub fn charge_with(paint: &mut Paint, theme: &Theme, tone: Color, drift: f32, re
             u.float(corner).float(drift);
         });
 }
+
+/// The icon of a program in its own colours, on the screen of the shell.
+pub fn phosphor(paint: &mut Paint, theme: &Theme, texture: TextureId, rect: [f32; 4], opacity: f32) {
+    // Its light needs room around it.
+    let room = (rect[2] / 8.0).round();
+    let crt = theme.crt().min(1.5);
+    Marks::new(theme, "phosphor")
+        .dot(1.0)
+        .opacity(opacity)
+        .texture(1, texture)
+        .draw(paint, [rect[0] - room, rect[1] - room, rect[2] + 2.0 * room, rect[3] + 2.0 * room], |u| {
+            u.float(room).float(crt);
+        });
+}

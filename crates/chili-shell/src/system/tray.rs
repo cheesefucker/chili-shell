@@ -3,6 +3,7 @@
 
 use std::{
     collections::BTreeMap,
+    hash::{DefaultHasher, Hash, Hasher},
     sync::{Arc, Mutex},
 };
 
@@ -36,8 +37,17 @@ pub struct TrayItem {
     pub icon: String,
     pub theme_path: String,
     pub pixmap: Option<Arc<Picture>>,
+    /// Tells one picture from another: a counter on it changes, and its size does not.
+    pub print: u64,
     pub menu: Option<String>,
     pub only_menu: bool,
+}
+
+impl TrayItem {
+    /// What to call it: not every program gives a title.
+    pub fn name(&self) -> &str {
+        if self.title.is_empty() { &self.id } else { &self.title }
+    }
 }
 
 impl PartialEq for TrayItem {
@@ -47,7 +57,7 @@ impl PartialEq for TrayItem {
             && self.status == other.status
             && self.icon == other.icon
             && self.menu == other.menu
-            && self.pixmap.as_ref().map(|p| p.pixels.len()) == other.pixmap.as_ref().map(|p| p.pixels.len())
+            && self.print == other.print
     }
 }
 
@@ -177,6 +187,12 @@ async fn read_item(conn: &Connection, key: &str) -> Option<TrayItem> {
     let menu = dbus::get::<OwnedObjectPath>(&props, "Menu")
         .map(|p| p.to_string())
         .filter(|p| p != "/");
+    let picture = props.get("IconPixmap").and_then(pixmap);
+    let print = picture.as_ref().map_or(0, |p| {
+        let mut hasher = DefaultHasher::new();
+        (p.width, &p.pixels).hash(&mut hasher);
+        hasher.finish()
+    });
     Some(TrayItem {
         key: key.to_owned(),
         id: dbus::text(&props, "Id"),
@@ -188,7 +204,8 @@ async fn read_item(conn: &Connection, key: &str) -> Option<TrayItem> {
             dbus::text(&props, "IconName")
         },
         theme_path: dbus::text(&props, "IconThemePath"),
-        pixmap: props.get("IconPixmap").and_then(pixmap).map(Arc::new),
+        pixmap: picture.map(Arc::new),
+        print,
         menu,
         only_menu: dbus::get::<bool>(&props, "ItemIsMenu").unwrap_or(false),
         service,

@@ -91,7 +91,7 @@ Two fingers on a touchpad go further than the wheel, and what they move goes wit
 
 A click on a notification goes to the window of its program, on whatever workspace it is.
 
-`bar.autohide = false` keeps the bar pinned from the start. The bar has a button for the overview, the workspaces, the tray, the state of the system and the clock. The tray unfolds while the pointer is over its arrow, and the pointer on a tray icon opens its menu. A click on the layout switches it.
+`bar.autohide = false` keeps the bar pinned from the start. The bar has a button for the overview, the workspaces, the tray, the state of the system and the clock. The tray unfolds while the pointer is over its arrow, and the pointer on a tray icon opens its menu. The icons have their own colours; a program that gives only an outline gets the icon it has in the launcher, with a dot while it calls. A click on the layout switches it.
 
 Drag a popup away and it stays where it was dropped. Throw it over an edge of the screen to close it. The buttons of the bar open popups beside themselves, one at a time, and the right button on the clock returns them all to their places. The right button on a mode with a list, such as Wi-Fi, opens the list.
 
@@ -116,7 +116,7 @@ The frequent programs are those of `dock.apps`, filled up to six with the ones u
 
 The search takes the whole screen and brings the keyboard, unless `keyboard.auto` is off. It has the projects, the music, the clipboard and the emoji as well. Letters of a real keyboard typed over the ring begin a search at once. Pull the list down from its beginning to close it.
 
-While the screen is wide, the status stands at its right side, or at the left one with `tablet.side`, and takes nothing of the height. On a tall screen it is a line at the top. It has three parts. Tap one or pull it into the screen: the first one, with the time, brings the notifications, the middle one the dashboard, the last one the controls. The tabs of the dashboard turn with a swipe to the side. The icon of Wi-Fi or Bluetooth switches it, and its name opens the list. While a pen is in use there is a button for its tools. The key with a keyboard beside the icons shows the keyboard and puts it away. Tap beside a card to put it away, or push it back to where it came from; at a side take it by its head.
+While the screen is wide, the status stands at its right side, or at the left one with `tablet.side`, and takes nothing of the height. On a tall screen it is a line at the top. It has three parts. Tap one or pull it into the screen: the first one, with the time, brings the notifications, the middle one the dashboard, the last one the controls. The tabs of the dashboard turn with a swipe to the side. The icon of Wi-Fi or Bluetooth switches it, and its name opens the list. The icons of the tray are under the levels: a tap opens the menu of the program, with a button at its top that opens the program itself. While a pen is in use there is a button for its tools. The key with a keyboard beside the icons shows the keyboard and puts it away. Tap beside a card to put it away, or push it back to where it came from; at a side take it by its head.
 
 Swipes start at the edge of the screen:
 

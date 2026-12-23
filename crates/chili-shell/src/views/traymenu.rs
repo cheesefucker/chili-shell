@@ -6,10 +6,10 @@ use chili_gfx::{Pass, renderer::Renderer};
 
 use crate::{
     shell::Shell,
-    system::tray::{Ask, Entry},
+    system::tray::{Ask, Entry, TrayItem},
     ui::{
         input::{Input, LEFT, inside},
-        marks::Plate,
+        marks::{Marks, Plate, phosphor},
         motion::{Spring, crisp},
         paint::Paint,
         text::Font,
@@ -33,6 +33,47 @@ pub struct Wanted {
     pub bar_hovered: bool,
     /// The menu is out: the tray stays unfolded.
     pub open: bool,
+    /// The item whose menu is a page of the controls of a tablet.
+    pub page: String,
+}
+
+/// The items to show: a passive one has nothing to tell.
+pub fn items(shell: &Shell) -> Vec<&TrayItem> {
+    shell.tray.iter().filter(|i| i.status != "Passive").collect()
+}
+
+/// The colours of a symbolic icon are left to the shell, and it has none: then the icon of the
+/// program is wanted, as in the launcher.
+fn program(shell: &Shell, item: &TrayItem) -> Option<String> {
+    let mut name = item.icon.strip_suffix("-symbolic")?;
+    for state in ["-attention", "-mute", "-panel"] {
+        name = name.strip_suffix(state).unwrap_or(name);
+    }
+    let apps = shell.apps.borrow();
+    let owner = apps.owner(name).or_else(|| apps.owner(&item.id))?;
+    Some(owner.icon.clone()).filter(|icon| !icon.is_empty())
+}
+
+/// The icon of an item in its own colours, with a dot while it calls.
+pub fn emblem(shell: &Shell, paint: &mut Paint, item: &TrayItem, rect: [f32; 4]) {
+    let theme = &shell.theme;
+    let px = (rect[2] * 2.0 * paint.scale).round() as u32;
+    let program = program(shell, item);
+    let texture = match (&program, &item.pixmap) {
+        (Some(icon), _) => shell.icons.borrow_mut().get_or_any(icon, px),
+        (None, Some(picture)) => shell.icons.borrow_mut().put(paint.renderer, &format!("tray:{}", item.key), item.print, picture),
+        (None, None) => shell.icons.borrow_mut().get_or_any(&item.icon, px),
+    };
+    let Some(texture) = texture else { return };
+    if program.is_none() && item.icon.ends_with("-symbolic") {
+        Marks::new(theme, "stamp").dot(1.0).texture(1, texture).draw(paint, rect, |_| {});
+    } else {
+        phosphor(paint, theme, texture, rect, 1.0);
+    }
+    if item.status == "NeedsAttention" || item.icon.contains("-attention") {
+        let side = 8.0;
+        paint.outline([rect[0] + rect[2] - side + 2.0, rect[1] - 2.0, side, side], theme.accent, theme.surface, 1.0, side / 2.0);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

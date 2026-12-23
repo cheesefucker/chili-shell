@@ -348,6 +348,8 @@ enum Slot {
 pub struct Icons {
     loader: Loader,
     map: HashMap<(String, u32), Slot>,
+    /// Which picture is behind the names of `put`.
+    prints: HashMap<String, u64>,
 }
 
 impl Icons {
@@ -355,6 +357,7 @@ impl Icons {
         Self {
             loader,
             map: HashMap::new(),
+            prints: HashMap::new(),
         }
     }
 
@@ -391,10 +394,15 @@ impl Icons {
         }
     }
 
-    /// A picture that came with a name of its own, not from the theme.
-    pub fn put(&mut self, renderer: &mut chili_gfx::Renderer, name: &str, picture: &Picture) -> Option<chili_gfx::TextureId> {
+    /// A picture that came with a name of its own, not from the theme. Another `print` under the
+    /// same name takes the place of the old one.
+    pub fn put(&mut self, renderer: &mut chili_gfx::Renderer, name: &str, print: u64, picture: &Picture) -> Option<chili_gfx::TextureId> {
+        let same = self.prints.insert(name.to_owned(), print) == Some(print);
         if let Some(Slot::Ready(texture)) = self.map.get(&(name.to_owned(), 0)) {
-            return Some(*texture);
+            if same {
+                return Some(*texture);
+            }
+            renderer.remove(*texture);
         }
         self.arrived(renderer, name.to_owned(), 0, Some(picture.clone()));
         match self.map.get(&(name.to_owned(), 0)) {

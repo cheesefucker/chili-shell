@@ -10,11 +10,12 @@ use chili_ipc::Request;
 use super::{
     board::{self, Board},
     tablet::Rail,
+    traymenu,
 };
 use crate::{
     parts::{self, Part, modes},
     shell::Shell,
-    system::{audio::Ask, mpris},
+    system::{audio::Ask, mpris, tray},
     ui::{
         input::{Input, LEFT, inside, offset},
         marks::{Plate, charge},
@@ -36,6 +37,9 @@ const BIG: f32 = 72.0;
 const SMALL: f32 = 72.0;
 const LEVEL: f32 = 56.0;
 const MUSIC: f32 = 84.0;
+/// The icons of the tray, so many in a row.
+const TRAY: f32 = 52.0;
+const ACROSS: usize = 7;
 const PAGE: f32 = 620.0;
 /// From the status line to the card.
 const DROP: f32 = 8.0;
@@ -54,6 +58,10 @@ enum Hit {
     Back,
     Level(usize),
     Music(usize),
+    /// An item of the tray, by its key.
+    Tray(String),
+    /// What a click on the item does, from the page with its menu.
+    Raise,
     Silent,
     Clear,
 }
@@ -278,6 +286,7 @@ impl Shade {
         HEAD + rows(big.len().div_ceil(2), BIG)
             + rows(small.len().div_ceil(4), SMALL)
             + rows(Self::levels(shell).len(), LEVEL)
+            + rows(traymenu::items(shell).len().div_ceil(ACROSS), TRAY)
             + if music { MUSIC + GAP } else { 0.0 }
             + PAD
             - GAP
@@ -339,7 +348,12 @@ impl Shade {
             busy |= leaf.part.update(shell, dt);
         }
         if self.control.seen() {
-            let tall = if page.is_some() { PAGE } else { Self::control_tall(shell) };
+            let tall = match (&page, &self.leaf) {
+                // A menu is as tall as its entries.
+                (Some(page), Some(leaf)) if page == "tray" => (HEAD + leaf.part.natural().unwrap_or(PAGE)).min(PAGE),
+                (Some(_), _) => PAGE,
+                _ => Self::control_tall(shell),
+            };
             busy |= self.control.stretch(tall.min(room), dt);
         }
         for slider in &mut self.sliders {
@@ -561,6 +575,23 @@ impl Shade {
                     shell.panels.borrow_mut().clear();
                 }
             }
+            Some(Hit::Tray(key)) => {
+                let Some(item) = shell.tray.iter().find(|i| i.key == key) else { return };
+                if item.menu.is_some() {
+                    shell.tray_menu.borrow_mut().page = key;
+                    let mut panels = shell.panels.borrow_mut();
+                    panels.shade_page = Some("tray".to_owned());
+                    panels.changed = true;
+                } else {
+                    let _ = shell.trays.send(tray::Ask::Activate(key, 0, 0));
+                    shell.panels.borrow_mut().clear();
+                }
+            }
+            Some(Hit::Raise) => {
+                let key = shell.tray_menu.borrow().page.clone();
+                let _ = shell.trays.send(tray::Ask::Activate(key, 0, 0));
+                shell.panels.borrow_mut().clear();
+            }
             Some(Hit::Silent) => modes::run(shell, "silent"),
             Some(Hit::Clear) => shell.notes.borrow_mut().dismiss_all(),
             None => {}
@@ -697,13 +728,22 @@ impl Shade {
         let back = [8.0, 8.0, KEY, KEY];
         key(paint, theme, back, "arrow_back", true, false, self.pressed == Some(Hit::Back));
         hits.push((Hit::Back, back));
+        let item = shell.tray.iter().find(|i| leaf.name == "tray" && i.key == shell.tray_menu.borrow().page);
         let (title, switch): (&str, Option<(&'static str, bool)>) = match leaf.name.as_str() {
             "wifi" => ("Wi-Fi", Some(("wifi", shell.system.network.wifi_enabled))),
             "bluetooth" => ("Bluetooth", Some(("bluetooth", shell.system.bluetooth.as_ref().is_some_and(|b| b.enabled)))),
             "models" => ("Models", Some(("models", shell.llama.borrow().running()))),
+            "tray" => (item.map_or("", |i| i.name()), None),
             _ => ("Appearance", None),
         };
-        heading(paint, theme, title.to_owned(), 8.0 + KEY + 16.0);
+        let left = 8.0 + KEY + 16.0;
+        let title = paint.elided(title, Font::mono(20.0), w - left - PAD - KEY - 8.0);
+        heading(paint, theme, title, left);
+        if item.is_some_and(|i| !i.only_menu) {
+            let r = [w - PAD - KEY + 4.0, 8.0, KEY, KEY];
+            key(paint, theme, r, "open_in_new", true, false, self.pressed == Some(Hit::Raise));
+            hits.push((Hit::Raise, r));
+        }
         if let Some((name, on)) = switch {
             let r = [w - PAD - 64.0, 14.0, 64.0, 36.0];
             paint.outline(r, if on { theme.text } else { theme.low }, if on { theme.text } else { theme.text_dim }, 1.0, 18.0);
@@ -817,6 +857,18 @@ impl Shade {
             paint.label(&words, Font::mono(20.0), w - PAD - wide[0], y + (LEVEL - wide[1]) / 2.0, theme.text);
             y += LEVEL + GAP;
         }
+        // The tray.
+        let items = traymenu::items(shell);
+        let wide = (inner - (ACROSS - 1) as f32 * GAP) / ACROSS as f32;
+        for (i, item) in items.iter().enumerate() {
+            let r = [PAD + (i % ACROSS) as f32 * (wide + GAP), y + (i / ACROSS) as f32 * (TRAY + GAP), wide, TRAY];
+            let hit = Hit::Tray(item.key.clone());
+            let over = is(&hit);
+            paint.outline(r, if over { theme.hover() } else { theme.low }, if over { theme.text } else { theme.edge() }, 1.0, RADIUS);
+            traymenu::emblem(shell, paint, item, [(r[0] + (wide - 28.0) / 2.0).round(), r[1] + (TRAY - 28.0) / 2.0, 28.0, 28.0]);
+            hits.push((hit, r));
+        }
+        y += items.len().div_ceil(ACROSS) as f32 * (TRAY + GAP);
         // What plays.
         let players = shell.players.borrow();
         let Some(player) = players.active() else { return };

@@ -1,3 +1,4 @@
+use super::traymenu;
 use crate::{
     shell::Shell,
     system::hyprland,
@@ -344,7 +345,7 @@ impl Bar {
         }
 
         // The tray unfolds above the arrow, its icons come up from behind it.
-        let items: Vec<&crate::system::tray::TrayItem> = shell.tray.iter().filter(|i| i.status != "Passive").collect();
+        let items = traymenu::items(shell);
         if !items.is_empty() {
             let arrow_y = lower_top - 12.0 - 36.0;
             let arrow = [0.0, arrow_y, BAR_WIDTH, 36.0];
@@ -371,7 +372,6 @@ impl Bar {
             );
             self.hits.push((Hit::Unfold, arrow));
             if shown > 0.5 {
-                let px = (44.0 * paint.scale).round() as u32;
                 paint.with_clip([0.0, top, BAR_WIDTH, shown], |paint| {
                     for (i, item) in items.iter().enumerate() {
                         let y = arrow_y - 6.0 - column + i as f32 * row;
@@ -380,23 +380,9 @@ impl Bar {
                         if over {
                             paint.rect([14.0, y + 2.0, 44.0, row - 4.0], theme.hover(), RADIUS);
                         }
-                        let texture = match &item.pixmap {
-                            Some(picture) => shell.icons.borrow_mut().put(
-                                paint.renderer,
-                                &format!("tray:{}:{}", item.key, picture.pixels.len()),
-                                picture,
-                            ),
-                            None => shell.icons.borrow_mut().get_or_any(&item.icon, px),
-                        };
                         let size = 22.0 * unit.max(0.8);
                         let icon = [BAR_WIDTH / 2.0 - size / 2.0, y + (row - size) / 2.0, size, size];
-                        if let Some(texture) = texture {
-                            crate::ui::marks::Marks::new(theme, "stamp")
-                                .dot(1.0)
-                                .ink(if over { theme.text } else { theme.dull() })
-                                .texture(1, texture)
-                                .draw(paint, icon, |_| {});
-                        }
+                        traymenu::emblem(shell, paint, item, icon);
                         self.hits.push((Hit::Tray(item.key.clone()), rect));
                     }
                 });
