@@ -103,7 +103,7 @@ pub fn about(name: &str) -> About {
             ..NONE
         },
         "git" => About { title: "Projects", detail: "The launcher finds them", packages: &["git"], ..NONE },
-        "notes" => About { title: "Handwritten notes", detail: "For the pen", packages: &["xournalpp"], ..NONE },
+        "notes" => About { title: "Handwritten notes", detail: "For the pen", packages: &["rnote"], ..NONE },
         "gtk" => About { title: "GTK", detail: "The theme that takes the colours", packages: &["adw-gtk-theme"], ..NONE },
         "qt" => About {
             title: "Qt",

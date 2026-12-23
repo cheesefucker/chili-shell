@@ -104,7 +104,7 @@ One menu around the hand has everything. Rest two fingers on the screen for half
 | Ring | Has |
 |---|---|
 | Programs | the frequent ones, all of them by what they are for, and the search |
-| the program under the hand | what it is asked for most: tabs of a browser, tools of Krita, GIMP and Xournal++, keys of a terminal |
+| the program under the hand | what it is asked for most: tabs of a browser, tools of Krita, GIMP, Rnote and Xournal++, keys of a terminal |
 | Edit | copy, paste, undo and the like, and "Menu", which is the right button of a mouse |
 | Window | full screen, maximize, float, larger, smaller, to the next desk or the last one, close |
 | Pen | drawing on the screen, a note, a cut-out, only the pen, its settings; only when a pen calls the menu |

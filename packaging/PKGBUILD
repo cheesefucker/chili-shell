@@ -33,13 +33,13 @@ optdepends=(
     'networkmanager: Wi-Fi'
     'pipewire-pulse: sound'
     'power-profiles-daemon: power profiles'
+    'rnote: handwritten notes'
     'satty: drawing on screenshots'
     'slurp: screenshots of a part of the screen'
     'upower: battery'
     'wireplumber: sound'
     'wl-clipboard: clipboard history'
     'xdg-terminal-exec: programs in a terminal'
-    'xournalpp: handwritten notes'
 )
 provides=(chili-shell)
 conflicts=(chili-shell)

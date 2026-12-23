@@ -144,7 +144,7 @@ tools types update-desktop-database
 variables=environment.d/90-defaultctl.conf
 [ -e "$config/$variables" ] && line variables "$variables" "$HOME/.zshrc" "$HOME/.zprofile" "$HOME/.zshenv" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile"
 tools git git
-[ "$notes" = xournalpp ] && tools notes xournalpp
+[ "$notes" = rnote ] && tools notes rnote
 
 if takes gtk; then
     if [ -d /usr/share/themes/adw-gtk3 ] || [ -d "$HOME/.local/share/themes/adw-gtk3" ] || [ -d "$HOME/.themes/adw-gtk3" ]; then

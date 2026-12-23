@@ -115,7 +115,7 @@ show = ["layout", "locks", "sound", "power", "connections", "modes"]
 
 [pen]
 # Command for handwritten notes.
-notes = "xournalpp"
+notes = "rnote"
 # Fingers touch only the shell, and only the pen touches the programs. Needs the group input.
 only = false
 # A dot under the pen instead of the arrow.

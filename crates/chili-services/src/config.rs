@@ -337,7 +337,7 @@ impl Default for Nia {
 impl Default for Pen {
     fn default() -> Self {
         Self {
-            notes: "xournalpp".into(),
+            notes: "rnote".into(),
             only: false,
             dot: true,
             trail: true,

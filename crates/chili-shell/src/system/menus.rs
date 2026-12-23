@@ -143,6 +143,17 @@ const TERMINAL: &[Line] = &[
     ("keyboard_tab", "Tab", "Tab"),
 ];
 
+const RNOTE: &[Line] = &[
+    ("ink_pen", "Pen", "ctrl+1"),
+    ("redo", "Redo", "ctrl+shift+z"),
+    ("shapes", "Shapes", "ctrl+2"),
+    ("lasso_select", "Select", "ctrl+5"),
+    ("fullscreen", "Full", "F11"),
+    ("text_fields", "Text", "ctrl+3"),
+    ("undo", "Undo", "ctrl+z"),
+    ("ink_eraser", "Eraser", "ctrl+4"),
+];
+
 const XOURNAL: &[Line] = &[
     ("ink_pen", "Pen", "ctrl+shift+p"),
     ("redo", "Redo", "ctrl+y"),
@@ -177,6 +188,7 @@ const KRITA: &[Line] = &[
 ];
 
 const KNOWN: &[(&[&str], &[Line])] = &[
+    (&["rnote"], RNOTE),
     (&["xournalpp"], XOURNAL),
     (&["gimp"], GIMP),
     (&["krita"], KRITA),
@@ -390,6 +402,14 @@ mod tests {
     }
 
     #[test]
+    fn the_font_has_every_icon() {
+        let font: Vec<&str> = include_str!("../../../../fonts/icons.txt").lines().map(|l| l.split(':').next().unwrap()).collect();
+        for (icon, title, _) in KNOWN.iter().flat_map(|(_, lines)| *lines).chain(SHELL).chain(PEN).chain(WINDOW).chain(EDIT).chain(EDIT_TERMINAL).chain(ANY) {
+            assert!(font.contains(icon), "{icon} of {title}");
+        }
+    }
+
+    #[test]
     fn the_config_goes_first() {
         let menu = |program: &str, title: &str| Menu {
             programs: vec![program.into()],
@@ -402,6 +422,7 @@ mod tests {
         assert_eq!(first(Part::Shell, ""), "shell");
         assert_eq!(first(Part::Program, "org.mozilla.firefox"), "Reload");
         assert_eq!(of(&[], Part::Program, "com.github.xournalpp.xournalpp")[0].title, "Pen");
+        assert_eq!(of(&[], Part::Program, "com.github.flxzt.rnote")[7].act, Act::Keys("ctrl+4".into()));
         assert_eq!(first(Part::Edit, "firefox"), "Copy");
     }
 
