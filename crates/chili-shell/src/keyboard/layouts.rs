@@ -21,6 +21,10 @@ pub enum Action {
     Split,
     /// The whole width, or the shape it had before.
     Fill,
+    /// Puts a word in the place of the one that is typed.
+    Word,
+    /// The keys from F1 on, in place of the signs of a terminal.
+    Functions,
 }
 
 /// One key: a character or a keysym it sends, or something it does.
@@ -40,6 +44,8 @@ pub struct Spec {
     pub action: Option<Action>,
     /// A modifier that sticks to the next key.
     pub modifier: Option<Modifier>,
+    /// Sent with Ctrl.
+    pub ctrl: bool,
     pub kind: Kind,
 }
 
@@ -55,6 +61,7 @@ impl Spec {
             repeat: false,
             action: None,
             modifier: None,
+            ctrl: false,
             kind,
         }
     }
@@ -118,6 +125,9 @@ fn holds(c: char) -> &'static str {
         '+' => "±",
         '=' => "≈≠",
         '%' => "°",
+        '|' => "&",
+        '~' => "`",
+        '>' => "<",
         '№' => "#",
         _ => "",
     }
@@ -194,9 +204,7 @@ fn bottom(layout: &str, page: Page, many: bool) -> Vec<Spec> {
         row.push(Spec::act(Action::Language, "", "language", 1.0));
     }
     row.push(Spec::sends("space", name(layout), 4.5, Kind::Space));
-    for (key, icon) in [("Left", "arrow_back"), ("Down", "arrow_downward"), ("Up", "arrow_upward"), ("Right", "arrow_forward")] {
-        row.push(Spec::held(key, icon, 0.8));
-    }
+    row.extend(arrows(0.8));
     row.push(Spec::act(Action::Hide, "", "keyboard_hide", 1.0));
     row
 }
@@ -274,6 +282,71 @@ pub fn tools() -> Vec<Spec> {
     ]
 }
 
+/// The signs that a command line needs most, the first of them where there is little room.
+const SIGNS: &str = "/-|~_$*&\">'=:;\\<`(){}[]!#?@%+^";
+
+/// The most used keys with Ctrl in a terminal.
+const CONTROLS: &str = "cdzrlaew";
+
+fn control(letter: char) -> Spec {
+    Spec { ctrl: true, ..Spec::sends(&letter.to_string(), &format!("^{}", letter.to_uppercase()), 1.0, Kind::Tool) }
+}
+
+pub fn controls(count: usize) -> Vec<Spec> {
+    CONTROLS.chars().take(count).map(control).collect()
+}
+
+pub fn functions(on: bool) -> Spec {
+    Spec { kind: Kind::Tool, ..Spec::act(Action::Functions, if on { "#$~" } else { "Fn" }, "", 1.0) }
+}
+
+/// The row over the letters in a terminal: `count` signs, or the keys from F1 on.
+pub fn signs(count: usize, functions: bool) -> Vec<Spec> {
+    if functions {
+        return (1..=12).map(|i| Spec::sends(&format!("F{i}"), &format!("F{i}"), 1.0, Kind::Tool)).collect();
+    }
+    typed(&SIGNS.chars().take(count).collect::<String>(), "")
+}
+
+/// What a narrow keyboard lacks for a terminal.
+pub fn moves() -> Vec<Spec> {
+    let mut row = vec![
+        Spec::sends("Escape", "Esc", 1.0, Kind::Special),
+        Spec::sends("Tab", "Tab", 1.0, Kind::Special),
+        modifier(Modifier::Ctrl, "Ctrl"),
+        modifier(Modifier::Alt, "Alt"),
+    ];
+    row.extend(arrows(0.9));
+    row
+}
+
+fn arrows(width: f32) -> impl Iterator<Item = Spec> {
+    [("Left", "arrow_back"), ("Down", "arrow_downward"), ("Up", "arrow_upward"), ("Right", "arrow_forward")]
+        .into_iter()
+        .map(move |(key, icon)| Spec::held(key, icon, width))
+}
+
+/// The row over the letters while no word is typed.
+pub fn idle(page: Page) -> Vec<Spec> {
+    if page == Page::Letters {
+        return typed(DIGITS, "").into_iter().map(|spec| Spec { kind: Kind::Tool, ..spec }).collect();
+    }
+    let mut row: Vec<Spec> = arrows(1.0).collect();
+    row.extend([("Home", "Home"), ("End", "End"), ("Delete", "Del")].map(|(key, label)| Spec::sends(key, label, 1.0, Kind::Special)));
+    row
+}
+
+/// Words to choose from.
+pub fn words(words: &[String]) -> Vec<Spec> {
+    words.iter().map(|word| Spec { action: Some(Action::Word), ..Spec::sends(word, word, 1.0, Kind::Tool) }).collect()
+}
+
+/// The Latin letter on the key of a Russian one: the shortcuts are made of those.
+pub fn latin(c: char) -> Option<char> {
+    const KEYS: [(&str, &str); 3] = [("йцукенгшщзхъ", "qwertyuiop[]"), ("фывапролджэ", "asdfghjkl;'"), ("ячсмитьбю", "zxcvbnm,.")];
+    KEYS.iter().find_map(|(own, latin)| own.chars().position(|k| k == c).and_then(|i| latin.chars().nth(i)))
+}
+
 /// A key that only sends a keysym.
 pub fn plain_key(key: &str) -> Spec {
     Spec::sends(key, key, 1.0, Kind::Special)
@@ -342,6 +415,14 @@ mod tests {
         assert_eq!(ru[0][10].hint, "-");
         assert!(ru[0].iter().any(|k| k.key == "е" && k.hold.contains('ё')));
         assert_eq!(rows("us", Page::Number, false).len(), 4);
+    }
+
+    #[test]
+    fn a_terminal_has_its_signs() {
+        assert_eq!(signs(9, false).iter().map(|k| k.key.as_str()).collect::<String>(), "/-|~_$*&\"");
+        assert_eq!(signs(9, true).len(), 12);
+        assert!(controls(1)[0].ctrl);
+        assert_eq!((latin('с'), latin('я'), latin('c')), (Some('c'), Some('z'), None));
     }
 
     #[test]

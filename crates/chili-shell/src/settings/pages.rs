@@ -444,6 +444,9 @@ pub fn pages() -> Vec<Page> {
             ]),
             section("On-screen keyboard", vec![
                 switch("keyboard.auto", "Open by itself", "When a program with a text field is touched. In some, like Telegram, that is any touch"),
+                switch("keyboard.suggest", "Suggest words", "Over the letters, also when one of them is wrong").words("prediction autocorrect t9"),
+                switch("keyboard.learn", "Learn my words", "Kept on this computer. Not from passwords and terminals"),
+                list("keyboard.terminals", "Terminals", "Programs that get signs, Ctrl+C and F keys over the letters. Classes of their windows", "Add a class, like kitty"),
                 switch("keyboard.split", "Split", "Halves at the sides, for thumbs"),
                 Row::new(
                     Kind::Slider(Range { from: 0.6, to: 1.6, step: 0.05, unit: "", stops: &[], show: Some(|size| format!("{}%", (size * 100.0).round())) }),

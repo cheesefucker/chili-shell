@@ -143,7 +143,7 @@ impl LockView {
     }
 
     fn room(&self, shell: &Shell, size: [f32; 2]) -> [f32; 2] {
-        let keys = if self.showing(shell) { crate::keyboard::height(shell, size) } else { 0.0 };
+        let keys = if self.showing(shell) { crate::keyboard::embedded_height(shell, size) } else { 0.0 };
         [size[0], size[1] - keys]
     }
 

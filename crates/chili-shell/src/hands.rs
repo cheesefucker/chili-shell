@@ -253,6 +253,7 @@ impl App {
         let _ = handle.insert_source(timer, move |_, _, app: &mut App| {
             if app.felt.is_none_or(|at| at + SETTLES / 3 < since) {
                 app.shell.services.hub.touch_program();
+                app.board.restart();
             }
             TimeoutAction::Drop
         });

@@ -4,6 +4,7 @@
 
 mod layouts;
 mod shape;
+mod words;
 
 use std::{
     collections::HashMap,
@@ -40,9 +41,14 @@ use crate::{
 use layouts::{Action, Kind, Page, Spec};
 pub use shape::Form;
 use shape::{Grab, Shape};
+use words::{Typing, Words};
 
 const GAP: f32 = 8.0;
 const TOOLS: f32 = 48.0;
+/// A row over the letters: the words to choose from, or the signs of a terminal.
+const STRIP: f32 = 44.0;
+/// The least width of a sign there.
+const SIGN: f32 = 44.0;
 /// Under this width it has the keys of a phone.
 const NARROW: f32 = 900.0;
 /// The bar above the keys, by which it is moved, and its corners, by which it is pulled.
@@ -50,10 +56,12 @@ const BAR: f32 = 60.0;
 const CORNER: f32 = 48.0;
 const FOOT: f32 = 16.0;
 const HOLD: Duration = Duration::from_millis(320);
+/// No program repeats a key sooner.
+const REPEATS: Duration = Duration::from_millis(150);
 const TWICE: Duration = Duration::from_millis(350);
 const STICKY: Duration = Duration::from_secs(4);
 
-/// A key by its row and place: the tools are row 255, the second half of a split space is 1.
+/// A key by its row and place: the tools are row 255, the rows over the letters 253 and 254, the second half of a split space is 1.
 type Id = (u8, u8, u8);
 
 struct Placed {
@@ -104,7 +112,16 @@ pub struct Keyboard {
     shifted: Option<Instant>,
     mods: HashMap<Modifier, u8>,
     sticky: Option<(Instant, Modifier)>,
-    language: usize,
+    /// The place of the language among the layouts, in a terminal and elsewhere.
+    languages: [Option<usize>; 2],
+    /// A terminal has the focus.
+    terminal: bool,
+    functions: bool,
+    /// The window or the panel that is typed into.
+    target: String,
+    typing: Typing,
+    words: Words,
+    offered: Vec<String>,
     split: Option<bool>,
     field: Option<TextField>,
     keys: Vec<Placed>,
@@ -122,7 +139,12 @@ pub struct Keyboard {
 
 /// How tall the keys are on an output of this size.
 pub fn height(shell: &Shell, size: [f32; 2]) -> f32 {
-    shell.keys_form.get().shape(size).height(common(shell, size), size[1])
+    shell.keys_form.get().shape(size).height(common(shell, size, false), size[1])
+}
+
+/// The same beside a password, where there is nothing over the letters.
+pub fn embedded_height(shell: &Shell, size: [f32; 2]) -> f32 {
+    shell.keys_form.get().shape(size).height(common(shell, size, true), size[1])
 }
 
 /// What the windows leave free for them. Lifted off the edge they lie over the windows.
@@ -130,10 +152,24 @@ pub fn room(shell: &Shell, size: [f32; 2]) -> f32 {
     if shell.keys_form.get().shape(size).lift > 0.0 { 0.0 } else { height(shell, size) }
 }
 
+/// Whether the window in focus is a terminal.
+fn in_terminal(shell: &Shell) -> bool {
+    if !shell.panels.borrow().open.is_empty() {
+        return false;
+    }
+    if shell.state.text_field == Some(TextField::Terminal) {
+        return true;
+    }
+    let hypr = &shell.hypr;
+    let class = hypr.clients.iter().find(|c| c.address == hypr.active_window).map_or("", |c| c.class.as_str());
+    shell.config.keyboard.terminals.iter().any(|t| t.eq_ignore_ascii_case(class))
+}
+
 /// The height while nobody has pulled it.
-fn common(shell: &Shell, size: [f32; 2]) -> f32 {
+fn common(shell: &Shell, size: [f32; 2], embedded: bool) -> f32 {
     let landscape = size[0] > size[1];
     let tall = if landscape { 426.0_f32.min(size[1] * 0.42) } else { 460.0_f32.min(size[1] * 0.27) };
+    let tall = if embedded { tall } else { tall + STRIP + GAP };
     (tall * shell.config.keyboard.scale as f32).round()
 }
 
@@ -157,7 +193,13 @@ impl Keyboard {
             shifted: None,
             mods: HashMap::new(),
             sticky: None,
-            language: 0,
+            languages: [None; 2],
+            terminal: false,
+            functions: false,
+            target: String::new(),
+            typing: Typing::default(),
+            words: Words::default(),
+            offered: Vec::new(),
             split: None,
             field: None,
             keys: Vec::new(),
@@ -313,7 +355,90 @@ impl Keyboard {
 
     fn language<'a>(&self, shell: &'a Shell) -> &'a str {
         let all = Self::languages(shell);
-        if all.is_empty() { "us" } else { &all[self.language % all.len()] }
+        if all.is_empty() { "us" } else { &all[self.place_of_language(shell) % all.len()] }
+    }
+
+    /// A terminal begins with English, whatever is typed elsewhere.
+    fn place_of_language(&self, shell: &Shell) -> usize {
+        self.languages[usize::from(self.terminal)].unwrap_or_else(|| {
+            if self.terminal { Self::languages(shell).iter().position(|l| l == "us").unwrap_or(0) } else { 0 }
+        })
+    }
+
+    /// Words are offered here: not for a password, a number or a command.
+    fn suggests(&self, shell: &Shell) -> bool {
+        shell.config.keyboard.suggest
+            && !self.embedded
+            && !self.terminal
+            && !matches!(shell.state.text_field, Some(TextField::Password | TextField::Number | TextField::Terminal))
+    }
+
+    fn learn(&mut self, shell: &Shell, word: &str) {
+        // A program that does not tell of its fields may ask for a password there.
+        if shell.config.keyboard.learn && shell.state.text_field == Some(TextField::Text) {
+            let language = self.language(shell).to_owned();
+            self.words.learn(&language, word);
+        }
+    }
+
+    fn offer_words(&mut self, shell: &Shell) {
+        let language = self.language(shell).to_owned();
+        self.offered = if self.suggests(shell) { self.words.suggest(&language, &self.typing.word, 5) } else { Vec::new() };
+    }
+
+    /// What is typed is somewhere else now: a program was touched, or another one has the focus.
+    pub fn restart(&mut self) {
+        self.typing.restart();
+        self.offered.clear();
+        self.wake();
+    }
+
+    /// Follows what was sent, to know the word before the caret.
+    fn note(&mut self, shell: &Shell, spec: &Spec, char: Option<char>) {
+        if !self.suggests(shell) {
+            self.typing.forget();
+            self.offered.clear();
+            return;
+        }
+        if spec.ctrl || self.mods.values().any(|v| *v > 0) {
+            self.typing.forget();
+        } else {
+            let key = char.map_or_else(|| spec.key.clone(), |c| c.to_string());
+            let key = if self.shift > 0 && key.chars().count() == 1 { key.to_uppercase() } else { key };
+            if let Some(word) = self.typing.typed(&key) {
+                self.learn(shell, &word);
+            }
+        }
+        self.offer_words(shell);
+    }
+
+    /// A key that was tapped. A sign after a suggestion stands at its word, without the space.
+    fn tap(&mut self, shell: &Shell, spec: &Spec, char: Option<char>) {
+        let key = char.or_else(|| spec.key.chars().next().filter(|_| spec.key.chars().count() == 1));
+        if self.typing.spaced && key.is_some_and(|c| ".,!?:;)…".contains(c)) {
+            self.type_key(shell, "BackSpace".into());
+        }
+        self.send(shell, spec, KeyAction::Tap, char);
+        self.note(shell, spec, char);
+    }
+
+    /// Puts a suggestion in the place of the word before the caret.
+    fn choose(&mut self, shell: &Shell, word: &str) {
+        let (gone, rest) = self.typing.become_word(word);
+        for _ in 0..gone {
+            self.type_key(shell, "BackSpace".into());
+        }
+        for c in rest.chars() {
+            self.type_key(shell, c.to_string());
+        }
+        self.type_key(shell, "space".into());
+        self.learn(shell, word);
+        self.offered.clear();
+    }
+
+    /// A tap of a key with nothing held.
+    fn type_key(&self, shell: &Shell, key: String) {
+        self.pass(shell, Sent { key, action: KeyAction::Tap, mods: Vec::new(), layout: self.language(shell).to_owned() });
     }
 
     /// Opens or closes it with the state of the services, on the focused output.
@@ -329,6 +454,7 @@ impl Keyboard {
             if let Some(mut surface) = board.surface.take() {
                 surface.destroy(&mut app.renderer);
             }
+            board.words.save();
             board.press = None;
             board.offer = None;
             board.grab = None;
@@ -357,6 +483,19 @@ impl Keyboard {
                 surface.damage_all();
             }
         }
+        let target = format!("{} {}", app.shell.hypr.active_window, app.shell.panels.borrow().open);
+        if target != board.target {
+            board.target = target;
+            board.restart();
+        }
+        let terminal = in_terminal(&app.shell);
+        if terminal != board.terminal {
+            board.terminal = terminal;
+            board.functions = false;
+            board.shift = 0;
+            board.mods.clear();
+            board.wake();
+        }
         // What the focused field wants.
         let field = app.shell.state.text_field;
         if field != board.field {
@@ -368,6 +507,7 @@ impl Keyboard {
             }
             board.shift = 0;
             board.mods.clear();
+            board.restart();
         }
         if let Some(surface) = &mut board.surface {
             if let Some(part) = part {
@@ -427,6 +567,18 @@ impl Keyboard {
             return;
         }
         let mut mods: Vec<Modifier> = self.mods.iter().filter(|(_, v)| **v > 0).map(|(m, _)| *m).collect();
+        if spec.ctrl && !mods.contains(&Modifier::Ctrl) {
+            mods.push(Modifier::Ctrl);
+        }
+        // A shortcut is that of the Latin letter on the key.
+        let mut layout = self.language(shell).to_owned();
+        let mut key = key;
+        if mods.iter().any(|m| *m != Modifier::Shift)
+            && let Some(latin) = key.chars().next().and_then(layouts::latin)
+        {
+            key = latin.to_string();
+            layout = "us".into();
+        }
         let single = key.chars().count() == 1;
         let upper = self.shift > 0 && single && key.to_uppercase() != key;
         if self.shift > 0 && !upper {
@@ -439,7 +591,10 @@ impl Keyboard {
             }
             return;
         }
-        let sent = Sent { key, action, mods, layout: self.language(shell).to_owned() };
+        self.pass(shell, Sent { key, action, mods, layout });
+    }
+
+    fn pass(&self, shell: &Shell, sent: Sent) {
         // A shell under test does not type into the window in focus.
         if std::env::var_os("CHILI_DRY_KEYS").is_some() {
             log::info!("the keyboard would send {sent:?}");
@@ -461,7 +616,15 @@ impl Keyboard {
             }
             Action::Layer => self.page = if self.page == Page::Letters { Page::Symbols } else { Page::Letters },
             Action::More => self.page = if self.page == Page::More { Page::Symbols } else { Page::More },
-            Action::Language => self.language = (self.language + 1) % Self::languages(shell).len().max(1),
+            Action::Language => {
+                let next = (self.place_of_language(shell) + 1) % Self::languages(shell).len().max(1);
+                self.languages[usize::from(self.terminal)] = Some(next);
+                self.typing.forget();
+                self.offered.clear();
+            }
+            Action::Functions => self.functions = !self.functions,
+            // It needs its word.
+            Action::Word => {}
             Action::Hide if self.embedded => self.hide_asked = true,
             Action::Hide => shell.ask(Request::Keyboard { keyboard: Visibility::Hide }),
             Action::Split => {
@@ -516,6 +679,10 @@ impl Keyboard {
         if spec.repeat {
             press.held = true;
             self.send(shell, &spec, KeyAction::Press, None);
+            self.note(shell, &spec, None);
+        } else if spec.action == Some(Action::Word) {
+            self.choose(shell, &spec.key);
+            press.done = true;
         } else if let Some(action) = spec.action {
             self.act(shell, action);
             press.done = true;
@@ -532,7 +699,7 @@ impl Keyboard {
         if let Some(grab) = self.grab {
             let rect = grab.pull(p, self.panel, self.area);
             let form = shell.keys_form.get();
-            let mut shape = Shape::of(rect, self.area, common(shell, self.area));
+            let mut shape = Shape::of(rect, self.area, common(shell, self.area, self.embedded));
             // Beside a password it stays at the edge, and is as high as before elsewhere.
             if self.embedded {
                 shape.lift = form.shape(self.area).lift;
@@ -562,7 +729,7 @@ impl Keyboard {
             }
             for key in sends {
                 let spec = layouts::plain_key(key);
-                self.send(shell, &spec, KeyAction::Tap, None);
+                self.tap(shell, &spec, None);
             }
             return;
         }
@@ -580,10 +747,15 @@ impl Keyboard {
         press.done = true;
         if press.held {
             self.send(shell, &press.spec, KeyAction::Release, None);
+            // It has repeated, nobody knows how often.
+            if press.since.elapsed() > REPEATS {
+                self.typing.forget();
+                self.offered.clear();
+            }
         } else if let Some(offer) = self.offer.take() {
-            self.send(shell, &press.spec, KeyAction::Tap, offer.options.get(offer.index).copied());
+            self.tap(shell, &press.spec, offer.options.get(offer.index).copied());
         } else if !press.travelled {
-            self.send(shell, &press.spec, KeyAction::Tap, None);
+            self.tap(shell, &press.spec, None);
         }
         self.release_sticky();
     }
@@ -603,6 +775,32 @@ impl Keyboard {
         self.wake();
     }
 
+    /// The rows between the bar and the letters, on a keyboard so wide.
+    fn strips(&self, wide: f32) -> Vec<Vec<Spec>> {
+        if self.embedded || self.page == Page::Number {
+            return Vec::new();
+        }
+        let narrow = wide < NARROW;
+        if self.terminal {
+            // The interrupt is always there, if not among the tools.
+            let control = usize::from(!self.functions && (narrow || room_for_controls(wide) == 0));
+            let sides = if narrow { 16.0 } else { 40.0 };
+            let room = ((wide - sides + GAP) / (SIGN + GAP)) as usize;
+            let signs = [layouts::controls(control), layouts::signs(room - control, self.functions)].concat();
+            if !narrow {
+                return vec![signs];
+            }
+            let mut moves = layouts::moves();
+            moves.push(layouts::functions(self.functions));
+            return vec![moves, signs];
+        }
+        let count = if narrow { 3 } else { 5 };
+        if self.typing.word.is_empty() {
+            return vec![layouts::idle(self.page)];
+        }
+        vec![layouts::words(&self.offered[..self.offered.len().min(count)])]
+    }
+
     /// Where the keys are, in the coordinates of the surface. `away` tells how far down it is
     /// gone, from 0 to 1.
     fn place(&mut self, shell: &Shell, size: [f32; 2], away: f32) {
@@ -614,11 +812,14 @@ impl Keyboard {
         if self.embedded {
             shape.lift = 0.0;
         }
-        let [x, y, wide, board] = shape.rect(size, common(shell, size));
+        let [x, y, wide, board] = shape.rect(size, common(shell, size, self.embedded));
         let top = y + (size[1] - y) * away;
         self.panel = [x, top, wide, board];
         if wide < NARROW {
-            self.keys = place_small(layouts::small(&language, self.page, many), self.panel, shape.is_full());
+            let strips = self.strips(wide);
+            let over = strips.len() as f32 * (STRIP + GAP);
+            self.keys = place_small(layouts::small(&language, self.page, many), self.panel, over, shape.is_full());
+            self.keys.extend(place_strips(strips, x + 8.0, top + BAR, wide - 16.0, 3));
             self.handle = x + wide / 2.0;
             return;
         }
@@ -627,9 +828,15 @@ impl Keyboard {
         let width = wide - 40.0;
         let inner_top = top + 14.0;
         let inner_h = board - 14.0 - FOOT;
-        let row_h = (inner_h - TOOLS - rows.len() as f32 * GAP) / rows.len() as f32;
-        let mut keys = Vec::new();
-        let tools = layouts::tools();
+        let strips = self.strips(wide);
+        let over = strips.len() as f32 * (STRIP + GAP);
+        let row_h = (inner_h - TOOLS - over - rows.len() as f32 * GAP) / rows.len() as f32;
+        let mut keys = place_strips(strips, left, inner_top + TOOLS, width, 5);
+        let mut tools = layouts::tools();
+        if self.terminal && !self.embedded {
+            tools.push(layouts::functions(self.functions));
+            tools.extend(layouts::controls(room_for_controls(wide)));
+        }
         // Between the corners.
         let (first, last) = (x + CORNER + 8.0, x + wide - CORNER - 8.0);
         let tools_end = first + tools.len() as f32 * (72.0 + GAP);
@@ -806,13 +1013,13 @@ impl Keyboard {
 }
 
 /// The keys of a narrow keyboard: every row is as wide as its keys need, in the middle.
-fn place_small(rows: Vec<Vec<Spec>>, [x, top, w, h]: [f32; 4], full: bool) -> Vec<Placed> {
+fn place_small(rows: Vec<Vec<Spec>>, [x, top, w, h]: [f32; 4], over: f32, full: bool) -> Vec<Placed> {
     let mut keys = vec![
         Placed { id: (255, 101, 0), rect: [x + CORNER + 8.0, top + 12.0, 64.0, 40.0], spec: layouts::fill(full) },
         Placed { id: (255, 102, 0), rect: [x + w - CORNER - 72.0, top + 12.0, 64.0, 40.0], spec: layouts::hide() },
     ];
     let count = rows.len() as f32;
-    let row_h = (h - BAR - FOOT - (count - 1.0) * GAP) / count;
+    let row_h = (h - BAR - over - FOOT - (count - 1.0) * GAP) / count;
     let wide = w - 16.0;
     // As wide as in the fullest row.
     let unit = rows
@@ -826,11 +1033,36 @@ fn place_small(rows: Vec<Vec<Spec>>, [x, top, w, h]: [f32; 4], full: bool) -> Ve
         let mixed = row.iter().any(|k| k.kind != Kind::Letter);
         let own = if mixed { (wide - gaps) / units } else { unit };
         let mut at = x + 8.0 + (wide - gaps - units * own) / 2.0;
-        let y = top + BAR + r as f32 * (row_h + GAP);
+        let y = top + BAR + over + r as f32 * (row_h + GAP);
         for (c, spec) in row.into_iter().enumerate() {
             let key_w = spec.width * own;
             keys.push(Placed { id: (r as u8, c as u8, 0), rect: [at, y, key_w, row_h], spec });
             at += key_w + GAP;
+        }
+    }
+    keys
+}
+
+/// How many keys with Ctrl stand among the tools of a terminal. The handle keeps its place.
+fn room_for_controls(wide: f32) -> usize {
+    let free = wide - 2.0 * CORNER - 16.0 - 128.0 - GAP - 160.0;
+    ((free / (72.0 + GAP)) as usize).saturating_sub(layouts::tools().len() + 1)
+}
+
+/// The rows over the letters. The words are as wide as if there were `words` of them.
+fn place_strips(strips: Vec<Vec<Spec>>, x: f32, top: f32, wide: f32, words: usize) -> Vec<Placed> {
+    let mut keys = Vec::new();
+    let last = strips.len();
+    for (r, row) in strips.into_iter().enumerate() {
+        let count = if row.iter().any(|k| k.action == Some(Action::Word)) { words.max(row.len()) } else { row.len() };
+        let units = row.iter().map(|k| k.width).sum::<f32>() + (count - row.len()) as f32;
+        let unit = (wide - count.saturating_sub(1) as f32 * GAP) / units.max(1.0);
+        let y = top + r as f32 * (STRIP + GAP);
+        let mut at = x;
+        for (c, spec) in row.into_iter().enumerate() {
+            let w = spec.width * unit;
+            keys.push(Placed { id: (255 - (last - r) as u8, c as u8, 0), rect: [at, y, w, STRIP], spec });
+            at += w + GAP;
         }
     }
     keys
@@ -876,7 +1108,7 @@ fn draw_key(paint: &mut Paint, theme: &Theme, key: &Placed, press: f32, engaged:
     let plate = if bright { theme.text } else { theme.surface };
     let ink = if bright {
         theme.surface
-    } else if spec.kind == Kind::Letter {
+    } else if spec.kind == Kind::Letter || spec.action == Some(Action::Word) {
         theme.text
     } else {
         theme.text_dim
@@ -900,7 +1132,13 @@ fn draw_key(paint: &mut Paint, theme: &Theme, key: &Placed, press: f32, engaged:
         paint.centered(icon, Font::icons(20.0 * zoom), place, ink);
     } else {
         let zoom = if spec.kind == Kind::Letter { letter_zoom((h * 0.5).min(w * 0.7) / 16.0) } else { 1.0 };
-        paint.centered(&label(spec, upper), Font::mono(LETTERS * zoom), place, ink);
+        let font = Font::mono(LETTERS * zoom);
+        let mut label = label(spec, upper && spec.action.is_none());
+        // Of a long word its end tells more.
+        while spec.action == Some(Action::Word) && label.chars().count() > 2 && paint.measure(&label, font)[0] > w - 12.0 {
+            label = format!("…{}", label.chars().skip(2).collect::<String>());
+        }
+        paint.centered(&label, font, place, ink);
     }
     if !spec.hint.is_empty() {
         let size = paint.measure(&spec.hint, Font::mono(LETTERS));

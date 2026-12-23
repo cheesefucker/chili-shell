@@ -126,6 +126,12 @@ pub struct Keyboard {
     pub scale: f64,
     /// How loud the keys are, from 0 to 1.
     pub sound: f64,
+    /// Offer words over the letters.
+    pub suggest: bool,
+    /// Remember the words that are typed, to offer them.
+    pub learn: bool,
+    /// Classes of the windows that get the signs of a command line there.
+    pub terminals: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -415,6 +421,23 @@ impl Default for Keyboard {
             split: false,
             scale: 1.0,
             sound: 0.5,
+            suggest: true,
+            learn: true,
+            terminals: [
+                "kitty",
+                "foot",
+                "footclient",
+                "Alacritty",
+                "com.mitchellh.ghostty",
+                "org.wezfurlong.wezterm",
+                "org.kde.konsole",
+                "org.gnome.Console",
+                "org.gnome.Ptyxis",
+                "org.gnome.Terminal",
+                "xterm",
+            ]
+            .map(String::from)
+            .to_vec(),
         }
     }
 }

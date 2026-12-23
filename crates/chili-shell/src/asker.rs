@@ -356,7 +356,7 @@ impl Asker {
         let open = !self.leaving;
         let request = self.request.clone().unwrap_or_default();
         let shown = self.keys.unwrap_or(shell.tablet());
-        let room = h - if shown { crate::keyboard::height(shell, size) } else { 0.0 };
+        let room = h - if shown { crate::keyboard::embedded_height(shell, size) } else { 0.0 };
         self.scene.clear();
         let mut hits = Vec::new();
         let mut passes = Vec::new();

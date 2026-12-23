@@ -50,6 +50,13 @@ split = false
 scale = 1.0
 # How loud the keys click, from 0 to 1.
 sound = 0.5
+# Offer words over the letters while you type, also when a letter is wrong.
+suggest = true
+# Remember the words you type, to offer them. They stay in ~/.local/state/chili-shell/words.json.
+# Only fields that say they are for plain text are learned from, never passwords or terminals.
+learn = true
+# Classes of the windows where the keyboard has the keys of a terminal: signs, Ctrl+C, F1 to F12.
+terminals = ["kitty", "foot", "footclient", "Alacritty", "com.mitchellh.ghostty", "org.wezfurlong.wezterm", "org.kde.konsole", "org.gnome.Console", "org.gnome.Ptyxis", "org.gnome.Terminal", "xterm"]
 
 [tablet]
 # The side with the clock, the status and the cards behind them while the screen is wide: "left"
