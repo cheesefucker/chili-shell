@@ -187,7 +187,9 @@ fn links(shell: &Shell) -> Vec<(String, String)> {
 fn common(shell: &Shell, size: [f32; 2], embedded: bool) -> f32 {
     let landscape = size[0] > size[1];
     let tall = if landscape { 426.0_f32.min(size[1] * 0.42) } else { 460.0_f32.min(size[1] * 0.27) };
-    let tall = if embedded { tall } else { tall + STRIP + GAP };
+    // The row over the letters, and that of the guess.
+    let strips = if embedded { 0.0 } else if shell.config.keyboard.suggest { 2.0 } else { 1.0 };
+    let tall = tall + strips * (STRIP + GAP);
     (tall * shell.config.keyboard.scale as f32).round()
 }
 
@@ -872,11 +874,20 @@ impl Keyboard {
         self.wake();
     }
 
-    /// The rows between the bar and the letters, on a keyboard so wide.
-    fn strips(&self, wide: f32) -> Vec<Vec<Spec>> {
+    /// The rows between the bar and the letters, on a keyboard so wide. The guess takes the whole
+    /// width right over the letters, and its place is kept while there is none.
+    fn strips(&self, shell: &Shell, wide: f32) -> Vec<Vec<Spec>> {
         if self.embedded || self.page == Page::Number {
             return Vec::new();
         }
+        let mut strips = self.tools_over(wide);
+        if self.suggests(shell) {
+            strips.push(vec![layouts::word(self.offered.as_deref().unwrap_or_default(), &self.typing.word)]);
+        }
+        strips
+    }
+
+    fn tools_over(&self, wide: f32) -> Vec<Vec<Spec>> {
         let narrow = wide < NARROW;
         if self.terminal {
             // The interrupt is always there, if not among the tools.
@@ -899,13 +910,6 @@ impl Keyboard {
     fn place(&mut self, shell: &Shell, size: [f32; 2], away: f32) {
         let language = self.language(shell).to_owned();
         let many = Self::languages(shell).len() > 1;
-        let guess = self.suggests(shell).then(|| self.offered.clone().unwrap_or_default());
-        let with_word = |mut rows: Vec<Vec<Spec>>| {
-            if let Some(guess) = &guess {
-                layouts::with_word(&mut rows, guess, &self.typing.word);
-            }
-            rows
-        };
         self.area = size;
         let mut shape = shell.keys_form.get().shape(size);
         if self.embedded {
@@ -915,21 +919,20 @@ impl Keyboard {
         let top = y + (size[1] - y) * away;
         self.panel = [x, top, wide, board];
         if wide < NARROW {
-            let strips = self.strips(wide);
+            let strips = self.strips(shell, wide);
             let over = strips.len() as f32 * (STRIP + GAP);
-            let rows = with_word(layouts::small(&language, self.page, many));
-            self.keys = place_small(rows, self.panel, over, shape.is_full());
+            self.keys = place_small(layouts::small(&language, self.page, many), self.panel, over, shape.is_full());
             self.keys.extend(place_strips(strips, x + 8.0, top + BAR, wide - 16.0));
             self.handle = x + wide / 2.0;
             return;
         }
-        let rows = with_word(layouts::rows(&language, self.page, many));
+        let rows = layouts::rows(&language, self.page, many);
         let split = self.split.unwrap_or(shell.config.keyboard.split);
         let left = x + 20.0;
         let width = wide - 40.0;
         let inner_top = top + 14.0;
         let inner_h = board - 14.0 - FOOT;
-        let strips = self.strips(wide);
+        let strips = self.strips(shell, wide);
         let over = strips.len() as f32 * (STRIP + GAP);
         let row_h = (inner_h - TOOLS - over - rows.len() as f32 * GAP) / rows.len() as f32;
         let mut keys = place_strips(strips, left, inner_top + TOOLS, width);
@@ -956,21 +959,19 @@ impl Keyboard {
         for (r, row) in rows.into_iter().enumerate() {
             let units: f32 = row.iter().map(|k| k.width).sum();
             let unit = (board_w - hole - (row.len() - 1) as f32 * GAP) / units;
-            // The halves part between the space and the guess, or in the middle of the space.
-            let space = row.iter().position(|k| k.action == Some(Action::Word)).map(|i| i - 1);
-            let middle = space.or_else(|| {
+            let middle = {
                 let mut sum = 0.0;
                 row.iter().position(|k| {
                     sum += k.width;
                     sum >= units / 2.0 - 0.01
                 })
-            });
+            };
             let y = board_top + r as f32 * (row_h + GAP);
             let mut x = board_x;
             for (c, spec) in row.into_iter().enumerate() {
                 let w = spec.width * unit;
                 let widened = hole > 0.0 && Some(c) == middle;
-                if widened && space.is_none() && spec.key == "space" {
+                if widened && spec.key == "space" {
                     keys.push(Placed { id: (r as u8, c as u8, 1), rect: [x + hole + w / 2.0, y, w / 2.0, row_h], spec: spec.clone() });
                     keys.push(Placed { id: (r as u8, c as u8, 0), rect: [x, y, w / 2.0, row_h], spec });
                 } else {

@@ -50,7 +50,7 @@ split = false
 scale = 1.0
 # How loud the keys click, from 0 to 1.
 sound = 0.5
-# Guess the word you type and show it beside the space, also when a letter is wrong.
+# Guess the word you type and show it over the letters, also when a letter is wrong.
 suggest = true
 # Remember the words you type, to offer them where there is no neural network. They stay in ~/.local/state/chili-shell/words.json.
 # Only fields that say they are for plain text are learned from, never passwords or terminals.
