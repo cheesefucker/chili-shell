@@ -1,6 +1,7 @@
 pub mod host;
 pub mod dot;
 pub mod gpu;
+pub mod greetd;
 pub mod hyprland;
 pub mod llama;
 pub mod menus;

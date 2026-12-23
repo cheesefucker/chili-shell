@@ -105,6 +105,23 @@ fn request(request: &str) -> Result<String> {
     Ok(reply)
 }
 
+/// The screens as lines for the login screen: the name, the mode, the place and the scale.
+pub fn screens() -> Result<Vec<String>> {
+    let monitors: Vec<Monitor> = serde_json::from_str(&request("j/monitors")?)?;
+    Ok(monitors
+        .iter()
+        .map(|m| format!("{} {}x{}@{} {}x{} {}", m.name, m.width, m.height, m.refresh_rate, m.x, m.y, m.scale))
+        .collect())
+}
+
+/// The words of an option, as `input:kb_layout`.
+pub fn option(name: &str) -> Result<String> {
+    let reply: serde_json::Value = serde_json::from_str(&request(&format!("j/getoption {name}"))?)?;
+    let words = reply["str"].as_str().unwrap_or_default().lines().next().unwrap_or_default();
+    // That is how it writes nothing.
+    Ok(if words == "[[EMPTY]]" { String::new() } else { words.to_owned() })
+}
+
 fn socket(name: &str) -> Result<PathBuf> {
     let runtime = env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?;
     let instance = env::var_os("HYPRLAND_INSTANCE_SIGNATURE").context("Hyprland is not running")?;

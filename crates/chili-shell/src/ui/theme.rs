@@ -407,6 +407,7 @@ pub fn write_state<T: Serialize>(name: &str, data: &T) {
         let temp = dir.join(format!(".{name}.new"));
         if std::fs::write(&temp, text).is_ok() {
             let _ = std::fs::rename(temp, dir.join(name));
+            chili_services::greeter::changed();
         }
     }
 }

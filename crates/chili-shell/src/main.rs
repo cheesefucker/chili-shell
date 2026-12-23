@@ -44,10 +44,11 @@ const FONTS: &[(&str, &[u8])] = &[
 fn main() -> Result<()> {
     env_logger::Builder::from_env(Env::default().default_filter_or("info")).init();
     chili_services::keep::hook();
+    let greets = system::greetd::greets();
     let socket =
         chili_ipc::socket_path().context("neither CHILI_SOCKET nor XDG_RUNTIME_DIR is set")?;
     let listener = server::bind(&socket)?;
-    let services = Arc::new(chili_services::start()?);
+    let services = Arc::new(if greets { chili_services::start_greeter()? } else { chili_services::start()? });
 
     let conn = Connection::connect_to_env().context("no Wayland session")?;
     let (globals, queue) = registry_queue_init(&conn)?;
@@ -125,10 +126,14 @@ fn main() -> Result<()> {
             },
         )
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-    hands::follow(&shell);
+    if !greets {
+        hands::follow(&shell);
+    }
     let text = Text::new(FONTS);
     let mut app = App::new(&conn, &globals, &qh, shell, text)?;
-    if lock::was_locked() {
+    if greets {
+        lock::Locker::start(&mut app, &qh);
+    } else if lock::was_locked() {
         log::warn!("the last shell fell while the session was locked: locking again");
         app.shell.ask(chili_ipc::Request::Lock);
     }
@@ -146,5 +151,7 @@ fn main() -> Result<()> {
         screen.destroy(&mut app.renderer);
     }
     let _ = std::fs::remove_file(&socket);
+    // Without a login something has to come instead of it, see `bin/chili-greeter`.
+    anyhow::ensure!(!greets || app.exit, "nobody has logged in");
     Ok(())
 }

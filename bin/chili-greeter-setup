@@ -1,0 +1,95 @@
+#!/bin/sh
+# Puts the login screen of chili-shell in the place of another one, and that one back.
+set -eu
+
+home=/var/lib/chili-greeter
+greetd=/etc/greetd/config.toml
+units=/etc/systemd/system
+# Read by root later, so it is not in a directory of the login screen.
+replaced_by=/etc/greetd/replaced-by-chili
+
+usage() {
+    echo "usage: chili-greeter-setup on [USER] | off | status" >&2
+    exit 2
+}
+
+need_root() {
+    [ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 1; }
+}
+
+# The logins that start with the computer now: ly on its consoles, or one with a unit of its own.
+others() {
+    find "$units" -path '*.wants/*' \( -name 'ly@*.service' -o -name 'ly.service' \) -exec basename {} \; | sort -u
+    if [ -L "$units/display-manager.service" ]; then
+        basename "$(readlink "$units/display-manager.service")" | grep -vx greetd.service || true
+    fi
+}
+
+on() {
+    user=${1:-${SUDO_USER:-}}
+    if [ -z "$user" ] && [ -n "${PKEXEC_UID:-}" ]; then
+        user=$(id -nu "$PKEXEC_UID")
+    fi
+    [ -n "$user" ] && [ "$user" != root ] || { echo "whose look should it have? chili-greeter-setup on USER" >&2; exit 1; }
+    id "$user" > /dev/null
+    for program in greetd agreety Hyprland; do
+        command -v "$program" > /dev/null || { echo "$program is missing: pacman -S greetd greetd-agreety hyprland" >&2; exit 1; }
+    done
+    id greeter > /dev/null 2>&1 || { echo "the user greeter is missing, greetd brings it" >&2; exit 1; }
+
+    install -d -o greeter -g greeter -m 755 "$home"
+    # The shell of the user writes here, and only the login screen reads it.
+    install -d -o "$user" -g greeter -m 2750 "$home/chili-shell"
+    # For the switch of the tablet mode and the power button.
+    usermod -aG input,video greeter
+
+    if [ ! -e "$greetd.before-chili" ] && [ -e "$greetd" ]; then
+        cp -p "$greetd" "$greetd.before-chili"
+    fi
+    cat > "$greetd" <<'CONFIG'
+# Written by chili-greeter-setup. The old one is beside it, with .before-chili at the end.
+[terminal]
+vt = 1
+
+[default_session]
+command = "chili-greeter"
+user = "greeter"
+CONFIG
+
+    replaced=$(others)
+    if [ -n "$replaced" ]; then
+        printf '%s\n' "$replaced" > "$replaced_by"
+        # Only for the next start: the session of now goes on.
+        systemctl disable $replaced
+    fi
+    systemctl enable greetd.service
+    echo "The login screen comes after the next start of the computer."
+    echo "To go back: chili-greeter-setup off, also from the console of Ctrl+Alt+F2."
+}
+
+off() {
+    systemctl disable greetd.service
+    if [ -s "$replaced_by" ]; then
+        systemctl enable $(cat "$replaced_by")
+        rm "$replaced_by"
+    else
+        echo "No other login is known, enable one yourself." >&2
+    fi
+    if [ -e "$greetd.before-chili" ]; then
+        mv "$greetd.before-chili" "$greetd"
+    fi
+    echo "The old login comes after the next start of the computer."
+}
+
+status() {
+    echo "greetd: $(systemctl is-enabled greetd.service 2> /dev/null || true)"
+    echo "others: $(others | tr '\n' ' ')"
+    [ ! -d "$home/chili-shell" ] || echo "the look comes from: $(stat -c %U "$home/chili-shell")"
+}
+
+case "${1:-}" in
+    on) need_root; on "${2:-}" ;;
+    off) need_root; off ;;
+    status) status ;;
+    *) usage ;;
+esac

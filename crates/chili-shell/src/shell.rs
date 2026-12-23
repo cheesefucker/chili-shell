@@ -91,6 +91,8 @@ pub struct Shell {
     pub notes: std::cell::RefCell<crate::system::notifications::Notes>,
     pub audio: crate::system::audio::Audio,
     pub auth: std::cell::RefCell<crate::system::auth::Auth>,
+    /// Who logs in and into what, when this is the login screen.
+    pub greeter: Option<std::cell::RefCell<crate::system::greetd::Greeter>>,
     pub tray: Vec<crate::system::tray::TrayItem>,
     pub players: std::cell::RefCell<crate::system::mpris::Players>,
     pub music: tokio::sync::mpsc::UnboundedSender<crate::system::mpris::Ask>,
@@ -195,8 +197,10 @@ impl Shell {
                 }
             }
         };
-        // The programs are found away from the screen.
-        {
+        let greets = crate::system::greetd::greets();
+        // The programs are found away from the screen. The login screen has no use for them,
+        // nor for what programs tell: whoever asks it speaks to nobody.
+        if !greets {
             let post = post.clone();
             std::thread::spawn(move || post(Message::Apps(crate::system::apps::find())));
         }
@@ -225,14 +229,14 @@ impl Shell {
             audio: Default::default(),
             tray: Vec::new(),
             players: Default::default(),
-            music: {
+            music: if greets { tokio::sync::mpsc::unbounded_channel().0 } else {
                 let post = post.clone();
                 crate::system::mpris::spawn(&runtime, move |all| post(Message::Players(all)))
             },
             covers: Default::default(),
             listeners: Default::default(),
             load: Default::default(),
-            polkit: {
+            polkit: if greets { tokio::sync::mpsc::unbounded_channel().0 } else {
                 let post = post.clone();
                 crate::system::polkit::spawn(&runtime, move |told| post(Message::Polkit(told)))
             },
@@ -247,16 +251,17 @@ impl Shell {
             openers: Vec::new(),
             programs: Vec::new(),
             watching: Default::default(),
-            trays: {
+            trays: if greets { tokio::sync::mpsc::unbounded_channel().0 } else {
                 let post = post.clone();
                 crate::system::tray::spawn(&runtime, move |told| post(Message::Tray(told)))
             },
             tray_menu: Default::default(),
+            greeter: greets.then(|| std::cell::RefCell::new(crate::system::greetd::Greeter::new())),
             auth: std::cell::RefCell::new(crate::system::auth::Auth::new({
                 let post = post.clone();
                 move |outcome, finger| post(Message::Auth(outcome, finger))
             })),
-            sound: {
+            sound: if greets { std::sync::mpsc::channel().0 } else {
                 let post = post.clone();
                 crate::system::audio::spawn(move |audio| post(Message::Audio(audio)))
             },
@@ -338,6 +343,15 @@ impl Shell {
             post(Message::Art(address, picture));
         });
         None
+    }
+
+    /// Checks the password that was typed: with PAM on the lock screen, with greetd on that of the login.
+    pub fn enter(&self) {
+        let mut auth = self.auth.borrow_mut();
+        match &self.greeter {
+            Some(greeter) => auth.submit(greeter.borrow().login()),
+            None => auth.submit(|password| crate::system::pam::check("password", Some(password))),
+        }
     }
 
     pub fn ask(&self, request: Request) {

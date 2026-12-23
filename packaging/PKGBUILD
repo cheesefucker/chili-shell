@@ -26,6 +26,8 @@ optdepends=(
     'desktop-file-utils: types of files for the default programs'
     'fprintd: unlock with a finger'
     'gpu-screen-recorder: screen recording'
+    'greetd: the login screen'
+    'greetd-agreety: the plain login, if the login screen fails'
     'grim: screenshots'
     'hwdata: name of the graphics card'
     'hyprsunset: night light'
@@ -72,10 +74,11 @@ check() {
 package() {
     install -Dm644 chili-depth.onnx "$pkgdir/usr/share/chili-shell/models/depth.onnx"
     cd chili-shell
-    install -Dm755 target/release/chili bin/chili-shell -t "$pkgdir/usr/bin"
+    install -Dm755 target/release/chili bin/chili-shell bin/chili-greeter bin/chili-greeter-setup -t "$pkgdir/usr/bin"
     # The script of the same name starts it and brings it back.
     install -Dm755 target/release/chili-shell -t "$pkgdir/usr/lib/chili-shell"
     install -Dm644 crates/chili-shell/pam/* -t "$pkgdir/usr/share/chili-shell/lock/pam"
+    install -Dm644 contrib/greeter/hyprland.lua -t "$pkgdir/usr/share/chili-shell/greeter"
     install -Dm644 config.example.toml contrib/hyprland.lua README.md -t "$pkgdir/usr/share/doc/chili-shell"
     install -Dm644 contrib/firefox/* -t "$pkgdir/usr/share/doc/chili-shell/firefox"
     install -Dm644 LICENSE fonts/JetBrainsMono-LICENSE.txt -t "$pkgdir/usr/share/licenses/$pkgname"

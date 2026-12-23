@@ -4,6 +4,7 @@ pub mod config;
 pub mod ddc;
 pub mod defaults;
 pub mod folders;
+pub mod greeter;
 pub mod hub;
 pub mod hyprland;
 pub mod keep;
@@ -28,4 +29,4 @@ pub mod wallpaper;
 pub mod watch;
 mod start;
 
-pub use start::start;
+pub use start::{start, start_greeter};

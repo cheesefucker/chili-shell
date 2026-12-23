@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::{
-    config, hand, leds, palette, power, sensors, session, tablet, wallpaper, watch,
+    config, greeter, hand, leds, palette, power, sensors, session, tablet, wallpaper, watch,
     backlight::Backlight, clipboard::Clipboard, config::Config, ddc::Ddc, folders::Folders,
     hub::Hub, projects::Projects, server::Services, stats::Monitor, typing::Typist,
 };
@@ -34,11 +34,9 @@ pub fn start() -> Result<Services> {
         }
     });
 
-    let (backlight, mut brightness) = mpsc::unbounded_channel();
-    crate::keep::thread("system", {
-        let hub = hub.clone();
-        move || watch_system(hub.clone(), &mut brightness)
-    });
+    greeter::spawn(&hub);
+
+    let backlight = system(&hub);
     let clipboard = Clipboard::default();
     clipboard.record(hub.config().clipboard.history);
     sensors::keep_rotation(hub.clone());
@@ -56,6 +54,36 @@ pub fn start() -> Result<Services> {
             monitor: Monitor::find(),
             config_path,
     })
+}
+
+/// Starts only what the login screen needs: nothing that acts for a user.
+pub fn start_greeter() -> Result<Services> {
+    let hub = Arc::new(Hub::new(greeter::config()));
+    greeter::look(&hub);
+    tablet::spawn(&hub);
+    leds::spawn(&hub);
+    let backlight = system(&hub);
+    sensors::keep_rotation(hub.clone());
+    Ok(Services {
+        hub,
+        typist: None,
+        clipboard: Clipboard::default(),
+        projects: Projects::default(),
+        folders: Folders::default(),
+        backlight,
+        monitor: Monitor::find(),
+        config_path: greeter::home().join("chili-shell/config.toml"),
+    })
+}
+
+/// Follows the system on a thread of its own, and returns what sets the brightness.
+fn system(hub: &Arc<Hub>) -> mpsc::UnboundedSender<u8> {
+    let (backlight, mut brightness) = mpsc::unbounded_channel();
+    crate::keep::thread("system", {
+        let hub = hub.clone();
+        move || watch_system(hub.clone(), &mut brightness)
+    });
+    backlight
 }
 
 /// Runs everything that talks to D-Bus.

@@ -207,6 +207,8 @@ Polkit: агент только для одного процесса — `CHILI_
 Трей: `target/debug/examples/tray_item 15` — элемент с меню (он виден и в трее `qs`).
 Замок: `CHILI_LOCK_PREVIEW=1 CHILI_PAM_DIR=<каталог с файлом password: auth required pam_permit.so>` и `chili lock`.
 
+Экран входа: `chili-shell --greeter` через `bin/chili-greeter` во вложенном Hyprland; `GREETD_SOCK` — сокет поддельного greetd (длина в 4 байта и JSON), `CHILI_GREETER_HOME` — папка вместо `/var/lib/chili-greeter`, `CHILI_GREETER_FALLBACK` — команда вместо `agreety`. Проверены вход, отказ, смена сессии и падение; с настоящим greetd — ещё нет.
+
 Палитра: тестовый шелл запускать с `CHILI_KEEP_PROGRAMS=1`, иначе смена phosphor перекрасит настоящие программы (kitty, nvim…) через встроенные сервисы; если это случилось — `chili reload` у настоящего `chili-d` возвращает их цвета. `~/.local/state/chili-shell/look.json` сохранять до теста и возвращать после.
 
 Уведомления: `CHILI_NOTIFICATIONS_NAME=org.chili.TestNotes` — имя на шине, пока `qs` держит настоящее;

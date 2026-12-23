@@ -19,6 +19,8 @@ use crate::{
 };
 
 const STATUS: f32 = 44.0;
+/// The row of who logs in and into what.
+const CHOICES: f32 = 32.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Hit {
@@ -26,6 +28,8 @@ enum Hit {
     Submit,
     Keyboard,
     Action(usize),
+    User,
+    Session,
 }
 
 const ACTIONS: [(&str, &str, &str); 3] = [
@@ -85,10 +89,13 @@ impl LockView {
         let typed = self.board.take_typed();
         if !typed.is_empty() {
             self.power_open = false;
-            let mut auth = shell.auth.borrow_mut();
             for key in typed {
+                if key == "Return" {
+                    shell.enter();
+                    continue;
+                }
+                let mut auth = shell.auth.borrow_mut();
                 match key.as_str() {
-                    "Return" => auth.submit(),
                     "Escape" => auth.erase(true),
                     "BackSpace" => auth.erase(false),
                     "space" => auth.type_text(" "),
@@ -111,7 +118,7 @@ impl LockView {
             self.armed = None;
         }
         let message = !shell.auth.borrow().message.is_empty() || shell.state.caps_lock;
-        let content = 40.0 + if message { 10.0 + 20.0 } else { 0.0 } + if self.power_open { 10.0 + 112.0 } else { 0.0 };
+        let content = 40.0 + if message { 10.0 + 20.0 } else { 0.0 } + if self.power_open { 10.0 + 112.0 } else { 0.0 } + if shell.greeter.is_some() { CHOICES + 10.0 } else { 0.0 };
         self.tall.set(content + 20.0);
         let mut busy = self.tall.step(dt) | self.shake.step(dt) | self.digits.step(dt) | self.board_busy;
         busy |= self.digits.rolling();
@@ -171,9 +178,11 @@ impl LockView {
                     .map(|(h, _)| *h);
                 match hit {
                     Some(Hit::Power) => self.power_open = !self.power_open,
-                    Some(Hit::Submit) => shell.auth.borrow_mut().submit(),
+                    Some(Hit::Submit) => shell.enter(),
                     Some(Hit::Keyboard) => self.keyboard = Some(!self.showing(shell)),
                     Some(Hit::Action(i)) => self.press_action(shell, i),
+                    Some(Hit::User) => choose(shell, true),
+                    Some(Hit::Session) => choose(shell, false),
                     None => self.power_open = false,
                 }
             }
@@ -184,9 +193,19 @@ impl LockView {
 
     pub fn key(&mut self, shell: &Shell, key: &Key) -> bool {
         self.power_open = false;
+        match key.sym {
+            Keysym::Return | Keysym::KP_Enter => {
+                shell.enter();
+                return true;
+            }
+            Keysym::Tab | Keysym::ISO_Left_Tab if shell.greeter.is_some() => {
+                choose(shell, key.sym == Keysym::ISO_Left_Tab);
+                return true;
+            }
+            _ => {}
+        }
         let mut auth = shell.auth.borrow_mut();
         match key.sym {
-            Keysym::Return | Keysym::KP_Enter => auth.submit(),
             Keysym::Escape => auth.erase(true),
             Keysym::BackSpace => auth.erase(key.ctrl),
             _ => {
@@ -220,7 +239,11 @@ impl LockView {
         let line = paint.measure("A", font)[1];
         let ty = (STATUS - line) / 2.0;
         paint.centered("lock", Font::icons(20.0), [24.0, 0.0, 22.0, STATUS], theme.accent);
-        paint.label(&std::env::var("USER").unwrap_or_default(), font, 24.0 + 22.0 + 16.0, ty, theme.text_dim);
+        let user = match &shell.greeter {
+            Some(_) => crate::system::host::name(),
+            None => std::env::var("USER").unwrap_or_default(),
+        };
+        paint.label(&user, font, 24.0 + 22.0 + 16.0, ty, theme.text_dim);
         let mut right = w - 24.0;
         let item = |paint: &mut Paint, right: &mut f32, text: &str, icon: bool, color| {
             let f = if icon { Font::icons(20.0) } else { font };
@@ -322,6 +345,30 @@ impl LockView {
                 }
                 y += 112.0 + 10.0;
             }
+            if let Some(greeter) = &shell.greeter {
+                let greeter = greeter.borrow();
+                // The names of the sessions are the long ones.
+                let first = ((inner - 8.0) * 0.38).round();
+                for (left, wide, icon, name, several, hit) in [
+                    (x, first, "lock", greeter.user(), greeter.several_users(), Hit::User),
+                    (x + first + 8.0, inner - first - 8.0, "laptop_windows", greeter.session(), greeter.several_sessions(), Hit::Session),
+                ] {
+                    let rect = [left, y, wide, CHOICES];
+                    let several = several && !auth.busy;
+                    if several && self.at.is_some_and(|p| inside(rect, p)) {
+                        paint.rect(rect, theme.hover(), RADIUS);
+                    }
+                    paint.centered(icon, Font::icons(20.0), [rect[0] + 10.0, y, 20.0, CHOICES], theme.accent);
+                    let end = if several { 34.0 } else { 10.0 };
+                    let letters = [rect[0] + 40.0, y, wide - 40.0 - end, CHOICES];
+                    paint.with_clip(letters, |paint| paint.label(name, font, letters[0], y + (CHOICES - line) / 2.0, theme.text));
+                    if several {
+                        paint.centered("expand_more", Font::icons(20.0), [rect[0] + wide - 30.0, y, 20.0, CHOICES], theme.text_dim);
+                        hits.push((hit, rect));
+                    }
+                }
+                y += CHOICES + 10.0;
+            }
             let message = if !auth.message.is_empty() {
                 auth.message.clone()
             } else if shell.state.caps_lock {
@@ -379,5 +426,19 @@ impl LockView {
     pub fn free(&mut self, renderer: &mut Renderer) {
         self.digits.free(renderer);
         crate::parts::Part::free(&mut self.player, renderer);
+    }
+}
+
+/// The next user, or the next session, on the login screen.
+fn choose(shell: &Shell, user: bool) {
+    let mut auth = shell.auth.borrow_mut();
+    let Some(greeter) = shell.greeter.as_ref().filter(|_| !auth.busy) else { return };
+    let mut greeter = greeter.borrow_mut();
+    if !user {
+        greeter.next_session();
+    } else if greeter.several_users() {
+        greeter.next_user();
+        // What was typed is the password of another one.
+        auth.reset();
     }
 }

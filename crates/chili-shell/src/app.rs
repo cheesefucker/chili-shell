@@ -527,7 +527,11 @@ impl App {
             }
             Message::Auth(outcome, finger) => {
                 let opens = self.shell.auth.get_mut().answered(outcome, finger);
-                if opens && self.locker.active {
+                if opens && self.shell.greeter.is_some() {
+                    // The session starts once the login screen and its compositor are gone.
+                    log::info!("logged in");
+                    self.exit = true;
+                } else if opens && self.locker.active {
                     crate::lock::Locker::unlock(self);
                 } else if finger && self.locker.active && !opens {
                     self.shell.auth.get_mut().finger();
@@ -820,9 +824,12 @@ impl OutputHandler for App {
             .and_then(|i| i.name)
             .unwrap_or_default();
         log::info!("screen {name}");
-        let mut screen = Screen::new(self, qh, output.clone(), name);
-        screen.changed(&self.shell);
-        self.screens.push(screen);
+        // Before the login there is nothing but the lock.
+        if self.shell.greeter.is_none() {
+            let mut screen = Screen::new(self, qh, output.clone(), name);
+            screen.changed(&self.shell);
+            self.screens.push(screen);
+        }
         crate::lock::Locker::cover(self, qh, &output);
     }
 

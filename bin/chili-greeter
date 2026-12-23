@@ -1,0 +1,48 @@
+#!/bin/sh
+# The login screen, for greetd: a Hyprland with nothing but the lock of chili-shell in it. If it
+# cannot be shown, the plain login of greetd comes on the console, so that one can always get in.
+
+here=$(dirname "$(readlink -f "$0")")
+if [ "$1" = --screen ]; then
+    # Inside of the compositor, which goes away together with the screen.
+    if "$CHILI_GREETER_SHELL" --greeter; then
+        : > "$CHILI_GREETER_DONE"
+    fi
+    exec hyprctl dispatch 'hl.dsp.exit()'
+fi
+
+if [ -f "$here/../Cargo.toml" ]; then
+    # From the source.
+    root=$(dirname "$here")
+    PATH="$root/target/release:$PATH"
+    shell=$root/target/release/chili-shell
+    config=$root/contrib/greeter/hyprland.lua
+else
+    shell=/usr/lib/chili-shell/chili-shell
+    config=/usr/share/chili-shell/greeter/hyprland.lua
+fi
+home=${CHILI_GREETER_HOME:-/var/lib/chili-greeter}
+if [ -z "$XDG_RUNTIME_DIR" ]; then
+    XDG_RUNTIME_DIR=$(mktemp -d)
+    export XDG_RUNTIME_DIR
+fi
+CHILI_GREETER_DONE=$XDG_RUNTIME_DIR/chili-greeter-done
+CHILI_GREETER_SCREEN="'$here/chili-greeter' --screen"
+CHILI_GREETER_SHELL=${CHILI_SHELL_BIN:-$shell}
+export CHILI_GREETER_DONE CHILI_GREETER_SCREEN CHILI_GREETER_SHELL
+export CHILI_GREETER_HOME="$home" XDG_STATE_HOME="$home" CHILI_KEEP_PROGRAMS=1
+rm -f "$CHILI_GREETER_DONE"
+
+log=$home/greeter.log
+[ -w "$home" ] || log=/dev/null
+[ ! -f "$log" ] || mv -f "$log" "$log.1"
+
+# Once more, for a graphics card that was not there yet.
+for try in 1 2; do
+    Hyprland --config "$config" >> "$log" 2>&1
+    [ ! -e "$CHILI_GREETER_DONE" ] || exit 0
+    echo "chili-greeter: nobody has logged in, try $try" >> "$log"
+    sleep 1
+done
+
+exec ${CHILI_GREETER_FALLBACK:-agreety --cmd start-hyprland}

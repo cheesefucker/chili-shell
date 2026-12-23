@@ -55,7 +55,8 @@ impl Auth {
         }
     }
 
-    pub fn submit(&mut self) {
+    /// Checks what was typed with `check`, on a thread of its own.
+    pub fn submit(&mut self, check: impl FnOnce(Secret) -> Outcome + Send + 'static) {
         if self.busy || self.buffer.is_empty() {
             return;
         }
@@ -65,7 +66,7 @@ impl Auth {
         let post = self.post_handle();
         std::thread::Builder::new()
             .name("chili-pam".into())
-            .spawn(move || post(pam::check("password", Some(password)), false))
+            .spawn(move || post(check(password), false))
             .map_err(|_| self.message = "Cannot check the password".into())
             .ok();
         if !self.message.is_empty() {

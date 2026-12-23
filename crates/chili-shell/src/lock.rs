@@ -113,6 +113,8 @@ pub struct Locker {
     lock: Option<SessionLock>,
     pub screens: Vec<LockScreen>,
     preview: bool,
+    /// The login screen: there is no session to lock yet, so its screens are layers too.
+    greets: bool,
     /// The password came before the compositor had locked.
     opened: bool,
     /// The shell holds the lock, or asked for it.
@@ -127,6 +129,7 @@ impl Locker {
             state,
             lock: None,
             screens: Vec::new(),
+            greets: crate::system::greetd::greets(),
             preview: std::env::var_os("CHILI_LOCK_PREVIEW").is_some(),
             opened: false,
             active: false,
@@ -220,7 +223,8 @@ impl Locker {
     }
 
     fn screen(app: &App, output: &WlOutput, surface: Surface) -> LockScreen {
-        let name = app.screens.iter().find(|s| &s.output == output).map(|s| s.name.clone()).unwrap_or_default();
+        let name = app.screens.iter().find(|s| &s.output == output).map(|s| s.name.clone());
+        let name = name.or_else(|| app.outputs.info(output)?.name).unwrap_or_default();
         LockScreen {
             output: output.clone(),
             name,
@@ -242,17 +246,14 @@ impl Locker {
         app.locker.active = true;
         let quiet = std::mem::take(&mut app.locker.quiet);
         log::info!("locking{}", if app.locker.preview { " (preview)" } else { "" });
+        if app.locker.greets {
+            Self::secured(app);
+            return;
+        }
         if app.locker.preview {
             let outputs: Vec<WlOutput> = app.screens.iter().map(|s| s.output.clone()).collect();
             for output in outputs {
-                let wl = app.compositor.create_surface(qh);
-                let layer = app.layers.create_layer_surface(qh, wl.clone(), Layer::Overlay, Some("chili-lock"), Some(&output));
-                layer.set_anchor(Anchor::all());
-                layer.set_exclusive_zone(-1);
-                layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
-                layer.commit();
-                let screen = Self::screen(app, &output, Surface::new(app, qh, layer));
-                app.locker.screens.push(screen);
+                Self::lay(app, qh, &output);
             }
             Self::secured(app);
             Self::latch(app, true);
@@ -278,8 +279,24 @@ impl Locker {
         }
     }
 
+    /// A screen as an ordinary layer above everything.
+    fn lay(app: &mut App, qh: &QueueHandle<App>, output: &WlOutput) {
+        let wl = app.compositor.create_surface(qh);
+        let layer = app.layers.create_layer_surface(qh, wl, Layer::Overlay, Some("chili-lock"), Some(output));
+        layer.set_anchor(Anchor::all());
+        layer.set_exclusive_zone(-1);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+        layer.commit();
+        let screen = Self::screen(app, output, Surface::new(app, qh, layer));
+        app.locker.screens.push(screen);
+    }
+
     /// Puts the lock on an output, also on one that comes while the session is locked.
     pub fn cover(app: &mut App, qh: &QueueHandle<App>, output: &WlOutput) {
+        if app.locker.greets {
+            Self::lay(app, qh, output);
+            return;
+        }
         let Some(lock) = &app.locker.lock else {
             return;
         };
@@ -316,6 +333,7 @@ impl Locker {
         app.shell.ask(chili_ipc::Request::Locked { locked: true });
         // If the shell falls while it is locked, the next one locks again.
         if !app.locker.preview
+            && !app.locker.greets
             && let Some(mark) = mark()
         {
             let _ = std::fs::write(mark, b"");
@@ -346,6 +364,10 @@ impl Locker {
     }
 
     pub fn unlock(app: &mut App) {
+        // Only greetd lets anybody in, see `App::message`.
+        if app.locker.greets {
+            return;
+        }
         if app.locker.lock.as_ref().is_some_and(|lock| !lock.is_locked()) {
             // A lock cannot be opened before the compositor has closed it.
             app.locker.opened = true;

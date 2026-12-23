@@ -174,6 +174,20 @@ If the shell dies while the screen is locked, Hyprland keeps it locked. Set `mis
 
 Run only one shell at a time: notifications, polkit and the lock screen belong to whoever comes first.
 
+## Login screen
+
+The lock screen can also be what the computer starts with, in the place of ly, SDDM or another login. [greetd](https://git.sr.ht/~kennylevinsen/greetd) checks the password and starts the session; the shell only draws, as the user `greeter` without any rights, in a Hyprland of its own.
+
+```sh
+sudo pacman -S greetd greetd-agreety
+sudo chili-greeter-setup on $USER   # from the next start of the computer
+sudo chili-greeter-setup off        # the old login again
+```
+
+The colours, the wallpaper, the layouts and the scale of the screens are those of the user who was named: the shell keeps copies of them in `/var/lib/chili-greeter/chili-shell`, which only that user and `greeter` can read. It needs a restart of the shell, or a change of any of them, to put them there for the first time.
+
+A click, or Tab, chooses the session; Shift+Tab, or a click, another user. The last ones are remembered. Fingerprints are not asked for, as they cannot open a keyring. If the login screen cannot be shown, the plain login of `agreety` comes on the console, and Ctrl+Alt+F2 has one always. What went wrong is in `/var/lib/chili-greeter/greeter.log`.
+
 ## Look
 
 The last tiles of the modes popup change the screen itself. One goes through the palettes: Wall, which is made from the wallpaper, the vivid Ice, Dogma, Seraph, Grove, Signal, the almost grey Graphite, Ash, Moss, Plum, Onyx, and the well known Mocha, Gruvbox, Rose Pine, One Dark, Everforest, Nord. All of them are also in the settings, under Appearance. The choice stays when the wallpaper changes. The greyer a palette is, the weaker are the light and the grain. The other, Effects, switches all of these off and on at once, and its right button opens the window of the wallpaper, where the effects are beside the pictures, on a page for the wallpaper and one for the panels. In the settings those of the panels have a page of their own under Look, and those of the wallpaper are with it. Every effect has its strength in percent: 0 is none, 100 is how it is meant.
