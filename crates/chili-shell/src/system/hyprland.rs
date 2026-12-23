@@ -140,6 +140,12 @@ pub enum Do {
     Close(String),
     /// Takes a window to a workspace and stays here.
     Move { window: String, workspace: String },
+    /// Moves a floating window by so much.
+    Shift { window: String, by: [i32; 2] },
+    /// Two windows take the places of each other.
+    Swap { window: String, with: String },
+    /// The next tile comes to this side of the one in focus.
+    Aside(Way),
     /// Makes a window so much wider and taller. Its neighbours give way.
     Resize { window: String, by: [i32; 2] },
     /// Over the whole screen or only between the panels, and back.
@@ -155,6 +161,26 @@ pub enum Do {
     /// The compositor finds out what is under the pointer only when it moves. What has come
     /// under a pointer that stands still gets it once it is moved to where it already is.
     Stir,
+}
+
+/// A side of a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+impl Way {
+    fn letter(self) -> char {
+        match self {
+            Self::Left => 'l',
+            Self::Right => 'r',
+            Self::Up => 'u',
+            Self::Down => 'd',
+        }
+    }
 }
 
 /// A string of Lua. Names come from programs, and must not end the string.
@@ -180,6 +206,11 @@ impl Do {
             Self::Move { window, workspace } => {
                 format!("window.move({{ window = {}, workspace = {}, follow = false }})", quoted(window), quoted(workspace))
             }
+            Self::Shift { window, by: [x, y] } => {
+                format!("window.move({{ x = {x}, y = {y}, relative = true, window = {} }})", quoted(window))
+            }
+            Self::Swap { window, with } => format!("window.swap({{ window = {}, target = {} }})", quoted(window), quoted(with)),
+            Self::Aside(way) => format!("layout(\"preselect {}\")", way.letter()),
             Self::Resize { window, by: [x, y] } => {
                 format!("window.resize({{ x = {x}, y = {y}, relative = true, window = {} }})", quoted(window))
             }
@@ -207,6 +238,10 @@ impl Do {
             Self::Focus(window) => format!("focuswindow {window}"),
             Self::Close(window) => format!("closewindow {window}"),
             Self::Move { window, workspace } => format!("movetoworkspacesilent {workspace},{window}"),
+            Self::Shift { window, by: [x, y] } => format!("movewindowpixel {x} {y},{window}"),
+            // It is for the window in focus.
+            Self::Swap { with, .. } => format!("swapwindow {with}"),
+            Self::Aside(way) => format!("layoutmsg preselect {}", way.letter()),
             Self::Resize { window, by: [x, y] } => format!("resizewindowpixel {x} {y},{window}"),
             // It is for the window in focus.
             Self::Full { covers, .. } => format!("fullscreen {}", if *covers { 0 } else { 1 }),
@@ -266,6 +301,26 @@ pub fn run(what: Do) {
         let line = if lua() { what.lua() } else { what.legacy() };
         tell(&format!("dispatch {line}"));
     });
+}
+
+/// Does all of it at once, so that nothing is seen of what is between.
+pub fn all(what: Vec<Do>) {
+    later(move || {
+        let lines: Vec<String> = what.iter().map(|w| format!("dispatch {}", if lua() { w.lua() } else { w.legacy() })).collect();
+        tell(&format!("[[BATCH]]{}", lines.join(";")));
+    });
+}
+
+/// Puts a tile to a side of another one, on the workspace of that one. It leaves the tiles for a
+/// moment, and comes back where the other one makes room.
+pub fn beside(window: &str, other: &str, way: Way, workspace: String) -> Vec<Do> {
+    vec![
+        Do::Move { window: window.into(), workspace: "special:chili-hand".into() },
+        Do::Focus(other.into()),
+        Do::Aside(way),
+        Do::Move { window: window.into(), workspace },
+        Do::Focus(window.into()),
+    ]
 }
 
 /// Does something with the window that has the focus, or with another once it has it.
@@ -699,6 +754,7 @@ mod tests {
             "hl.dsp.window.move({ window = \"address:0x5\", workspace = \"special:chat\", follow = false })"
         );
         assert_eq!(go.legacy(), "movetoworkspacesilent special:chat,address:0x5");
+        assert_eq!(Do::Aside(Way::Up).lua(), "hl.dsp.layout(\"preselect u\")");
         assert_eq!(Do::Workspace(3).lua(), "hl.dsp.focus({ workspace = \"3\" })");
     }
 

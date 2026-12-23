@@ -1,7 +1,7 @@
 //! The desktop taken apart: the camera goes back, and the windows rise over their workspace.
 //! The other workspaces stand at the sides, the special ones above and below. The desktop goes
 //! along to the one the camera stands before. A window that is held for a moment can be dragged
-//! to another workspace, or onto the bin, which closes it.
+//! to another workspace, to a side of another window, or into its middle to change places with it.
 
 use std::{
     collections::HashMap,
@@ -14,7 +14,7 @@ use chili_services::hand::Phase;
 
 use crate::{
     shell::Shell,
-    system::hyprland::{self, Client, Do},
+    system::hyprland::{self, Client, Do, Way},
     ui::{
         input::{Fingers, Input, Key, Keysym, LEFT, Stroke, inside},
         flick::Pace,
@@ -342,6 +342,26 @@ struct Drag {
     still: Option<[f32; 2]>,
 }
 
+/// Where a window in the hand would go among the others.
+#[derive(Debug, Clone, PartialEq)]
+struct Spot {
+    /// The window under the hand, and the workspace it is on.
+    address: String,
+    station: i64,
+    /// To this side of it, or in its place.
+    way: Option<Way>,
+}
+
+/// The side of a window that a point is near to, in parts of it. The middle is no side.
+fn side(at: [f32; 2]) -> Option<Way> {
+    let [x, y] = at;
+    [(x, Way::Left), (1.0 - x, Way::Right), (y, Way::Up), (1.0 - y, Way::Down)]
+        .into_iter()
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .filter(|(far, _)| *far < 0.3)
+        .map(|(_, way)| way)
+}
+
 /// A window that was told to close.
 struct Closing {
     address: String,
@@ -367,6 +387,8 @@ struct Drawn {
     size: [f32; 2],
     lift: f32,
     cross: Option<[f32; 4]>,
+    /// It is one of the tiles.
+    tiled: bool,
 }
 
 /// The button went down here.
@@ -485,6 +507,8 @@ pub struct Overview {
     press: Option<Press>,
     /// The workspace under a dragged window.
     hovered: Option<i64>,
+    /// The place for it among the tiles.
+    spot: Option<Spot>,
     over_window: Option<String>,
     marks: Vec<(i64, [f32; 4])>,
     plates: Vec<(i64, M, f32)>,
@@ -534,6 +558,7 @@ impl Overview {
             drag: None,
             press: None,
             hovered: None,
+            spot: None,
             over_window: None,
             marks: Vec::new(),
             plates: Vec::new(),
@@ -921,6 +946,7 @@ impl Overview {
             self.wins.clear();
             self.closing.clear();
             self.drag = None;
+            self.spot = None;
             self.press = None;
             self.turn = None;
             self.fingers = Fingers::default();
@@ -951,6 +977,7 @@ impl Overview {
             self.away.set(0.0);
             self.waiting = None;
             self.drag = None;
+            self.spot = None;
             self.press = None;
             self.turn = None;
             self.slide.hold(false);
@@ -1152,10 +1179,26 @@ impl Overview {
             return;
         };
         self.hovered = self.workspace_at(p);
+        self.spot = self.spot_at(p);
         if self.edge_at().is_some_and(|at| at <= Instant::now()) {
             self.step(room, if p[0] < self.size[0] / 2.0 { -1 } else { 1 });
             self.looked = Instant::now();
         }
+    }
+
+    /// The place among the tiles that a point of the screen means for the window in the hand.
+    fn spot_at(&self, p: [f32; 2]) -> Option<Spot> {
+        let drag = self.drag.as_ref()?;
+        let carried = self.drawn.iter().find(|d| d.address == drag.address)?;
+        if !carried.tiled || self.marks.iter().any(|(_, r)| inside(*r, p)) {
+            return None;
+        }
+        self.drawn.iter().rev().filter(|d| d.tiled && d.address != drag.address && Some(d.station) == self.hovered).find_map(|d| {
+            let [x, y] = under(&d.place, p, 0.0);
+            let at = [x / d.size[0], y / d.size[1]];
+            let within = at.iter().all(|v| (0.0..=1.0).contains(v));
+            within.then(|| Spot { address: d.address.clone(), station: d.station, way: side(at) })
+        })
     }
 
     /// Pixels of the screen for one of a window before the camera.
@@ -1255,7 +1298,7 @@ impl Overview {
                 if let Some(drag) = drag
                     && !held
                 {
-                    self.drop(&room, drag);
+                    self.drop(shell, &room, drag);
                     return true;
                 }
                 let p = self.pointer.unwrap_or(self.at);
@@ -1316,13 +1359,46 @@ impl Overview {
         Some((texture, [(1.0 - x) / 2.0, (1.0 - y) / 2.0, x, y]))
     }
 
-    /// The window is put down: on another workspace, or back home.
-    fn drop(&mut self, room: &Room, drag: Drag) {
+    /// The window is put down: among the tiles, on another workspace, or back home. One that floats
+    /// stays where it was let go.
+    fn drop(&mut self, shell: &Shell, room: &Room, drag: Drag) {
         let target = self.hovered.take();
+        let window = format!("address:{}", drag.address);
+        if let Some(spot) = self.spot.take()
+            && (spot.way.is_some() || spot.station == drag.from)
+        {
+            let other = format!("address:{}", spot.address);
+            // One that covers the others would stay over them.
+            let mut all: Vec<Do> = room
+                .windows(shell, spot.station)
+                .into_iter()
+                .filter(|c| c.fullscreen)
+                .map(|c| Do::Full { window: format!("address:{}", c.address), covers: c.covers })
+                .collect();
+            match spot.way {
+                Some(way) => all.extend(hyprland::beside(&window, &other, way, room.name_of(spot.station))),
+                None => all.extend([Do::Focus(window.clone()), Do::Swap { window, with: other }]),
+            }
+            hyprland::all(all);
+            return;
+        }
+        if target == Some(drag.from)
+            && let Some(client) = shell.hypr.clients.iter().find(|c| c.address == drag.address && c.floating)
+            && let Some(win) = self.wins.get(&drag.address)
+        {
+            let to = [win.across.target, win.down.target];
+            let by = [0, 1].map(|i| {
+                let last = (self.size[i] - client.size[i] as f32).max(0.0);
+                let place = (to[i] + self.size[i] / 2.0).clamp(0.0, last);
+                (place + room.monitor[i]) as i32 - client.at[i]
+            });
+            hyprland::run(Do::Shift { window, by });
+            return;
+        }
         if let Some(id) = target
             && id != drag.from
         {
-            hyprland::run(Do::Move { window: format!("address:{}", drag.address), workspace: room.name_of(id) });
+            hyprland::run(Do::Move { window, workspace: room.name_of(id) });
         }
     }
 
@@ -1535,7 +1611,8 @@ impl Overview {
                 };
                 let home_tone = if shell.hypr.active_window == window.address { theme.text } else { mix(theme.text_dim, theme.text, 0.25) };
                 let tone = mix(alpha(room_tone, (part * 2.0).min(1.0)), home_tone, desk);
-                let opacity = if in_air { 1.0 } else { (1.0 - 0.35 * part.min(1.0) * (1.0 - near)) * fade } * (1.0 - thrown.clamp(0.0, 1.0)).powi(2);
+                // What is under the hand is seen through it while that chooses a place.
+                let opacity = if in_air { if self.spot.is_some() { 0.6 } else { 1.0 } } else { (1.0 - 0.35 * part.min(1.0) * (1.0 - near)) * fade } * (1.0 - thrown.clamp(0.0, 1.0)).powi(2);
                 let shot = shots.get(&window.address);
                 let corner = 16.0 + (shell.rounding() - 16.0) * desk;
                 let veil = part.min(1.0) * if self.flat { 0.05 + 0.3 * (1.0 - near) } else if lit { 0.28 } else { 0.36 + 0.2 * (1.0 - near) };
@@ -1569,8 +1646,19 @@ impl Overview {
                 } else {
                     drawn.draw(shell, paint, [w, h]);
                 }
+                if let Some(spot) = self.spot.as_ref().filter(|s| s.address == window.address) {
+                    let [sw, sh] = size;
+                    let [x, y, pw, ph] = match spot.way {
+                        Some(Way::Left) => [0.0, 0.0, sw / 2.0, sh],
+                        Some(Way::Right) => [sw / 2.0, 0.0, sw / 2.0, sh],
+                        Some(Way::Up) => [0.0, 0.0, sw, sh / 2.0],
+                        Some(Way::Down) => [0.0, sh / 2.0, sw, sh / 2.0],
+                        None => [0.0, 0.0, sw, sh],
+                    };
+                    card(paint, &mul(&place, &shift(x, y, 0.0)), [pw, ph], None, corner, 5.0, 0.0, alpha(theme.accent, 0.35), theme.accent, 1.0, [w, h], None);
+                }
                 if !leaves {
-                    self.drawn.push(Drawn { station: id, address: window.address.clone(), place, size, lift, cross });
+                    self.drawn.push(Drawn { station: id, address: window.address.clone(), place, size, lift, cross, tiled: !window.floating });
                 }
             }
         }
@@ -1795,6 +1883,15 @@ mod tests {
         assert_eq!(goes(0, [-900.0, -600.0]), 3, "from above down to the next desk");
         assert_eq!(goes(0, [-900.0, 0.0]), 3, "nothing is beside the one above");
         assert_eq!(goes(2, [100.0, 100.0]), 2);
+    }
+
+    #[test]
+    fn the_edges_of_a_window_are_its_sides() {
+        assert_eq!(side([0.1, 0.5]), Some(Way::Left));
+        assert_eq!(side([0.8, 0.6]), Some(Way::Right));
+        assert_eq!(side([0.5, 0.05]), Some(Way::Up));
+        assert_eq!(side([0.6, 0.9]), Some(Way::Down));
+        assert_eq!(side([0.5, 0.45]), None);
     }
 
     #[test]
