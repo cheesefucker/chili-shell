@@ -136,7 +136,15 @@ impl App {
                     (p[0] >= 0.0 && p[1] >= 0.0 && p[0] < size[0] && p[1] < size[1]).then(|| (m.name.clone(), p))
                 });
                 if let Some((name, p)) = place {
-                    self.call_menu(qh, &name, p, true);
+                    // The second press puts the menu away. The programs of a tablet give it their place.
+                    if self.screens.iter().any(|s| s.name == name && s.calling() && !s.ringed()) {
+                        for screen in &mut self.screens {
+                            screen.close_menu();
+                        }
+                        self.draw(qh);
+                    } else {
+                        self.call_menu(qh, &name, p, true);
+                    }
                 }
             }
             Told::Rest { at, fingers } => {
@@ -356,7 +364,9 @@ impl App {
             return;
         }
         self.let_finger_go();
-        let covered = self.surface_at(screen, p).is_some_and(|(wl, _)| !self.screens.iter().any(|s| s.wl() == &wl));
+        // An open menu takes the whole screen, and is no reason to miss the window under it.
+        let calling = self.screens.iter().any(|s| s.name == screen && s.calling());
+        let covered = !calling && self.surface_at(screen, p).is_some_and(|(wl, _)| !self.screens.iter().any(|s| s.wl() == &wl));
         let Some(monitor) = self.shell.hypr.monitor(screen) else { return };
         let point = [p[0] + monitor.x as f32, p[1] + monitor.y as f32];
         let window = if covered { None } else { under(&self.shell.hypr, monitor, point) };

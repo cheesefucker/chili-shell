@@ -362,6 +362,11 @@ impl Screen {
         self.radial.open()
     }
 
+    /// The open menu is the programs of a tablet.
+    pub fn ringed(&self) -> bool {
+        self.radial.ringed()
+    }
+
     pub fn call_menu(&mut self, shell: &Shell, at: [f32; 2], under: Option<crate::views::radial::Under>, pen: bool) {
         // Nothing under it stays pressed or lit.
         if self.pointer.is_some() && !self.radial.open() {
