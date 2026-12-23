@@ -1,13 +1,16 @@
 name = "Chili"
+# The look of the panels: thin lines instead of shades, and their texture.
+lines = true
+grain = true
 
 # The folders are what one sees of it, so they have the colour that most of the shell has.
 [colors]
 background = "#{{ surface.hex }}"
-sidebar = "#{{ surfaceContainerLow.hex }}"
-surface = "#{{ surfaceContainerHigh.hex }}"
+sidebar = "#{{ surface.hex }}"
+surface = "#{{ surfaceBright.hex }}"
 text = "#{{ onSurface.hex }}"
-muted = "#{{ onSurfaceVariant.hex }}"
-accent = "#{{ secondary.hex }}"
-on_accent = "#{{ onSecondary.hex }}"
+muted = "#{{ muted.hex }}"
+accent = "#{{ primary.hex }}"
+on_accent = "#{{ onPrimary.hex }}"
 folder = "#{{ secondary.hex }}"
 danger = "#{{ error.hex }}"

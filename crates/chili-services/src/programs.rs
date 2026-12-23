@@ -913,6 +913,7 @@ mod tests {
         let all = colours(&palettes()[0], Mode::Dark);
         for template in [
             GTK, THUNAR, QT, BTOP, KITTY, NEOVIM, FIREFOX, TELEGRAM, CAVA, HYPRFM,
+            KAMINA,
         ] {
             assert!(!fill(template, &all, "dark").contains("{{"));
         }
