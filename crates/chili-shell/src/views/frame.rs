@@ -138,7 +138,7 @@ impl Frame {
             BAR_AWAY
         });
         self.top.set(if shell.tablet() {
-            Rail::of(shell, self.size).insets()[1]
+            Rail::taken(shell, self.size)[1]
         } else {
             shell.thickness()
         });
@@ -358,7 +358,7 @@ impl Frame {
         let top = self.top_inset();
         let bottom = self.bottom_inset();
         let thickness = shell.thickness();
-        let [aside, _, beyond] = if shell.tablet() { Rail::of(shell, self.size).insets() } else { [0.0; 3] };
+        let [aside, _, beyond] = Rail::taken(shell, self.size);
         let left = thickness + aside;
         let right = thickness + beyond;
         let radius = shell.rounding();

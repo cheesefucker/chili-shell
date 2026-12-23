@@ -703,7 +703,7 @@ impl Screen {
     /// Keeps the windows off what stands at the edges.
     fn reserve(&mut self, shell: &Shell) {
         let keyboard_open = shell.state.keyboard_visible && shell.focused_screen() == self.name;
-        let [left, top, right] = Rail::of(shell, self.size()).insets();
+        let [left, top, right] = Rail::taken(shell, self.size());
         let zones = [
             if !shell.tablet() && shell.state.bar_visible {
                 shell.bar_edge()
@@ -764,7 +764,7 @@ impl Screen {
         // The keys of the screen take the bottom: what lives there stands over them.
         let board = Self::board(&self.name, shell, [w, h]);
         let low = self.frame.bottom_inset().max(board);
-        let insets = Rail::of(shell, [w, h]).insets();
+        let insets = Rail::taken(shell, [w, h]);
         let [left, _, right] = insets;
         let mut moving = shell.panels.borrow_mut().follow(&self.name, dt);
         moving |= self.flick.moving();

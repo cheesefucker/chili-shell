@@ -57,6 +57,11 @@ impl Rail {
         }
     }
 
+    /// What the status takes of the screen now: nothing without the tablet mode.
+    pub fn taken(shell: &Shell, size: [f32; 2]) -> [f32; 3] {
+        if shell.tablet() { Self::of(shell, size).insets() } else { [0.0; 3] }
+    }
+
     /// What it takes at the left, at the top and at the right.
     pub fn insets(self) -> [f32; 3] {
         match self {
