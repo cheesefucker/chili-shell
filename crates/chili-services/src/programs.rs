@@ -38,6 +38,8 @@ const FIREFOX: &str = include_str!("../templates/firefox.css");
 const TELEGRAM: &str = include_str!("../templates/telegram.tdesktop-palette");
 /// The side of the picture under the chats of Telegram, in whole steps of its lattice.
 const PLATE: u32 = 1024;
+/// How strong its texture is beside the one of the panels: there is much more of it.
+const FAINT: f64 = 0.4;
 const CAVA: &str = include_str!("../templates/cava.conf");
 const HYPRFM: &str = include_str!("../templates/hyprfm.toml");
 const KAMINA: &str = include_str!("../templates/kamina.toml");
@@ -452,7 +454,7 @@ fn plate(colours: &Colours) -> Result<RgbImage> {
         let line = if y % 2 == 1 { 0.8 } else { 1.0 };
         let part = if lit { 1.0 } else if x % 8 == 0 && y % 8 == 0 { 0.8 } else { 0.15 };
         let grain = random(x, y) * 22.0 + random(x / 2 + 5000, y / 2) * 13.0;
-        (part * line, grain * line)
+        (part * line * FAINT, grain * line * FAINT)
     };
     let dots: Vec<(f64, f64)> =
         (0..PLATE * PLATE).map(|at| dot(at % PLATE, at / PLATE)).collect();
