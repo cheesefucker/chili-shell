@@ -346,6 +346,12 @@ impl Block {
     }
 
     pub fn step(&mut self, shell: &Shell, dt: f32) -> bool {
+        self.stir(shell, dt) || self.tube.alive() && self.tube.warm > 0.0
+    }
+
+    /// The same for what is seen for hours: it asks for a frame only while it goes somewhere, and
+    /// the clock of moving things does the rest.
+    pub fn stir(&mut self, shell: &Shell, dt: f32) -> bool {
         let mut busy = false;
         if let Some(left) = self.waiting.as_mut() {
             *left -= frame(dt);
@@ -429,8 +435,7 @@ impl Block {
         self.tube.place = [rect[0], rect[1]];
         self.tube.moving = self.across.moving() || self.down.moving() || self.aside != 0.0 || self.side.moving();
         busy |= self.look(shell.theme.depth(), held, dt);
-        busy |= self.tube.step(dt, &shell.theme);
-        busy || self.tube.alive() && self.tube.warm > 0.0
+        busy | self.tube.step(dt, &shell.theme)
     }
 
     /// Draws `content`, in the coordinates of the block, on its plate.

@@ -171,6 +171,8 @@ Short messages in the bottom right corner tell about the keyboard layout, Caps L
 
 `chili lock`, `loginctl lock-session`, sleep and the idle timer lock the screen. The password is checked through PAM with `crates/chili-shell/pam/password`. The first time keep another TTY logged in. The lock clicks when it shuts and when it opens; `lock.sound` is how loud, and 0 turns it off. It shuts silently when nobody has been here for a while.
 
+It is made of the blocks of the dashboard, tied with wires around the dial of the lock: the clock, the buttons of the power, the state of the computer and what plays. The dial has a cell for every key that is typed, turns while the password is checked, is torn when it is wrong and opens when it is right. On a small screen, or over the keys of a tablet, what matters less is left out. Restart and Off are pressed twice. The same dial is on the login screen and beside the question of a program that wants to be root.
+
 The power button of the computer locks the screen and puts it to sleep, in any mode, as on a phone; the next press wakes it. `power.button` makes it only lock, open the power menu, or do what logind says. It needs the group `input`. While the shell does not run, logind has the button, and by default it turns the computer off. Held for some seconds the button always turns the computer off, for that is not up to the system.
 
 If the shell dies while the screen is locked, Hyprland keeps it locked. Set `misc:allow_session_lock_restore` to let a restarted shell take the lock over.
@@ -191,7 +193,7 @@ The same switch is in the settings, under Startup.
 
 The colours, the wallpaper, the layouts and the scale of the screens are those of the user who was named: the shell keeps copies of them in `/var/lib/chili-greeter/chili-shell`, which only that user and `greeter` can read. It needs a restart of the shell, or a change of any of them, to put them there for the first time.
 
-A click, or Tab, chooses the session; Shift+Tab, or a click, another user. The last ones are remembered. Fingerprints are not asked for, as they cannot open a keyring. If the login screen cannot be shown, the plain login of `agreety` comes on the console, and Ctrl+Alt+F2 has one always. What went wrong is in `/var/lib/chili-greeter/greeter.log`.
+A click, Tab or the arrows up and down choose the session; Shift+Tab, the arrows to the sides or a click another user. The last ones are remembered. Fingerprints are not asked for, as they cannot open a keyring. If the login screen cannot be shown, the plain login of `agreety` comes on the console, and Ctrl+Alt+F2 has one always. What went wrong is in `/var/lib/chili-greeter/greeter.log`.
 
 ### From the power button to the login screen
 

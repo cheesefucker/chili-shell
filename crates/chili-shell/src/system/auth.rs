@@ -33,6 +33,8 @@ impl Auth {
     pub fn reset(&mut self) {
         self.buffer.clear();
         self.message.clear();
+        // The next lock does not shake for what was wrong before this one opened.
+        self.failed_at = None;
         self.fingers = 0;
     }
 

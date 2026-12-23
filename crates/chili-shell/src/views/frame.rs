@@ -55,6 +55,31 @@ pub struct Frame {
 const DASHBOARD_EDGE: f32 = 940.0;
 const LAUNCHER_EDGE: f32 = 800.0;
 
+/// The border around `inner`, which is left, top, right and bottom, on a screen of this size.
+pub fn border(shell: &Shell, paint: &mut Paint, inner: [f32; 4], [width, height]: [f32; 2]) {
+    let radius = shell.rounding();
+    let left_w = (inner[0] + radius).ceil();
+    let right_w = width - inner[2] + radius;
+    let upper = (inner[1] + 2.0).ceil();
+    let lower = (height - inner[3] + 2.0).ceil();
+    // The strips at the sides hold the corners.
+    let strips = [
+        [0.0, 0.0, left_w, height],
+        [width - right_w, 0.0, right_w, height],
+        [left_w, 0.0, width - left_w - right_w, upper],
+        [left_w, height - lower, width - left_w - right_w, lower],
+    ];
+    for strip in strips {
+        let mut u = Uniforms::new(1.0);
+        u.float(radius)
+            .vec4(shell.theme.surface)
+            .vec4(inner)
+            .vec2([strip[2], strip[3]])
+            .vec2([strip[0], strip[1]]);
+        paint.effect("frame", shaders::FRAME_FRAG, strip, &mut u, [None; 4]);
+    }
+}
+
 impl Frame {
     pub fn new(shell: &Shell, screen: &str) -> Self {
         let mut frame = Self {
@@ -361,31 +386,7 @@ impl Frame {
         let [aside, _, beyond] = Rail::taken(shell, self.size);
         let left = thickness + aside;
         let right = thickness + beyond;
-        let radius = shell.rounding();
-        let inner = [left, top, width - right, height - bottom];
-        let left_w = (left + radius).ceil();
-        let right_w = right + radius;
-        // The strips at the sides hold the corners.
-        let strips = [
-            [0.0, 0.0, left_w, height],
-            [width - right_w, 0.0, right_w, height],
-            [left_w, 0.0, width - left_w - right_w, (top + 2.0).ceil()],
-            [
-                left_w,
-                height - (bottom + 2.0).ceil(),
-                width - left_w - right_w,
-                (bottom + 2.0).ceil(),
-            ],
-        ];
-        for strip in strips {
-            let mut u = Uniforms::new(1.0);
-            u.float(radius)
-                .vec4(shell.theme.surface)
-                .vec4(inner)
-                .vec2([strip[2], strip[3]])
-                .vec2([strip[0], strip[1]]);
-            paint.effect("frame", shaders::FRAME_FRAG, strip, &mut u, [None; 4]);
-        }
+        border(shell, paint, [left, top, width - right, height - bottom], [width, height]);
         if self.left.value > BAR_AWAY + 1.0 {
             let bar = &mut self.bar;
             let x = self.left.value - BAR_REACH;

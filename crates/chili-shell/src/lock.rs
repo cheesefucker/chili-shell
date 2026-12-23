@@ -54,7 +54,9 @@ impl LockScreen {
         self.last = Some(now);
         let size = [self.surface.width as f32, self.surface.height as f32];
         let buffer = self.surface.buffer_size();
-        if let Some((path, wanted)) = self.wallpaper.wanted(shell, [buffer.0, buffer.1]) {
+        if self.wallpaper.lent.is_none()
+            && let Some((path, wanted)) = self.wallpaper.wanted(shell, [buffer.0, buffer.1])
+        {
             let post = shell.post();
             let name = format!("lock:{}", self.name);
             std::thread::spawn(move || {
@@ -65,7 +67,7 @@ impl LockScreen {
         // It stands still while nobody is there, and does not drain the battery.
         self.wallpaper.alive = !(shell.system.battery.is_some() && !shell.system.charging());
         let there = self.wallpaper.texture().is_some();
-        let moving = self.view.update(shell, dt) | self.wallpaper.update(shell, dt) | self.veil.update(there, dt);
+        let moving = self.view.update(shell, size, dt) | self.wallpaper.update(shell, dt) | self.veil.update(there, dt);
         self.scene.clear();
         let mut passes = Vec::new();
         let mut done = Vec::new();
@@ -118,6 +120,8 @@ pub struct Locker {
     preview: bool,
     /// The login screen: there is no session to lock yet, so its screens are layers too.
     greets: bool,
+    /// The gate opens, and the lock after it.
+    leaving: bool,
     /// The password came before the compositor had locked.
     opened: bool,
     /// The shell holds the lock, or asked for it.
@@ -134,6 +138,7 @@ impl Locker {
             screens: Vec::new(),
             greets: crate::system::greetd::greets(),
             preview: std::env::var_os("CHILI_LOCK_PREVIEW").is_some(),
+            leaving: false,
             opened: false,
             active: false,
             quiet: false,
@@ -180,14 +185,47 @@ impl Locker {
         }
     }
 
-    /// The login screen goes into the dark. Says how long that takes.
+    /// The login screen opens its gate and goes into the dark. Says how long that takes.
     pub fn close(&mut self) -> Duration {
+        self.leave(true);
+        self.screens.iter_mut().map(|screen| screen.veil.close()).max().unwrap_or_default().max(crate::views::lock::OPENS)
+    }
+
+    fn leave(&mut self, leaves: bool) {
+        self.leaving = leaves;
+        for screen in &mut self.screens {
+            screen.view.leave(leaves);
+        }
         self.wake();
-        self.screens.iter_mut().map(|screen| screen.veil.close()).max().unwrap_or_default()
+    }
+
+    /// The password was right: the gate opens before the lock does. Says how long to wait with
+    /// `opened`, or nothing if it is on its way already.
+    pub fn open(&mut self) -> Option<Duration> {
+        if self.leaving {
+            return None;
+        }
+        self.leave(true);
+        Some(crate::views::lock::OPENS)
+    }
+
+    /// The gate is open. If the session was locked again in the meantime, it stays locked.
+    pub fn opened(app: &mut App) {
+        if app.locker.leaving {
+            Self::unlock(app);
+        }
     }
 
     pub fn changed(&mut self) {
         self.wake();
+    }
+
+    /// The desktop has its picture ready: the lock shows the same one, and does not wait until it is
+    /// read again.
+    pub fn lend(&mut self, screens: &[crate::screen::Screen]) {
+        for screen in &mut self.screens {
+            screen.wallpaper.lent = screens.iter().find(|one| one.name == screen.name).and_then(|one| one.picture());
+        }
     }
 
     pub fn draw(&mut self, shell: &Shell, text: &mut Text, renderer: &mut Renderer, display: *mut c_void, qh: &QueueHandle<App>) {
@@ -249,8 +287,16 @@ impl Locker {
     /// Locks, or shows the preview.
     pub fn start(app: &mut App, qh: &QueueHandle<App>) {
         if app.locker.active {
+            if app.locker.leaving && !app.locker.greets {
+                app.locker.leave(false);
+                app.locker.opened = false;
+                if app.shell.config.lock.fingerprint {
+                    app.shell.auth.borrow_mut().finger();
+                }
+            }
             return;
         }
+        app.locker.leaving = false;
         app.shell.panels.borrow_mut().close();
         app.shell.auth.borrow_mut().reset();
         app.locker.active = true;
@@ -364,6 +410,7 @@ impl Locker {
             screen.free(&mut app.renderer);
         }
         app.locker.lock = None;
+        app.locker.leaving = false;
         if let Some(mark) = mark().filter(|_| !app.locker.preview) {
             let _ = std::fs::remove_file(mark);
         }

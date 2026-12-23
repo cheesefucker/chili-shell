@@ -197,6 +197,12 @@ struct Last {
     session: String,
 }
 
+/// The next one of so many, or the one before; after the last comes the first.
+fn turned(at: usize, count: usize, back: bool) -> usize {
+    let count = count.max(1);
+    (at + if back { count - 1 } else { 1 }) % count
+}
+
 /// What is chosen on the login screen.
 pub struct Greeter {
     users: Vec<String>,
@@ -236,16 +242,27 @@ impl Greeter {
         self.users.len() > 1
     }
 
-    pub fn several_sessions(&self) -> bool {
-        self.sessions.len() > 1
+    /// The names of all of them.
+    pub fn sessions(&self) -> Vec<&str> {
+        self.sessions.iter().map(|one| one.name.as_str()).collect()
     }
 
-    pub fn next_user(&mut self) {
-        self.user = (self.user + 1) % self.users.len().max(1);
+    pub fn current_session(&self) -> usize {
+        self.session
     }
 
-    pub fn next_session(&mut self) {
-        self.session = (self.session + 1) % self.sessions.len().max(1);
+    pub fn pick_session(&mut self, index: usize) {
+        if index < self.sessions.len() {
+            self.session = index;
+        }
+    }
+
+    pub fn turn_user(&mut self, back: bool) {
+        self.user = turned(self.user, self.users.len(), back);
+    }
+
+    pub fn turn_session(&mut self, back: bool) {
+        self.session = turned(self.session, self.sessions.len(), back);
     }
 
     /// Runs on a thread of its own, for PAM takes its time.
@@ -365,12 +382,12 @@ mod tests {
         std::fs::write(home.join("last.json"), r#"{"user":"b","session":"gone"}"#).unwrap();
         let mut greeter = Greeter::with(vec!["a".into(), "b".into()], vec![session()], home.clone());
         assert_eq!((greeter.user(), greeter.session()), ("b", "Hyprland"));
-        greeter.next_user();
+        greeter.turn_user(false);
         assert_eq!(greeter.user(), "a");
-        assert!(greeter.several_users() && !greeter.several_sessions());
+        assert!(greeter.several_users() && greeter.sessions().len() == 1);
         let mut nobody = Greeter::with(Vec::new(), Vec::new(), home.clone());
-        nobody.next_user();
-        nobody.next_session();
+        nobody.turn_user(false);
+        nobody.turn_session(true);
         assert!(matches!(nobody.login()(password()), Outcome::Broken(_)));
         std::fs::remove_dir_all(home).unwrap();
     }

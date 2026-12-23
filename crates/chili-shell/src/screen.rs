@@ -965,6 +965,11 @@ impl Screen {
         self.overview.seen()
     }
 
+    /// The wallpaper it shows.
+    pub fn picture(&self) -> Option<chili_gfx::TextureId> {
+        self.wallpaper.texture()
+    }
+
     /// Something here moves with the clock of moving things.
     pub fn watching(&self) -> bool {
         self.frame.watching()

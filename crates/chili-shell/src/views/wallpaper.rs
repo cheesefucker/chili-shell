@@ -20,6 +20,8 @@ pub struct Wallpaper {
     /// The picture in front, and the one it covers while it comes.
     front: Option<TextureId>,
     old: Option<TextureId>,
+    /// The picture of somebody else, shown instead of its own. It is told anew before every frame.
+    pub lent: Option<TextureId>,
     reveal: Tween,
     /// The front one taken apart: its map and what is behind its things.
     layers: Option<[TextureId; 2]>,
@@ -47,6 +49,7 @@ impl Wallpaper {
             tube,
             front: None,
             old: None,
+            lent: None,
             layers: None,
             cut: None,
             reveal: Tween::new(1.0, 1.1, IN_OUT_SINE),
@@ -173,7 +176,7 @@ impl Wallpaper {
 
     /// The picture shown now.
     pub fn texture(&self) -> Option<TextureId> {
-        self.front
+        self.lent.or(self.front)
     }
 
     pub fn deadline(&self) -> Option<std::time::Instant> {
@@ -195,7 +198,7 @@ impl Wallpaper {
             renderer_done.push(old);
         }
         let theme = &shell.theme;
-        let front = self.front;
+        let front = self.lent.or(self.front);
         let old = self.old;
         let progress = self.reveal.value;
         let moving = self.reveal.moving();

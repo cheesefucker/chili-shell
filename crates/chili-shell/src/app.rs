@@ -374,6 +374,7 @@ impl App {
                 log::error!("cannot draw: {error:#}");
             }
         }
+        self.locker.lend(&self.screens);
         self.locker.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         self.asker.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         crate::keyboard::Keyboard::sync(self, qh);
@@ -419,7 +420,7 @@ impl App {
     /// How often the clock of moving things ticks, while somebody watches it.
     fn ticking(&self) -> Option<std::time::Duration> {
         let shell = &self.shell;
-        let watched = self.screens.iter().any(|s| s.watching()) || self.locker.deadline().is_some();
+        let watched = self.screens.iter().any(|s| s.watching()) || self.locker.deadline().is_some() || self.asker.asks();
         if !watched || shell.theme.motion() == 0.0 || shell.system.on_battery || self.idle_watch.resting {
             return None;
         }
@@ -442,6 +443,7 @@ impl App {
         let smooth = every.as_millis() < 50;
         self.shell.look.tick(since.as_secs_f32(), smooth);
         self.look_at = now;
+        self.asker.wake();
         for screen in &mut self.screens {
             screen.ticked();
         }
@@ -539,7 +541,13 @@ impl App {
                         post(Message::Quit);
                     });
                 } else if opens && self.locker.active {
-                    crate::lock::Locker::unlock(self);
+                    if let Some(goes) = self.locker.open() {
+                        let post = self.shell.post();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(goes);
+                            post(Message::Opened);
+                        });
+                    }
                 } else if finger && self.locker.active && !opens {
                     self.shell.auth.get_mut().finger();
                 }
@@ -596,6 +604,7 @@ impl App {
                 self.right_click(qh, &screen, at);
                 return;
             }
+            Message::Opened => crate::lock::Locker::opened(self),
             Message::Quit => self.exit = true,
             Message::Health(output) => self.shell.health.get_mut().read(&output),
             Message::Mended(code, lines) => {
@@ -761,6 +770,7 @@ impl App {
             }
         }
         self.locker.changed();
+        self.asker.wake();
         for screen in &mut self.screens {
             screen.changed(&self.shell);
         }

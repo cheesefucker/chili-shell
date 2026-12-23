@@ -204,10 +204,6 @@ impl Digits {
         self.roll.step(dt)
     }
 
-    pub fn rolling(&self) -> bool {
-        self.roll.moving()
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,

@@ -45,6 +45,8 @@ pub enum Message {
     Look(LookChange),
     /// Time to tell the other programs the colours, if nothing changed since this count.
     Inks(u32),
+    /// The gate of the lock is open, and the lock may go.
+    Opened,
     /// The shell ends; the script that started it starts it again.
     Quit,
     /// What the probe of health printed.

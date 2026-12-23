@@ -1,5 +1,6 @@
 pub mod found;
 pub mod frame;
+pub mod gate;
 pub mod launcher;
 pub mod levels;
 pub mod lock;
