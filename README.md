@@ -97,7 +97,7 @@ Drag a popup away and it stays where it was dropped. Throw it over an edge of th
 
 ### Touch
 
-In tablet mode a program takes the whole screen, without gaps and borders, and has a workspace of its own. There is nothing at the bottom of the screen: the programs come around the fingers, and the workspaces by a swipe.
+In tablet mode a program takes the whole screen, without gaps and borders. It opens on the workspace you see, beside what is there already. There is nothing at the bottom of the screen: the programs come around the fingers, and the workspaces by a swipe.
 
 One menu around the hand has everything. Rest two fingers on the screen for half a second, or one on an empty desk, pull an item out without lifting them, or lift them over it. Lifted at once, they leave the menu open for taps. Its first ring leads to the others:
 
@@ -112,7 +112,7 @@ One menu around the hand has everything. Rest two fingers on the screen for half
 
 Nothing has to be pressed: point at an item, and the middle tells its name; pull it farther out, and it is chosen, or its ring opens there, so the whole way can be one stroke. A line leads to the ring before, and pulling along it takes you back. Taps work as well; one in the middle goes a ring back, and closes the first one.
 
-The frequent programs are those of `dock.apps`, filled up to six with the ones used most. What does not fit is behind "More". A line under a program tells that it runs; it shows its window then, and starts otherwise. Hold a program for its menu: a new window, a place beside the current program, pinning it to the frequent ones, and closing. With `tablet.swipe` a swipe up from the bottom brings the programs too. It does so anyway when `pen.fingers` is off or the shell does not see the fingers, which needs the group `input`.
+The frequent programs are those of `dock.apps`, filled up to six with the ones used most. What does not fit is behind "More". A line under a program tells that it runs. Choosing it opens one more window all the same; one that has only a single window, like Telegram, brings that one to you. Hold a program for its menu: going to its window, pinning it to the frequent ones, and closing. With `tablet.swipe` a swipe up from the bottom brings the programs too. It does so anyway when `pen.fingers` is off or the shell does not see the fingers, which needs the group `input`.
 
 The search takes the whole screen and brings the keyboard, unless `keyboard.auto` is off. It has the projects, the music, the clipboard and the emoji as well. Letters of a real keyboard typed over the ring begin a search at once. Pull the list down from its beginning to close it.
 
@@ -132,7 +132,7 @@ Drag the keyboard by the bar above its keys, and pull its upper corners to make 
 
 Three fingers that go to the side anywhere on the screen take the workspaces along: the overview opens under them, and closes over the workspace where they let go. A short quick swipe goes to the next one. It works in laptop mode as well, needs the group `input`, and `tablet.desks` turns it off.
 
-On an empty workspace the swipes up and from the status work anywhere. The keyboard goes away when you change the program. In the overview a swipe goes to the next workspace, also over a window. The workspaces lie flat beside each other there and stay under the finger. Throw a window up, or touch its cross, to close it; one that asks something first comes back. Hold a window to take it, and drag it to a workspace at the side, to the edge or to a number.
+On an empty workspace the swipes up and from the status work anywhere. The keyboard goes away when you change the program. In the overview a swipe goes to the next workspace, also over a window. The workspaces lie flat there, with the special ones above and below, and stay under the finger whatever way it goes, also aslant. Only the cross of a window closes it; one that asks something first comes back. Hold a window to take it, and drag it to a workspace at the side, to the edge or to a number.
 
 Windows that share a workspace have a handle between them. Pull it to make one of them larger and the other smaller.
 

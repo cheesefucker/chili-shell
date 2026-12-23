@@ -74,6 +74,8 @@ pub struct Entry {
     /// The class that its windows say they have.
     pub class: String,
     pub terminal: bool,
+    /// It never has a second window, and says so.
+    pub single: bool,
     pub directory: Option<String>,
 }
 
@@ -201,6 +203,7 @@ pub fn parse(id: &str, text: &str, desktops: &[String]) -> Option<Entry> {
             "StartupWMClass" => entry.class = value.to_owned(),
             "Path" if !value.is_empty() => entry.directory = Some(value.to_owned()),
             "Terminal" => entry.terminal = value == "true",
+            "SingleMainWindow" | "X-GNOME-SingleWindow" => entry.single |= value == "true",
             "NoDisplay" | "Hidden" => hidden |= value == "true",
             "OnlyShowIn" => only = Some(list().iter().map(|s| s.to_lowercase()).collect()),
             "NotShowIn" => not = list().iter().map(|s| s.to_lowercase()).collect(),

@@ -390,13 +390,11 @@ impl Launcher {
                 panels.taken("launcher", screen),
             )
         };
-        // The picture of a program that is on its way stays until its window is there.
-        let rests = shell.tablet() && !open && self.pad.starts(shell, screen);
         let beneath = {
             let panels = shell.panels.borrow();
             panels.beneath && panels.screen == screen
         };
-        let shown = open || pulled.is_some() || rests || beneath;
+        let shown = open || pulled.is_some() || beneath;
         let opening = shown && !self.shown;
         if opening {
             self.tablet = shell.tablet();

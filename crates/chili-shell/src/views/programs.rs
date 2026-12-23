@@ -1,7 +1,7 @@
 //! The programs of a tablet: which come first, what stands on each ring of the menu around the
 //! hand, how one is started, and the menu of a program held by a finger.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::{found, found::{Act, Found}};
 use crate::{
@@ -138,20 +138,10 @@ pub fn found_app(shell: &Shell, id: &str) -> Option<Found> {
     })
 }
 
-/// Goes to the program, or starts it on a workspace of its own.
+/// Opens the program on the workspace that is seen.
 pub fn launch(shell: &Shell, item: &Found) {
     shell.services.hub.leave_field();
-    let new = match &item.open {
-        Some(Act::App(id)) => found::window_of(shell, id).is_none(),
-        Some(Act::Run(..)) => true,
-        _ => false,
-    };
-    let mut panels = shell.panels.borrow_mut();
-    if new {
-        panels.begun = Some((item.clone(), Instant::now()));
-    }
-    panels.clear();
-    drop(panels);
+    shell.panels.borrow_mut().clear();
     if let Some(act) = &item.open {
         found::open(shell, act);
     }
@@ -160,8 +150,8 @@ pub fn launch(shell: &Shell, item: &Found) {
 /// What the menu of a program can do.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Choice {
-    New,
-    Beside,
+    /// Goes to the window it has.
+    Show,
     Pin(bool),
     Quit,
 }
@@ -210,10 +200,7 @@ impl AppMenu {
             let mut choices = Vec::new();
             let runs = found::window_of(shell, &id).is_some();
             if runs {
-                choices.push((Choice::New, "open_in_new", "New window"));
-            }
-            if !shell.deserted(screen) {
-                choices.push((Choice::Beside, "splitscreen_left", "Open beside"));
+                choices.push((Choice::Show, "select_window", "Go to its window"));
             }
             let pinned = chosen(shell).contains(&id);
             choices.push((Choice::Pin(!pinned), "apps", if pinned { "Unpin" } else { "Pin to the menu" }));
@@ -244,7 +231,7 @@ impl AppMenu {
         self.pressed = self.choice(p);
     }
 
-    pub fn release(&mut self, shell: &Shell, screen: &str, p: [f32; 2]) {
+    pub fn release(&mut self, shell: &Shell, p: [f32; 2]) {
         if !std::mem::take(&mut self.touched) {
             return;
         }
@@ -256,7 +243,7 @@ impl AppMenu {
         if chosen == pressed
             && let (Some(choice), Some(menu)) = (chosen, &self.menu)
         {
-            choose(shell, screen, &menu.id, choice);
+            choose(shell, &menu.id, choice);
         }
         self.leave();
     }
@@ -296,28 +283,16 @@ impl AppMenu {
 
 /// One more window of a program.
 pub fn again(shell: &Shell, id: &str) {
-    let mut panels = shell.panels.borrow_mut();
-    panels.begun = found_app(shell, id).map(|f| (f, Instant::now()));
-    panels.clear();
-    drop(panels);
-    found::own_place(shell);
+    shell.panels.borrow_mut().clear();
     found::start(shell, &Act::App(id.to_owned()));
 }
 
-fn choose(shell: &Shell, screen: &str, id: &str, choice: Choice) {
-    let act = Act::App(id.to_owned());
+fn choose(shell: &Shell, id: &str, choice: Choice) {
     match choice {
-        Choice::New => again(shell, id),
-        Choice::Beside => {
+        Choice::Show => {
             shell.panels.borrow_mut().clear();
-            let place = shell.hypr.monitor(screen).map(|m| m.workspace);
-            match (found::window_of(shell, id), place) {
-                (Some(window), Some(place)) => {
-                    let window = format!("address:{}", window.address);
-                    hyprland::run(Do::Move { window: window.clone(), workspace: place.to_string() });
-                    hyprland::run(Do::Focus(window));
-                }
-                _ => found::start(shell, &act),
+            if let Some(window) = found::window_of(shell, id) {
+                hyprland::run(Do::Focus(format!("address:{}", window.address)));
             }
         }
         Choice::Pin(on) => {

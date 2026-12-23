@@ -160,8 +160,6 @@ pub struct Panels {
     pub typed: Option<String>,
     /// A program was held by a finger here: its menu comes.
     pub menu: Option<(String, [f32; 2])>,
-    /// A program of a tablet was started, and its window is not there yet.
-    pub begun: Option<(crate::views::found::Found, Instant)>,
     saved: Saved,
     /// Something changed that the screens have to see.
     pub changed: bool,
@@ -197,7 +195,6 @@ impl Panels {
             around: None,
             typed: None,
             menu: None,
-            begun: None,
             saved: read_state("dashboard.json").unwrap_or_default(),
             changed: true,
         }

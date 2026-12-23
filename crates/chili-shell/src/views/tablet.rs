@@ -344,7 +344,7 @@ impl Tablet {
         if self.menu.open() && self.swipe.is_none() {
             match (input, self.pointer) {
                 (Input::Press(LEFT), Some(p)) => self.menu.press(p),
-                (Input::Release(LEFT), Some(p)) => self.menu.release(shell, screen, p),
+                (Input::Release(LEFT), Some(p)) => self.menu.release(shell, p),
                 _ => {}
             }
             return true;

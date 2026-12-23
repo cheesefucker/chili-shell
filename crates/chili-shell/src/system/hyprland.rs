@@ -409,12 +409,26 @@ fn wear(to: &Worn) {
     }
 }
 
+/// Some programs ask to be maximized when they start, as they were when they were closed, and would
+/// lie over what is on the workspace already. Alone a window has the whole screen without that.
+fn share(on: bool) {
+    if lua() {
+        tell(&format!("eval hl.window_rule({{ name = \"chili-share\", match = {{ class = \".*\" }}, suppress_event = \"maximize\", enabled = {on} }})"));
+    } else if on {
+        tell("keyword windowrule suppressevent maximize, class:.*");
+    }
+}
+
 /// On a tablet a window goes from edge to edge, with nothing around it. `fresh` tells that the
 /// config was read again, so what the windows wear now is its own.
 pub fn bare(on: bool, fresh: bool) {
     static BEFORE: Mutex<Option<Worn>> = Mutex::new(None);
     later(move || {
         let Ok(mut before) = BEFORE.lock() else { return };
+        // There is no rule to take away before the first time.
+        if on || before.is_some() {
+            share(on);
+        }
         if on {
             if fresh || before.is_none() {
                 *before = worn();

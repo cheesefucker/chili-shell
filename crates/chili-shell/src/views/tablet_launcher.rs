@@ -2,7 +2,7 @@
 //! themselves stand around the hand, see `radial.rs`, and the search is one of the ways from there.
 //! A pull down from its beginning takes it away. It shares what it finds with the launcher.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use chili_gfx::TextureId;
 use chili_ipc::{Request, Visibility};
@@ -27,9 +27,6 @@ const FIELD: f32 = 64.0;
 const TABS: f32 = 56.0;
 const EMOJI: f32 = 84.0;
 const ROW: f32 = 64.0;
-/// What was started has this long to show its window, and the picture of it stays at least so long.
-const STARTS: Duration = Duration::from_secs(8);
-const SHOWS: Duration = Duration::from_millis(700);
 const DECIDES: f32 = 12.0;
 
 #[derive(Clone)]
@@ -79,9 +76,6 @@ pub(super) struct Pad {
     page: [f32; 4],
     press: Option<Press>,
     pressed_item: Option<String>,
-    starting: Option<(Found, Instant)>,
-    /// Its window is there: the picture only fades.
-    arrived: bool,
 }
 
 /// The tabs of a tablet: no apps and commands, they are among all.
@@ -120,40 +114,15 @@ impl Pad {
         self.pressed_item = None;
     }
 
-    /// A program was started here and has not shown its window yet.
-    pub fn starts(&mut self, shell: &Shell, screen: &str) -> bool {
-        if shell.focused_screen() == screen
-            && let Some(begun) = shell.panels.borrow_mut().begun.take()
-        {
-            self.starting = Some(begun);
-            self.arrived = false;
-        }
-        if let Some((_, at)) = &self.starting
-            && (at.elapsed() > STARTS || !shell.deserted(screen) && at.elapsed() > SHOWS)
-        {
-            self.arrived = true;
-        }
-        self.starting.is_some() && !self.arrived
-    }
-
     /// `shown` tells that it is at its place, and `pulled` how far a hand has brought it.
     pub fn step(&mut self, shell: &Shell, shown: bool, pulled: Option<f32>, dt: f32) -> bool {
-        let rooms = {
-            let panels = shell.panels.borrow();
-            if panels.open == "launcher" && panels.screen == self.screen {
-                self.starting = None;
-            }
-            panels.open == "overview"
-        };
+        let rooms = shell.panels.borrow().open == "overview";
         let fade = self.fade();
         fade.set(pulled.unwrap_or(if shown { 1.0 } else { 0.0 }));
         fade.hold(pulled.is_some());
         // The rooms are not seen through the programs for long.
         (fade.stiffness, fade.damping) = if rooms { (1100.0, 66.0) } else { (420.0, 40.0) };
         let mut busy = fade.step(dt);
-        if self.arrived && !shown && !self.seen() {
-            self.starting = None;
-        }
         // A finger that rests on a program.
         if self.hold_at().is_some_and(|at| at <= Instant::now()) {
             self.call(shell);
@@ -189,8 +158,7 @@ impl Pad {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        let started = self.starting.as_ref().filter(|_| !self.arrived).map(|(_, at)| if at.elapsed() < SHOWS { *at + SHOWS } else { *at + STARTS });
-        [self.hold_at(), started].into_iter().flatten().min()
+        self.hold_at()
     }
 
     /// The menu of the program under the finger.
@@ -209,7 +177,7 @@ impl Pad {
 }
 
 impl Launcher {
-    /// It leaves for the program, or shows what is on its way.
+    /// It leaves for the program.
     fn pick(&mut self, shell: &Shell, item: &Found) {
         self.field.clear();
         programs::launch(shell, item);
@@ -323,25 +291,7 @@ impl Launcher {
             paint.rect(full, alpha(theme.surface, 0.96 * shown), 0.0);
         }
         self.pad.hits.clear();
-        if let Some((item, at)) = self.pad.starting.clone() {
-            self.draw_start(shell, paint, area, &item, at, shown);
-            return;
-        }
         self.draw_page(shell, paint, area, shown, (1.0 - fade) * h * 0.3);
-    }
-
-    /// The program that is on its way, as the first picture of it.
-    fn draw_start(&self, shell: &Shell, paint: &mut Paint, [w, h]: [f32; 2], item: &Found, at: Instant, fade: f32) {
-        let theme = &shell.theme;
-        paint.rect([0.0, 0.0, w, h], alpha(theme.surface, 0.8 * fade), 0.0);
-        let grow = 1.0 - (-at.elapsed().as_secs_f32() * 9.0).exp();
-        let side = (120.0 + 24.0 * grow).round();
-        let rect = [((w - side) / 2.0).round(), ((h - side) / 2.0).round(), side, side];
-        Plate { opacity: fade, corner: Some(32.0), ..Plate::default() }.draw(paint, theme, shell.look.drift, rect);
-        // As large as in the list, so that it is there at once.
-        let icon = [((w - 64.0) / 2.0).round(), ((h - 64.0) / 2.0).round(), 64.0, 64.0];
-        Self::emblem(shell, paint, icon, item, alpha(theme.text, fade));
-        paint.centered(&item.title, Font::mono(LETTERS), [0.0, rect[1] + side + 20.0, w, 24.0], alpha(theme.text_dim, fade));
     }
 
     fn draw_page(&mut self, shell: &Shell, paint: &mut Paint, area: [f32; 2], fade: f32, rise: f32) {

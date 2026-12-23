@@ -437,24 +437,6 @@ pub fn list(shell: &Shell, tab: &str, query: &str) -> Vec<Found> {
     all
 }
 
-/// A new program of a tablet has a workspace of its own: the desktop goes to an empty one.
-pub fn own_place(shell: &Shell) {
-    let hypr = &shell.hypr;
-    let screen = shell.focused_screen();
-    if shell.deserted(&screen) {
-        return;
-    }
-    let taken = |id: i64| {
-        !hypr.windows_of(id).is_empty() || hypr.workspaces.iter().any(|w| w.id == id && (w.windows > 0 || w.monitor != screen))
-    };
-    if let Some(special) = hypr.monitor(&screen).and_then(|m| m.special.clone()) {
-        hyprland::run(Do::Special(special));
-    }
-    if let Some(id) = (1..).find(|id| !taken(*id)) {
-        hyprland::run(Do::Workspace(id));
-    }
-}
-
 /// The window of a program that was used last.
 pub fn window_of<'a>(shell: &'a Shell, id: &str) -> Option<&'a Client> {
     let apps = shell.apps.borrow();
@@ -463,21 +445,33 @@ pub fn window_of<'a>(shell: &'a Shell, id: &str) -> Option<&'a Client> {
 }
 
 pub fn open(shell: &Shell, act: &Act) {
-    // As on a phone: what runs already is only shown, and what is new takes the whole screen.
-    if shell.tablet() {
-        match act {
-            Act::App(id) => {
-                if let Some(window) = window_of(shell, id) {
-                    hyprland::run(Do::Focus(format!("address:{}", window.address)));
-                    return;
-                }
-                own_place(shell);
-            }
-            Act::Run(..) => own_place(shell),
-            _ => {}
-        }
+    // On a tablet everything opens on the workspace that is seen, and a program that has only one
+    // window brings it here.
+    if shell.tablet()
+        && let Act::App(id) = act
+        && shell.apps.borrow().entry(id).is_some_and(|e| e.single)
+        && let Some(window) = window_of(shell, id)
+    {
+        bring(shell, window);
+        return;
     }
     start(shell, act);
+}
+
+/// Takes a window to the workspace that is seen, and gives it the keys.
+fn bring(shell: &Shell, window: &Client) {
+    let address = format!("address:{}", window.address);
+    let screen = shell.focused_screen();
+    if let Some(monitor) = shell.hypr.monitor(&screen) {
+        let (here, there) = match &monitor.special {
+            Some(name) => (format!("special:{name}"), window.workspace_name.clone()),
+            None => (monitor.workspace.to_string(), window.workspace.to_string()),
+        };
+        if here != there {
+            hyprland::run(Do::Move { window: address.clone(), workspace: here });
+        }
+    }
+    hyprland::run(Do::Focus(address));
 }
 
 /// Starts it here, also when it runs already.
