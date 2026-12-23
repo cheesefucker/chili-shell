@@ -482,10 +482,10 @@ impl Screen {
                 fingers: touchpad(&vertical, source),
             },
         };
-        // Nothing turned: it only tells that somebody is here.
-        if let PointerEventKind::Axis { horizontal, vertical, .. } = &event.kind
-            && [horizontal, vertical].iter().all(|a| a.absolute == 0.0 && a.discrete == 0 && a.value120 == 0)
-        {
+        // Nothing turned: two fingers were lifted, or it only tells that somebody is here.
+        let still = matches!(&event.kind, PointerEventKind::Axis { horizontal, vertical, .. } if still(horizontal, vertical));
+        let lifted = matches!(&event.kind, PointerEventKind::Axis { horizontal, vertical, source, .. } if lifted(horizontal, vertical, *source));
+        if still && !lifted {
             return;
         }
         // What lies over the cards takes the pointer from them, and they do not wait for it.
@@ -504,7 +504,6 @@ impl Screen {
         {
             let way = if shell.hypr.unnatural { 1.0 } else { -1.0 };
             let delta = [horizontal.absolute as f32 * way, vertical.absolute as f32 * way];
-            let lifted = (horizontal.stop || vertical.stop) && delta == [0.0, 0.0];
             let fingers = Input::Fingers((!lifted).then_some(delta));
             if self.overview.open() {
                 if self.overview.input(shell, &self.name, fingers) {
@@ -516,6 +515,10 @@ impl Screen {
                 self.overlay.surface.damage_all();
                 return;
             }
+        }
+        // The end of a swipe turns nothing.
+        if lifted {
+            return;
         }
         // Swipes from the edges of a tablet go over everything.
         if self.tablet.input(shell, &self.name, input, &self.toasts.input_region()) {
@@ -1008,5 +1011,32 @@ impl Screen {
         self.wallpaper.free(renderer);
         self.back.surface.destroy(renderer);
         self.overlay.surface.destroy(renderer);
+    }
+}
+
+/// Neither axis went anywhere.
+fn still(horizontal: &AxisScroll, vertical: &AxisScroll) -> bool {
+    [horizontal, vertical].iter().all(|a| a.absolute == 0.0 && a.discrete == 0 && a.value120 == 0)
+}
+
+/// Two fingers have left the touchpad. `App::present` ends scrolls that never were, but not with fingers.
+fn lifted(horizontal: &AxisScroll, vertical: &AxisScroll, source: Option<AxisSource>) -> bool {
+    still(horizontal, vertical) && (horizontal.stop || vertical.stop) && !matches!(source, Some(AxisSource::Continuous))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_fingers_that_leave_end_a_swipe() {
+        let none = AxisScroll::default();
+        let stop = AxisScroll { stop: true, ..none };
+        let moved = AxisScroll { absolute: 3.0, ..none };
+        assert!(lifted(&none, &stop, Some(AxisSource::Finger)));
+        assert!(lifted(&stop, &none, None));
+        assert!(!lifted(&none, &stop, Some(AxisSource::Continuous)), "somebody is here");
+        assert!(!lifted(&moved, &stop, Some(AxisSource::Finger)), "one axis goes on");
+        assert!(!lifted(&none, &none, Some(AxisSource::Finger)));
     }
 }
