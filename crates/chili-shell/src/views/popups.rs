@@ -49,6 +49,8 @@ struct Popup {
     name: String,
     part: Box<dyn Part>,
     block: Block,
+    /// The part knows of the pointer, and has to hear when it leaves.
+    felt: bool,
 }
 
 impl Popup {
@@ -73,7 +75,7 @@ impl Popup {
         };
         let mut block = Block::new(size, edge);
         block.retreats = name == "topics";
-        Some(Self { name: name.to_owned(), part, block })
+        Some(Self { name: name.to_owned(), part, block, felt: false })
     }
 
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>) {
@@ -859,6 +861,7 @@ impl Popups {
             let block = &mut popup.block;
             let rect = block.rect();
             let local = crate::ui::input::offset(input, rect[0], rect[1]);
+            let held = block.pointer.button.is_some();
             block.pointer.feed(local);
             let inside = !over && block.started && block.pointer.over([0.0, 0.0, rect[2], rect[3]]);
             over |= inside;
@@ -866,7 +869,18 @@ impl Popups {
                 block.hovered = inside;
                 changed = true;
             }
+            // The part is told when the pointer has left it. A button that went down in it keeps it
+            // until it is let go, and that presses nothing out here.
+            if !inside && popup.felt && block.pointer.button.is_none() {
+                popup.felt = false;
+                popup.part.input(shell, Input::Leave);
+                if held {
+                    popup.part.input(shell, Input::Release(LEFT));
+                }
+                changed = true;
+            }
             if inside {
+                popup.felt = true;
                 if let Input::Press(LEFT) = input {
                     shell.panels.borrow_mut().hold();
                     let movable = popup.name != "topics" && self.homes.contains_key(&popup.name) && !shell.panels.borrow().beside.contains_key(&popup.name);

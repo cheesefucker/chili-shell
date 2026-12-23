@@ -96,6 +96,8 @@ pub struct Stroke {
     pub upright: bool,
     /// The way since the beginning, along the direction.
     pub far: f32,
+    /// The same to the right and down, for what goes any way.
+    pub way: [f32; 2],
     /// In pixels a second, along the direction.
     pub speed: f32,
     pub done: bool,
@@ -135,7 +137,7 @@ impl Fingers {
     fn stroke(&self, done: bool) -> Option<Stroke> {
         let upright = self.upright?;
         let along = usize::from(upright);
-        Some(Stroke { upright, far: self.way[along], speed: self.speed[along], done })
+        Some(Stroke { upright, far: self.way[along], way: self.way, speed: self.speed[along], done })
     }
 
     fn finish(&mut self) -> Option<Stroke> {
@@ -173,7 +175,9 @@ mod tests {
         let stroke = fingers.feed(Some([0.0, 6.0]));
         assert!(stroke.is_some_and(|s| s.speed > 0.0));
         assert_eq!(told(stroke), Some((true, 8.0, false)));
-        assert_eq!(told(fingers.feed(Some([40.0, 1.0]))), Some((true, 9.0, false)));
+        let aslant = fingers.feed(Some([40.0, 1.0]));
+        assert_eq!(told(aslant), Some((true, 9.0, false)));
+        assert_eq!(aslant.map(|s| s.way), Some([41.0, 9.0]));
         assert_eq!(told(fingers.feed(None)), Some((true, 9.0, true)));
         assert_eq!(fingers.feed(None), None);
         assert_eq!(fingers.rest_at(), None);

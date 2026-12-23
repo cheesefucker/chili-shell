@@ -80,13 +80,13 @@ In laptop mode popups open when the pointer stays at an edge of the screen, and 
 | right | sound and brightness; pull them to the left, or click the arrow, for notifications and modes |
 | bottom, in the middle | launcher; it stays once something is typed |
 
-The overview takes the desktop apart: the camera goes back, the windows rise over their workspace by how lately they were used, and the other workspaces stand at the sides. The room turns to the pointer. The wheel, Tab, the arrows or a drag go to the next workspace, and the desktop goes there at once: however the overview is closed, you are where it looked. A click or Enter flies in. Hold a window for a moment to take it into the hand, then drag it to another workspace, to the edge or to a number below. A middle click closes a window. Special workspaces stand to the left of the first one while they have windows, and those named in `overview.special` always.
+The overview takes the desktop apart: the camera goes back, the windows rise over their workspace by how lately they were used, and the other workspaces stand at the sides. The room turns to the pointer. The wheel, Tab and the arrows go to the next workspace, and a drag takes the workspaces along whatever way it goes, also aslant and over a window. The desktop goes there at once: however the overview is closed, you are where it looked. A click or Enter flies in. Hold a window for a moment to take it into the hand, then drag it to another workspace, to the edge or to a number below. Only the cross of a window closes it; one that asks something first comes back. Special workspaces stand to the left of the first one while they have windows, and those named in `overview.special` always.
 
 Two fingers on a touchpad go further than the wheel, and what they move goes with them:
 
 | Where | Swipe |
 |---|---|
-| overview | turns the room with the fingers, to the sides and to the special workspaces above and below |
+| overview | turns the room with the fingers, to the sides, to the special workspaces above and below, and aslant |
 | workspaces on the bar | up and down moves the light over them |
 
 A click on a notification goes to the window of its program, on whatever workspace it is.
