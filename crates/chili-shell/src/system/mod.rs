@@ -4,6 +4,7 @@ pub mod gpu;
 pub mod greetd;
 pub mod hyprland;
 pub mod llama;
+pub mod lm;
 pub mod menus;
 pub mod time;
 pub mod tools;

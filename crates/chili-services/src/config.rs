@@ -126,12 +126,22 @@ pub struct Keyboard {
     pub scale: f64,
     /// How loud the keys are, from 0 to 1.
     pub sound: f64,
-    /// Offer words over the letters.
+    /// Guess the word that is typed.
     pub suggest: bool,
+    pub models: Models,
     /// Remember the words that are typed, to offer them.
     pub learn: bool,
     /// Classes of the windows that get the signs of a command line there.
     pub terminals: Vec<String>,
+}
+
+/// The language models that guess the words, by layout: links to Hugging Face. Without one there is
+/// only the list of words.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Models {
+    pub us: String,
+    pub ru: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -422,6 +432,7 @@ impl Default for Keyboard {
             scale: 1.0,
             sound: 0.5,
             suggest: true,
+            models: Models::default(),
             learn: true,
             terminals: [
                 "kitty",

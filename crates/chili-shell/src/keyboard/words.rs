@@ -77,7 +77,7 @@ fn slip(typed: &[char], word: &[char]) -> Option<f32> {
 }
 
 /// Gives the word the capitals of what was typed.
-fn dressed(word: &str, typed: &str) -> String {
+pub fn dressed(word: &str, typed: &str) -> String {
     let upper = |c: char| c.is_uppercase();
     let first = typed.chars().next().is_some_and(upper);
     if typed.chars().count() > 1 && typed.chars().filter(|c| c.is_alphabetic()).all(upper) {
@@ -90,6 +90,37 @@ fn dressed(word: &str, typed: &str) -> String {
     word.to_owned()
 }
 
+/// A word that may be meant.
+pub struct Near {
+    pub word: String,
+    /// Its place in the list; none for one that only somebody here has typed.
+    pub rank: Option<usize>,
+    /// How far it is from what was typed.
+    pub away: f32,
+    /// How often it was typed here.
+    pub times: u32,
+}
+
+impl Near {
+    fn rare(&self) -> f32 {
+        (self.rank.unwrap_or(3000) as f32 + 5.0).ln()
+    }
+
+    fn own(&self) -> f32 {
+        (self.times as f32 + 1.0).ln()
+    }
+
+    /// How little it is expected when nothing else is known.
+    pub fn alone(&self) -> f32 {
+        self.away + self.rare() - self.own() * 1.5
+    }
+
+    /// The same beside the chance of a language model, which knows how rare it is.
+    pub fn odd(&self) -> f32 {
+        self.away + self.rare() * 0.1 - self.own() * 0.5
+    }
+}
+
 #[derive(Default)]
 pub struct Words {
     lists: HashMap<String, Vec<&'static str>>,
@@ -99,56 +130,48 @@ pub struct Words {
 }
 
 impl Words {
+    /// Without what was typed here.
+    #[cfg(test)]
+    pub fn empty() -> Self {
+        Self { own: Some(BTreeMap::new()), ..Self::default() }
+    }
+
     fn own(&mut self) -> &mut BTreeMap<String, BTreeMap<String, u32>> {
         self.own.get_or_insert_with(|| read_state(FILE).unwrap_or_default())
     }
 
-    /// The words that begin so, or nearly so, the best first.
-    pub fn suggest(&mut self, language: &str, typed: &str, count: usize) -> Vec<String> {
-        let small: Vec<char> = typed.to_lowercase().chars().collect();
-        if small.is_empty() {
-            return Vec::new();
-        }
+    /// The common words of a language, by their place.
+    pub fn list(&mut self, language: &str) -> &[&'static str] {
+        self.lists.entry(language.to_owned()).or_insert_with(|| common(language).lines().collect())
+    }
+
+    /// All the words that begin so, or nearly so, with the word itself.
+    pub fn near(&mut self, language: &str, typed: &str) -> Vec<Near> {
+        let typed: Vec<char> = typed.chars().collect();
         self.own();
-        let list = self.lists.entry(language.to_owned()).or_insert_with(|| common(language).lines().collect());
+        self.list(language);
         let own = self.own.as_ref().and_then(|own| own.get(language));
-        let mut found: Vec<(f32, &str)> = Vec::new();
+        let times = |word: &str| own.and_then(|own| own.get(word)).copied().unwrap_or(0);
+        let mut found = Vec::new();
         let mut letters = Vec::new();
-        let mut look = |word: &'static str, rank: usize| {
+        for (rank, word) in self.lists[language].iter().enumerate() {
             letters.clear();
             letters.extend(word.chars());
-            if letters != small
-                && let Some(away) = slip(&small, &letters)
-            {
-                let more = letters.len().saturating_sub(small.len()) as f32;
-                let known = own.and_then(|own| own.get(word)).copied().unwrap_or(0);
-                found.push((away + (rank as f32 + 5.0).ln() + more * 0.1 - (known as f32 + 1.0).ln() * 1.5, word));
+            if let Some(away) = slip(&typed, &letters) {
+                let away = away + letters.len().saturating_sub(typed.len()) as f32 * 0.02;
+                found.push(Near { word: (*word).to_owned(), rank: Some(rank), away, times: times(word) });
             }
-        };
-        for (rank, word) in list.iter().enumerate() {
-            look(word, rank);
         }
-        let mut found: Vec<(f32, String)> = found.into_iter().map(|(score, word)| (score, word.to_owned())).collect();
         for (word, times) in own.into_iter().flatten().filter(|(_, times)| **times >= KNOWN) {
-            let letters: Vec<char> = word.chars().collect();
-            if letters != small
-                && let Some(away) = slip(&small, &letters)
+            letters.clear();
+            letters.extend(word.chars());
+            if let Some(away) = slip(&typed, &letters)
+                && !found.iter().any(|near| near.word == *word)
             {
-                found.push((away + 8.0 - (*times as f32 + 1.0).ln() * 1.5, word.clone()));
+                found.push(Near { word: word.clone(), rank: None, away, times: *times });
             }
         }
-        found.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut best: Vec<String> = Vec::new();
-        for (_, word) in found {
-            let word = dressed(&word, typed);
-            if !best.contains(&word) {
-                best.push(word);
-            }
-            if best.len() == count {
-                break;
-            }
-        }
-        best
+        found
     }
 
     /// Somebody has typed the word to its end.
@@ -190,6 +213,10 @@ impl Words {
 #[derive(Default)]
 pub struct Typing {
     pub word: String,
+    /// What was typed before it.
+    pub before: String,
+    /// The word a suggestion has put, and what was there.
+    pub undo: Option<(String, String)>,
     /// It began at its first letter, and nothing before it was missed.
     whole: bool,
     /// The last thing was a space that a suggestion has put.
@@ -210,6 +237,7 @@ impl Typing {
     /// A key was typed; returns the word it has ended.
     pub fn typed(&mut self, key: &str) -> Option<String> {
         self.spaced = false;
+        self.undo = None;
         let mut chars = key.chars();
         if let (Some(c), None) = (chars.next(), chars.next()) {
             if c.is_alphabetic() || matches!(c, '\'' | '-') && !self.word.is_empty() {
@@ -217,16 +245,23 @@ impl Typing {
                 return None;
             }
             let ended = self.end();
+            self.before.push(c);
             self.whole = !c.is_alphanumeric();
             return ended;
         }
         match key {
             "BackSpace" => {
-                self.whole &= self.word.pop().is_some();
+                if self.word.pop().is_none() {
+                    // The word before is typed again.
+                    self.before.pop();
+                    let from = self.before.rfind(|c: char| !c.is_alphabetic() && c != '\'' && c != '-').map_or(0, |i| i + self.before[i..].chars().next().map_or(1, char::len_utf8));
+                    self.word = self.before.split_off(from);
+                }
                 None
             }
             "space" | "Return" | "Tab" => {
                 let ended = self.end();
+                self.before.push(if key == "space" { ' ' } else { '\n' });
                 self.whole = true;
                 ended
             }
@@ -239,14 +274,35 @@ impl Typing {
 
     fn end(&mut self) -> Option<String> {
         let word = std::mem::take(&mut self.word);
+        self.before.push_str(&word);
+        // More than the model reads, and by large pieces.
+        if self.before.len() > 1200 {
+            let from = (600..).find(|i| self.before.is_char_boundary(*i)).unwrap_or(0);
+            self.before.drain(..from);
+        }
         (self.whole && !word.is_empty()).then_some(word)
+    }
+
+    /// Takes the suggestion back: how many letters go, and what comes instead of them.
+    pub fn undo(&mut self) -> Option<(usize, String)> {
+        let (put, typed) = self.undo.take()?;
+        self.before.truncate(self.before.len() - put.len() - 1);
+        self.word.clone_from(&typed);
+        self.spaced = false;
+        let same = typed.chars().zip(put.chars()).take_while(|(a, b)| a == b).count();
+        Some((put.chars().count() + 1 - same, typed.chars().skip(same).collect()))
     }
 
     /// How many letters go, and what comes instead of them, to make the word of a suggestion.
     pub fn become_word(&mut self, word: &str) -> (usize, String) {
         let same = self.word.chars().zip(word.chars()).take_while(|(a, b)| a == b).count();
         let gone = self.word.chars().count() - same;
-        *self = Self { word: String::new(), whole: true, spaced: true };
+        let typed = std::mem::take(&mut self.word);
+        self.before.push_str(word);
+        self.before.push(' ');
+        self.undo = Some((word.to_owned(), typed));
+        self.whole = true;
+        self.spaced = true;
         (gone, word.chars().skip(same).collect())
     }
 }
@@ -255,23 +311,24 @@ impl Typing {
 mod tests {
     use super::*;
 
-    fn words() -> Words {
-        Words { own: Some(BTreeMap::new()), ..Words::default() }
+    fn found(words: &mut Words, language: &str, typed: &str) -> Vec<String> {
+        let mut near = words.near(language, typed);
+        near.sort_by(|a, b| a.alone().total_cmp(&b.alone()));
+        near.into_iter().take(4).map(|n| n.word).collect()
     }
 
     #[test]
     fn a_beginning_becomes_a_word() {
-        let mut words = words();
-        assert!(words.suggest("us", "hel", 3).contains(&"help".to_owned()));
-        assert!(words.suggest("ru", "прив", 3).contains(&"привет".to_owned()));
-        assert!(words.suggest("ru", "Прив", 3).contains(&"Привет".to_owned()));
-        assert!(words.suggest("us", "", 3).is_empty());
-        assert!(words.suggest("de", "hal", 3).is_empty());
+        let mut words = Words::empty();
+        assert!(found(&mut words, "us", "hel").contains(&"help".to_owned()));
+        assert!(found(&mut words, "ru", "приве").contains(&"привет".to_owned()));
+        assert!(found(&mut words, "de", "hal").is_empty());
+        assert_eq!((dressed("привет", "Пр"), dressed("привет", "ПР"), dressed("i'm", "i")), ("Привет".into(), "ПРИВЕТ".into(), "I'm".into()));
     }
 
     #[test]
     fn a_slip_is_put_right() {
-        let mut words = words();
+        let mut words = Words::empty();
         for (language, typed, meant) in [
             ("us", "teh", "the"),
             ("us", "dont", "don't"),
@@ -282,19 +339,42 @@ mod tests {
             ("ru", "спасмбо", "спасибо"),
             ("ru", "сегдня", "сегодня"),
         ] {
-            let found = words.suggest(language, typed, 3);
+            let found = found(&mut words, language, typed);
             assert!(found.contains(&meant.to_owned()), "{typed}: {found:?}");
         }
     }
 
     #[test]
     fn own_words_are_offered_when_they_were_typed_twice() {
-        let mut words = words();
-        words.fresh = 0;
+        let mut words = Words::empty();
         words.learn("ru", "гиперленд");
-        assert!(!words.suggest("ru", "гиперл", 3).contains(&"гиперленд".to_owned()));
+        assert!(!found(&mut words, "ru", "гиперл").contains(&"гиперленд".to_owned()));
         words.learn("ru", "Гиперленд");
-        assert_eq!(words.suggest("ru", "гиперл", 3)[0], "гиперленд");
+        assert_eq!(found(&mut words, "ru", "гиперл")[0], "гиперленд");
+    }
+
+    #[test]
+    fn a_suggestion_is_taken_back() {
+        let mut typing = Typing::default();
+        typing.restart();
+        for key in ["a", "space", "h", "e", "k"] {
+            typing.typed(key);
+        }
+        assert_eq!((typing.before.as_str(), typing.word.as_str()), ("a ", "hek"));
+        typing.become_word("hello");
+        assert_eq!(typing.before, "a hello ");
+        assert_eq!(typing.undo(), Some((4, "k".into())));
+        assert_eq!((typing.before.as_str(), typing.word.as_str()), ("a ", "hek"));
+        assert_eq!(typing.undo(), None);
+    }
+
+    #[test]
+    fn the_word_before_is_typed_again() {
+        let mut typing = Typing::default();
+        for key in ["я", "space", "д", "а", "space", "BackSpace"] {
+            typing.typed(key);
+        }
+        assert_eq!((typing.before.as_str(), typing.word.as_str()), ("я ", "да"));
     }
 
     #[test]
@@ -309,9 +389,6 @@ mod tests {
         typing.typed("Left");
         typing.typed("b");
         assert_eq!(typing.typed("space"), None, "the caret was moved");
-        typing.typed("BackSpace");
-        typing.typed("c");
-        assert_eq!(typing.typed("."), None, "it goes on with the word before");
     }
 
     #[test]

@@ -29,6 +29,8 @@ pub enum Message {
     Players(Vec<crate::system::mpris::Player>),
     Polkit(crate::system::polkit::Told),
     Llama(serde_json::Value),
+    /// The keyboard has guessed a word.
+    Guess(crate::keyboard::Told),
     /// A pen or the fingers did something, and where the pointer was.
     Hand(chili_services::hand::Told, Option<[f32; 2]>),
     /// The right button is wanted at this point of a screen.

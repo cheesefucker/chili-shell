@@ -118,6 +118,11 @@ impl Briefs {
         self.show(shell, None, "error", "warning", "Error", message, true);
     }
 
+    /// About the language models of the keyboard.
+    pub fn model(&mut self, shell: &Shell, message: &str, good: bool) {
+        self.show(shell, None, "model", if good { "keyboard" } else { "warning" }, "Keyboard", message, !good);
+    }
+
     pub fn deadline(&self) -> Option<Instant> {
         let settle = self.started.filter(|_| !self.ready()).map(|at| at + SETTLE);
         self.list.iter().map(|b| b.until).chain(self.lost.map(|at| at + LOST)).chain(settle).min()

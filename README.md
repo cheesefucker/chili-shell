@@ -131,9 +131,19 @@ The keyboard comes when you call it: by its key beside the icons, or from a lowe
 
 Drag the keyboard by the bar above its keys, and pull its upper corners to make it larger or smaller. At the lower edge the windows make room for it; lifted higher, it lies over them. A narrow one has the keys of a phone. The key at the right of the bar gives it the whole width and brings your shape back; it is kept for each orientation. Hold a letter of the first row for a digit, and slide over the space to move the caret. `keyboard.sound` is how loud the keys click.
 
-Over the letters there is a row of digits. While you type, it has words instead, in English and Russian: tap one to put it in the place of yours, also when a letter of it is wrong. The keyboard learns the words you type and keeps them in `~/.local/state/chili-shell/words.json`; it learns nothing from passwords and terminals. `keyboard.suggest` and `keyboard.learn` turn these off.
+Over the letters there is a row of digits. While you type, the keyboard guesses the word, and when it is sure, shows it on the bar at the top: what you have typed is faint and the rest is bright. Tap it to take it, or just type on. It puts right a wrong letter too, and Backspace right after it brings back what you typed. The words you type are remembered in `~/.local/state/chili-shell/words.json`, but not those from passwords and terminals. `keyboard.suggest` and `keyboard.learn` turn these off.
 
-In a terminal the row has the signs of a command line, and beside `Esc` there are `^C` and others like it, as many as fit. `Fn` changes the signs for F1 to F12. The words stand on the bar above them while you type one. A narrow keyboard gets a row with `Esc`, `Tab`, `Ctrl`, `Alt` and the arrows as well. A terminal begins with English and keeps its own language, and shortcuts work with the Russian letters too: `Ctrl` and `с` is Ctrl+C. `keyboard.terminals` has the classes of the terminals.
+With a small language model the guesses fit the sentence. Every language has its own: put a link to Hugging Face into Settings, Keys and tablet, or into `[keyboard.models]`:
+
+```toml
+[keyboard.models]
+us = "https://huggingface.co/onnx-community/SmolLM2-135M-ONNX"
+ru = "https://huggingface.co/onnx-community/rugpt3small_based_on_gpt2-ONNX"
+```
+
+The model is loaded once, 140 and 280 MB for these two, into `~/.local/share/chili-shell/models/words`, and runs on the processor. Nothing you type leaves the computer. It has to be one that continues a text, in the ONNX format with a `tokenizer.json`; those of `onnx-community` are, and about 150 million parameters are enough. A link to one `.onnx` file takes that file. Without a model there is only a list of common words.
+
+In a terminal the row has the signs of a command line, and beside `Esc` there are `^C` and others like it, as many as fit. `Fn` changes the signs for F1 to F12. A narrow keyboard gets a row with `Esc`, `Tab`, `Ctrl`, `Alt` and the arrows as well. A terminal begins with English and keeps its own language, and shortcuts work with the Russian letters too: `Ctrl` and `с` is Ctrl+C. `keyboard.terminals` has the classes of the terminals.
 
 Three fingers that go to the side anywhere on the screen take the workspaces along: the overview opens under them, and closes over the workspace where they let go. A short quick swipe goes to the next one. It works in laptop mode as well, needs the group `input`, and `tablet.desks` turns it off.
 

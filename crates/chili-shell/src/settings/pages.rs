@@ -444,7 +444,9 @@ pub fn pages() -> Vec<Page> {
             ]),
             section("On-screen keyboard", vec![
                 switch("keyboard.auto", "Open by itself", "When a program with a text field is touched. In some, like Telegram, that is any touch"),
-                switch("keyboard.suggest", "Suggest words", "Over the letters, also when one of them is wrong").words("prediction autocorrect t9"),
+                switch("keyboard.suggest", "Guess the word", "One guess on the bar of the keyboard, also when a letter is wrong. Tap it to take it, Backspace takes it back").words("prediction autocorrect t9"),
+                text("keyboard.models.us", "Model for English", "A link to Hugging Face, in the ONNX format. It is loaded once, and understands the sentence", "Nothing, only a list of words").words("ai llm neural network language"),
+                text("keyboard.models.ru", "Model for Russian", "For example onnx-community/rugpt3small_based_on_gpt2-ONNX", "Nothing, only a list of words").words("ai llm neural network language"),
                 switch("keyboard.learn", "Learn my words", "Kept on this computer. Not from passwords and terminals"),
                 list("keyboard.terminals", "Terminals", "Programs that get signs, Ctrl+C and F keys over the letters. Classes of their windows", "Add a class, like kitty"),
                 switch("keyboard.split", "Split", "Halves at the sides, for thumbs"),

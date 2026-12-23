@@ -510,6 +510,11 @@ impl App {
     pub fn message(&mut self, message: Message, qh: &QueueHandle<Self>) {
         match message {
             Message::Event(event) => self.event(*event),
+            Message::Guess(crate::keyboard::Told::Word { count, word }) => self.board.guessed(count, word),
+            Message::Guess(crate::keyboard::Told::Note(text, good)) => {
+                let shell = &self.shell;
+                shell.briefs.borrow_mut().model(shell, &text, good);
+            }
             Message::Apps(list) => self.shell.apps.get_mut().list = list,
             Message::Wallpaper(screen, path, picture) => {
                 if let Some(name) = screen.strip_prefix("lock:") {
@@ -713,7 +718,10 @@ impl App {
                     }
                 }
             }
-            Event::Config { config } => self.shell.config = config,
+            Event::Config { config } => {
+                self.shell.config = config;
+                self.board.configured(&self.shell);
+            }
             Event::Error { message } => {
                 log::warn!("{message}");
                 let shell = &self.shell;

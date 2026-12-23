@@ -336,9 +336,9 @@ pub fn idle(page: Page) -> Vec<Spec> {
     row
 }
 
-/// Words to choose from.
-pub fn words(words: &[String]) -> Vec<Spec> {
-    words.iter().map(|word| Spec { action: Some(Action::Word), ..Spec::sends(word, word, 1.0, Kind::Tool) }).collect()
+/// The guess of the word that is typed. It keeps what is typed as its hint.
+pub fn word(word: &str, typed: &str) -> Spec {
+    Spec { action: Some(Action::Word), hint: typed.into(), ..Spec::sends(word, word, 1.0, Kind::Tool) }
 }
 
 /// The Latin letter on the key of a Russian one: the shortcuts are made of those.
