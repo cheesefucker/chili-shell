@@ -17,6 +17,7 @@ use crate::{
     system::hyprland::{self, Client, Do},
     ui::{
         input::{Fingers, Input, Key, Keysym, LEFT, Stroke, inside},
+        flick::Pace,
         motion::Spring,
         paint::{Paint, Uniforms},
         text::Font,
@@ -41,10 +42,23 @@ const ECHO: Duration = Duration::from_millis(500);
 /// So long after it closed Hyprland may still go back to the window that had the keys before.
 const BOUNCE: Duration = Duration::from_millis(700);
 
+/// How far apart the desks of a tablet lie, in their own widths.
+const APART: f32 = 1.06;
+/// A window that was thrown up this fast is closed, in pixels a second, or carried up so far, as a
+/// part of the screen.
+const THROW: f32 = 450.0;
+const CARRY: f32 = 0.2;
+/// A program that asks something first gets its window back after this.
+const STAYS: Duration = Duration::from_millis(1600);
+/// The cross of a window, for a finger.
+const CROSS: f32 = 46.0;
+/// The camera leans to the pointer in about this many seconds.
+const LEANS: f32 = 0.06;
+
 /// What the fingers did in this time before they let go is how fast they went.
 const LATE: Duration = Duration::from_millis(100);
-/// Fingers that go faster than this swipe quickly, in desks a second.
-const QUICK: f32 = 0.7;
+/// Fingers that go faster than this swipe quickly, in screens a second.
+const QUICK: f32 = 0.28;
 /// The desks catch up with the fingers in about this many seconds.
 const CATCH: f32 = 0.07;
 
@@ -137,14 +151,25 @@ struct Camera {
     high: f32,
     focal: f32,
     view: M,
+    /// The desks lie side by side, as on a tablet.
+    flat: bool,
+}
+
+/// How large a desk is before the camera of a tablet.
+fn share(size: [f32; 2], flat: bool) -> f32 {
+    match (size[1] > size[0], flat) {
+        (true, true) => 0.74,
+        (true, false) => 0.7,
+        (false, true) => 0.66,
+        (false, false) => 0.62,
+    }
 }
 
 impl Camera {
-    fn new(size: [f32; 2], part: f32, turn: [f32; 2]) -> Self {
+    fn new(size: [f32; 2], part: f32, turn: [f32; 2], flat: bool) -> Self {
         let [wide, high] = size;
         let focal = wide.max(high) * 0.9;
-        let share = if high > wide { 0.7 } else { 0.62 };
-        let depth = focal * (1.0 / share - 1.0) * part;
+        let depth = focal * (1.0 / share(size, flat) - 1.0) * part;
         let middle = [wide / 2.0, high / 2.0 - high * 0.025 * part];
         let lens = [
             [1.0, 0.0, middle[0] / focal, middle[0]],
@@ -153,11 +178,14 @@ impl Camera {
             [0.0, 0.0, 1.0 / focal, 1.0],
         ];
         let view = mul(&mul(&lens, &shift(0.0, 0.0, depth)), &about(turn[0] * part, turn[1] * part));
-        Self { wide, high, focal, view }
+        Self { wide, high, focal, view, flat }
     }
 
     /// A workspace that is so many places away from the middle one, to the side and up or down.
     fn stand(&self, far: f32, up: f32) -> M {
+        if self.flat {
+            return mul(&self.view, &shift(far * self.wide * APART, up * self.high * 1.2, 0.0));
+        }
         let a = far.abs();
         let near = a.min(1.0);
         let rest = a - near;
@@ -290,6 +318,8 @@ struct Win {
     down: Spring,
     raised: Spring,
     grab: Spring,
+    /// How far up it was pulled to be closed, in its own pixels.
+    thrown: Spring,
     known: bool,
 }
 
@@ -300,6 +330,7 @@ impl Win {
             down: Spring::new(0.0, 170.0, 18.0).precision(0.05),
             raised: Spring::new(0.0, 260.0, 17.0).precision(0.001),
             grab: Spring::new(0.0, 280.0, 18.0).precision(0.001),
+            thrown: Spring::new(0.0, 190.0, 24.0).precision(0.5),
             known: false,
         }
     }
@@ -315,9 +346,27 @@ struct Drag {
     still: Option<[f32; 2]>,
 }
 
+/// A finger pulls a window up.
+struct Pull {
+    address: String,
+    /// Where it began, and where it is now.
+    from: f32,
+    at: f32,
+    pace: Pace,
+}
+
+/// A window that was told to close.
+struct Closing {
+    address: String,
+    from: i64,
+    at: Instant,
+}
+
 #[derive(Clone, PartialEq)]
 enum Hit {
     Mark(i64),
+    /// The cross of a window.
+    Cross(i64, String),
     Window(i64, String),
     Plate(i64),
     Room,
@@ -330,6 +379,7 @@ struct Drawn {
     place: M,
     size: [f32; 2],
     lift: f32,
+    cross: Option<[f32; 4]>,
 }
 
 /// The button went down here.
@@ -363,10 +413,11 @@ struct Turn {
     upright: bool,
     /// Where the camera stood when it began.
     from: f32,
+    pace: Pace,
 }
 
 /// The desk where the fingers let go, which came from one place in the row to another, at a speed
-/// in desks a second. A quick swipe goes at least one further, however short it is.
+/// in screens a second. A quick swipe goes at least one further, however short it is.
 fn chosen(column: i64, from: f32, to: f32, speed: f32) -> i64 {
     if speed.abs() < QUICK {
         return to.round() as i64;
@@ -408,6 +459,12 @@ impl Flight {
 pub struct Overview {
     open: bool,
     flight: Option<Flight>,
+    /// For fingers: the camera looks straight ahead, and windows are thrown up to close them.
+    flat: bool,
+    /// How far the camera is turned to the pointer, to the side and up, in degrees.
+    lean: [f32; 2],
+    pull: Option<Pull>,
+    closing: Vec<Closing>,
     /// It was opened by a flight, and is still seen.
     flown: bool,
     /// How far away the camera was when it began to come down.
@@ -466,6 +523,10 @@ impl Overview {
         Self {
             open: false,
             flight: None,
+            flat: false,
+            lean: [0.0; 2],
+            pull: None,
+            closing: Vec::new(),
             flown: false,
             top: 1.0,
             melting: Canvas::default(),
@@ -562,15 +623,15 @@ impl Overview {
             self.begin_turn(false);
         }
         flight.lag = if self.waiting.is_some() { flight.far } else { flight.lag * (-dt / CATCH).exp() };
-        self.move_turn(room, flight.far - flight.lag);
+        let desk = self.size[0] * 0.45;
+        self.move_turn(room, flight.far - flight.lag, desk);
         if flight.held {
             self.flight = Some(flight);
             return;
         }
         let from = self.turn.take().map_or(self.slide.value, |t| t.from);
-        let desk = self.size[0] * 0.45;
         let speed = -flight.pace(Instant::now()) / desk;
-        let id = chosen(self.column, from, from - flight.far / desk, speed).clamp(1, room.count);
+        let id = chosen(self.column, from, from - flight.far / desk, speed * desk / self.size[0]).clamp(1, room.count);
         self.slide.hold(false);
         self.slide.velocity = speed.clamp(-6.0, 6.0);
         // One on another screen stays there, and a special one stays if nothing else was chosen.
@@ -599,27 +660,42 @@ impl Overview {
         let from = spring.value;
         spring.jump(from);
         spring.hold(true);
-        self.turn = Some(Turn { upright, from });
+        self.turn = Some(Turn { upright, from, pace: Pace::new(0.0) });
+    }
+
+    /// So many pixels of the hand are one desk. On a tablet it stays under the finger.
+    fn reach(&self, upright: bool) -> f32 {
+        let along = self.size[if upright { 1 } else { 0 }];
+        match (self.flat, upright) {
+            (true, true) => along * 1.2 * share(self.size, true),
+            (true, false) => along * APART * share(self.size, true),
+            _ => along * 0.45,
+        }
     }
 
     /// The hand is this far from where it began, in pixels along its way.
-    fn move_turn(&mut self, room: &Room, far: f32) {
-        let Some(Turn { upright, from }) = self.turn else { return };
-        if upright {
-            let at = from - far / (self.size[1] * 0.45);
+    fn move_turn(&mut self, room: &Room, far: f32, desk: f32) {
+        let Some(turn) = &mut self.turn else { return };
+        turn.pace.go(far);
+        let at = turn.from - far / desk;
+        if turn.upright {
             self.rise.set(at.clamp(room.highest() as f32 - 0.4, room.lowest() as f32 + 0.4));
         } else {
-            let at = from - far / (self.size[0] * 0.45);
             self.slide.set(at.clamp(0.6, room.count as f32 + 0.4));
         }
     }
 
     /// Let go, it stands before the nearest workspace on its way.
     fn end_turn(&mut self, room: &Room) {
-        let Some(Turn { upright, .. }) = self.turn.take() else { return };
+        let Some(Turn { upright, from, pace }) = self.turn.take() else { return };
+        let pace = -pace.end();
+        let speed = pace / self.reach(upright);
+        let screens = pace / self.size[if upright { 1 } else { 0 }];
+        let level = self.level();
         let spring = if upright { &mut self.rise } else { &mut self.slide };
-        let at = (spring.value + spring.velocity * 0.12).round() as i64;
+        let at = chosen(if upright { level } else { self.column }, from, spring.value, screens);
         spring.hold(false);
+        spring.velocity = speed.clamp(-6.0, 6.0);
         let id = if upright {
             self.in_row(room, at.clamp(room.highest(), room.lowest()))
         } else {
@@ -636,11 +712,12 @@ impl Overview {
         if self.turn.is_none() {
             self.begin_turn(stroke.upright);
         }
-        self.move_turn(room, stroke.far * 2.6);
+        let desk = self.size[if stroke.upright { 1 } else { 0 }] * 0.45;
+        self.move_turn(room, stroke.far * 2.6, desk);
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        if let Some(at) = [self.fingers.rest_at(), self.hold_at(), self.edge_at()].into_iter().flatten().min() {
+        if let Some(at) = [self.fingers.rest_at(), self.hold_at(), self.edge_at(), self.closing.iter().map(|c| c.at + STAYS).min()].into_iter().flatten().min() {
             return Some(at);
         }
         if let Some(until) = self.waiting {
@@ -768,12 +845,17 @@ impl Overview {
         if id >= 1 { [id as f32 - place_x, -place_y] } else { [0.0, row_of(id) as f32 - place_y] }
     }
 
-    fn turn(&self) -> [f32; 2] {
+    /// Where the camera is to lean. A finger is not there before it touches, so it does not lean to
+    /// one: it would jump.
+    fn leaning(&self) -> [f32; 2] {
+        if self.flat {
+            return [0.0; 2];
+        }
         [(self.at[0] / self.size[0].max(1.0) - 0.5) * -30.0, (self.at[1] / self.size[1].max(1.0) - 0.5) * 20.0]
     }
 
     fn camera(&self) -> Camera {
-        Camera::new(self.size, self.part(), self.turn())
+        Camera::new(self.size, self.part(), self.lean, self.flat)
     }
 
     /// Asks for new pictures of the windows that are seen.
@@ -797,6 +879,7 @@ impl Overview {
 
     pub fn update(&mut self, shell: &Shell, screen: &str, size: [f32; 2], dt: f32) -> bool {
         self.size = size;
+        self.flat = shell.tablet();
         self.every = Self::interval(shell);
         let (open, pulled) = {
             let panels = shell.panels.borrow();
@@ -832,6 +915,8 @@ impl Overview {
             self.settle(&Room::read(shell, screen));
             self.away.jump(0.0);
             self.wins.clear();
+            self.closing.clear();
+            self.pull = None;
             self.drag = None;
             self.press = None;
             self.turn = None;
@@ -855,10 +940,12 @@ impl Overview {
             } else {
                 self.at = [size[0] / 2.0, size[1] / 2.0];
             }
+            self.lean = self.leaning();
             let room = Room::read(shell, screen);
             self.look(shell, &room, true);
         }
         if !shown && self.shown {
+            self.let_window_go();
             self.away.set(0.0);
             self.waiting = None;
             self.drag = None;
@@ -901,9 +988,23 @@ impl Overview {
         if self.hold_at().is_some_and(|at| at <= Instant::now()) {
             self.take();
         }
+        let wanted = self.leaning();
+        let mut leans = false;
+        for (now, to) in self.lean.iter_mut().zip(wanted) {
+            *now += (to - *now) * (1.0 - (-crate::ui::motion::frame(dt) / LEANS).exp());
+            leans |= (to - *now).abs() > 0.02;
+        }
+        // The camera moves, and the window stays in the hand.
+        if leans
+            && self.drag.is_some()
+            && let Some(p) = self.pointer
+        {
+            self.carry(p);
+        }
+        self.closed(shell, &room);
         self.aim(&room);
-        self.rising.set(if self.drag.is_some() { 1.0 } else { 0.0 });
-        let mut busy = self.away.step(dt) | self.rising.step(dt);
+        self.rising.set(if self.drag.is_some() && !self.flat { 1.0 } else { 0.0 });
+        let mut busy = leans | self.away.step(dt) | self.rising.step(dt);
         if let Some(stroke) = self.fingers.rest() {
             self.stroke(&room, stroke);
         }
@@ -946,7 +1047,7 @@ impl Overview {
                 }
                 win.raised.set(if carried { 1.0 } else if lit { 0.35 } else { 0.0 });
                 win.grab.set(if carried { 1.0 } else { 0.0 });
-                busy |= win.across.step(dt) | win.down.step(dt) | win.raised.step(dt) | win.grab.step(dt);
+                busy |= win.across.step(dt) | win.down.step(dt) | win.raised.step(dt) | win.grab.step(dt) | win.thrown.step(dt);
             }
         }
         self.insist(&room);
@@ -984,6 +1085,9 @@ impl Overview {
             return Hit::Mark(*id);
         }
         if let Some(d) = self.window_at(p) {
+            if d.cross.is_some_and(|r| inside(r, p)) {
+                return Hit::Cross(d.station, d.address.clone());
+            }
             return Hit::Window(d.station, d.address.clone());
         }
         match self.workspace_at(p) {
@@ -995,7 +1099,7 @@ impl Overview {
     /// When the window under the button comes into the hand.
     fn hold_at(&self) -> Option<Instant> {
         let press = self.press.as_ref()?;
-        (matches!(press.hit, Hit::Window(..)) && self.drag.is_none() && self.turn.is_none()).then(|| press.since + HOLD)
+        (matches!(press.hit, Hit::Window(..)) && self.drag.is_none() && self.turn.is_none() && self.pull.is_none()).then(|| press.since + HOLD)
     }
 
     /// The window under the button comes into the hand.
@@ -1042,13 +1146,88 @@ impl Overview {
         let Some(p) = self.pointer.filter(|_| self.drag.as_ref().is_some_and(|d| d.still.is_none())) else {
             return;
         };
-        let over_bin = inside(self.bin(), p);
+        let over_bin = !self.flat && inside(self.bin(), p);
         self.bin_armed |= !over_bin;
         self.binned = over_bin && self.bin_armed;
         self.hovered = if self.binned { None } else { self.workspace_at(p) };
         if self.edge_at().is_some_and(|at| at <= Instant::now()) {
             self.step(room, if p[0] < self.size[0] / 2.0 { -1 } else { 1 });
             self.looked = Instant::now();
+        }
+    }
+
+    /// Pixels of the screen for one of a window before the camera.
+    fn scale(&self) -> f32 {
+        let front = self.camera().stand(0.0, 0.0);
+        match (seen(&front, 0.0, 0.0, 0.0), seen(&front, 0.0, 100.0, 0.0)) {
+            (Some(a), Some(b)) => ((b[1] - a[1]) / 100.0).max(0.05),
+            _ => 1.0,
+        }
+    }
+
+    /// The window goes up with the finger, and down only a little.
+    fn pull_to(&mut self, y: f32) {
+        let scale = self.scale();
+        let Some(pull) = &mut self.pull else { return };
+        pull.at = y;
+        pull.pace.go(y);
+        let up = pull.from - y;
+        if let Some(win) = self.wins.get_mut(&pull.address) {
+            win.thrown.hold(true);
+            win.thrown.set(if up < 0.0 { up * 0.2 } else { up } / scale);
+        }
+    }
+
+    /// The finger has left the window: it flies out, or comes back.
+    fn let_pull_go(&mut self) {
+        let Some(pull) = self.pull.take() else { return };
+        let speed = -pull.pace.end();
+        if speed > THROW || pull.from - pull.at > self.size[1] * CARRY && speed > -THROW / 3.0 {
+            self.throw(&pull.address, speed);
+        } else if let Some(win) = self.wins.get_mut(&pull.address) {
+            win.thrown.hold(false);
+            win.thrown.set(0.0);
+        }
+    }
+
+    /// Nothing is pulled any more, and nothing is closed by that.
+    fn let_window_go(&mut self) {
+        if let Some(pull) = self.pull.take()
+            && let Some(win) = self.wins.get_mut(&pull.address)
+        {
+            win.thrown.hold(false);
+            win.thrown.set(0.0);
+        }
+    }
+
+    /// The window goes out over the upper edge, and is told to close.
+    fn throw(&mut self, address: &str, speed: f32) {
+        let scale = self.scale();
+        if self.closing.iter().any(|c| c.address == address) {
+            return;
+        }
+        if let Some(win) = self.wins.get_mut(address) {
+            win.thrown.hold(false);
+            win.thrown.set(self.size[1] * 1.1 / scale);
+            win.thrown.velocity = speed.max(0.0) / scale;
+        }
+        self.closing.push(Closing { address: address.to_owned(), from: self.current, at: Instant::now() });
+        hyprland::run(Do::Close(format!("address:{address}")));
+    }
+
+    /// Looks after the windows that were told to close. One that is still there asks something, and
+    /// comes back.
+    fn closed(&mut self, shell: &Shell, room: &Room) {
+        for one in std::mem::take(&mut self.closing) {
+            if !shell.hypr.clients.iter().any(|c| c.address == one.address) {
+                if self.shown && one.from == self.current {
+                    self.onward(shell, room, one.from);
+                }
+            } else if one.at.elapsed() < STAYS {
+                self.closing.push(one);
+            } else if let Some(win) = self.wins.get_mut(&one.address) {
+                win.thrown.set(0.0);
+            }
         }
     }
 
@@ -1069,15 +1248,29 @@ impl Overview {
                     press.since = Instant::now();
                 }
                 // The hand turns the room, unless it has taken a window.
+                if self.pull.is_some() {
+                    self.pull_to(p[1]);
+                    return true;
+                }
                 if self.drag.is_none()
-                    && let Some(Press { at: from, hit: Hit::Window(..) | Hit::Plate(_) | Hit::Room, .. }) = self.press
+                    && let Some(Press { at: from, hit, .. }) = &mut self.press
+                    && !matches!(hit, Hit::Mark(_))
                 {
                     let (dx, dy) = (p[0] - from[0], p[1] - from[1]);
                     if self.turn.is_none() && dx.abs().max(dy.abs()) > SLIP {
-                        self.begin_turn(dy.abs() > dx.abs());
-                    }
-                    if let Some(turn) = self.turn {
-                        self.move_turn(&room, if turn.upright { dy } else { dx });
+                        // From here on it goes along, without a jump over what it took to know.
+                        *from = p;
+                        let upright = dy.abs() > dx.abs();
+                        match hit {
+                            Hit::Window(id, address) | Hit::Cross(id, address) if self.flat && upright && dy < 0.0 && *id == self.current => {
+                                self.pull = Some(Pull { address: address.clone(), from: p[1], at: p[1], pace: Pace::new(p[1]) });
+                                return true;
+                            }
+                            _ => self.begin_turn(upright),
+                        }
+                    } else if let Some(turn) = self.turn {
+                        let desk = self.reach(turn.upright);
+                        self.move_turn(&room, if turn.upright { dy } else { dx }, desk);
                     }
                 }
                 self.carry(p);
@@ -1099,6 +1292,10 @@ impl Overview {
             }
             Input::Release(LEFT) => {
                 let press = self.press.take();
+                if self.pull.is_some() {
+                    self.let_pull_go();
+                    return true;
+                }
                 if self.turn.is_some() {
                     self.end_turn(&room);
                     return true;
@@ -1109,7 +1306,7 @@ impl Overview {
                 if let Some(drag) = drag
                     && !held
                 {
-                    self.drop(shell, &room, drag);
+                    self.drop(&room, drag);
                     return true;
                 }
                 let p = self.pointer.unwrap_or(self.at);
@@ -1127,6 +1324,7 @@ impl Overview {
                             self.set_current(id);
                         }
                     }
+                    Hit::Cross(_, address) => self.throw(&address, 0.0),
                     Hit::Window(id, address) if id == self.current => self.enter(shell, id, Some(address)),
                     Hit::Window(id, _) | Hit::Plate(id) => self.enter(shell, id, None),
                     Hit::Room => shell.panels.borrow_mut().close(),
@@ -1193,13 +1391,10 @@ impl Overview {
     }
 
     /// The window is put down: on another workspace, back home, or on the bin.
-    fn drop(&mut self, shell: &Shell, room: &Room, drag: Drag) {
+    fn drop(&mut self, room: &Room, drag: Drag) {
         let target = self.hovered.take();
         if std::mem::take(&mut self.binned) {
             hyprland::run(Do::Close(format!("address:{}", drag.address)));
-            if shell.tablet() && drag.from == self.current {
-                self.onward(shell, room, &drag);
-            }
             return;
         }
         if let Some(id) = target
@@ -1211,12 +1406,12 @@ impl Overview {
 
     /// The last window of a workspace was closed: the nearest program comes instead, and
     /// without any the overview closes.
-    fn onward(&mut self, shell: &Shell, room: &Room, drag: &Drag) {
-        let left = |id: i64| shell.hypr.windows_of(id).iter().any(|c| c.address != drag.address);
-        if drag.from < 1 || left(drag.from) {
+    fn onward(&mut self, shell: &Shell, room: &Room, from: i64) {
+        let left = |id: i64| !shell.hypr.windows_of(id).is_empty();
+        if from < 1 || left(from) {
             return;
         }
-        match (1..=room.count).filter(|id| left(*id)).min_by_key(|id| (id - drag.from).abs()) {
+        match (1..=room.count).filter(|id| left(*id)).min_by_key(|id| (id - from).abs()) {
             Some(id) => self.set_current(id),
             None => shell.panels.borrow_mut().close(),
         }
@@ -1285,7 +1480,7 @@ impl Overview {
             return;
         }
         // The room around the workspaces; the real windows behind must not be seen.
-        let turn = self.turn();
+        let turn = self.lean;
         let mut u = Uniforms::new(1.0);
         u.vec2([w, h])
             .vec2([w / 2.0, h / 2.0 - h * 0.025 * part])
@@ -1373,8 +1568,8 @@ impl Overview {
                 ];
                 let in_air = carried.as_deref() == Some(&window.address);
                 let lit = current && (self.over_window.as_deref() == Some(&window.address) || in_air);
-                let lift = (90.0 + i as f32 * step) * part * (0.35 + 0.65 * near);
-                let up = lift + win.raised.value * 170.0 * part.min(1.0);
+                let lift = (90.0 + i as f32 * step) * part * if self.flat { 0.25 } else { 0.35 + 0.65 * near };
+                let up = lift + win.raised.value * if self.flat { 70.0 } else { 170.0 } * part.min(1.0);
                 let shrink = 1.0 - 0.07 * part.min(1.0) - 0.25 * win.grab.value;
                 let pivot = match &self.drag {
                     Some(d) if in_air => d.grip,
@@ -1383,11 +1578,11 @@ impl Overview {
                 // In the hand it belongs to the place in front of the camera.
                 let base = if in_air { camera.stand(0.0, 0.0) } else { stand };
                 let place = mul(
-                    &mul(&base, &shift(win.across.value + pivot[0] * (1.0 - shrink), win.down.value + pivot[1] * (1.0 - shrink), -up)),
+                    &mul(&base, &shift(win.across.value + pivot[0] * (1.0 - shrink), win.down.value - win.thrown.value + pivot[1] * (1.0 - shrink), -up)),
                     &scaled(shrink),
                 );
                 // Its place on the workspace, and the threads that hold it there.
-                let strength = part * near * if in_air { 0.35 } else { 1.0 } * fade;
+                let strength = if self.flat && !in_air { 0.0 } else { part * near } * if in_air { 0.35 } else { 1.0 } * fade;
                 if strength > 0.02 {
                     let home_m = mul(&stand, &shift(home[0], home[1], 0.0));
                     let line = if lit { theme.accent } else { theme.text_dim };
@@ -1404,7 +1599,12 @@ impl Overview {
                     }
                 }
                 let desk = 1.0 - (part * 2.0).min(1.0);
-                let room_tone = if lit {
+                // Pulled up, it fades, and tells when it is far enough to be closed.
+                let thrown = win.thrown.value * self.scale() / h;
+                let leaves = self.closing.iter().any(|c| c.address == window.address);
+                let room_tone = if thrown > CARRY || leaves {
+                    theme.error
+                } else if lit {
                     theme.accent
                 } else if near > 0.5 {
                     theme.text
@@ -1413,11 +1613,15 @@ impl Overview {
                 };
                 let home_tone = if shell.hypr.active_window == window.address { theme.text } else { mix(theme.text_dim, theme.text, 0.25) };
                 let tone = mix(alpha(room_tone, (part * 2.0).min(1.0)), home_tone, desk);
-                let opacity = if in_air { 1.0 } else { (1.0 - 0.35 * part.min(1.0) * (1.0 - near)) * fade };
+                let opacity = if in_air { 1.0 } else { (1.0 - 0.35 * part.min(1.0) * (1.0 - near)) * fade } * (1.0 - thrown.clamp(0.0, 1.0)).powi(2);
                 let shot = shots.get(&window.address);
                 let corner = 16.0 + (shell.rounding() - 16.0) * desk;
-                let veil = part.min(1.0) * if lit { 0.28 } else { 0.36 + 0.2 * (1.0 - near) };
+                let veil = part.min(1.0) * if self.flat { 0.05 + 0.3 * (1.0 - near) } else if lit { 0.28 } else { 0.36 + 0.2 * (1.0 - near) };
                 let edge = if lit { 4.0 } else { 3.0 } * (1.0 - desk) + 2.0 * desk;
+                let cross = (self.flat && current && !leaves && self.drag.is_none() && part > 0.6 && size[0] > 200.0 && size[1] > 120.0)
+                    .then(|| seen(&place, size[0], 0.0, 0.0))
+                    .flatten()
+                    .map(|corner| [corner[0] - CROSS - 8.0, corner[1] + 8.0, CROSS, CROSS]);
                 let drawn = WindowCard {
                     place,
                     size,
@@ -1429,7 +1633,8 @@ impl Overview {
                     opacity,
                     class: window.class.clone(),
                     title: window.title.clone(),
-                    label: lit && self.drag.is_none() && part > 0.6 && size[0] > 160.0,
+                    label: (lit || self.flat && near > 0.6) && self.drag.is_none() && part > 0.6 && size[0] > 160.0,
+                    cross,
                     // At the desktop a clear window shows the wallpaper behind it, and on the way
                     // the background comes under it.
                     under: mist.map(|(texture, c)| {
@@ -1442,7 +1647,9 @@ impl Overview {
                 } else {
                     drawn.draw(shell, paint, [w, h]);
                 }
-                self.drawn.push(Drawn { station: id, address: window.address.clone(), place, size, lift });
+                if !leaves {
+                    self.drawn.push(Drawn { station: id, address: window.address.clone(), place, size, lift, cross });
+                }
             }
         }
         if let Some(card) = in_hand {
@@ -1502,6 +1709,7 @@ struct WindowCard {
     class: String,
     title: String,
     label: bool,
+    cross: Option<[f32; 4]>,
     under: Option<(TextureId, [f32; 4], f32)>,
 }
 
@@ -1516,6 +1724,10 @@ impl WindowCard {
         {
             paint.image(icon, [middle[0] - 32.0, middle[1] - 32.0, 64.0, 64.0], 0.0, self.opacity);
         }
+        if let Some(rect) = self.cross {
+            paint.outline(rect, alpha(theme.surface, 0.85 * self.opacity), alpha(self.tone, self.opacity), 2.0, RADIUS);
+            paint.centered("close", Font::icons(26.0), [rect[0], rect[1] + (CROSS - 30.0) / 2.0, rect[2], 30.0], alpha(theme.text, self.opacity));
+        }
         if self.label
             && let (Some(a), Some(b)) = (seen(&self.place, 0.0, 0.0, 0.0), seen(&self.place, sw, sh, 0.0))
         {
@@ -1523,10 +1735,10 @@ impl WindowCard {
             let font = Font::mono(26.0 * scale);
             let width = (paint.measure(&self.title, font)[0] + 36.0 * scale).min((b[0] - a[0]) - 28.0 * scale);
             let rect = [a[0] + 14.0 * scale, b[1] - (14.0 + 52.0) * scale, width, 52.0 * scale];
-            paint.outline(rect, theme.surface, theme.accent, 2.0, 12.0 * scale);
+            paint.outline(rect, alpha(theme.surface, self.opacity), alpha(self.tone, self.opacity), 2.0, 12.0 * scale);
             paint.with_clip(rect, |paint| {
                 let line = paint.measure("A", font)[1];
-                paint.label(&self.title, font, rect[0] + 18.0 * scale, rect[1] + (rect[3] - line) / 2.0, theme.text);
+                paint.label(&self.title, font, rect[0] + 18.0 * scale, rect[1] + (rect[3] - line) / 2.0, alpha(theme.text, self.opacity));
             });
         }
     }
@@ -1606,6 +1818,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_desks_of_a_tablet_go_with_the_finger() {
+        let size = [1920.0, 1080.0];
+        let camera = Camera::new(size, 1.0, [0.0; 2], true);
+        let at = |far: f32| seen(&camera.stand(far, 0.0), 0.0, 0.0, 0.0).unwrap()[0];
+        assert!((at(1.0) - at(0.0) - size[0] * APART * share(size, true)).abs() < 0.5);
+        assert!((at(0.5) - at(0.25) - (at(0.25) - at(0.0))).abs() < 0.5, "evenly");
+    }
+
+    #[test]
     fn a_quick_swipe_goes_on_to_the_next_desk() {
         assert_eq!(chosen(2, 2.0, 2.3, 0.1), 2);
         assert_eq!(chosen(2, 2.0, 2.6, 0.1), 3);
@@ -1626,7 +1847,7 @@ mod tests {
 
     #[test]
     fn at_the_desktop_the_camera_sees_the_screen_as_it_is() {
-        let camera = Camera::new([2560.0, 1440.0], 0.0, [0.0; 2]);
+        let camera = Camera::new([2560.0, 1440.0], 0.0, [0.0; 2], false);
         let stand = camera.stand(0.0, 0.0);
         let p = seen(&stand, -1280.0, -720.0, 0.0).unwrap();
         assert!(p[0].abs() < 1e-3 && p[1].abs() < 1e-3);
@@ -1636,7 +1857,7 @@ mod tests {
 
     #[test]
     fn the_inverse_takes_the_screen_back_onto_the_card() {
-        let camera = Camera::new([2560.0, 1440.0], 1.0, [8.0, -4.0]);
+        let camera = Camera::new([2560.0, 1440.0], 1.0, [8.0, -4.0], false);
         let m = mul(&camera.stand(0.6, 0.0), &shift(-300.0, -200.0, -90.0));
         let inv = inverse_plane(&m).unwrap();
         let p = seen(&m, 120.0, 80.0, 0.0).unwrap();

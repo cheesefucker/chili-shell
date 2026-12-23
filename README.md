@@ -132,7 +132,7 @@ Drag the keyboard by the bar above its keys, and pull its upper corners to make 
 
 Three fingers that go to the side anywhere on the screen take the workspaces along: the overview opens under them, and closes over the workspace where they let go. A short quick swipe goes to the next one. It works in laptop mode as well, needs the group `input`, and `tablet.desks` turns it off.
 
-On an empty workspace the swipes up and from the status work anywhere. The keyboard goes away when you change the program. In the overview a swipe goes to the next workspace, also over a window. Hold a window to take it, and drag it to a workspace at the side, to the edge or to a number; drop it on the marked place at the bottom to close it.
+On an empty workspace the swipes up and from the status work anywhere. The keyboard goes away when you change the program. In the overview a swipe goes to the next workspace, also over a window. The workspaces lie flat beside each other there and stay under the finger. Throw a window up, or touch its cross, to close it; one that asks something first comes back. Hold a window to take it, and drag it to a workspace at the side, to the edge or to a number.
 
 Windows that share a workspace have a handle between them. Pull it to make one of them larger and the other smaller.
 
