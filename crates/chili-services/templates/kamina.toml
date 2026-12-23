@@ -6,7 +6,7 @@ grain = true
 # The folders are what one sees of it, so they have the colour that most of the shell has.
 [colors]
 background = "#{{ surface.hex }}"
-sidebar = "#{{ surfaceContainerHigh.hex }}"
+sidebar = "#{{ surfaceContainerLow.hex }}"
 surface = "#{{ surfaceBright.hex }}"
 text = "#{{ onSurface.hex }}"
 muted = "#{{ muted.hex }}"
