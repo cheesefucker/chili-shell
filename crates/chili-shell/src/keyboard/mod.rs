@@ -5,6 +5,7 @@
 mod guess;
 mod layouts;
 mod shape;
+mod think;
 mod words;
 
 use std::{
@@ -107,7 +108,7 @@ pub struct Keyboard {
     /// The height of the surface and the room kept for the keys, as last asked.
     asked: (f32, i32),
     grab: Option<Grab>,
-    /// The middle of its handle, or no number while there is a word in its place.
+    /// The middle of its handle.
     handle: f32,
     page: Page,
     /// 0 off, 1 for the next key, 2 locked.
@@ -130,6 +131,8 @@ pub struct Keyboard {
     asked_words: u64,
     /// The one word that is offered.
     offered: Option<String>,
+    /// The caret is somewhere else, and the next word is to be asked for.
+    stale: bool,
     split: Option<bool>,
     field: Option<TextField>,
     keys: Vec<Placed>,
@@ -176,7 +179,8 @@ fn in_terminal(shell: &Shell) -> bool {
 /// The models of the languages, as they are in the settings.
 fn links(shell: &Shell) -> Vec<(String, String)> {
     let config = &shell.config.keyboard;
-    vec![("us".into(), config.model_us.clone()), ("ru".into(), config.model_ru.clone())]
+    let link = |on: bool, link: &String| if on { link.clone() } else { String::new() };
+    vec![("us".into(), link(config.neural_us, &config.model_us)), ("ru".into(), link(config.neural_ru, &config.model_ru))]
 }
 
 /// The height while nobody has pulled it.
@@ -216,6 +220,7 @@ impl Keyboard {
             guesser: None,
             asked_words: 0,
             offered: None,
+            stale: false,
             split: None,
             field: None,
             keys: Vec::new(),
@@ -427,6 +432,7 @@ impl Keyboard {
 
     /// The settings were read again.
     pub fn configured(&mut self, shell: &Shell) {
+        self.stale = true;
         if let Some(guesser) = &self.guesser {
             // Hidden, it needs no model in memory, only on the disk.
             guesser.wake(if self.surface.is_some() { self.language(shell) } else { "" }, links(shell));
@@ -443,8 +449,14 @@ impl Keyboard {
     /// What is typed is somewhere else now: a program was touched, or another one has the focus.
     pub fn restart(&mut self) {
         self.typing.restart();
+        self.elsewhere_now();
+    }
+
+    /// The guess is for another place, and there will be a new one.
+    fn elsewhere_now(&mut self) {
         self.offered = None;
         self.asked_words += 1;
+        self.stale = true;
         self.wake();
     }
 
@@ -531,9 +543,14 @@ impl Keyboard {
         // A screen has no size until it is configured, and a layer without a height is an error.
         let size = app.screens.iter().find(|s| s.name == board.output).map(|s| s.size()).filter(|s| s[1] >= 1.0);
         if let (Some(surface), Some(size)) = (&mut board.surface, size) {
-            // The windows move when the hand is gone, and not under it.
+            // The windows go up with the keyboard that is pulled out. When it changes its form they move
+            // when the hand is gone, and not under it.
             let zone = match (board.settled, board.grab) {
-                (false, _) => 0,
+                (false, _) => {
+                    let part = part.unwrap_or(1.0 - board.slide.value).clamp(0.0, 1.0);
+                    // The floor of the screen still keeps its own part.
+                    (part * room(&app.shell, size) - app.shell.floor()).max(0.0) as i32
+                }
                 (true, Some(_)) => board.asked.1,
                 (true, None) => room(&app.shell, size) as i32,
             };
@@ -558,9 +575,7 @@ impl Keyboard {
                 }
                 board.elsewhere.insert(old, typed);
             }
-            board.offered = None;
-            board.asked_words += 1;
-            board.wake();
+            board.elsewhere_now();
         }
         let terminal = in_terminal(&app.shell);
         if terminal != board.terminal {
@@ -699,7 +714,7 @@ impl Keyboard {
                 let next = (self.place_of_language(shell) + 1) % Self::languages(shell).len().max(1);
                 self.languages[usize::from(self.terminal)] = Some(next);
                 self.typing.forget();
-                self.offered = None;
+                self.elsewhere_now();
             }
             Action::Functions => self.functions = !self.functions,
             // It needs its word.
@@ -755,21 +770,15 @@ impl Keyboard {
             let _ = shell.sound.send(crate::system::audio::Ask::Click { low: spec.kind != Kind::Letter, loud });
         }
         let mut press = Press { id, spec: spec.clone(), x: p[0], held: false, done: false, travelled: false, since: Instant::now() };
-        if spec.key == "BackSpace"
-            && self.mods.values().all(|v| *v == 0)
-            && let Some((gone, rest)) = self.typing.undo()
-        {
-            // The suggestion was not the word: what was typed comes back, and is not asked about again.
-            self.replace(shell, gone, &rest);
-            self.offered = None;
-            self.asked_words += 1;
-            press.done = true;
-        } else if spec.repeat {
+        if spec.repeat {
             press.held = true;
             self.send(shell, &spec, KeyAction::Press, None);
             self.note(shell, &spec, None);
         } else if spec.action == Some(Action::Word) {
-            self.choose(shell, &spec.key);
+            // The key is there without a word too.
+            if !spec.key.is_empty() {
+                self.choose(shell, &spec.key);
+            }
             press.done = true;
         } else if let Some(action) = spec.action {
             self.act(shell, action);
@@ -838,7 +847,7 @@ impl Keyboard {
             // It has repeated, nobody knows how often.
             if press.since.elapsed() > REPEATS {
                 self.typing.forget();
-                self.offered = None;
+                self.elsewhere_now();
             }
         } else if let Some(offer) = self.offer.take() {
             self.tap(shell, &press.spec, offer.options.get(offer.index).copied());
@@ -890,7 +899,13 @@ impl Keyboard {
     fn place(&mut self, shell: &Shell, size: [f32; 2], away: f32) {
         let language = self.language(shell).to_owned();
         let many = Self::languages(shell).len() > 1;
-        let rows = layouts::rows(&language, self.page, many);
+        let guess = self.suggests(shell).then(|| self.offered.clone().unwrap_or_default());
+        let with_word = |mut rows: Vec<Vec<Spec>>| {
+            if let Some(guess) = &guess {
+                layouts::with_word(&mut rows, guess, &self.typing.word);
+            }
+            rows
+        };
         self.area = size;
         let mut shape = shell.keys_form.get().shape(size);
         if self.embedded {
@@ -902,12 +917,13 @@ impl Keyboard {
         if wide < NARROW {
             let strips = self.strips(wide);
             let over = strips.len() as f32 * (STRIP + GAP);
-            self.keys = place_small(layouts::small(&language, self.page, many), self.panel, over, shape.is_full());
+            let rows = with_word(layouts::small(&language, self.page, many));
+            self.keys = place_small(rows, self.panel, over, shape.is_full());
             self.keys.extend(place_strips(strips, x + 8.0, top + BAR, wide - 16.0));
             self.handle = x + wide / 2.0;
-            self.put_word(x + CORNER + 80.0, x + wide - CORNER - 80.0, top + 12.0);
             return;
         }
+        let rows = with_word(layouts::rows(&language, self.page, many));
         let split = self.split.unwrap_or(shell.config.keyboard.split);
         let left = x + 20.0;
         let width = wide - 40.0;
@@ -940,19 +956,21 @@ impl Keyboard {
         for (r, row) in rows.into_iter().enumerate() {
             let units: f32 = row.iter().map(|k| k.width).sum();
             let unit = (board_w - hole - (row.len() - 1) as f32 * GAP) / units;
-            let middle = {
+            // The halves part between the space and the guess, or in the middle of the space.
+            let space = row.iter().position(|k| k.action == Some(Action::Word)).map(|i| i - 1);
+            let middle = space.or_else(|| {
                 let mut sum = 0.0;
                 row.iter().position(|k| {
                     sum += k.width;
                     sum >= units / 2.0 - 0.01
                 })
-            };
+            });
             let y = board_top + r as f32 * (row_h + GAP);
             let mut x = board_x;
             for (c, spec) in row.into_iter().enumerate() {
                 let w = spec.width * unit;
                 let widened = hole > 0.0 && Some(c) == middle;
-                if widened && spec.key == "space" {
+                if widened && space.is_none() && spec.key == "space" {
                     keys.push(Placed { id: (r as u8, c as u8, 1), rect: [x + hole + w / 2.0, y, w / 2.0, row_h], spec: spec.clone() });
                     keys.push(Placed { id: (r as u8, c as u8, 0), rect: [x, y, w / 2.0, row_h], spec });
                 } else {
@@ -962,16 +980,6 @@ impl Keyboard {
             }
         }
         self.keys = keys;
-        self.put_word(first + 72.0 + GAP, last - 128.0 - 2.0 * GAP, inner_top);
-    }
-
-    /// The guess stands on the bar between these two points, in place of what is there. One word is
-    /// read at a glance, and the keys under it never move.
-    fn put_word(&mut self, from: f32, to: f32, y: f32) {
-        let Some(word) = self.offered.as_ref().filter(|_| !self.embedded && self.page != Page::Number) else { return };
-        self.keys.retain(|k| k.id.0 != 255 || k.rect[0] + k.rect[2] <= from || k.rect[0] >= to);
-        self.keys.push(Placed { id: (255, 50, 0), rect: [from, y, to - from, 40.0], spec: layouts::word(word, &self.typing.word) });
-        self.handle = f32::NAN;
     }
 
     pub fn draw(
@@ -1005,6 +1013,9 @@ impl Keyboard {
         let now = Instant::now();
         let dt = self.last.map_or(1.0 / 60.0, |l| now.duration_since(l).as_secs_f32()).min(0.1);
         self.last = Some(now);
+        if std::mem::take(&mut self.stale) {
+            self.offer_word(shell);
+        }
         let mut moving = self.slide.step(dt);
         self.place(shell, size, self.slide.value.max(0.0));
         let [_, top, ..] = self.panel;
@@ -1178,9 +1189,7 @@ fn draw_ground(paint: &mut Paint, theme: &Theme, panel: [f32; 4], low: bool, gra
     }
     let long = if grabbed { 88.0 } else { 64.0 };
     let tone = if grabbed { theme.text } else { theme.text_dim };
-    if !handle.is_nan() {
-        paint.rect([(handle - long / 2.0).round(), y + 30.0, long, 4.0], tone, 2.0);
-    }
+    paint.rect([(handle - long / 2.0).round(), y + 30.0, long, 4.0], tone, 2.0);
     // The corners are pulled.
     for left in [x + 14.0, x + w - 14.0 - 20.0] {
         paint.rect([left, y + 14.0, 20.0, 3.0], tone, 0.0);
@@ -1201,15 +1210,24 @@ fn letter_zoom(fits: f32) -> f32 {
 /// The guess: what is typed already is faint, and what a tap adds is bright. A word that differs
 /// from what is typed is bright as a whole.
 fn draw_word(paint: &mut Paint, theme: &Theme, spec: &Spec, [x, y, w, h]: [f32; 4], lit: bool) {
-    let font = Font::mono(LETTERS * 1.5);
-    let typed = spec.key.strip_prefix(spec.hint.as_str()).map_or("", |_| spec.hint.as_str());
-    let whole = paint.measure(&spec.key, font);
+    let mut font = Font::mono(LETTERS * 1.5);
+    if paint.measure(&spec.key, font)[0] > w - 12.0 {
+        font = Font::mono(LETTERS);
+    }
+    // Of a very long word the end is seen.
+    let mut from = 0;
+    while paint.measure(&spec.key[from..], font)[0] > w - 12.0 {
+        from += spec.key[from..].chars().next().map_or(1, char::len_utf8);
+    }
+    let key = &spec.key[from..];
+    let typed = spec.key.strip_prefix(spec.hint.as_str()).and_then(|_| spec.hint.get(from..)).unwrap_or("");
+    let whole = paint.measure(key, font);
     let done = if typed.is_empty() { 0.0 } else { paint.measure(typed, font)[0] };
     let left = (x + (w - whole[0]) / 2.0).max(x + 8.0).round();
     let top = (y + (h - whole[1]) / 2.0).round();
     let (faint, bright) = if lit { (theme.surface, theme.surface) } else { (theme.text_dim, theme.text) };
     paint.label(typed, font, left, top, faint);
-    paint.label(&spec.key[typed.len()..], font, left + done, top, bright);
+    paint.label(&key[typed.len()..], font, left + done, top, bright);
 }
 
 fn draw_key(paint: &mut Paint, theme: &Theme, key: &Placed, press: f32, engaged: bool, locked: bool, upper: bool) {

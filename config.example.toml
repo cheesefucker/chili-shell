@@ -50,17 +50,20 @@ split = false
 scale = 1.0
 # How loud the keys click, from 0 to 1.
 sound = 0.5
-# Guess the word you type and show it on the bar of the keyboard, also when a letter is wrong.
+# Guess the word you type and show it beside the space, also when a letter is wrong.
 suggest = true
-# Remember the words you type, to offer them. They stay in ~/.local/state/chili-shell/words.json.
+# Remember the words you type, to offer them where there is no neural network. They stay in ~/.local/state/chili-shell/words.json.
 # Only fields that say they are for plain text are learned from, never passwords or terminals.
 learn = true
 # Classes of the windows where the keyboard has the keys of a terminal: signs, Ctrl+C, F1 to F12.
 terminals = ["kitty", "foot", "footclient", "Alacritty", "com.mitchellh.ghostty", "org.wezfurlong.wezterm", "org.kde.konsole", "org.gnome.Console", "org.gnome.Ptyxis", "org.gnome.Terminal", "xterm"]
-# Small language models that make the guesses fit the sentence: links to Hugging Face, one for every
-# layout. They are loaded once and work without the network. Empty, there is only a list of words.
-model_us = "" # https://huggingface.co/onnx-community/SmolLM2-135M-ONNX
-model_ru = "" # https://huggingface.co/onnx-community/rugpt3small_based_on_gpt2-ONNX
+# Let a small language model write the guess by the sentence, for each layout. Off, there is only a
+# list of common words. The models are links to Hugging Face; one is loaded once, when it is first
+# needed, and works without the network.
+neural_us = false
+neural_ru = false
+model_us = "https://huggingface.co/onnx-community/SmolLM2-135M-ONNX"
+model_ru = "https://huggingface.co/onnx-community/rugpt3small_based_on_gpt2-ONNX"
 
 [tablet]
 # The side with the clock, the status and the cards behind them while the screen is wide: "left"

@@ -1,12 +1,12 @@
 //! A small language model in the common ONNX layout of Hugging Face: it reads the beginning of a
 //! sentence and tells how likely the words are that may follow.
 
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 use anyhow::{Context, Result, anyhow, ensure};
-use rten::{DataType, Dimension, Model, ModelOptions, NodeId, Value, ValueOrView, ValueType};
+use rten::{DataType, Dimension, Model, ModelOptions, NodeId, RunOptions, ThreadPool, Value, ValueOrView, ValueType};
 use rten_tensor::{NdTensor, Tensor, prelude::*};
-use tokenizers::{EncodeOptions, Tokenizer};
+use tokenizers::{DecodeOptions, EncodeOptions, Tokenizer};
 
 /// How many tokens before the caret it reads.
 const READS: usize = 64;
@@ -15,6 +15,8 @@ const PACKED: u64 = 200_000_000;
 
 pub struct Lm {
     model: Model,
+    /// More threads wait for each other more than they help with so little work.
+    threads: Arc<ThreadPool>,
     tokenizer: Tokenizer,
     ids: NodeId,
     mask: Option<NodeId>,
@@ -61,6 +63,7 @@ impl Lm {
             places: model.find_node("position_ids"),
             logits: model.node_id("logits")?,
             model,
+            threads: Arc::new(ThreadPool::with_num_threads(1)),
             tokenizer,
             memory,
             read: Vec::new(),
@@ -91,7 +94,7 @@ impl Lm {
         if keep {
             outputs.extend(self.memory.iter().map(|(_, id, ..)| *id));
         }
-        let mut all = self.model.run(inputs, &outputs, None)?.into_iter();
+        let mut all = self.model.run(inputs, &outputs, Some(RunOptions::default().with_thread_pool(Some(self.threads.clone()))))?.into_iter();
         let wrong = |_| anyhow!("the model answers with something else");
         let logits: NdTensor<f32, 3> = all.next().context("no answer")?.try_into().map_err(wrong)?;
         let past = all.map(|value: Value| value.try_into().map_err(wrong)).collect::<Result<_>>()?;
@@ -126,29 +129,33 @@ impl Lm {
         Ok(&self.next)
     }
 
-    /// How likely every one of these continuations is after what was read.
-    pub fn weigh(&self, words: &[&[i32]]) -> Result<Vec<f32>> {
-        let first = |word: &[i32]| word.first().and_then(|id| self.next.get(*id as usize)).copied().unwrap_or(f32::NEG_INFINITY);
-        let mut all: Vec<f32> = words.iter().map(|word| first(word)).collect();
-        let long: Vec<usize> = (0..words.len()).filter(|i| words[*i].len() > 1).collect();
-        let Some(most) = long.iter().map(|i| words[*i].len() - 1).max() else { return Ok(all) };
-        let ids = NdTensor::from_fn([long.len(), most], |[b, i]| {
-            let word = words[long[b]];
-            if i + 1 < word.len() { word[i] } else { 0 }
-        });
+    /// The chances of the next token after every one of these continuations of what was read.
+    pub fn follow(&self, paths: &[&[i32]]) -> Result<Vec<Vec<f32>>> {
+        let most = paths.iter().map(|path| path.len()).max().unwrap_or(0);
+        let ids = NdTensor::from_fn([paths.len(), most], |[b, i]| paths[b].get(i).copied().unwrap_or(0));
         let past: Vec<Tensor<f32>> = self
             .past
             .iter()
-            .map(|p| p.broadcast([long.len(), p.size(1), p.size(2), p.size(3)].as_slice()).to_tensor())
+            .map(|p| p.broadcast([paths.len(), p.size(1), p.size(2), p.size(3)].as_slice()).to_tensor())
             .collect();
         let (logits, _) = self.run(&ids, &past, false)?;
-        for (b, i) in long.into_iter().enumerate() {
-            for (at, id) in words[i][1..].iter().enumerate() {
-                let row: Vec<f32> = logits.slice((b, at)).iter().copied().collect();
-                all[i] += chances(&row)[*id as usize];
-            }
-        }
-        Ok(all)
+        let row = |(b, path): (usize, &&[i32])| chances(&logits.slice((b, path.len() - 1)).iter().copied().collect::<Vec<f32>>());
+        Ok(paths.iter().enumerate().map(row).collect())
+    }
+
+    /// All the tokens that are text, with a space where they begin a word.
+    pub fn pieces(&self) -> Vec<(i32, String)> {
+        let options = DecodeOptions::default();
+        (0..self.tokenizer.get_vocab_size(true) as u32)
+            .filter_map(|id| {
+                let mut text = self.tokenizer.decode(&[id], &options).ok()?;
+                // Some give the space back only between two words.
+                if !text.starts_with(' ') && self.tokenizer.id_to_token(id)?.starts_with('▁') {
+                    text.insert(0, ' ');
+                }
+                (!text.is_empty() && !text.contains('\u{fffd}')).then_some((id as i32, text))
+            })
+            .collect()
     }
 }
 
@@ -173,16 +180,22 @@ mod tests {
             let start = std::time::Instant::now();
             lm.read(text).unwrap();
             println!("one word more {:?}", start.elapsed());
-            let ids: Vec<Vec<i32>> = words.iter().map(|w| lm.tokens(w)).collect();
-            let ids: Vec<&[i32]> = ids.iter().map(Vec::as_slice).collect();
-            let first = lm.weigh(&ids).unwrap();
-            println!("{ids:?} {first:?}");
+            let ids: Vec<i32> = words.iter().map(|w| lm.tokens(w)[0]).collect();
+            let chance = |lm: &Lm| ids.iter().map(|id| lm.next[*id as usize]).collect::<Vec<f32>>();
+            let first = chance(&lm);
+            println!("{first:?}");
             assert!(first[0] > first[1] && first[0] > first[2]);
-            // The memory gives the same as reading it all at once.
+            // The memory gives the same as reading it all at once, and so does a continuation.
             let mut other = Lm::open(&home.join(dir)).unwrap();
             other.read(text).unwrap();
-            for (a, b) in first.iter().zip(other.weigh(&ids).unwrap()) {
+            for (a, b) in first.iter().zip(chance(&other)) {
                 assert!((a - b).abs() < 1.0, "{a} {b}");
+            }
+            other.read(head).unwrap();
+            let last = other.tokens(&text[head.len()..]);
+            let after = other.follow(&[&last[..1], &last]).unwrap();
+            for (a, id) in first.iter().zip(&ids) {
+                assert!((a - after[1][*id as usize]).abs() < 1.0);
             }
         }
     }

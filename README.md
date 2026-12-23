@@ -124,24 +124,26 @@ Swipes start at the edge of the screen:
 |---|---|
 | from the status into the screen | opens the notifications, the dashboard or the controls |
 | up from the bottom | opens the workspaces and their windows, right under the finger; closes them, the search or another panel |
-| up from a lower corner | pulls the keyboard out, or puts it away |
+| up from a lower corner | pulls the keyboard out and the windows up with it, or puts it away |
 | from a side without the status | goes back: closes a panel or the keyboard, or presses Back in the program |
 
 The keyboard comes when you call it: by its key beside the icons, or from a lower corner. With `keyboard.auto` it also comes by itself when a program with a text field is touched. A program does not tell where its field is, and some, like Telegram, have one all the time, so there any touch brings it.
 
 Drag the keyboard by the bar above its keys, and pull its upper corners to make it larger or smaller. At the lower edge the windows make room for it; lifted higher, it lies over them. A narrow one has the keys of a phone. The key at the right of the bar gives it the whole width and brings your shape back; it is kept for each orientation. Hold a letter of the first row for a digit, and slide over the space to move the caret. `keyboard.sound` is how loud the keys click.
 
-Over the letters there is a row of digits. While you type, the keyboard guesses the word, and when it is sure, shows it on the bar at the top: what you have typed is faint and the rest is bright. Tap it to take it, or just type on. It puts right a wrong letter too, and Backspace right after it brings back what you typed. The words you type are remembered in `~/.local/state/chili-shell/words.json`, but not those from passwords and terminals. `keyboard.suggest` and `keyboard.learn` turn these off.
+Over the letters there is a row of digits. Beside the space there is always a guess of the word, also of the next one before you type a letter: what you have typed is faint and the rest is bright. Tap it to take it, or just type on. It puts right a wrong letter too. `keyboard.suggest` turns it off.
 
-With a small language model the guesses fit the sentence. Every language has its own: put a link to Hugging Face into Settings, Keys and tablet, or into the config:
+By itself the guess comes from a list of common words, and from those you type often: they are remembered in `~/.local/state/chili-shell/words.json`, but not those from passwords and terminals, and `keyboard.learn` turns that off. A small language model writes the guess by the sentence instead, with no list. Turn it on for each language in Settings, Keys and tablet, and change the link to Hugging Face there if you like another one, or in the config:
 
 ```toml
 [keyboard]
+neural_us = true
+neural_ru = true
 model_us = "https://huggingface.co/onnx-community/SmolLM2-135M-ONNX"
 model_ru = "https://huggingface.co/onnx-community/rugpt3small_based_on_gpt2-ONNX"
 ```
 
-The model is loaded once, 140 and 280 MB for these two, into `~/.local/share/chili-shell/models/words`, and runs on the processor. Only that of the current language is in memory, about 450 MB, while the keyboard is there. Nothing you type leaves the computer. It has to be one that continues a text, in the ONNX format with a `tokenizer.json`; those of `onnx-community` are, and about 150 million parameters are enough. A link to one `.onnx` file takes that file. Without a model there is only a list of common words.
+The model is loaded once, 140 and 280 MB for these two, into `~/.local/share/chili-shell/models/words`, and runs on the processor. Only that of the current language is in memory, about 450 MB, while the keyboard is there. Nothing you type leaves the computer. It has to be one that continues a text, in the ONNX format with a `tokenizer.json`; those of `onnx-community` are, and about 150 million parameters are enough. A link to one `.onnx` file takes that file.
 
 In a terminal the row has the signs of a command line, and beside `Esc` there are `^C` and others like it, as many as fit. `Fn` changes the signs for F1 to F12. A narrow keyboard gets a row with `Esc`, `Tab`, `Ctrl`, `Alt` and the arrows as well. A terminal begins with English and keeps its own language, and shortcuts work with the Russian letters too: `Ctrl` and `с` is Ctrl+C. `keyboard.terminals` has the classes of the terminals.
 

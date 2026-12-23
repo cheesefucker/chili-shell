@@ -40,12 +40,12 @@ fn beside(a: char, b: char) -> bool {
     }
 }
 
-fn plain(c: char) -> char {
+pub fn plain(c: char) -> char {
     if c == 'ё' { 'е' } else { c }
 }
 
 /// How far the word is from what was typed, if that is its beginning with one slip at most.
-fn slip(typed: &[char], word: &[char]) -> Option<f32> {
+pub fn slip(typed: &[char], word: &[char]) -> Option<f32> {
     let begins = |a: &[char], b: &[char]| a.len() <= b.len() && a.iter().zip(b).all(|(a, b)| plain(*a) == plain(*b));
     let same = typed.iter().zip(word).take_while(|(a, b)| plain(**a) == plain(**b)).count();
     if same == typed.len() {
@@ -114,11 +114,6 @@ impl Near {
     /// How little it is expected when nothing else is known.
     pub fn alone(&self) -> f32 {
         self.away + self.rare() - self.own() * 1.5
-    }
-
-    /// The same beside the chance of a language model, which knows how rare it is.
-    pub fn odd(&self) -> f32 {
-        self.away + self.rare() * 0.1 - self.own() * 0.5
     }
 }
 
@@ -218,8 +213,6 @@ pub struct Typing {
     pub before: String,
     /// Where the part of it begins that is right before the caret.
     here: usize,
-    /// The word a suggestion has put, and what was there.
-    pub undo: Option<(String, String)>,
     /// It began at its first letter, and nothing before it was missed.
     whole: bool,
     /// The last thing was a space that a suggestion has put.
@@ -254,7 +247,6 @@ impl Typing {
     /// A key was typed; returns the word it has ended.
     pub fn typed(&mut self, key: &str) -> Option<String> {
         self.spaced = false;
-        self.undo = None;
         let mut chars = key.chars();
         if let (Some(c), None) = (chars.next(), chars.next()) {
             if c.is_alphabetic() || matches!(c, '\'' | '-') && !self.word.is_empty() {
@@ -301,24 +293,13 @@ impl Typing {
         (self.whole && !word.is_empty()).then_some(word)
     }
 
-    /// Takes the suggestion back: how many letters go, and what comes instead of them.
-    pub fn undo(&mut self) -> Option<(usize, String)> {
-        let (put, typed) = self.undo.take()?;
-        self.before.truncate(self.before.len() - put.len() - 1);
-        self.word.clone_from(&typed);
-        self.spaced = false;
-        let same = typed.chars().zip(put.chars()).take_while(|(a, b)| a == b).count();
-        Some((put.chars().count() + 1 - same, typed.chars().skip(same).collect()))
-    }
-
     /// How many letters go, and what comes instead of them, to make the word of a suggestion.
     pub fn become_word(&mut self, word: &str) -> (usize, String) {
         let same = self.word.chars().zip(word.chars()).take_while(|(a, b)| a == b).count();
         let gone = self.word.chars().count() - same;
-        let typed = std::mem::take(&mut self.word);
+        self.word.clear();
         self.before.push_str(word);
         self.before.push(' ');
-        self.undo = Some((word.to_owned(), typed));
         self.whole = true;
         self.spaced = true;
         (gone, word.chars().skip(same).collect())
@@ -372,18 +353,18 @@ mod tests {
     }
 
     #[test]
-    fn a_suggestion_is_taken_back() {
+    fn a_suggestion_is_corrected_letter_by_letter() {
         let mut typing = Typing::default();
         typing.restart();
         for key in ["a", "space", "h", "e", "k"] {
             typing.typed(key);
         }
-        assert_eq!((typing.before.as_str(), typing.word.as_str()), ("a ", "hek"));
         typing.become_word("hello");
-        assert_eq!(typing.before, "a hello ");
-        assert_eq!(typing.undo(), Some((4, "k".into())));
-        assert_eq!((typing.before.as_str(), typing.word.as_str()), ("a ", "hek"));
-        assert_eq!(typing.undo(), None);
+        assert_eq!((typing.before.as_str(), typing.word.as_str()), ("a hello ", ""));
+        typing.typed("BackSpace");
+        assert_eq!((typing.before.as_str(), typing.word.as_str()), ("a ", "hello"));
+        typing.typed("BackSpace");
+        assert_eq!(typing.word, "hell");
     }
 
     #[test]

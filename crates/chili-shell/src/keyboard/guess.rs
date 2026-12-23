@@ -1,6 +1,6 @@
-//! Guesses the word that is typed, on a thread of its own: the lists of words tell what it may
-//! be, and a small language model tells what fits the sentence. Without a model the most common
-//! word is taken. The models come from Hugging Face, by the links in the settings.
+//! Guesses the word that is typed, on a thread of its own. A small language model writes it by the
+//! sentence; without one the most common word of a list is taken. The models come from Hugging
+//! Face, by the links in the settings.
 
 use std::{
     collections::HashMap,
@@ -15,19 +15,12 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 
-use super::words::{Near, Words, dressed};
+use super::{
+    think::Thinker,
+    words::{Words, dressed},
+};
 use crate::system::lm::Lm;
 
-/// The surest guess is shown only if it is as likely as this, and before the first letter as that.
-const SURE: f32 = 0.35;
-const SURE_NEXT: f32 = 0.2;
-/// The lists know less, so there it is compared with fewer others.
-const SURE_ALONE: f32 = 0.5;
-/// How many words the model looks at.
-const LOOKS: usize = 16;
-/// How many more it weighs at once while nothing is typed, and how many in all.
-const AHEAD: usize = 12;
-const AHEAD_ALL: usize = 240;
 /// The model is forgotten when nobody has typed for so long, and sooner without a keyboard.
 const RESTS: Duration = Duration::from_secs(600);
 const RESTS_HIDDEN: Duration = Duration::from_secs(60);
@@ -92,79 +85,13 @@ impl Guesser {
     }
 }
 
-/// A model, and the tokens of the words of the list by their place there.
-struct Reader {
-    lm: Lm,
-    tokens: Vec<Vec<i32>>,
-    /// Of a word of several tokens: how common it is among those with the same first one. That
-    /// stands for the rest of it until it is weighed.
-    parts: Vec<f32>,
-    /// What the chances below are for.
-    before: String,
-    /// The chances of the words after it, by their place in the list.
-    chances: Vec<Option<f32>>,
-    /// The longer words by the chance of their beginning, the least first: they are weighed ahead.
-    waiting: Vec<usize>,
-}
-
-impl Reader {
-    fn new(lm: Lm, list: &[&str]) -> Self {
-        let tokens: Vec<Vec<i32>> = list.iter().map(|word| lm.tokens(&format!(" {word}"))).collect();
-        let common = |rank: usize| 1.0 / (rank as f32 + 5.0);
-        let mut sums: HashMap<i32, f32> = HashMap::new();
-        for (rank, tokens) in tokens.iter().enumerate() {
-            *sums.entry(tokens.first().copied().unwrap_or(-1)).or_default() += common(rank);
-        }
-        let part = |(rank, tokens): (usize, &Vec<i32>)| (common(rank) / sums[&tokens.first().copied().unwrap_or(-1)]).ln();
-        let parts = tokens.iter().enumerate().map(part).collect();
-        Self { lm, tokens, parts, before: "\0".into(), chances: Vec::new(), waiting: Vec::new() }
-    }
-
-    /// Reads what is before the word, once for all its letters.
-    fn read(&mut self, before: &str) -> Result<()> {
-        let before = before.trim_end_matches(' ');
-        if before == self.before {
-            return Ok(());
-        }
-        let next = self.lm.read(before)?;
-        let first = |tokens: &Vec<i32>| tokens.first().and_then(|id| next.get(*id as usize)).copied().unwrap_or(f32::NEG_INFINITY);
-        // A word of one token is known already.
-        self.chances = self.tokens.iter().map(|t| (t.len() <= 1).then(|| first(t))).collect();
-        let mut long: Vec<(f32, usize)> =
-            self.tokens.iter().enumerate().filter(|(_, t)| t.len() > 1).map(|(i, t)| (first(t) - (i as f32 + 5.0).ln() * 0.3, i)).collect();
-        long.sort_by(|a, b| b.0.total_cmp(&a.0));
-        long.truncate(AHEAD_ALL);
-        self.waiting = long.into_iter().rev().map(|(_, i)| i).collect();
-        self.before = before.to_owned();
-        Ok(())
-    }
-
-    fn weigh(&mut self, ranks: &[usize]) -> Result<()> {
-        let ranks: Vec<usize> = ranks.iter().copied().filter(|rank| self.chances[*rank].is_none()).collect();
-        if ranks.is_empty() {
-            return Ok(());
-        }
-        let words: Vec<&[i32]> = ranks.iter().map(|rank| self.tokens[*rank].as_slice()).collect();
-        for (rank, chance) in ranks.iter().zip(self.lm.weigh(&words)?) {
-            self.chances[*rank] = Some(chance);
-        }
-        Ok(())
-    }
-
-    /// Weighs some of the words that may come; returns whether there are more.
-    fn ahead(&mut self) -> bool {
-        let some = self.waiting.split_off(self.waiting.len().saturating_sub(AHEAD));
-        !some.is_empty() && self.weigh(&some).is_ok()
-    }
-}
-
 struct Worker<T> {
     jobs: Sender<Job>,
     tell: T,
     words: Words,
     links: HashMap<String, String>,
     /// The model of one language: two would take too much memory.
-    reader: Option<(String, Reader)>,
+    reader: Option<(String, Thinker)>,
     /// Languages with a model that cannot be used.
     refused: Vec<String>,
     fetching: Vec<String>,
@@ -204,27 +131,20 @@ impl<T: Fn(Told)> Worker<T> {
             if let Some(mut ask) = last {
                 self.open(&ask.language);
                 let mut told = None;
-                for exact in [false, true] {
-                    // The first answer comes at once. The other one is better, if there is time.
-                    if exact {
+                for better in [false, true] {
+                    // The first answer comes at once, the other one while nobody types.
+                    if better {
                         early = work.try_recv().ok();
-                        if early.is_some() || self.reader.is_none() {
+                        if early.is_some() || ask.word.is_empty() || !self.think(&ask) {
                             break;
                         }
                     }
-                    let word = settled(self.guess(&ask, exact).map(|word| dressed(&word, &ask.word)), &ask);
+                    let word = settled(self.guess(&ask), &ask);
                     if told.as_ref() != Some(&word) {
                         told = Some(word.clone());
                         (self.tell)(Told::Word { count: ask.count, word: word.clone() });
                     }
                     ask.shown = word;
-                }
-            }
-            // Until the next letter there is time to look further.
-            while early.is_none() {
-                early = work.try_recv().ok();
-                if early.is_none() && !self.reader.as_mut().is_some_and(|(_, reader)| reader.ahead()) {
-                    break;
                 }
             }
         }
@@ -285,7 +205,7 @@ impl<T: Fn(Told)> Worker<T> {
         }
         let Some(source) = self.links.get(language).and_then(|link| Source::parse(link).ok()).filter(Source::ready) else { return };
         self.forget();
-        let read = Lm::open(&source.dir()).map(|lm| Reader::new(lm, self.words.list(language)));
+        let read = Lm::open(&source.dir()).map(|lm| Thinker::new(lm, language));
         match read {
             Ok(reader) => self.reader = Some((language.to_owned(), reader)),
             Err(error) => self.refuse(language, &format!("{error:#}")),
@@ -298,93 +218,36 @@ impl<T: Fn(Told)> Worker<T> {
         (self.tell)(Told::Note(format!("No language model for {language}: {why}"), false));
     }
 
-    fn guess(&mut self, ask: &Ask, exact: bool) -> Option<String> {
-        if let Some((_, reader)) = self.reader.as_mut().filter(|(language, _)| *language == ask.language) {
-            match fits(reader, &mut self.words, ask, exact) {
-                Ok((word, sure)) => return word.filter(|_| sure >= if ask.word.is_empty() { SURE_NEXT } else { SURE }),
+    fn guess(&mut self, ask: &Ask) -> Option<String> {
+        if let Some((_, thinker)) = self.reader.as_mut().filter(|(language, _)| *language == ask.language) {
+            match thinker.read(&ask.before) {
+                Ok(()) => return thinker.guess(&ask.word),
                 Err(error) => log::warn!("the language model fails: {error:#}"),
             }
         }
-        let (word, sure) = common(&mut self.words, ask);
-        word.filter(|_| sure >= SURE_ALONE)
+        common(&mut self.words, ask).map(|word| dressed(&word, &ask.word))
+    }
+
+    /// Lets the model think further; returns whether it has.
+    fn think(&mut self, ask: &Ask) -> bool {
+        let Some((_, thinker)) = self.reader.as_mut().filter(|(language, _)| *language == ask.language) else { return false };
+        thinker.think(&ask.word).inspect_err(|error| log::warn!("the language model fails: {error:#}")).unwrap_or(false)
     }
 }
 
-/// A guess stays while it goes on with what is typed, until there is a surer one.
+/// A guess stays while it goes on with what is typed, until there is another one.
 fn settled(word: Option<String>, ask: &Ask) -> Option<String> {
     word.or_else(|| ask.shown.clone().filter(|shown| !ask.word.is_empty() && shown.starts_with(&ask.word) && *shown != ask.word))
 }
 
-/// The best by its score and its part among the others; no word if the best is what was typed.
-fn best(scores: Vec<(f32, String)>, typed: &str) -> (Option<String>, f32) {
-    let Some((most, word)) = scores.iter().max_by(|a, b| a.0.total_cmp(&b.0)).cloned() else { return (None, 0.0) };
-    let sum: f32 = scores.iter().map(|(score, _)| (score - most).exp()).sum();
-    ((word != typed).then_some(word), 1.0 / sum)
-}
-
 /// What the lists alone take for the word.
-fn common(words: &mut Words, ask: &Ask) -> (Option<String>, f32) {
-    if ask.word.is_empty() {
-        return (None, 0.0);
-    }
+fn common(words: &mut Words, ask: &Ask) -> Option<String> {
     let typed = ask.word.to_lowercase();
-    let mut near: Vec<(f32, String)> = words.near(&ask.language, &typed).into_iter().map(|near| (-near.alone(), near.word.into_owned())).collect();
-    near.sort_by(|a, b| b.0.total_cmp(&a.0));
-    near.truncate(LOOKS);
-    best(near, &typed)
-}
-
-/// The word that fits what is before it, and how sure that is. Not `exact`, it takes the model only
-/// for a new word, and guesses the ends of long ones.
-fn fits(reader: &mut Reader, words: &mut Words, ask: &Ask, exact: bool) -> Result<(Option<String>, f32)> {
-    let typed = ask.word.to_lowercase();
-    reader.read(&ask.before)?;
-    let mut near = words.near(&ask.language, &typed);
-    if !typed.is_empty() && !near.iter().any(|n| n.word == typed) {
-        // It may be a word nobody knows, and right as it is.
-        near.push(Near { word: typed.clone().into(), rank: None, away: 0.0, times: 0 });
+    if typed.is_empty() {
+        return None;
     }
-    // Those that are not in the list are few, and their tokens are not known.
-    let (listed, others): (Vec<Near>, Vec<Near>) = near.into_iter().partition(|near| near.rank.is_some());
-    let next = reader.lm.read(reader.before.as_str())?;
-    let first = |rank: usize| reader.tokens[rank].first().and_then(|id| next.get(*id as usize)).copied().unwrap_or(f32::NEG_INFINITY);
-    let mut looked: Vec<(f32, usize, Near)> = listed
-        .into_iter()
-        .filter_map(|near| {
-            let rank = near.rank?;
-            Some((reader.chances[rank].unwrap_or_else(|| first(rank) + reader.parts[rank]), rank, near))
-        })
-        .collect();
-    if looked.len() > LOOKS {
-        looked.select_nth_unstable_by(LOOKS, |a, b| (b.0 - b.2.odd()).total_cmp(&(a.0 - a.2.odd())));
-        looked.truncate(LOOKS);
-    }
-    let mut unknown: Vec<f32> = Vec::new();
-    let tokens: Vec<Vec<i32>> = others.iter().map(|near| reader.lm.tokens(&format!(" {}", near.word))).collect();
-    if !exact {
-        // Pieces that make no known word follow each other rarely.
-        let next = reader.lm.read(reader.before.as_str())?;
-        unknown.extend(tokens.iter().map(|t| t.first().and_then(|id| next.get(*id as usize)).copied().unwrap_or(f32::NEG_INFINITY) - 4.0 * t.len().saturating_sub(1) as f32));
-    } else {
-        let ranks: Vec<usize> = looked.iter().map(|(_, rank, _)| *rank).collect();
-        reader.weigh(&ranks)?;
-        if !typed.is_empty() {
-            unknown = reader.lm.weigh(&tokens.iter().map(Vec::as_slice).collect::<Vec<_>>())?;
-        }
-    }
-    let mut scores: Vec<(f32, String)> = Vec::new();
-    let mut most = f32::MIN;
-    for (guess, rank, near) in looked {
-        let chance = reader.chances[rank].unwrap_or(guess);
-        most = most.max(chance);
-        scores.push((chance - near.odd(), near.word.into_owned()));
-    }
-    if !typed.is_empty() {
-        scores.extend(others.into_iter().zip(unknown).map(|(near, chance)| (chance - near.odd(), near.word.into_owned())));
-    }
-    let (word, sure) = best(scores, &typed);
-    // Before the first letter the others are all the words there are.
-    Ok((word, if typed.is_empty() { most.exp() } else { sure }))
+    let near = words.near(&ask.language, &typed).into_iter().filter(|near| near.word != typed);
+    near.min_by(|a, b| a.alone().total_cmp(&b.alone())).map(|near| near.word.into_owned())
 }
 
 /// A model on Hugging Face: `owner/name`, a link to it, or a link to one of its files.
@@ -502,9 +365,9 @@ mod tests {
     fn the_lists_alone_guess_what_is_clear() {
         let mut words = Words::empty();
         let mut ask = |word: &str| common(&mut words, &Ask { language: "ru".into(), word: word.into(), ..Ask::default() });
-        assert_eq!(ask("спасиб").0.as_deref(), Some("спасибо"));
-        assert_eq!(ask("спасибо").0, None, "it is right as it is");
-        assert_eq!(ask("").0, None);
+        assert_eq!(ask("спасиб").as_deref(), Some("спасибо"));
+        assert_ne!(ask("спасибо").as_deref(), Some("спасибо"), "it is there already");
+        assert_eq!(ask(""), None);
     }
 
     #[test]
@@ -526,57 +389,68 @@ mod tests {
             let mut words = Words::empty();
             let start = std::time::Instant::now();
             let lm = Lm::open(&Source::parse(link).unwrap().dir()).unwrap();
-            let mut reader = Reader::new(lm, words.list(language));
+            let mut thinker = Thinker::new(lm, language);
             println!("{language} {link}: ready in {:?}", start.elapsed());
-            for (model, exact) in [(false, false), (true, false), (true, true)] {
-                let mut rows = Vec::new();
+            let spent = || {
+                let mut used: libc::rusage = unsafe { std::mem::zeroed() };
+                unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut used) };
+                (used.ru_utime.tv_sec + used.ru_stime.tv_sec) as f64 * 1000.0 + (used.ru_utime.tv_usec + used.ru_stime.tv_usec) as f64 / 1000.0
+            };
+            for thinks in [None, Some(0), Some(1)] {
+                let (mut all, mut saved, mut keys, mut shown, mut wrong, mut slips, mut right) = (0, 0, 0, 0, 0, 0, 0);
+                let mut at_letter = [[0; 2]; 5];
                 let mut times = Vec::new();
-                let (mut slips, mut right) = (0, 0);
+                let busy = spent();
                 for line in text.split('|') {
                     for (at, word) in line.split(' ').scan(0, |at, w| { let from = *at; *at += w.len() + 1; Some((from, w.trim_end_matches(','))) }) {
                         let mut ask = |typed: &str| {
                             let ask = Ask { language: language.into(), before: line[..at].into(), word: typed.into(), ..Ask::default() };
-                            // While the finger is on its way from the space.
-                            reader.read(&ask.before).unwrap();
                             let start = std::time::Instant::now();
-                            let found = if model { fits(&mut reader, &mut words, &ask, exact).unwrap() } else { common(&mut words, &ask) };
-                            times.push(start.elapsed().as_micros() / 100);
+                            let found = match thinks {
+                                None => common(&mut words, &ask),
+                                Some(most) => {
+                                    thinker.read(&ask.before).unwrap();
+                                    for _ in 0..if typed.is_empty() { 0 } else { most } {
+                                        if !thinker.think(typed).unwrap() { break; }
+                                    }
+                                    thinker.guess(typed)
+                                }
+                            };
+                            times.push(start.elapsed().as_micros() as f32 / 1000.0);
                             found
                         };
                         let letters: Vec<char> = word.chars().collect();
-                        rows.push((word, (0..letters.len()).map(|n| ask(&letters[..n].iter().collect::<String>())).collect::<Vec<_>>(), ask(word)));
-                        if letters.len() >= 5 {
+                        all += letters.len() + 1;
+                        let mut done = false;
+                        for n in 0..letters.len() {
+                            let found = ask(&letters[..n].iter().collect::<String>());
+                            let good = found.as_deref().is_some_and(|f| f.replace('ё', "е") == word.replace('ё', "е"));
+                            if n < 5 {
+                                at_letter[n][0] += 1;
+                                at_letter[n][1] += usize::from(good);
+                            }
+                            if done { continue; }
+                            keys += 1;
+                            shown += usize::from(found.is_some());
+                            wrong += usize::from(found.is_some() && !good);
+                            if good {
+                                saved += letters.len() - n;
+                                done = true;
+                            }
+                        }
+                        if letters.len() >= 5 && letters[2] != letters[3] {
                             let mut slip = letters.clone();
                             slip.swap(2, 3);
-                            if slip != letters {
-                                slips += 1;
-                                right += u32::from(ask(&slip.iter().collect::<String>()).0.as_deref() == Some(word));
-                            }
+                            slips += 1;
+                            right += u32::from(ask(&slip.iter().collect::<String>()).as_deref() == Some(word));
                         }
                     }
                 }
-                times.sort_unstable();
-                println!(" model {model}, exact {exact}: median {} ms, p90 {} ms, slips put right {right}/{slips}", times[times.len() / 2] as f32 / 10.0, times[times.len() * 9 / 10] as f32 / 10.0);
-                for sure in [0.2, 0.35, 0.5, 0.7] {
-                    let (mut all, mut saved, mut keys, mut shown, mut wrong) = (0, 0, 0, 0, 0);
-                    for (word, found, _) in &rows {
-                        let letters: Vec<char> = word.chars().collect();
-                        all += letters.len() + 1;
-                        let mut now = None;
-                        for (n, (guess, how)) in found.iter().enumerate() {
-                            let sure = if n == 0 { sure * 0.6 } else { sure };
-                            let ask = Ask { word: letters[..n].iter().collect(), shown: now, ..Ask::default() };
-                            now = settled(guess.clone().filter(|_| *how >= sure), &ask);
-                            keys += 1;
-                            if let Some(guess) = &now {
-                                shown += 1;
-                                if guess == word { saved += letters.len() - n; break; }
-                                wrong += 1;
-                            }
-                        }
-                    }
-                    println!("  sure {sure}: saves {}%, shown at {}% of keys, wrong {}% of those", 100 * saved / all, 100 * shown / keys, 100 * wrong / shown.max(1));
-                }
+                let busy = (spent() - busy) / times.len() as f64;
+                times.sort_by(f32::total_cmp);
+                let hits: Vec<String> = at_letter.iter().map(|[n, good]| format!("{}%", 100 * good / n.max(&1))).collect();
+                println!(" thinks {thinks:?}: saves {}%, shown {}%, wrong {}%, right after 0-4 letters {}, slips {right}/{slips}; median {:.1} ms, p90 {:.1} ms, processor {busy:.0} ms a key",
+                    100 * saved / all, 100 * shown / keys, 100 * wrong / shown.max(1), hits.join(" "), times[times.len() / 2], times[times.len() * 9 / 10]);
             }
         }
     }

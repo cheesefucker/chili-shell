@@ -338,7 +338,18 @@ pub fn idle(page: Page) -> Vec<Spec> {
 
 /// The guess of the word that is typed. It keeps what is typed as its hint.
 pub fn word(word: &str, typed: &str) -> Spec {
-    Spec { action: Some(Action::Word), hint: typed.into(), ..Spec::sends(word, word, 1.0, Kind::Tool) }
+    Spec { action: Some(Action::Word), hint: typed.into(), ..Spec::sends(word, word, 2.8, Kind::Tool) }
+}
+
+/// Puts the guess beside the space, under the thumb. Its key is always there, so that the space
+/// never changes under the finger.
+pub fn with_word(rows: &mut [Vec<Spec>], guess: &str, typed: &str) {
+    for row in rows {
+        if let Some(i) = row.iter().position(|k| k.kind == Kind::Space) {
+            row[i].width = 2.2;
+            row.insert(i + 1, word(guess, typed));
+        }
+    }
 }
 
 /// The Latin letter on the key of a Russian one: the shortcuts are made of those.
@@ -423,6 +434,19 @@ mod tests {
         assert_eq!(signs(9, true).len(), 12);
         assert!(controls(1)[0].ctrl);
         assert_eq!((latin('с'), latin('я'), latin('c')), (Some('c'), Some('z'), None));
+    }
+
+    #[test]
+    fn the_guess_is_beside_the_space() {
+        for mut rows in [rows("ru", Page::Letters, true), small("us", Page::Symbols, true)] {
+            with_word(&mut rows, "привет", "при");
+            let last = rows.last().unwrap();
+            let space = last.iter().position(|k| k.key == "space").unwrap();
+            assert_eq!((last[space + 1].action, last[space + 1].key.as_str()), (Some(Action::Word), "привет"));
+        }
+        let mut number = rows("us", Page::Number, false);
+        with_word(&mut number, "one", "");
+        assert_eq!(number, rows("us", Page::Number, false));
     }
 
     #[test]

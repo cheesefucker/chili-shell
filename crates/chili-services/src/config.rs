@@ -128,8 +128,10 @@ pub struct Keyboard {
     pub sound: f64,
     /// Guess the word that is typed.
     pub suggest: bool,
-    /// The language models that guess it, by layout: links to Hugging Face. Without one there is
-    /// only the list of words.
+    /// Let a language model guess it, by layout. Without one there is only the list of words.
+    pub neural_us: bool,
+    pub neural_ru: bool,
+    /// The models: links to Hugging Face.
     pub model_us: String,
     pub model_ru: String,
     /// Remember the words that are typed, to offer them.
@@ -426,8 +428,10 @@ impl Default for Keyboard {
             scale: 1.0,
             sound: 0.5,
             suggest: true,
-            model_us: String::new(),
-            model_ru: String::new(),
+            neural_us: false,
+            neural_ru: false,
+            model_us: "https://huggingface.co/onnx-community/SmolLM2-135M-ONNX".into(),
+            model_ru: "https://huggingface.co/onnx-community/rugpt3small_based_on_gpt2-ONNX".into(),
             learn: true,
             terminals: [
                 "kitty",
