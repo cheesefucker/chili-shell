@@ -9,6 +9,8 @@ pub enum Kind {
     Primary,
     Space,
     Tool,
+    /// It takes the guess now.
+    Taker,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,7 +24,6 @@ pub enum Action {
     /// The whole width, or the shape it had before.
     Fill,
     /// Puts a word in the place of the one that is typed.
-    Word,
     /// The keys from F1 on, in place of the signs of a terminal.
     Functions,
 }
@@ -336,11 +337,6 @@ pub fn idle(page: Page) -> Vec<Spec> {
     row
 }
 
-/// The guess of the word that is typed. It keeps what is typed as its hint.
-pub fn word(word: &str, typed: &str) -> Spec {
-    Spec { action: Some(Action::Word), hint: typed.into(), ..Spec::sends(word, word, 1.0, Kind::Tool) }
-}
-
 /// The Latin letter on the key of a Russian one: the shortcuts are made of those.
 pub fn latin(c: char) -> Option<char> {
     const KEYS: [(&str, &str); 3] = [("йцукенгшщзхъ", "qwertyuiop[]"), ("фывапролджэ", "asdfghjkl;'"), ("ячсмитьбю", "zxcvbnm,.")];
@@ -392,6 +388,8 @@ pub fn small(layout: &str, page: Page, many: bool) -> Vec<Vec<Spec>> {
     if many {
         last.push(Spec::act(Action::Language, "", "language", 1.1));
     }
+    // It takes the guess.
+    last.push(Spec::sends("Tab", "Tab", 1.2, Kind::Special));
     last.push(Spec { hold: "!;:'\"".into(), ..plain(",") });
     last.push(Spec::sends("space", name(layout), 4.0, Kind::Space));
     last.push(Spec { hold: "?…-".into(), ..plain(".") });

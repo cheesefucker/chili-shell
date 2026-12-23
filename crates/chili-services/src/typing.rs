@@ -44,6 +44,8 @@ struct TextInput {
     active: AtomicBool,
     /// Number of `done` events, which the protocol wants back on commit.
     serial: AtomicU32,
+    /// There is a draft after the caret.
+    drafted: AtomicBool,
 }
 
 /// Types on behalf of the on-screen keyboard.
@@ -104,6 +106,10 @@ impl Typist {
 
     pub fn key(&self, key: &Key) -> Result<()> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        // A program must not take the key for a part of the draft.
+        if key.action != KeyAction::Release {
+            self.text_input.draft("");
+        }
         if key.action == KeyAction::Release {
             if let Some(position) = held.remove(&key.key) {
                 self.send(position, RELEASED);
@@ -126,6 +132,13 @@ impl Typist {
         Ok(())
     }
 
+    /// Shows text after the caret that is not typed yet, where the field can do that.
+    pub fn draft(&self, text: &str) -> Result<()> {
+        self.text_input.draft(text);
+        self.connection.flush()?;
+        Ok(())
+    }
+
     fn send(&self, position: Position, state: u32) {
         let time = self.started.elapsed().as_millis() as u32;
         self.keyboard.key(time, position.code, state);
@@ -137,6 +150,15 @@ impl Typist {
 }
 
 impl TextInput {
+    fn draft(&self, text: &str) {
+        let had = self.drafted.load(Ordering::Acquire);
+        if let Some(method) = self.method.as_ref().filter(|_| self.active.load(Ordering::Acquire) && (had || !text.is_empty())) {
+            method.set_preedit_string(text.to_owned(), 0, 0);
+            method.commit(self.serial.load(Ordering::Acquire));
+            self.drafted.store(!text.is_empty(), Ordering::Release);
+        }
+    }
+
     fn insert(&self, text: &str, connection: &Connection) -> Result<()> {
         let method = self
             .method
@@ -208,7 +230,10 @@ impl Dispatch<ZwpInputMethodV2, ()> for Focus {
                 focus.active = true;
                 focus.field = TextField::Text;
             }
-            Event::Deactivate => focus.active = false,
+            Event::Deactivate => {
+                focus.active = false;
+                focus.text_input.drafted.store(false, Ordering::Release);
+            }
             Event::ContentType { purpose, .. } => {
                 let purpose = match purpose {
                     WEnum::Value(purpose) => purpose as u32,

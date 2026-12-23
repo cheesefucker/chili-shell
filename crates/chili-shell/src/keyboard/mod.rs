@@ -131,6 +131,8 @@ pub struct Keyboard {
     asked_words: u64,
     /// The one word that is offered.
     offered: Option<String>,
+    /// What stands of it after the caret, in the program itself.
+    drafted: String,
     /// The caret is somewhere else, and the next word is to be asked for.
     stale: bool,
     split: Option<bool>,
@@ -156,6 +158,11 @@ pub fn height(shell: &Shell, size: [f32; 2]) -> f32 {
 /// The same beside a password, where there is nothing over the letters.
 pub fn embedded_height(shell: &Shell, size: [f32; 2]) -> f32 {
     shell.keys_form.get().shape(size).height(common(shell, size, true), size[1])
+}
+
+/// What to show after the caret for a guess. One that puts right what is typed stands there whole.
+fn draft(word: &str, typed: &str) -> String {
+    word.strip_prefix(typed).map_or_else(|| format!(" → {word}"), str::to_owned)
 }
 
 /// What the windows leave free for them. Lifted off the edge they lie over the windows.
@@ -187,9 +194,7 @@ fn links(shell: &Shell) -> Vec<(String, String)> {
 fn common(shell: &Shell, size: [f32; 2], embedded: bool) -> f32 {
     let landscape = size[0] > size[1];
     let tall = if landscape { 426.0_f32.min(size[1] * 0.42) } else { 460.0_f32.min(size[1] * 0.27) };
-    // The row over the letters, and that of the guess.
-    let strips = if embedded { 0.0 } else if shell.config.keyboard.suggest { 2.0 } else { 1.0 };
-    let tall = tall + strips * (STRIP + GAP);
+    let tall = if embedded { tall } else { tall + STRIP + GAP };
     (tall * shell.config.keyboard.scale as f32).round()
 }
 
@@ -222,6 +227,7 @@ impl Keyboard {
             guesser: None,
             asked_words: 0,
             offered: None,
+            drafted: String::new(),
             stale: false,
             split: None,
             field: None,
@@ -337,13 +343,25 @@ impl Keyboard {
         let hold = self
             .press
             .as_ref()
-            .filter(|p| !p.done && !p.held && self.offer.is_none() && !p.spec.hold.is_empty())
+            .filter(|p| !p.done && !p.held && self.offer.is_none() && (!p.spec.hold.is_empty() || self.takes(&p.spec.key, p.id)))
             .map(|p| p.since + HOLD);
         let sticky = self.sticky.map(|(at, _)| at + STICKY);
         hold.into_iter().chain(sticky).min()
     }
 
     pub fn tick(&mut self, shell: &Shell, now: Instant) {
+        if let Some(press) = &self.press
+            && !press.done
+            && now >= press.since + HOLD
+            && self.takes(&press.spec.key, press.id)
+        {
+            let spec = press.spec.clone();
+            if let Some(press) = &mut self.press {
+                press.done = true;
+            }
+            self.tap(shell, &spec, None);
+            self.wake();
+        }
         if let Some(press) = &self.press
             && !press.done
             && !press.held
@@ -369,7 +387,6 @@ impl Keyboard {
                 self.wake();
             }
         }
-        let _ = shell;
     }
 
     fn languages(shell: &Shell) -> &[String] {
@@ -388,11 +405,11 @@ impl Keyboard {
         })
     }
 
-    /// Words are offered here: not for a password or a number.
+    /// Words are offered here: in a field that can show them, and not for a password or a number.
     fn suggests(&self, shell: &Shell) -> bool {
         shell.config.keyboard.suggest
             && !self.embedded
-            && !matches!(shell.state.text_field, Some(TextField::Password | TextField::Number))
+            && matches!(shell.state.text_field, Some(field) if !matches!(field, TextField::Password | TextField::Number))
     }
 
     fn learn(&mut self, shell: &Shell, word: &str) {
@@ -410,6 +427,7 @@ impl Keyboard {
         self.asked_words += 1;
         if !self.suggests(shell) {
             self.offered = None;
+            self.show_draft(shell);
             return;
         }
         let Typing { word, before, .. } = &self.typing;
@@ -421,6 +439,25 @@ impl Keyboard {
         if let Some(guesser) = &self.guesser {
             guesser.ask(ask);
         }
+        self.show_draft(shell);
+    }
+
+    /// The guess stands in the line itself, after the caret, until it is taken or does not fit.
+    fn show_draft(&mut self, shell: &Shell) {
+        let draft = self.offered.as_deref().filter(|_| self.surface.is_some()).map_or(String::new(), |word| draft(word, &self.typing.word));
+        if draft == self.drafted {
+            return;
+        }
+        self.drafted = draft;
+        self.wake();
+        if std::env::var_os("CHILI_DRY_KEYS").is_none() {
+            shell.ask(Request::Draft { text: self.drafted.clone() });
+        }
+    }
+
+    /// This key takes the guess when it is let go, and is itself when it is held.
+    fn takes(&self, key: &str, id: Id) -> bool {
+        key == "Tab" && id.0 < 200 && !self.drafted.is_empty() && self.shift == 0 && self.mods.values().all(|v| *v == 0)
     }
 
     fn wake_guesser(&mut self, shell: &Shell) {
@@ -441,10 +478,10 @@ impl Keyboard {
         }
     }
 
-    pub fn guessed(&mut self, count: u64, word: Option<String>) {
+    pub fn guessed(&mut self, shell: &Shell, count: u64, word: Option<String>) {
         if count == self.asked_words && word != self.offered {
             self.offered = word;
-            self.wake();
+            self.show_draft(shell);
         }
     }
 
@@ -468,6 +505,7 @@ impl Keyboard {
             self.typing.forget();
             self.offered = None;
             self.asked_words += 1;
+            self.show_draft(shell);
             return;
         }
         if spec.ctrl || self.mods.values().any(|v| *v > 0) {
@@ -502,7 +540,7 @@ impl Keyboard {
         self.offer_word(shell);
     }
 
-    fn replace(&self, shell: &Shell, gone: usize, rest: &str) {
+    fn replace(&mut self, shell: &Shell, gone: usize, rest: &str) {
         for _ in 0..gone {
             self.type_key(shell, "BackSpace".into());
         }
@@ -512,7 +550,7 @@ impl Keyboard {
     }
 
     /// A tap of a key with nothing held.
-    fn type_key(&self, shell: &Shell, key: String) {
+    fn type_key(&mut self, shell: &Shell, key: String) {
         self.pass(shell, Sent { key, action: KeyAction::Tap, mods: Vec::new(), layout: self.language(shell).to_owned() });
     }
 
@@ -532,6 +570,9 @@ impl Keyboard {
             if let Some(guesser) = &board.guesser {
                 guesser.rest();
             }
+            board.offered = None;
+            board.asked_words += 1;
+            board.show_draft(&app.shell);
             board.press = None;
             board.offer = None;
             board.grab = None;
@@ -657,7 +698,7 @@ impl Keyboard {
         self.mods.retain(|_, v| *v == 2);
     }
 
-    fn send(&self, shell: &Shell, spec: &Spec, action: KeyAction, char: Option<char>) {
+    fn send(&mut self, shell: &Shell, spec: &Spec, action: KeyAction, char: Option<char>) {
         let key = char.map_or_else(|| spec.key.clone(), |c| c.to_string());
         if key.is_empty() {
             return;
@@ -690,11 +731,15 @@ impl Keyboard {
         self.pass(shell, Sent { key, action, mods, layout });
     }
 
-    fn pass(&self, shell: &Shell, sent: Sent) {
+    fn pass(&mut self, shell: &Shell, sent: Sent) {
         // A shell under test does not type into the window in focus.
         if std::env::var_os("CHILI_DRY_KEYS").is_some() {
             log::info!("the keyboard would send {sent:?}");
             return;
+        }
+        // It takes the draft away.
+        if sent.action != KeyAction::Release {
+            self.drafted.clear();
         }
         shell.ask(Request::Key(sent));
     }
@@ -719,8 +764,6 @@ impl Keyboard {
                 self.elsewhere_now();
             }
             Action::Functions => self.functions = !self.functions,
-            // It needs its word.
-            Action::Word => {}
             Action::Hide if self.embedded => self.hide_asked = true,
             Action::Hide => shell.ask(Request::Keyboard { keyboard: Visibility::Hide }),
             Action::Split => {
@@ -776,12 +819,6 @@ impl Keyboard {
             press.held = true;
             self.send(shell, &spec, KeyAction::Press, None);
             self.note(shell, &spec, None);
-        } else if spec.action == Some(Action::Word) {
-            // The key is there without a word too.
-            if !spec.key.is_empty() {
-                self.choose(shell, &spec.key);
-            }
-            press.done = true;
         } else if let Some(action) = spec.action {
             self.act(shell, action);
             press.done = true;
@@ -853,6 +890,10 @@ impl Keyboard {
             }
         } else if let Some(offer) = self.offer.take() {
             self.tap(shell, &press.spec, offer.options.get(offer.index).copied());
+        } else if self.takes(&press.spec.key, press.id) {
+            if let Some(word) = self.offered.clone() {
+                self.choose(shell, &word);
+            }
         } else if !press.travelled {
             self.tap(shell, &press.spec, None);
         }
@@ -874,20 +915,11 @@ impl Keyboard {
         self.wake();
     }
 
-    /// The rows between the bar and the letters, on a keyboard so wide. The guess takes the whole
-    /// width right over the letters, and its place is kept while there is none.
-    fn strips(&self, shell: &Shell, wide: f32) -> Vec<Vec<Spec>> {
+    /// The rows between the bar and the letters, on a keyboard so wide.
+    fn strips(&self, wide: f32) -> Vec<Vec<Spec>> {
         if self.embedded || self.page == Page::Number {
             return Vec::new();
         }
-        let mut strips = self.tools_over(wide);
-        if self.suggests(shell) {
-            strips.push(vec![layouts::word(self.offered.as_deref().unwrap_or_default(), &self.typing.word)]);
-        }
-        strips
-    }
-
-    fn tools_over(&self, wide: f32) -> Vec<Vec<Spec>> {
         let narrow = wide < NARROW;
         if self.terminal {
             // The interrupt is always there, if not among the tools.
@@ -919,7 +951,7 @@ impl Keyboard {
         let top = y + (size[1] - y) * away;
         self.panel = [x, top, wide, board];
         if wide < NARROW {
-            let strips = self.strips(shell, wide);
+            let strips = self.strips(wide);
             let over = strips.len() as f32 * (STRIP + GAP);
             self.keys = place_small(layouts::small(&language, self.page, many), self.panel, over, shape.is_full());
             self.keys.extend(place_strips(strips, x + 8.0, top + BAR, wide - 16.0));
@@ -932,7 +964,7 @@ impl Keyboard {
         let width = wide - 40.0;
         let inner_top = top + 14.0;
         let inner_h = board - 14.0 - FOOT;
-        let strips = self.strips(shell, wide);
+        let strips = self.strips(wide);
         let over = strips.len() as f32 * (STRIP + GAP);
         let row_h = (inner_h - TOOLS - over - rows.len() as f32 * GAP) / rows.len() as f32;
         let mut keys = place_strips(strips, left, inner_top + TOOLS, width);
@@ -1019,6 +1051,11 @@ impl Keyboard {
         }
         let mut moving = self.slide.step(dt);
         self.place(shell, size, self.slide.value.max(0.0));
+        for i in 0..self.keys.len() {
+            if self.takes(&self.keys[i].spec.key, self.keys[i].id) {
+                self.keys[i].spec.kind = Kind::Taker;
+            }
+        }
         let [_, top, ..] = self.panel;
         let theme = &shell.theme;
         self.tube.warm = (1.2 - self.slide.value * 1.2).clamp(0.0, 1.0);
@@ -1208,43 +1245,20 @@ fn letter_zoom(fits: f32) -> f32 {
     if (1.5..2.0).contains(&fits) { 1.5 } else { fits.floor().clamp(1.0, 3.0) }
 }
 
-/// The guess: what is typed already is faint, and what a tap adds is bright. A word that differs
-/// from what is typed is bright as a whole.
-fn draw_word(paint: &mut Paint, theme: &Theme, spec: &Spec, [x, y, w, h]: [f32; 4], lit: bool) {
-    let mut font = Font::mono(LETTERS * 1.5);
-    if paint.measure(&spec.key, font)[0] > w - 12.0 {
-        font = Font::mono(LETTERS);
-    }
-    // Of a very long word the end is seen.
-    let mut from = 0;
-    while paint.measure(&spec.key[from..], font)[0] > w - 12.0 {
-        from += spec.key[from..].chars().next().map_or(1, char::len_utf8);
-    }
-    let key = &spec.key[from..];
-    let typed = spec.key.strip_prefix(spec.hint.as_str()).and_then(|_| spec.hint.get(from..)).unwrap_or("");
-    let whole = paint.measure(key, font);
-    let done = if typed.is_empty() { 0.0 } else { paint.measure(typed, font)[0] };
-    let left = (x + (w - whole[0]) / 2.0).max(x + 8.0).round();
-    let top = (y + (h - whole[1]) / 2.0).round();
-    let (faint, bright) = if lit { (theme.surface, theme.surface) } else { (theme.text_dim, theme.text) };
-    paint.label(typed, font, left, top, faint);
-    paint.label(&key[typed.len()..], font, left + done, top, bright);
-}
-
 fn draw_key(paint: &mut Paint, theme: &Theme, key: &Placed, press: f32, engaged: bool, locked: bool, upper: bool) {
     let spec = &key.spec;
     let bright = engaged || spec.kind == Kind::Primary;
     let plate = if bright { theme.text } else { theme.surface };
     let ink = if bright {
         theme.surface
-    } else if spec.kind == Kind::Letter {
+    } else if matches!(spec.kind, Kind::Letter | Kind::Taker) {
         theme.text
     } else {
         theme.text_dim
     };
     let border = if bright {
         theme.text
-    } else if spec.kind == Kind::Letter {
+    } else if matches!(spec.kind, Kind::Letter | Kind::Taker) {
         theme.text_dim
     } else {
         theme.low
@@ -1261,14 +1275,22 @@ fn draw_key(paint: &mut Paint, theme: &Theme, key: &Placed, press: f32, engaged:
         paint.centered(icon, Font::icons(20.0 * zoom), place, ink);
     } else {
         let zoom = if spec.kind == Kind::Letter { letter_zoom((h * 0.5).min(w * 0.7) / 16.0) } else { 1.0 };
-        if spec.action == Some(Action::Word) {
-            draw_word(paint, theme, spec, place, lit);
-            return;
-        }
         paint.centered(&label(spec, upper), Font::mono(LETTERS * zoom), place, ink);
     }
     if !spec.hint.is_empty() {
         let size = paint.measure(&spec.hint, Font::mono(LETTERS));
         paint.label(&spec.hint, Font::mono(LETTERS), x + w - 8.0 - size[0], y + 5.0, theme.text_dim);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_draft_is_what_is_left_of_the_word() {
+        assert_eq!(draft("большое", "бол"), "ьшое");
+        assert_eq!(draft("ответ", ""), "ответ");
+        assert_eq!(draft("прогулку", "пнр"), " → прогулку");
     }
 }

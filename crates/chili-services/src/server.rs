@@ -198,6 +198,12 @@ impl Services {
                     .key(&key)?;
                 hub.state()
             }
+            Request::Draft { text } => {
+                if let Some(typist) = &self.typist {
+                    typist.draft(&text)?;
+                }
+                hub.state()
+            }
             Request::Panel { panel, action } => {
                 hub.send(&Event::Panel { panel, action })?;
                 hub.state()

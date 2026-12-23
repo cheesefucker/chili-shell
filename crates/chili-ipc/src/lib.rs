@@ -168,6 +168,10 @@ pub enum Request {
         rotate: RotationRequest,
     },
     Key(Key),
+    /// Show this after the caret of the focused field, without typing it. Nothing takes it away.
+    Draft {
+        text: String,
+    },
     Panel {
         panel: Panel,
         action: Visibility,

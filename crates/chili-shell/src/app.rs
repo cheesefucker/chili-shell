@@ -510,7 +510,7 @@ impl App {
     pub fn message(&mut self, message: Message, qh: &QueueHandle<Self>) {
         match message {
             Message::Event(event) => self.event(*event),
-            Message::Guess(crate::keyboard::Told::Word { count, word }) => self.board.guessed(count, word),
+            Message::Guess(crate::keyboard::Told::Word { count, word }) => self.board.guessed(&self.shell, count, word),
             Message::Guess(crate::keyboard::Told::Note(text, good)) => {
                 let shell = &self.shell;
                 shell.briefs.borrow_mut().model(shell, &text, good);
