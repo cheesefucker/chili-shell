@@ -99,7 +99,7 @@ Drag a popup away and it stays where it was dropped. Throw it over an edge of th
 
 In tablet mode a program takes the whole screen, without gaps and borders, and has a workspace of its own. There is nothing at the bottom of the screen: the programs come around the fingers, and the workspaces by a swipe.
 
-One menu around the hand has everything. Rest two fingers on the screen for half a second, or one on an empty desk, go to an item without lifting them, and lift them there. Lifted at once, they leave the menu open for taps. Its first ring leads to the others:
+One menu around the hand has everything. Rest two fingers on the screen for half a second, or one on an empty desk, pull an item out without lifting them, or lift them over it. Lifted at once, they leave the menu open for taps. Its first ring leads to the others:
 
 | Ring | Has |
 |---|---|
@@ -110,7 +110,7 @@ One menu around the hand has everything. Rest two fingers on the screen for half
 | Pen | drawing on the screen, a note, a cut-out, only the pen, its settings; only when a pen calls the menu |
 | Shell | controls, keyboard, clipboard, settings, power, lock, notifications, windows |
 
-Nothing has to be pressed: go to an item, and its ring opens there as soon as you rest or turn, so the whole way can be one stroke with corners. A line leads to the rings before, and going along it takes you back. The middle tells the name of what you point at. Taps work as well; one in the middle goes a ring back, and closes the first one.
+Nothing has to be pressed: point at an item, and the middle tells its name; pull it farther out, and it is chosen, or its ring opens there, so the whole way can be one stroke. A line leads to the rings before, and pulling along it takes you back. Taps work as well; one in the middle goes a ring back, and closes the first one.
 
 The frequent programs are those of `dock.apps`, filled up to six with the ones used most. What does not fit is behind "More". A line under a program tells that it runs; it shows its window then, and starts otherwise. Hold a program for its menu: a new window, a place beside the current program, pinning it to the frequent ones, and closing. With `tablet.swipe` a swipe up from the bottom brings the programs too. It does so anyway when `pen.fingers` is off or the shell does not see the fingers, which needs the group `input`.
 
@@ -144,7 +144,7 @@ With `pen.only` fingers do nothing in the programs, so the hand can lie on the s
 
 While the pen is near, there is a small dot under it instead of the arrow, unless `pen.dot` is off. Programs that draw their own brush there keep it. A light drop is around it, in the phosphor of the theme, and is drawn out into a tail when the pen goes; both melt under the tip when it touches the screen. `pen.trail` turns it off. On the lock screen and without the drop the dot is a cursor theme that the shell makes in `~/.local/share/icons/chili-pen`; with the drop the cursor is an empty one, `chili-pen-clear`, and the shell draws both.
 
-The same menu opens around the pen in any mode: hold its first button, point at an item and let go. If you let go at once, the menu stays, and then it is enough to go through an item with the pen over the screen. `pen.button` and `pen.fingers` choose what opens it. `[[menu]]` in the config replaces the items of a ring: by the name of the program, `*` for the other programs, or `edit`, `window`, `pen` and `shell`:
+The same menu opens around the pen in any mode: hold its first button, point at an item and let go. If you let go at once, the menu stays, and then it is enough to pull an item out with the pen over the screen. `pen.button` and `pen.fingers` choose what opens it. `[[menu]]` in the config replaces the items of a ring: by the name of the program, `*` for the other programs, or `edit`, `window`, `pen` and `shell`:
 
 ```toml
 [[menu]]

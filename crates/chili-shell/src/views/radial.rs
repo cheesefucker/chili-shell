@@ -1,13 +1,13 @@
 //! The menu around the pen or the fingers: all the programs, the program under the hand, its text,
-//! its window, the pen and the shell, each in a ring of its own. Nothing has to be pressed in it. The hand goes to an
-//! item: a way opens its own ring there, where the hand rests or turns, and what is no way is done
-//! when the hand goes through it. A line leads back to the rings before, and so does the hand.
-//! While the button of the pen or the fingers that called it are still down, the choice is made when
-//! they are let go.
+//! its window, the pen and the shell, each in a ring of its own. Nothing has to be pressed in it. At an
+//! item the hand only sees what it is; pulled farther out, the item goes along and is chosen: a way
+//! opens its own ring there, and what is no way is done. A line leads back to the rings before, and
+//! so does the hand. What called it, the button of the pen or the fingers, chooses as well when it is
+//! let go at an item.
 
 use std::{
     f32::consts::TAU,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use chili_gfx::TextureId;
@@ -27,7 +27,7 @@ use crate::{
         motion::Spring,
         paint::Paint,
         text::Font,
-        theme::{Color, alpha},
+        theme::{Color, alpha, mix},
     },
 };
 
@@ -35,11 +35,13 @@ use crate::{
 const FAR: f32 = 128.0;
 const ITEM: f32 = 64.0;
 const MIDDLE: f32 = 104.0;
-/// The hand is at an item from here on, and here it has gone through it.
+/// The hand is at an item from here on, and here it has pulled it out.
 const AT: f32 = FAR - ITEM / 2.0;
-const THROUGH: f32 = FAR + ITEM / 2.0 + 8.0;
+const OUT: f32 = FAR + 92.0;
 /// Taps farther than this are beside the menu.
-const REACH: f32 = THROUGH + 10.0;
+const REACH: f32 = FAR + ITEM / 2.0 + 18.0;
+/// At the edge of the screen there is less room to pull, and the finger does not come nearer to it.
+const EDGE: f32 = 12.0;
 /// From the middle to the ring before, and the size of what is left of it.
 const LINK: f32 = 150.0;
 const KNOT: f32 = 52.0;
@@ -49,12 +51,6 @@ const PICTURE: f32 = 36.0;
 const SLIP: f32 = 26.0;
 /// A hand that came from elsewhere has to be this near to the middle first.
 const NEAR: f32 = 70.0;
-/// The hand rests when it goes less than `STILL` for this long.
-const REST: Duration = Duration::from_millis(70);
-const STILL: f32 = 5.0;
-/// A turn is seen over this way, when the direction is so much another one (a cosine).
-const BEND: f32 = 18.0;
-const TURNED: f32 = 0.77;
 
 /// The window under the hand.
 #[derive(Debug, Clone, PartialEq)]
@@ -89,16 +85,6 @@ struct Level {
     angle: f32,
 }
 
-/// The hand on its way over an item that leads to another ring.
-struct Stroke {
-    /// Where a turn is measured from.
-    corner: [f32; 2],
-    /// It came from the middle, and not along the ring.
-    straight: bool,
-    still: [f32; 2],
-    since: Instant,
-}
-
 struct Press {
     hit: Option<Hit>,
     /// A ring has opened under it since.
@@ -129,13 +115,10 @@ pub struct Radial {
     /// The held hand has left the place where this ring opened.
     gone: bool,
     at: Option<[f32; 2]>,
-    /// Where it was before that.
-    last: Option<[f32; 2]>,
     /// The hand was near the middle, so that where it goes means something.
     armed: bool,
     /// It has not come from elsewhere.
     known: bool,
-    stroke: Option<Stroke>,
     pressed: Option<Press>,
     /// The size of the screen.
     size: [f32; 2],
@@ -162,10 +145,8 @@ impl Radial {
             from: [0.0; 2],
             gone: false,
             at: None,
-            last: None,
             armed: false,
             known: false,
-            stroke: None,
             pressed: None,
             size: [0.0; 2],
             grow: Spring::new(0.0, 620.0, 40.0).precision(0.004),
@@ -245,7 +226,6 @@ impl Radial {
                 })
                 .collect(),
         };
-        self.stroke = None;
         self.lit = vec![Spring::new(0.0, 520.0, 34.0).precision(0.01); self.items.len()];
     }
 
@@ -269,7 +249,6 @@ impl Radial {
         self.open = false;
         self.held = false;
         self.pressed = None;
-        self.stroke = None;
     }
 
     /// Closes it, also for the panels.
@@ -288,7 +267,6 @@ impl Radial {
         if !std::mem::take(&mut self.held) || !self.open {
             return;
         }
-        self.stroke = None;
         if let Some(p) = self.at.filter(|_| self.gone) {
             match self.hit(p, true) {
                 Some(Hit::Item(index)) => self.choose(shell, screen, index, p),
@@ -376,9 +354,11 @@ impl Radial {
     /// An item was chosen with the hand at this point.
     fn choose(&mut self, shell: &Shell, screen: &str, index: usize, at: [f32; 2]) {
         if let Some(level) = self.leads(shell, index) {
-            let start = toward(self.middle, level.angle, FAR);
+            // It comes out of the item, which went along with the hand.
+            let far = self.far(at).max(FAR);
+            let start = toward(self.middle, level.angle, far);
             self.ways.push(level);
-            self.turned(shell, start, FAR, at);
+            self.turned(shell, start, far, at);
             return;
         }
         match self.items.get(index) {
@@ -400,60 +380,35 @@ impl Radial {
         }
     }
 
-    /// Opens the ring that the hand has come to.
-    fn arrive(&mut self, shell: &Shell, screen: &str, at: [f32; 2]) {
-        self.stroke = None;
-        match self.hit(at, true) {
-            Some(Hit::Item(index)) => self.choose(shell, screen, index, at),
-            Some(Hit::Back(count)) => self.back(shell, count, at),
-            _ => {}
-        }
+    /// How far from the middle an item is chosen in this direction.
+    fn out(&self, angle: f32) -> f32 {
+        let way = toward([0.0; 2], angle, 1.0);
+        let room = (0..2).map(|i| {
+            let free = if way[i] > 0.0 { self.size[i] - EDGE - self.middle[i] } else { self.middle[i] - EDGE };
+            if way[i].abs() < 0.01 { f32::MAX } else { free / way[i].abs() }
+        });
+        room.fold(OUT, f32::min).max(FAR + ITEM / 2.0)
     }
 
-    /// The hand goes over the menu.
+    /// How much of the way out an item has gone with the hand, from its place to where it is chosen.
+    fn drawn(&self, p: [f32; 2]) -> f32 {
+        let angle = (p[0] - self.middle[0]).atan2(self.middle[1] - p[1]);
+        ((self.far(p) - FAR) / (self.out(angle) - FAR)).clamp(0.0, 1.0)
+    }
+
+    /// The hand goes over the menu. What it pulls out is chosen.
     fn goes(&mut self, shell: &Shell, screen: &str, p: [f32; 2]) {
         let far = self.far(p);
         if !self.armed {
             self.armed = far < if self.known { AT } else { NEAR };
         }
-        if !self.open || !self.armed || far < AT {
-            self.stroke = None;
+        if !self.open || !self.armed || self.drawn(p) < 1.0 {
             return;
         }
-        let leads = match self.hit(p, true) {
-            Some(Hit::Back(_)) => true,
-            Some(Hit::Item(index)) => {
-                let leads = self.leads(shell, index).is_some();
-                if !leads && !self.held && far >= THROUGH {
-                    self.choose(shell, screen, index, p);
-                    return;
-                }
-                leads
-            }
-            _ => false,
-        };
-        let now = Instant::now();
-        let Some(stroke) = &mut self.stroke else {
-            if leads {
-                let straight = self.last.is_none_or(|last| (last[0] - self.middle[0]).hypot(last[1] - self.middle[1]) < AT);
-                self.stroke = Some(Stroke { corner: p, straight, still: p, since: now });
-            }
-            return;
-        };
-        let corner = stroke.corner;
-        let went = [p[0] - corner[0], p[1] - corner[1]];
-        if went[0].hypot(went[1]) >= BEND {
-            if stroke.straight && bends([corner[0] - self.middle[0], corner[1] - self.middle[1]], went) {
-                self.arrive(shell, screen, corner);
-                return;
-            }
-            stroke.corner = p;
-        }
-        if !leads {
-            self.stroke = None;
-        } else if (p[0] - stroke.still[0]).hypot(p[1] - stroke.still[1]) > STILL {
-            stroke.still = p;
-            stroke.since = now;
+        match self.hit(p, true) {
+            Some(Hit::Item(index)) => self.choose(shell, screen, index, p),
+            Some(Hit::Back(count)) => self.back(shell, count, p),
+            _ => {}
         }
     }
 
@@ -473,16 +428,19 @@ impl Radial {
     pub fn input(&mut self, shell: &Shell, screen: &str, input: Input) {
         match input {
             Input::Move(p) => {
-                self.last = self.at.replace(p);
+                self.at = Some(p);
                 self.gone |= (p[0] - self.from[0]).hypot(p[1] - self.from[1]) > SLIP;
                 self.goes(shell, screen, p);
             }
             Input::Leave => {
                 self.at = None;
                 self.pressed = None;
-                self.stroke = None;
             }
-            Input::Press(LEFT) => self.pressed = self.at.map(|p| Press { hit: self.hit(p, false), went: false, at: p, since: Instant::now() }),
+            Input::Press(LEFT) => {
+                self.pressed = self.at.map(|p| Press { hit: self.hit(p, false), went: false, at: p, since: Instant::now() });
+                // An item that a finger takes can be pulled out from there.
+                self.armed |= self.pressed.as_ref().is_some_and(|p| matches!(p.hit, Some(Hit::Item(_))));
+            }
             Input::Release(LEFT) => {
                 // Only what began here ends here, or what a finger has gone to from the middle.
                 let (Some(pressed), Some(p)) = (self.pressed.take(), self.at) else { return };
@@ -516,7 +474,7 @@ impl Radial {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        [self.holding().map(|h| h.1), self.stroke.as_ref().map(|s| s.since + REST)].into_iter().flatten().min()
+        self.holding().map(|h| h.1)
     }
 
     /// Goes after the panels: a swipe brings the programs, and what else opens takes them away.
@@ -552,13 +510,6 @@ impl Radial {
             let at = self.at.unwrap_or(self.middle);
             self.leave(shell);
             shell.panels.borrow_mut().menu = Some((id, at));
-            busy = true;
-        }
-        // Where the hand rests, there is the next ring.
-        if self.stroke.as_ref().is_some_and(|s| s.since + REST <= now)
-            && let Some(at) = self.at
-        {
-            self.arrive(shell, screen, at);
             busy = true;
         }
         self.grow.set(pulled.unwrap_or(if self.open { 1.0 } else { 0.0 }));
@@ -636,6 +587,8 @@ impl Radial {
             let pulled = self.at.filter(|_| current == Some(hit) && (self.armed || self.held)).map_or(0.0, |p| (self.far(p) - FAR).clamp(0.0, 400.0));
             FAR * (0.45 + 0.55 * grow.min(turn)) + pulled * lit
         };
+        // The nearer it is to be chosen, the larger it is.
+        let ripe = |lit: f32| self.at.filter(|_| self.armed || self.held).map_or(0.0, |p| self.drawn(p) * lit);
         let line = alpha(theme.text_dim, fade);
         let mut from = middle;
         for knot in &knots {
@@ -644,14 +597,14 @@ impl Radial {
         }
         if let Some(hit @ Hit::Item(index)) = current {
             let lit = self.lit.get(index).map_or(0.0, |l| l.value.clamp(0.0, 1.0));
-            draw_line(paint, middle, toward(middle, self.angle(index), reach(index, hit)), alpha(theme.text_dim, shown * lit));
+            draw_line(paint, middle, toward(middle, self.angle(index), reach(index, hit)), alpha(mix(theme.text_dim, theme.accent, ripe(1.0)), shown * lit));
         }
         for (index, knot) in knots.iter().enumerate() {
             let level = &self.ways[self.ways.len() - 2 - index];
             let lit = if current == Some(Hit::Back(index + 1)) { 1.0 } else { 0.0 };
             let icon = if level.icon == "close" { "arrow_back" } else { &level.icon };
             let face = if level.way == Way::Part(Part::Program) { Face::Under } else { Face::Icon(icon) };
-            self.token(shell, paint, *knot, KNOT, lit, fade, face);
+            self.token(shell, paint, *knot, KNOT + 14.0 * ripe(lit), lit, fade, face);
         }
         for (index, spot) in self.items.iter().enumerate() {
             let lit = self.lit.get(index).map_or(0.0, |l| l.value.clamp(0.0, 1.0));
@@ -661,7 +614,7 @@ impl Radial {
                 Spot::Part(Part::Program, _) => Face::Under,
                 other => Face::Icon(words(other).0),
             };
-            self.token(shell, paint, at, ITEM + 8.0 * lit, lit, shown, face);
+            self.token(shell, paint, at, ITEM + 8.0 * lit + 14.0 * ripe(lit), lit, shown, face);
         }
 
         // The middle tells what the hand is at.
@@ -713,12 +666,6 @@ fn words(spot: &Spot) -> (&str, &str) {
 /// So far from a point, in a direction from the top with the clock.
 fn toward([x, y]: [f32; 2], angle: f32, far: f32) -> [f32; 2] {
     [x + far * angle.sin(), y - far * angle.cos()]
-}
-
-/// Whether the hand does not go on as it went.
-fn bends(before: [f32; 2], now: [f32; 2]) -> bool {
-    let long = before[0].hypot(before[1]) * now[0].hypot(now[1]);
-    long > 0.0 && (before[0] * now[0] + before[1] * now[1]) / long < TURNED
 }
 
 /// A line is made of round touches, for the pipeline has no turned plates.
@@ -812,9 +759,15 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_is_not_a_slip() {
-        assert!(!bends([100.0, 0.0], [20.0, 6.0]));
-        assert!(bends([100.0, 0.0], [2.0, 20.0]));
-        assert!(bends([100.0, 0.0], [-20.0, 0.0]));
+    fn an_item_is_chosen_only_when_it_is_pulled_out() {
+        let mut radial = open(4);
+        radial.size = [1000.0, 1000.0];
+        assert_eq!(radial.drawn([500.0 + FAR, 500.0]), 0.0);
+        assert!(radial.drawn([500.0 + FAR + ITEM / 2.0, 500.0]) < 0.5);
+        assert_eq!(radial.drawn([500.0 + OUT, 500.0]), 1.0);
+        // Near the edge the finger can go only as far as the screen does.
+        radial.middle = [REACH + 8.0, 500.0];
+        assert_eq!(radial.drawn([EDGE, 500.0]), 1.0);
+        assert!(radial.drawn([EDGE + 20.0, 500.0]) < 1.0);
     }
 }
