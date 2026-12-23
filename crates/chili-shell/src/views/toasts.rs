@@ -35,6 +35,32 @@ pub enum Hit {
     Send,
 }
 
+/// The time a card has left, by the clock: frames come only while something moves.
+struct Countdown {
+    left: Duration,
+    /// Since when it runs; `None` while it waits.
+    since: Option<Instant>,
+}
+
+impl Countdown {
+    fn new(seconds: f32) -> Self {
+        Self { left: Duration::from_secs_f32(seconds), since: None }
+    }
+
+    /// Lets it run or wait from now on; returns whether the time is over.
+    fn step(&mut self, now: Instant, runs: bool) -> bool {
+        if let Some(since) = self.since {
+            self.left = self.left.saturating_sub(now.duration_since(since));
+        }
+        self.since = runs.then_some(now);
+        runs && self.left.is_zero()
+    }
+
+    fn ends(&self) -> Option<Instant> {
+        self.since.map(|since| since + self.left)
+    }
+}
+
 struct Card {
     id: u32,
     tube: Tube,
@@ -45,8 +71,8 @@ struct Card {
     /// Where it stands, following the others.
     y: Spring,
     height: f32,
-    /// Seconds left on the screen; `None` stays.
-    left: Option<f32>,
+    /// How long it stays on the screen; `None` is until it is closed.
+    left: Option<Countdown>,
     leaving: bool,
     thrown: bool,
     picture: Option<TextureId>,
@@ -65,7 +91,7 @@ impl Card {
             side: Spring::new(0.0, 520.0, 44.0).precision(0.1),
             y: Spring::new(y, 420.0, 40.0).precision(0.1),
             height: 72.0,
-            left: (lifetime > 0.0).then_some(lifetime),
+            left: (lifetime > 0.0).then(|| Countdown::new(lifetime)),
             leaving: false,
             thrown: false,
             picture: None,
@@ -170,6 +196,7 @@ impl Toasts {
             }
         }
         let width = self.width;
+        let now = Instant::now();
         for card in &mut self.cards {
             busy |= card.out.step(dt);
             busy |= card.side.step(dt);
@@ -185,16 +212,9 @@ impl Toasts {
             card.tube.place = [card.x(self.right, width), card.y.value];
             busy |= card.tube.step(dt, &shell.theme);
             let typed = self.typing.as_ref().is_some_and(|(id, _)| *id == card.id);
-            if !card.leaving
-                && !card.hovered
-                && !held
-                && !typed
-                && let Some(left) = card.left.as_mut()
-            {
-                *left -= dt;
-                if *left <= 0.0 {
-                    expired.push(card.id);
-                }
+            let runs = !card.leaving && !card.hovered && !held && !typed;
+            if card.left.as_mut().is_some_and(|left| left.step(now, runs)) {
+                expired.push(card.id);
             }
         }
         if self.typing.as_ref().is_some_and(|(id, _)| !self.cards.iter().any(|c| c.id == *id && !c.leaving)) {
@@ -241,8 +261,7 @@ impl Toasts {
         self.cards
             .iter()
             .filter(|c| !c.leaving && !c.hovered)
-            .filter_map(|c| c.left)
-            .map(|left| Instant::now() + Duration::from_secs_f32(left.max(0.0)))
+            .filter_map(|c| c.left.as_ref()?.ends())
             .chain(blink)
             .chain(self.fingers.rest_at())
             .min()
@@ -622,5 +641,34 @@ pub fn face(
         paint.centered("send", Font::icons(18.0), send, if empty { theme.text_dim } else { theme.accent });
         hits.push((Hit::Reply, field));
         hits.push((Hit::Send, send));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_card_goes_by_the_clock_and_not_by_the_frames() {
+        let start = Instant::now();
+        let after = |seconds: u64| start + Duration::from_secs(seconds);
+        let mut left = Countdown::new(5.0);
+        assert!(!left.step(start, true));
+        assert_eq!(left.ends(), Some(after(5)));
+        // One frame in all this time.
+        assert!(left.step(after(5), true));
+    }
+
+    #[test]
+    fn a_card_waits_under_the_pointer() {
+        let start = Instant::now();
+        let after = |seconds: u64| start + Duration::from_secs(seconds);
+        let mut left = Countdown::new(5.0);
+        left.step(start, true);
+        assert!(!left.step(after(2), false));
+        assert_eq!(left.ends(), None);
+        assert!(!left.step(after(60), true));
+        assert_eq!(left.ends(), Some(after(63)));
+        assert!(left.step(after(63), true));
     }
 }

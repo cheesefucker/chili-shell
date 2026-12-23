@@ -488,6 +488,11 @@ impl Screen {
         {
             return;
         }
+        // What lies over the cards takes the pointer from them, and they do not wait for it.
+        let covered = self.radial.open() || self.shade.open() || self.power.open() || self.pen.open() || self.settings.open() || self.overview.open() || self.launcher.open() && !shell.tablet();
+        if covered || matches!(input, Input::Leave) {
+            self.toasts.input(shell, Input::Leave);
+        }
         if self.radial.open() {
             self.radial.input(shell, &self.name, input);
             self.overlay.surface.damage_all();
