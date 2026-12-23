@@ -24,6 +24,7 @@ optdepends=(
     'cliphist: clipboard history'
     'ddcutil: brightness of external monitors'
     'desktop-file-utils: types of files for the default programs'
+    'efibootmgr: start without a boot loader'
     'fprintd: unlock with a finger'
     'gpu-screen-recorder: screen recording'
     'greetd: the login screen'
@@ -32,6 +33,7 @@ optdepends=(
     'hwdata: name of the graphics card'
     'hyprsunset: night light'
     'iio-sensor-proxy: automatic rotation'
+    'librsvg: the logo of the start without a boot loader'
     'networkmanager: Wi-Fi'
     'pipewire-pulse: sound'
     'power-profiles-daemon: power profiles'
@@ -74,10 +76,12 @@ check() {
 package() {
     install -Dm644 chili-depth.onnx "$pkgdir/usr/share/chili-shell/models/depth.onnx"
     cd chili-shell
-    install -Dm755 target/release/chili bin/chili-shell bin/chili-greeter bin/chili-greeter-setup -t "$pkgdir/usr/bin"
+    install -Dm755 target/release/chili bin/chili-shell bin/chili-greeter bin/chili-greeter-setup bin/chili-boot-setup -t "$pkgdir/usr/bin"
     # The script of the same name starts it and brings it back.
-    install -Dm755 target/release/chili-shell -t "$pkgdir/usr/lib/chili-shell"
+    install -Dm755 target/release/chili-shell target/release/chili-splash -t "$pkgdir/usr/lib/chili-shell"
     install -Dm644 crates/chili-shell/pam/* -t "$pkgdir/usr/share/chili-shell/lock/pam"
+    install -Dm644 contrib/splash/chili-splash.service -t "$pkgdir/usr/lib/systemd/system"
+    install -Dm644 contrib/splash/initcpio -t "$pkgdir/usr/share/chili-shell/splash"
     install -Dm644 contrib/greeter/hyprland.lua -t "$pkgdir/usr/share/chili-shell/greeter"
     install -Dm644 config.example.toml contrib/hyprland.lua README.md -t "$pkgdir/usr/share/doc/chili-shell"
     install -Dm644 contrib/firefox/* -t "$pkgdir/usr/share/doc/chili-shell/firefox"

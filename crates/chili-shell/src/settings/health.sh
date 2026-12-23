@@ -4,6 +4,7 @@
 #   missing  it has to be installed
 #   off      it is installed, but does not run or is not set up
 #   login    it works after the next login
+#   never    it cannot be on this computer, the note tells why
 # What is of no use on this computer is not printed.
 #
 # health.sh PID_OF_THE_SHELL NOTES_COMMAND PROGRAMS_THAT_TAKE_THE_COLOURS
@@ -65,6 +66,10 @@ has pacman && has pkexec && say pacman ok
 for helper in paru yay; do
     has "$helper" && has xdg-terminal-exec && say aur ok "$helper" && break
 done
+
+# How the computer starts, for the page of it.
+has chili-greeter-setup && say start-login "$(chili-greeter-setup check)"
+has chili-boot-setup && say start-logo "$(chili-boot-setup check)"
 
 # Who shows the notifications.
 owner=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetConnectionUnixProcessID s org.freedesktop.Notifications 2>/dev/null | cut -d' ' -f2)

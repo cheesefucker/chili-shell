@@ -184,9 +184,27 @@ sudo chili-greeter-setup on $USER   # from the next start of the computer
 sudo chili-greeter-setup off        # the old login again
 ```
 
+The same switch is in the settings, under Startup.
+
 The colours, the wallpaper, the layouts and the scale of the screens are those of the user who was named: the shell keeps copies of them in `/var/lib/chili-greeter/chili-shell`, which only that user and `greeter` can read. It needs a restart of the shell, or a change of any of them, to put them there for the first time.
 
 A click, or Tab, chooses the session; Shift+Tab, or a click, another user. The last ones are remembered. Fingerprints are not asked for, as they cannot open a keyring. If the login screen cannot be shown, the plain login of `agreety` comes on the console, and Ctrl+Alt+F2 has one always. What went wrong is in `/var/lib/chili-greeter/greeter.log`.
+
+### From the power button to the login screen
+
+On Arch with UEFI, without Secure Boot and without an encrypted disk, the boot loader and the lines of the console can go as well: the firmware starts the kernel by itself, and the logo of Arch, with a light that goes over it, is there until the login screen.
+
+```sh
+sudo pacman -S efibootmgr librsvg
+sudo chili-boot-setup on    # from the next start of the computer
+sudo chili-boot-setup off   # the boot loader again
+```
+
+This too is a switch under Startup in the settings, which also installs what is missing.
+
+The kernel, its initramfs and its command line become one file, `EFI/Linux/chili-linux.efi`, which is made anew with every update of the kernel. The command line is in `/etc/chili-boot/cmdline`; after a change of it run `chili-boot-setup on` once more. The same goes for a logo of your own, which is put in `/etc/chili-boot/logo.svg` or `logo.png`; it is shown on black. The picture of the firmware before it can only be changed in the firmware. The old boot loader stays on the disk and in the boot menu of the firmware (F12 on a ThinkPad), for the day when something does not start. What is no longer printed is in `journalctl -b`.
+
+Some waits go as well: the login does not wait for the network (`/etc/systemd/system/systemd-user-sessions.service`), the driver of the graphics card is not in the image but comes from the disk, and systemd does not write its measures into the TPM (`systemd.tpm2_measured_os=0`). Leave the last out, with `=1` in the command line, if something of yours is sealed to them. `systemd-analyze` tells how long each part takes.
 
 ## Look
 

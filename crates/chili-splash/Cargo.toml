@@ -1,0 +1,11 @@
+[package]
+name = "chili-splash"
+description = "The logo between the firmware and the login screen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+image = { version = "0.25", default-features = false, features = ["png"] }
+libc = "0.2"

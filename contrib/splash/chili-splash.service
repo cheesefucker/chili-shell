@@ -1,0 +1,13 @@
+# Started in the initramfs, where chili-boot-setup puts it, and kept through the switch to the real
+# root. It ends by itself once the login screen is there.
+[Unit]
+Description=Logo Until the Login Screen
+DefaultDependencies=no
+IgnoreOnIsolate=yes
+SurviveFinalKillSignal=yes
+# Where words are to be read.
+Conflicts=emergency.service rescue.service getty@tty1.service ly@tty1.service shutdown.target
+Before=shutdown.target
+
+[Service]
+ExecStart=/usr/lib/chili-shell/chili-splash show /etc/chili-boot/logo.bmp

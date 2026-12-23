@@ -1,0 +1,11 @@
+#!/bin/bash
+
+build() {
+    add_file /etc/chili-boot/logo.bmp
+    add_systemd_unit chili-splash.service
+    add_symlink /usr/lib/systemd/system/sysinit.target.wants/chili-splash.service ../chili-splash.service
+}
+
+help() {
+    echo "Shows the logo of chili-boot-setup until the login screen. Needs the hook systemd."
+}

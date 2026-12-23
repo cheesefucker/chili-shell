@@ -306,7 +306,7 @@ impl Settings {
         }
         let mut busy = self.prefs.tick();
         if open {
-            if self.current == "health" && !self.searching {
+            if matches!(self.current, "health" | "start") && !self.searching {
                 shell.health.borrow_mut().look(shell);
             }
             if self.current == "defaults" && !self.asked_defaults {
@@ -1515,8 +1515,8 @@ fn draw_summary(paint: &mut Paint, shell: &Shell, theme: &Theme, health: &health
     };
     let detail = if health.working() {
         health.progress.clone()
-    } else if !health.trouble.is_empty() {
-        health.trouble.clone()
+    } else if !health.trouble_here().is_empty() {
+        health.trouble_here().to_owned()
     } else if lacking.is_empty() {
         "Nothing has to be installed".into()
     } else {
@@ -1525,7 +1525,7 @@ fn draw_summary(paint: &mut Paint, shell: &Shell, theme: &Theme, health: &health
     paint.with_clip([x + 74.0, y, room, 78.0], |paint| {
         paint.label(&title.to_uppercase(), Font::mono(LETTERS), x + 74.0, y + 14.0, theme.text);
         let layout = paint.layout(&detail, Font::mono(14.0), Some(room));
-        let tone = if !health.trouble.is_empty() && !health.working() { theme.error } else { theme.dull() };
+        let tone = if !health.trouble_here().is_empty() && !health.working() { theme.error } else { theme.dull() };
         paint.draw_layout(&layout, x + 74.0, y + 38.0, tone);
     });
 }

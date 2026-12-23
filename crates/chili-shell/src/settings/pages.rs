@@ -171,7 +171,7 @@ pub const GROUPS: &[Group] = &[
     Group { title: "Look", pages: &["appearance", "wallpaper", "effects"] },
     Group { title: "Desktop", pages: &["frame", "messages", "launcher", "defaults"] },
     Group { title: "Devices", pages: &["wifi", "bluetooth", "sound", "display", "input", "pen"] },
-    Group { title: "System", pages: &["power", "lock", "health", "about"] },
+    Group { title: "System", pages: &["power", "lock", "start", "health", "about"] },
 ];
 
 fn section(title: &'static str, rows: Vec<Row>) -> Section {
@@ -242,6 +242,19 @@ fn span(seconds: f64) -> String {
 
 fn percent(part: f64) -> String {
     format!("{}%", (part * 100.0).round())
+}
+
+/// A switch of the start of the computer: when it is there, when it can be used, what it tells.
+fn starting(mut row: Row, shown: fn(&Shell) -> bool, live: fn(&Shell) -> bool, detail: fn(&Shell) -> String) -> Row {
+    row.shown = Some(shown);
+    row.live = Some(live);
+    row.detail_of = Some(detail);
+    row
+}
+
+fn with_note(detail: &str, shell: &Shell, name: &str) -> String {
+    let note = shell.health.borrow().start_note(name);
+    if note.is_empty() { detail.into() } else { format!("{detail}\n{note}") }
 }
 
 pub fn summary() -> Row {
@@ -525,6 +538,38 @@ pub fn pages() -> Vec<Page> {
             .words("volume click unlock"),
             Row::new(Kind::Button("lock", |shell| shell.ask(Request::Lock)), "Lock now"),
         ])]),
+        Page {
+            words: "startup boot login greeter",
+            // Until the probe has told, so that it can be found and opened at once.
+            shown: Some(|shell| {
+                let health = shell.health.borrow();
+                !health.ready() || health.here("start-login") || health.here("start-logo")
+            }),
+            ..page("start", "Startup", "power_settings_new", vec![section("From the next start of the computer", vec![
+                starting(
+                    Row::new(Kind::Switch, "Login screen")
+                        .words("greeter greetd ly sddm gdm password session")
+                        .own(
+                            |shell| Value::Boolean(shell.health.borrow().starts("start-login")),
+                            |shell, next| shell.health.borrow_mut().set_start(shell, "start-login", next.as_bool().unwrap_or(false)),
+                        ),
+                    |shell| shell.health.borrow().here("start-login"),
+                    |shell| shell.health.borrow().can_start("start-login"),
+                    |shell| with_note("The lock of the shell instead of another login. Off brings the old one back", shell, "start-login"),
+                ),
+                starting(
+                    Row::new(Kind::Switch, "Animated logo")
+                        .words("boot splash plymouth grub loader firmware uefi quiet arch")
+                        .own(
+                            |shell| Value::Boolean(shell.health.borrow().starts("start-logo")),
+                            |shell, next| shell.health.borrow_mut().set_start(shell, "start-logo", next.as_bool().unwrap_or(false)),
+                        ),
+                    |shell| shell.health.borrow().here("start-logo"),
+                    |shell| shell.health.borrow().can_start("start-logo"),
+                    |shell| with_note("Linux starts without the boot loader and its words. The old loader stays in the boot menu of the firmware", shell, "start-logo"),
+                ),
+            ])])
+        },
         Page {
             badge: Some(|shell| shell.health.borrow().lacking()),
             ..page("health", "Health", "health", super::health::sections())

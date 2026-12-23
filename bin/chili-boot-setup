@@ -1,0 +1,242 @@
+#!/bin/bash
+# Lets the firmware start Linux by itself, without a boot loader and without words on the screen: a
+# logo is there until the login screen. The old boot loader is not touched and remains in the boot
+# menu of the firmware, for the day when this one does not start.
+set -eu
+
+label=Chili
+etc=/etc/chili-boot
+splash=/usr/lib/chili-shell/chili-splash
+# Not in the package at its place: every update of the shell would make all the images anew.
+hook=/usr/share/chili-shell/splash/initcpio
+hook_at=/etc/initcpio/install/chili-splash
+# Measures for keys that a TPM would give only to this very system. Each start waits for them.
+no_tpm=systemd.tpm2_measured_os=0
+image_name=chili-linux.efi
+begin='# chili-boot-setup: begin'
+end='# chili-boot-setup: end'
+sessions=/etc/systemd/system/systemd-user-sessions.service
+
+usage() {
+    echo "usage: chili-boot-setup on [KERNEL] | off | status | check" >&2
+    exit 2
+}
+
+fail() {
+    echo "$1" >&2
+    exit 1
+}
+
+need_root() {
+    [ "$(id -u)" = 0 ] || fail "run it as root"
+}
+
+entries() {
+    efibootmgr | sed -n "s/^Boot\([0-9A-Fa-f]\{4\}\)[* ] $label\t.*/\1/p"
+}
+
+forget_entries() {
+    for entry in $(entries); do
+        efibootmgr --quiet --bootnum "$entry" --delete-bootnum
+    done
+}
+
+clean_presets() {
+    for preset in /etc/mkinitcpio.d/*.preset; do
+        if grep -qxF "$begin" "$preset"; then
+            sed -i "/^$begin\$/,/^$end\$/d" "$preset"
+        fi
+    done
+}
+
+# What the kernel is told now, without what the boot loader adds and what is said below. The order
+# matters: quiet sets a loglevel of its own, at which errors of the kernel are still printed.
+quiet_cmdline() {
+    line=
+    for word in $(cat /proc/cmdline); do
+        case "$word" in
+            BOOT_IMAGE=* | initrd=* | quiet | splash | loglevel=*) ;;
+            systemd.show_status=* | systemd.tpm2_measured_os=* | rd.udev.log_level=* | udev.log_level=* | vt.global_cursor_default=*) ;;
+            *) line="$line$word " ;;
+        esac
+    done
+    echo "${line}quiet loglevel=3 systemd.show_status=false rd.udev.log_level=3 udev.log_level=3 vt.global_cursor_default=0 $no_tpm"
+}
+
+# A picture of one's own in $etc/logo.svg or $etc/logo.png, or the logo of Arch.
+make_logo() {
+    height=$(cut -d, -f2 /sys/class/graphics/fb0/virtual_size 2> /dev/null || echo 1080)
+    height=$((height * 2 / 9))
+    png=$etc/logo.png
+    if [ -e "$etc/logo.svg" ] || [ ! -e "$png" ]; then
+        svg=$etc/logo.svg
+        [ -e "$svg" ] || svg=/usr/share/pixmaps/archlinux-logo.svg
+        png=$(mktemp)
+        rsvg-convert --keep-aspect-ratio --height "$height" --format png --output "$png" "$svg"
+    fi
+    "$splash" make "$png" "$etc/logo.bmp" "$height"
+    [ "$png" = "$etc/logo.png" ] || rm -f "$png"
+}
+
+# The login of a user who is on this computer does not need the network, and systemd waits for it.
+# An order cannot be taken away by a part of a unit, only by the whole of it.
+sessions_without_network() {
+    if [ ! -e "$sessions" ] || grep -qxF "$begin" "$sessions"; then
+        { echo "$begin"; sed '/^After=/s/ network\.target//' /usr/lib/systemd/system/systemd-user-sessions.service; } > "$sessions.new"
+        mv -f "$sessions.new" "$sessions"
+        systemctl daemon-reload
+    fi
+}
+
+# The kernel that runs, if nobody names one.
+kernel_of() {
+    echo "${1:-$(cat "/usr/lib/modules/$(uname -r)/pkgbase" 2> /dev/null || echo linux)}"
+}
+
+# Whether this computer can start so. Needs no root.
+fits() {
+    kernel=$1
+    preset=/etc/mkinitcpio.d/$kernel.preset
+    [ -d /sys/firmware/efi/efivars ] || fail "the computer was not started by UEFI"
+    for program in mkinitcpio bootctl "$splash"; do
+        command -v "$program" > /dev/null || fail "$program is missing"
+    done
+    [ -f "$preset" ] || fail "there is no $preset, name the kernel: chili-boot-setup on KERNEL"
+    for secure in /sys/firmware/efi/efivars/SecureBoot-*; do
+        if [ -e "$secure" ] && [ "$(od -An -tu1 -j4 -N1 "$secure" | tr -d ' ')" = 1 ]; then
+            fail "Secure Boot is on, and the image would not be signed"
+        fi
+    done
+    if (. /etc/mkinitcpio.conf; for part in /etc/mkinitcpio.conf.d/*.conf; do [ ! -e "$part" ] || . "$part"; done
+        echo " ${HOOKS[*]} ") | grep -qE ' (encrypt|sd-encrypt|lvm2|mdadm_udev|plymouth|net|zfs) '; then
+        fail "the disk needs a hook of mkinitcpio that is not known here"
+    fi
+    case " $(cat /proc/cmdline) " in
+        *" root="*) ;;
+        *) fail "the kernel was not told where the root is" ;;
+    esac
+}
+
+# Packages that can still be installed.
+lacks() {
+    command -v efibootmgr > /dev/null || printf ' efibootmgr'
+    command -v objcopy > /dev/null || printf ' binutils'
+    command -v rsvg-convert > /dev/null || printf ' librsvg'
+}
+
+on() {
+    kernel=$(kernel_of "${1:-}")
+    preset=/etc/mkinitcpio.d/$kernel.preset
+    fits "$kernel"
+    missing=$(lacks)
+    [ -z "$missing" ] || fail "programs are missing: pacman -S$missing"
+
+    esp=$(bootctl --print-esp-path)
+    device=$(findmnt -nro SOURCE --mountpoint "$esp")
+    disk=$(lsblk -ndro PKNAME "$device")
+    part=$(lsblk -ndro PARTN "$device")
+    [ -n "$disk" ] && [ -n "$part" ] || fail "the disk of $esp is not known"
+    kver=$(. "$preset"; echo "${ALL_kver:-}")
+    [ -n "$kver" ] || fail "$preset does not name a kernel"
+
+    install -d -m 755 "$etc" "$esp/EFI/Linux"
+    # Kept if it is there: it may have been changed by hand.
+    [ -s "$etc/cmdline" ] || quiet_cmdline > "$etc/cmdline"
+    grep -q 'systemd\.tpm2_measured_os=' "$etc/cmdline" || sed -i "1s/\$/ $no_tpm/" "$etc/cmdline"
+    make_logo
+    cat > "$etc/mkinitcpio.conf" <<'CONFIG'
+# Written by chili-boot-setup: the usual config, but with systemd in the place of the scripts that print.
+. /etc/mkinitcpio.conf
+for chili_part in /etc/mkinitcpio.conf.d/*.conf; do
+    [[ ! -e $chili_part ]] || . "$chili_part"
+done
+chili_hooks=" ${HOOKS[*]} "
+if [[ $chili_hooks != *" systemd "* ]]; then
+    chili_hooks=${chili_hooks/ udev / systemd }
+    chili_hooks=${chili_hooks/ usr / }
+    chili_hooks=${chili_hooks/ resume / }
+    chili_hooks=${chili_hooks/ consolefont / }
+    chili_hooks=${chili_hooks/ keymap / sd-vconsole }
+fi
+# The driver of the card comes from the real root: the picture does not need it, and the image is smaller.
+chili_hooks=${chili_hooks/ kms / }
+chili_hooks=${chili_hooks/ systemd / systemd chili-splash }
+read -ra HOOKS <<< "$chili_hooks"
+unset chili_part chili_hooks
+CONFIG
+
+    install -Dm644 "$hook" "$hook_at"
+    image=$esp/EFI/Linux/$image_name
+    # Beside the old one, so that a failure leaves that in its place.
+    trap 'rm -f "$image.new"' EXIT
+    mkinitcpio -k "$kver" -c "$etc/mkinitcpio.conf" --cmdline "$etc/cmdline" --splash "$etc/logo.bmp" -U "$image.new"
+    [ -s "$image.new" ] || fail "the image was not made"
+    mv -f "$image.new" "$image"
+
+    # From now on it is made anew with every update of the kernel.
+    clean_presets
+    cat >> "$preset" <<PRESET
+$begin
+PRESETS+=('chili')
+chili_config="$etc/mkinitcpio.conf"
+chili_cmdline="$etc/cmdline"
+chili_splash="$etc/logo.bmp"
+chili_uki="$image"
+$end
+PRESET
+    sync -f "$image"
+    sessions_without_network
+
+    forget_entries
+    efibootmgr --quiet --create --disk "/dev/$disk" --part "$part" --label "$label" --loader "\\EFI\\Linux\\$image_name"
+    [ -n "$(entries)" ] || fail "the firmware did not take the entry"
+    echo "The next start goes without the boot loader."
+    echo "If it does not: the boot menu of the firmware has the old one, then chili-boot-setup off."
+}
+
+off() {
+    esp=$(bootctl --print-esp-path)
+    if [ ! -e "$esp/EFI/BOOT/BOOTX64.EFI" ] && [ "${1:-}" != --force ]; then
+        fail "no other boot loader is in $esp/EFI/BOOT, nothing would start the computer; off --force does it anyway"
+    fi
+    forget_entries
+    clean_presets
+    rm -f "$esp/EFI/Linux/$image_name"
+    # A logo of one's own stays for the next time.
+    rm -f "$etc/cmdline" "$etc/logo.bmp" "$etc/mkinitcpio.conf"
+    rmdir --ignore-fail-on-non-empty "$etc" 2> /dev/null || true
+    rm -f "$hook_at"
+    if [ -e "$sessions" ] && grep -qxF "$begin" "$sessions"; then
+        rm "$sessions"
+        systemctl daemon-reload
+    fi
+    echo "The old boot loader comes with the next start of the computer."
+}
+
+status() {
+    entry=$(entries)
+    echo "entry of the firmware: ${entry:-none}"
+    echo "started by it now: $([ -n "$entry" ] && efibootmgr | grep -qix "BootCurrent: $entry" && echo yes || echo no)"
+    [ ! -r "$etc/cmdline" ] || echo "the kernel is told: $(cat "$etc/cmdline")"
+}
+
+# One line for the settings of the shell: ok, off, missing PACKAGES or never REASON.
+check() {
+    if grep -qsxF "$begin" /etc/mkinitcpio.d/*.preset && [ -n "$(entries 2> /dev/null)" ]; then
+        echo ok
+    elif ! reason=$(fits "$(kernel_of)" 2>&1); then
+        echo "never $reason"
+    elif [ -n "$(lacks)" ]; then
+        echo "missing$(lacks)"
+    else
+        echo off
+    fi
+}
+
+case "${1:-}" in
+    on) need_root; on "${2:-}" ;;
+    off) need_root; off "${2:-}" ;;
+    status) status ;;
+    check) check ;;
+    *) usage ;;
+esac

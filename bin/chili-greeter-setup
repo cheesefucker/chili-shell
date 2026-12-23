@@ -9,7 +9,7 @@ units=/etc/systemd/system
 replaced_by=/etc/greetd/replaced-by-chili
 
 usage() {
-    echo "usage: chili-greeter-setup on [USER] | off | status" >&2
+    echo "usage: chili-greeter-setup on [USER] | off | status | check" >&2
     exit 2
 }
 
@@ -23,6 +23,11 @@ others() {
     if [ -L "$units/display-manager.service" ]; then
         basename "$(readlink "$units/display-manager.service")" | grep -vx greetd.service || true
     fi
+}
+
+# Whether greetd shows this login screen, and not another one.
+ours() {
+    grep -qs '^command = "chili-greeter"' "$greetd"
 }
 
 on() {
@@ -43,6 +48,11 @@ on() {
     # For the switch of the tablet mode and the power button.
     usermod -aG input,video greeter
 
+    replaced=$(others)
+    # Another login of greetd itself.
+    if ! ours && systemctl is-enabled -q greetd.service 2> /dev/null; then
+        replaced="$replaced greetd.service"
+    fi
     if [ ! -e "$greetd.before-chili" ] && [ -e "$greetd" ]; then
         cp -p "$greetd" "$greetd.before-chili"
     fi
@@ -56,9 +66,8 @@ command = "chili-greeter"
 user = "greeter"
 CONFIG
 
-    replaced=$(others)
     if [ -n "$replaced" ]; then
-        printf '%s\n' "$replaced" > "$replaced_by"
+        printf '%s\n' $replaced > "$replaced_by"
         # Only for the next start: the session of now goes on.
         systemctl disable $replaced
     fi
@@ -73,7 +82,8 @@ off() {
         systemctl enable $(cat "$replaced_by")
         rm "$replaced_by"
     else
-        echo "No other login is known, enable one yourself." >&2
+        # Nobody should be left without a login.
+        systemctl enable getty@tty1.service
     fi
     if [ -e "$greetd.before-chili" ]; then
         mv "$greetd.before-chili" "$greetd"
@@ -87,9 +97,21 @@ status() {
     [ ! -d "$home/chili-shell" ] || echo "the look comes from: $(stat -c %U "$home/chili-shell")"
 }
 
+# One line for the settings of the shell: ok, off or missing PACKAGES.
+check() {
+    if ! command -v greetd > /dev/null || ! command -v agreety > /dev/null; then
+        echo "missing greetd greetd-agreety"
+    elif ours && systemctl is-enabled -q greetd.service 2> /dev/null; then
+        echo ok
+    else
+        echo off
+    fi
+}
+
 case "${1:-}" in
     on) need_root; on "${2:-}" ;;
     off) need_root; off ;;
     status) status ;;
+    check) check ;;
     *) usage ;;
 esac

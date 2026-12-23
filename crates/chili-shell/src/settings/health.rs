@@ -360,6 +360,52 @@ impl Health {
         }
     }
 
+    /// Whether a part of the start of the computer is on, or is being turned on.
+    pub fn starts(&self, name: &str) -> bool {
+        let on = self.states.get(name).is_some_and(|(s, _)| s == "ok");
+        on != self.busy.contains(&name)
+    }
+
+    pub fn can_start(&self, name: &str) -> bool {
+        !self.working()
+            && self.states.get(name).is_some_and(|(state, _)| match state.as_str() {
+                "ok" | "off" => true,
+                "missing" => self.pacman(),
+                _ => false,
+            })
+    }
+
+    /// What there is to say about it, besides what it is.
+    pub fn start_note(&self, name: &str) -> String {
+        if self.busy.contains(&name) {
+            return "Give the password, then wait: it can take a minute".into();
+        }
+        if !self.trouble.is_empty() && self.failed.contains(&name) {
+            return self.trouble.clone();
+        }
+        match self.states.get(name) {
+            Some((state, note)) if state == "missing" && self.pacman() => format!("Also installs {}", note.replace(' ', ", ")),
+            Some((state, note)) if state == "missing" => format!("Install {} with the package manager", note.replace(' ', ", ")),
+            Some((state, note)) if state == "never" => format!("Not on this computer: {note}"),
+            _ => String::new(),
+        }
+    }
+
+    /// Turns a part of the start of the computer on or off, with its script.
+    pub fn set_start(&mut self, shell: &Shell, name: &'static str, on: bool) {
+        if !self.can_start(name) || on == self.starts(name) {
+            return;
+        }
+        let script = if name == "start-login" { "chili-greeter-setup" } else { "chili-boot-setup" };
+        let Some((state, note)) = self.states.get(name) else { return };
+        self.start(shell, vec![name], start_command(script, on, if state == "missing" { note } else { "" }));
+    }
+
+    /// Trouble with something of the page Health, and not with the start of the computer.
+    pub fn trouble_here(&self) -> &str {
+        if self.failed.iter().any(|n| ALL.contains(n)) { &self.trouble } else { "" }
+    }
+
     pub fn mend_all(&mut self, shell: &Shell) {
         let packages = self.packages(shell);
         if packages.is_empty() {
@@ -402,12 +448,33 @@ impl Health {
             self.trouble = explain(code, lines);
             self.failed = names;
         } else {
+            // The probe comes a little later, and the switch would jump back until then.
+            for name in names.iter().filter(|n| n.starts_with("start-")) {
+                if let Some((state, note)) = self.states.get_mut(*name) {
+                    *state = if state == "ok" { "off" } else { "ok" }.into();
+                    note.clear();
+                }
+            }
             // It starts what it could not start before.
             shell.ask(chili_ipc::Request::Reload);
         }
         self.looked = None;
         self.look(shell);
     }
+}
+
+/// One password for the packages and the script.
+fn start_command(script: &str, on: bool, packages: &str) -> Vec<String> {
+    let way = if on { "on" } else { "off" };
+    let mut command: Vec<String> = vec!["pkexec".into()];
+    if packages.is_empty() {
+        command.extend([format!("/usr/bin/{script}"), way.into()]);
+    } else {
+        let line = format!("pacman -S --needed --noconfirm --noprogressbar -- \"$@\" && /usr/bin/{script} {way}");
+        command.extend(["sh".into(), "-c".into(), line, "sh".into()]);
+        command.extend(packages.split_whitespace().map(str::to_owned));
+    }
+    command
 }
 
 fn install(packages: &[&str]) -> Vec<String> {
@@ -436,6 +503,15 @@ fn explain(code: i32, lines: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_start_asks_for_one_password() {
+        assert_eq!(super::start_command("chili-boot-setup", false, ""), ["pkexec", "/usr/bin/chili-boot-setup", "off"]);
+        let command = super::start_command("chili-greeter-setup", true, "greetd greetd-agreety");
+        assert_eq!(command[..3], ["pkexec", "sh", "-c"]);
+        assert!(command[3].ends_with("&& /usr/bin/chili-greeter-setup on"));
+        assert_eq!(command[4..], ["sh", "greetd", "greetd-agreety"]);
+    }
+
     #[test]
     fn every_need_has_a_title() {
         for name in super::ALL {

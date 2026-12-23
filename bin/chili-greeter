@@ -32,10 +32,20 @@ CHILI_GREETER_SHELL=${CHILI_SHELL_BIN:-$shell}
 export CHILI_GREETER_DONE CHILI_GREETER_SCREEN CHILI_GREETER_SHELL
 export CHILI_GREETER_HOME="$home" XDG_STATE_HOME="$home" CHILI_KEEP_PROGRAMS=1
 rm -f "$CHILI_GREETER_DONE"
+# The user of the login screen has no home, and without a cache the shaders are made anew every time.
+export XDG_CACHE_HOME="$home/cache"
+mkdir -p "$XDG_CACHE_HOME" 2> /dev/null || unset XDG_CACHE_HOME
 
 log=$home/greeter.log
 [ -w "$home" ] || log=/dev/null
 [ ! -f "$log" ] || mv -f "$log" "$log.1"
+
+# The login screen can be faster than the driver of the card: until udev knows a device that draws.
+for wait in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+    set -- /run/udev/data/c226:1[2-9][0-9]
+    [ ! -e "$1" ] || break
+    sleep 0.1
+done
 
 # Once more, for a graphics card that was not there yet.
 for try in 1 2; do
