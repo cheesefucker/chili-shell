@@ -1,12 +1,12 @@
 name = "Chili"
-# The look of the panels: thin lines instead of shades, and their texture.
-lines = true
+# The texture of the panels is under the files. Shades tell the parts of the window apart, not lines.
+lines = false
 grain = true
 
 # The folders are what one sees of it, so they have the colour that most of the shell has.
 [colors]
 background = "#{{ surface.hex }}"
-sidebar = "#{{ surfaceContainer.hex }}"
+sidebar = "#{{ surfaceContainerHigh.hex }}"
 surface = "#{{ surfaceBright.hex }}"
 text = "#{{ onSurface.hex }}"
 muted = "#{{ muted.hex }}"
