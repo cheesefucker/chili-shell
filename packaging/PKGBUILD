@@ -79,4 +79,5 @@ package() {
     install -Dm644 config.example.toml contrib/hyprland.lua README.md -t "$pkgdir/usr/share/doc/chili-shell"
     install -Dm644 contrib/firefox/* -t "$pkgdir/usr/share/doc/chili-shell/firefox"
     install -Dm644 LICENSE fonts/JetBrainsMono-LICENSE.txt -t "$pkgdir/usr/share/licenses/$pkgname"
+    install -Dm644 crates/chili-shell/sounds/LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/AndroidSounds-LICENSE.txt"
 }

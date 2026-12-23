@@ -264,4 +264,6 @@ Or by hand: copy [config.example.toml](config.example.toml) to `~/.config/chili-
 
 ## License
 
+The sounds of the lock are from the Android Open Source Project (Apache-2.0), see [their folder](crates/chili-shell/sounds/README.md).
+
 GPL-3.0

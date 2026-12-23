@@ -390,37 +390,16 @@ fn click(low: bool, loud: f32) -> Vec<f32> {
         .collect()
 }
 
-/// A latch: two strikes of small metal, down when it shuts and up when it opens. It has to be
-/// over within `chili_services::session::LATCH`.
+/// The lock of Android, see `sounds/README.md`: two short dry clicks. It has to be over within
+/// `chili_services::session::LATCH`.
 fn latch(shut: bool, loud: f32) -> Vec<f32> {
-    // When it strikes, how high, how hard, and how fast it dies away.
-    let strikes: [(f32, f32, f32, f32); 2] = if shut { [(0.0, 1750.0, 0.55, 95.0), (0.075, 820.0, 1.0, 42.0)] } else { [(0.0, 980.0, 0.6, 80.0), (0.085, 1960.0, 0.85, 26.0)] };
-    let count = RATE as usize * 260 / 1000;
-    let mut seed = 0x2545_f491_u32;
-    let sound: Vec<f32> = (0..count)
-        .map(|i| {
-            let now = i as f32 / RATE as f32;
-            seed ^= seed << 13;
-            seed ^= seed >> 17;
-            seed ^= seed << 5;
-            let noise = seed as f32 / u32::MAX as f32 * 2.0 - 1.0;
-            let end = ((count - 1 - i) as f32 / 1500.0).min(1.0);
-            let struck: f32 = strikes
-                .iter()
-                .filter(|(at, ..)| now >= *at)
-                .map(|(at, pitch, hard, dies)| {
-                    let t = now - at;
-                    let ring = |over: f32, part: f32| part * (std::f32::consts::TAU * pitch * over * t).sin() * (-t * dies * over.sqrt()).exp();
-                    // The parts of a small bar, which are not in tune.
-                    let bar = ring(1.0, 0.6) + ring(2.76, 0.25) + ring(5.4, 0.1);
-                    hard * (bar + noise * 0.35 * (-t * 900.0).exp()) * (t * 3000.0).min(1.0)
-                })
-                .sum();
-            struck * end
-        })
-        .collect();
-    let peak = sound.iter().fold(f32::MIN_POSITIVE, |a, v| a.max(v.abs()));
-    sound.into_iter().map(|v| v / peak * 0.8 * loud * loud).collect()
+    let sound: &[u8] = if shut { include_bytes!("../../sounds/lock.pcm") } else { include_bytes!("../../sounds/unlock.pcm") };
+    sound
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|sample| f32::from(i16::from_le_bytes(*sample)) / 32768.0 * loud * loud)
+        .collect()
 }
 
 /// A stream for the clicks. It stays open while somebody types: a new one would come too late.
@@ -517,7 +496,8 @@ mod tests {
         for shut in [false, true] {
             let latch = latch(shut, 1.0);
             assert_eq!((latch[0], *latch.last().unwrap()), (0.0, 0.0));
-            assert!(latch.iter().all(|v| v.abs() <= 0.81));
+            let peak = latch.iter().fold(0.0_f32, |a, v| a.max(v.abs()));
+            assert!((0.9..=0.96).contains(&peak), "{peak}");
             assert!(Duration::from_secs_f32(latch.len() as f32 / RATE as f32) < chili_services::session::LATCH);
         }
     }
