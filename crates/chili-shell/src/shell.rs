@@ -172,7 +172,7 @@ impl Shell {
         if covers(&open) {
             self.keyboard_before.set(returns || before.is_empty() && self.state.keyboard_visible);
         }
-        if open.is_empty() && returns || types && self.config.keyboard.auto && !covers(&before) {
+        if open.is_empty() && returns || types && !covers(&before) {
             self.ask(chili_ipc::Request::Keyboard { keyboard: chili_ipc::Visibility::Show });
         } else {
             self.services.hub.leave_field();

@@ -440,6 +440,29 @@ mod tests {
 
     use super::*;
 
+    /// With a keyboard that comes to the fields.
+    fn by_itself() -> Hub {
+        let mut config = Config::default();
+        config.keyboard.auto = true;
+        Hub::new(config)
+    }
+
+    #[test]
+    fn the_keyboard_comes_by_hand() {
+        let hub = Hub::new(Config::default());
+        hub.set_touch(true);
+        hub.set_switch(Mode::Tablet);
+        hub.touch_program();
+        hub.set_text_field(Some(TextField::Text));
+        hub.touch_program();
+        assert!(!hub.state().keyboard_visible);
+        hub.request_keyboard(Visibility::Show);
+        hub.set_text_field(None);
+        assert!(hub.state().keyboard_visible, "and stays until it is put away");
+        hub.leave_field();
+        assert!(!hub.state().keyboard_visible);
+    }
+
     #[test]
     fn forced_mode_wins_until_auto() {
         let hub = Hub::new(Config::default());
@@ -457,7 +480,7 @@ mod tests {
 
     #[test]
     fn closing_a_panel_does_not_open_the_keyboard() {
-        let hub = Hub::new(Config::default());
+        let hub = by_itself();
         hub.set_text_field(Some(TextField::Text));
         hub.set_switch(Mode::Tablet);
         hub.request_keyboard(Visibility::Hide);
@@ -478,7 +501,7 @@ mod tests {
 
     #[test]
     fn going_to_another_program_puts_the_keyboard_away() {
-        let hub = Hub::new(Config::default());
+        let hub = by_itself();
         hub.set_switch(Mode::Tablet);
         hub.set_text_field(Some(TextField::Text));
         assert!(hub.state().keyboard_visible);
@@ -492,7 +515,7 @@ mod tests {
 
     #[test]
     fn keyboard_follows_the_focus_in_tablet_mode_only() {
-        let hub = Hub::new(Config::default());
+        let hub = by_itself();
         hub.set_text_field(Some(TextField::Text));
         assert!(!hub.state().keyboard_visible);
 
@@ -513,7 +536,7 @@ mod tests {
 
     #[test]
     fn the_keyboard_waits_for_a_touch() {
-        let hub = Hub::new(Config::default());
+        let hub = by_itself();
         hub.set_touch(true);
         hub.set_text_field(Some(TextField::Text));
         hub.set_switch(Mode::Tablet);

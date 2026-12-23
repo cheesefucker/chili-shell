@@ -117,7 +117,8 @@ pub struct Dock {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Keyboard {
-    /// Show the keyboard in tablet mode when a text field gets focus.
+    /// Show the keyboard in tablet mode when a program with a text field in focus is touched. Off,
+    /// it comes only by hand: many programs keep a field in focus whatever is touched in them.
     pub auto: bool,
     /// XKB layouts. The shell has keys for `us` and `ru`.
     pub layouts: Vec<String>,
@@ -132,7 +133,7 @@ pub struct Keyboard {
 pub struct Tablet {
     /// Where the status of a tablet is while its screen is wide. On a tall one it is at the top.
     pub side: Side,
-    /// A swipe up from the bottom brings the programs, besides the fingers that rest.
+    /// A swipe up from the bottom brings the programs instead of the desks.
     pub swipe: bool,
     /// Three fingers over the screen go to the desk beside, in any mode.
     pub desks: bool,
@@ -404,7 +405,7 @@ impl Default for Clipboard {
 impl Default for Keyboard {
     fn default() -> Self {
         Self {
-            auto: true,
+            auto: false,
             layouts: vec!["us".into(), "ru".into()],
             split: false,
             scale: 1.0,

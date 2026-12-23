@@ -112,9 +112,9 @@ One menu around the hand has everything. Rest two fingers on the screen for half
 
 Nothing has to be pressed: point at an item, and the middle tells its name; pull it farther out, and it is chosen, or its ring opens there, so the whole way can be one stroke. A line leads to the ring before, and pulling along it takes you back. Taps work as well; one in the middle goes a ring back, and closes the first one.
 
-The frequent programs are those of `dock.apps`, filled up to six with the ones used most. What does not fit is behind "More". A line under a program tells that it runs. Choosing it opens one more window all the same; one that has only a single window, like Telegram, brings that one to you. Hold a program for its menu: going to its window, pinning it to the frequent ones, and closing. With `tablet.swipe` a swipe up from the bottom brings the programs too. It does so anyway when `pen.fingers` is off or the shell does not see the fingers, which needs the group `input`.
+The frequent programs are those of `dock.apps`, filled up to six with the ones used most. What does not fit is behind "More". A line under a program tells that it runs. Choosing it opens one more window all the same; one that has only a single window, like Telegram, brings that one to you. Hold a program for its menu: going to its window, pinning it to the frequent ones, and closing. With `tablet.swipe` a swipe up from the bottom brings the programs instead of the workspaces, which come then when the finger stops on its way. It does so anyway when `pen.fingers` is off or the shell does not see the fingers, which needs the group `input`.
 
-The search takes the whole screen and brings the keyboard, unless `keyboard.auto` is off. It has the projects, the music, the clipboard and the emoji as well. Letters of a real keyboard typed over the ring begin a search at once. Pull the list down from its beginning to close it.
+The search takes the whole screen and brings the keyboard. It has the projects, the music, the clipboard and the emoji as well. Letters of a real keyboard typed over the ring begin a search at once. Pull the list down from its beginning to close it.
 
 While the screen is wide, the status stands at its right side, or at the left one with `tablet.side`, and takes nothing of the height. On a tall screen it is a line at the top. It has three parts. Tap one or pull it into the screen: the first one, with the time, brings the notifications, the middle one the dashboard, the last one the controls. The tabs of the dashboard turn with a swipe to the side. The icon of Wi-Fi or Bluetooth switches it, and its name opens the list. The icons of the tray are under the levels: a tap opens the menu of the program, with a button at its top that opens the program itself. While a pen is in use there is a button for its tools. The key with a keyboard beside the icons shows the keyboard and puts it away. Tap beside a card to put it away, or push it back to where it came from; at a side take it by its head.
 
@@ -123,10 +123,11 @@ Swipes start at the edge of the screen:
 | Swipe | Does |
 |---|---|
 | from the status into the screen | opens the notifications, the dashboard or the controls |
-| up from the bottom | closes the search or another panel; with `tablet.swipe` it opens the programs |
+| up from the bottom | opens the workspaces and their windows, right under the finger; closes them, the search or another panel |
 | up from a lower corner | pulls the keyboard out, or puts it away |
-| up from the bottom, and hold | opens the workspaces and their windows |
 | from a side without the status | goes back: closes a panel or the keyboard, or presses Back in the program |
+
+The keyboard comes when you call it: by its key beside the icons, or from a lower corner. With `keyboard.auto` it also comes by itself when a program with a text field is touched. A program does not tell where its field is, and some, like Telegram, have one all the time, so there any touch brings it.
 
 Drag the keyboard by the bar above its keys, and pull its upper corners to make it larger or smaller. At the lower edge the windows make room for it; lifted higher, it lies over them. A narrow one has the keys of a phone. The key at the right of the bar gives it the whole width and brings your shape back; it is kept for each orientation. Hold a letter of the first row for a digit, and slide over the space to move the caret. `keyboard.sound` is how loud the keys click.
 

@@ -438,10 +438,10 @@ pub fn pages() -> Vec<Page> {
                     .key("tablet.side")
                     .detail("Its side while the screen is wide. On a tall one it is at the top"),
                 switch("tablet.desks", "Three fingers", "A swipe to the side takes the desks along").words("workspace desktop gesture"),
-                switch("tablet.swipe", "Swipe for programs", "Up from the bottom. Two resting fingers bring them without it").words("launcher menu"),
+                switch("tablet.swipe", "Swipe for programs", "Up from the bottom, in place of the desks. Two resting fingers bring them without it").words("launcher menu"),
             ]),
             section("On-screen keyboard", vec![
-                switch("keyboard.auto", "Open for text", "When a field is touched, in tablet mode"),
+                switch("keyboard.auto", "Open by itself", "When a program with a text field is touched. In some, like Telegram, that is any touch"),
                 switch("keyboard.split", "Split", "Halves at the sides, for thumbs"),
                 Row::new(
                     Kind::Slider(Range { from: 0.6, to: 1.6, step: 0.05, unit: "", stops: &[], show: Some(|size| format!("{}%", (size * 100.0).round())) }),

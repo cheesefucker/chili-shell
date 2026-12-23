@@ -1,6 +1,6 @@
 //! The edges of a tablet. The status is a line at the top of a tall screen, and stands at a side of
 //! a wide one, where the hands are and the height is dear. It has three parts: the first one pulls
-//! the notifications, the middle one the dashboard, the last one the controls. A swipe up from the bottom brings all the programs, or the open ones if the finger rests. The sides without
+//! the notifications, the middle one the dashboard, the last one the controls. A swipe up from the bottom brings the desks and their windows. The sides without
 //! the status go back, and the lower corners bring the keyboard and put it away. There is nothing to see at the bottom, and on an empty workspace the swipes up and down
 //! begin anywhere.
 
@@ -95,7 +95,7 @@ impl Rail {
     }
 }
 
-/// The menu of programs is whole when the finger has gone this far up.
+/// The desks or the menu of programs are whole when the finger has gone this far up.
 const PULL: f32 = 180.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -119,6 +119,8 @@ struct Swipe {
     rail: Rail,
     /// To the side and down.
     pace: [Pace; 2],
+    /// It brings the programs or closes something, and the desks only if the finger rests.
+    rests: bool,
     /// Where the finger was slow for the last time, and since when.
     rest: (f32, Instant),
 }
@@ -251,14 +253,17 @@ impl Tablet {
         shell.state.keyboard_visible || matches!(shell.panels.borrow().open.as_str(), "" | "launcher" | "ring")
     }
 
-    /// The way up brings the programs around the finger. What lies over a program, or they
-    /// themselves, goes first.
+    /// The way up brings the desks, or the programs around the finger. What lies over a program, or
+    /// they themselves, goes first.
     fn up(shell: &Shell, screen: &str, at: [f32; 2]) {
         let mut panels = shell.panels.borrow_mut();
-        if panels.open.is_empty() && !Self::swipes(shell) {
-            return;
-        }
-        if matches!(panels.open.as_str(), "" | "overview") {
+        if !Self::swipes(shell) {
+            if panels.open.is_empty() {
+                panels.show("overview", screen, true);
+            } else {
+                panels.close();
+            }
+        } else if matches!(panels.open.as_str(), "" | "overview") {
             panels.show("launcher", screen, true);
             panels.around = Some(at);
         } else {
@@ -285,6 +290,7 @@ impl Tablet {
                 panels.around = Some(swipe.at);
                 panels.drag("ring", screen, far / PULL);
             }
+            Side::Bottom if panels.open.is_empty() => panels.drag("overview", screen, far / PULL),
             Side::Corner if !shell.state.keyboard_visible => {
                 let part = (far / crate::keyboard::height(shell, self.size)).clamp(0.0, 1.0);
                 *shell.keyboard_pulled.borrow_mut() = Some((screen.to_owned(), part));
@@ -388,7 +394,8 @@ impl Tablet {
                     return true;
                 }
                 let now = Instant::now();
-                self.swipe = Some(Swipe { side, start: p, at: p, gone: false, rail: self.rail, pace: p.map(Pace::new), rest: (0.0, now) });
+                let rests = Self::swipes(shell) || !shell.panels.borrow().open.is_empty();
+                self.swipe = Some(Swipe { side, start: p, at: p, gone: false, rail: self.rail, pace: p.map(Pace::new), rests, rest: (0.0, now) });
                 true
             }
             Input::Release(LEFT) => {
@@ -409,7 +416,7 @@ impl Tablet {
     /// The finger that pulls the bar up has stopped: when the open programs come.
     fn recents_at(&self) -> Option<Instant> {
         let swipe = self.swipe.as_ref()?;
-        (swipe.side == Side::Bottom && swipe.gone && swipe.pulled() > 60.0).then(|| swipe.rest.1 + REST)
+        (swipe.rests && swipe.side == Side::Bottom && swipe.gone && swipe.pulled() > 60.0).then(|| swipe.rest.1 + REST)
     }
 
     /// The menu of a program is open.
