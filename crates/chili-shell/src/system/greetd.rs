@@ -101,7 +101,7 @@ fn login(socket: &Path, user: &str, password: &Secret, session: &Session) -> Res
             },
         };
     }
-    let start = Ask::StartSession { cmd: [&session.command], env: &session.env() };
+    let start = Ask::StartSession { cmd: [&session.quiet()], env: &session.env() };
     match talk(&mut stream, &start)? {
         Told::Success => Ok(Outcome::Passed),
         other => {
@@ -141,6 +141,12 @@ impl Session {
             }
         }
         (!session.command.is_empty()).then_some(session)
+    }
+
+    /// What it prints goes to the journal. greetd gives it the console, and there the first words of a
+    /// compositor would be seen all over the screen until it draws. greetd runs this with a shell.
+    fn quiet(&self) -> String {
+        format!("systemd-cat --identifier=chili-session {}", self.command)
     }
 
     fn env(&self) -> Vec<String> {
@@ -315,7 +321,7 @@ mod tests {
         let asked = thread.join().unwrap();
         assert_eq!(asked[0], serde_json::json!({ "type": "create_session", "username": "me" }));
         assert_eq!(asked[1], serde_json::json!({ "type": "post_auth_message_response", "response": "пароль \"1\"" }));
-        assert_eq!(asked[2]["cmd"], serde_json::json!(["start-hyprland"]));
+        assert_eq!(asked[2]["cmd"], serde_json::json!(["systemd-cat --identifier=chili-session start-hyprland"]));
         assert_eq!(asked[2]["env"][1], "XDG_CURRENT_DESKTOP=Hyprland:wlroots");
         std::fs::remove_file(path).unwrap();
     }
