@@ -268,7 +268,7 @@ programs = ["terminals", "kitty", "gtk", "qt"]
 | `hyprfm` | `theme = 'chili'` |
 | `kamina` | `theme = "chili"` |
 
-With `chili.cfg` Firefox follows the mode of the shell too, also without `firefox` in `theme.programs`. On a tablet its buttons, tabs and menus are large, and the toolbar has a button that asks the current site for its mobile version. The choice is kept for each site and only counts in tablet mode. A `userChrome.css` that needs a mouse can stay out of the way of fingers inside `@media not -moz-pref("chili.tablet") { … }`.
+With `chili.cfg` Firefox follows the mode of the shell too, also without `firefox` in `theme.programs`. On a tablet its buttons, tabs and menus are large, and the toolbar has a button that asks the current site for its mobile version. The choice is kept for each site and only counts in tablet mode. With `tablet.mobile` all sites are asked for it, and the button excepts one. Three fingers that take the workspaces along no longer zoom the page. A `userChrome.css` that needs a mouse can stay out of the way of fingers inside `@media not -moz-pref("chili.tablet") { … }`.
 
 Every file in `~/.config/chili-shell/templates` is filled and put into `~/.local/state/chili-shell/theme`, where a program can include it. `{{ primary.hex }}` stands for a colour without `#`, and there are `.hexalpha`, `.rgb`, `.rgbalpha` and `{{ mode }}`; the names are in `~/.local/state/chili-shell/programs.json`. `chili reload` fills them again.
 

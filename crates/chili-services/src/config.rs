@@ -137,13 +137,16 @@ pub struct Tablet {
     pub swipe: bool,
     /// Three fingers over the screen go to the desk beside, in any mode.
     pub desks: bool,
+    /// Firefox asks all sites for their mobile version in tablet mode, but for those that its button
+    /// has chosen otherwise.
+    pub mobile: bool,
     /// The classes of windows where a finger that rests presses the right button.
     pub hold: Vec<String>,
 }
 
 impl Default for Tablet {
     fn default() -> Self {
-        Self { side: Side::default(), swipe: false, desks: true, hold: vec!["org.telegram.desktop".into()] }
+        Self { side: Side::default(), swipe: false, desks: true, mobile: false, hold: vec!["org.telegram.desktop".into()] }
     }
 }
 
