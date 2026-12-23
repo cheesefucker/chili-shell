@@ -123,6 +123,8 @@ pub struct Keyboard {
     /// The window or the panel that is typed into.
     target: String,
     typing: Typing,
+    /// What was typed in other windows.
+    elsewhere: HashMap<String, String>,
     guesser: Option<Guesser>,
     /// The questions to it so far; only the answer to the last one counts.
     asked_words: u64,
@@ -173,8 +175,8 @@ fn in_terminal(shell: &Shell) -> bool {
 
 /// The models of the languages, as they are in the settings.
 fn links(shell: &Shell) -> Vec<(String, String)> {
-    let models = &shell.config.keyboard.models;
-    vec![("us".into(), models.us.clone()), ("ru".into(), models.ru.clone())]
+    let config = &shell.config.keyboard;
+    vec![("us".into(), config.model_us.clone()), ("ru".into(), config.model_ru.clone())]
 }
 
 /// The height while nobody has pulled it.
@@ -210,6 +212,7 @@ impl Keyboard {
             functions: false,
             target: String::new(),
             typing: Typing::default(),
+            elsewhere: HashMap::new(),
             guesser: None,
             asked_words: 0,
             offered: None,
@@ -406,7 +409,7 @@ impl Keyboard {
         if word.is_empty() || self.offered.as_ref().is_some_and(|offered| offered == word || !offered.starts_with(word.as_str())) {
             self.offered = None;
         }
-        let ask = Ask { count: self.asked_words, language: self.language(shell).to_owned(), before: before.clone(), word: word.clone() };
+        let ask = Ask { count: self.asked_words, language: self.language(shell).to_owned(), before: before.clone(), word: word.clone(), shown: self.offered.clone() };
         self.wake_guesser(shell);
         if let Some(guesser) = &self.guesser {
             guesser.ask(ask);
@@ -545,8 +548,19 @@ impl Keyboard {
         }
         let target = format!("{} {}", app.shell.hypr.active_window, app.shell.panels.borrow().open);
         if target != board.target {
-            board.target = target;
-            board.restart();
+            let before = board.elsewhere.remove(&target).unwrap_or_default();
+            let old = std::mem::replace(&mut board.target, target);
+            let typed = board.typing.go(before);
+            if !typed.is_empty() {
+                // Windows come and go, and nobody goes back to all of them.
+                if board.elsewhere.len() >= 16 {
+                    board.elsewhere.clear();
+                }
+                board.elsewhere.insert(old, typed);
+            }
+            board.offered = None;
+            board.asked_words += 1;
+            board.wake();
         }
         let terminal = in_terminal(&app.shell);
         if terminal != board.terminal {

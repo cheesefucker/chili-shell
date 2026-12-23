@@ -2,6 +2,7 @@
 //! those that were typed here before.
 
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashMap},
     os::unix::fs::PermissionsExt,
 };
@@ -92,7 +93,7 @@ pub fn dressed(word: &str, typed: &str) -> String {
 
 /// A word that may be meant.
 pub struct Near {
-    pub word: String,
+    pub word: Cow<'static, str>,
     /// Its place in the list; none for one that only somebody here has typed.
     pub rank: Option<usize>,
     /// How far it is from what was typed.
@@ -159,7 +160,7 @@ impl Words {
             letters.extend(word.chars());
             if let Some(away) = slip(&typed, &letters) {
                 let away = away + letters.len().saturating_sub(typed.len()) as f32 * 0.02;
-                found.push(Near { word: (*word).to_owned(), rank: Some(rank), away, times: times(word) });
+                found.push(Near { word: Cow::Borrowed(word), rank: Some(rank), away, times: times(word) });
             }
         }
         for (word, times) in own.into_iter().flatten().filter(|(_, times)| **times >= KNOWN) {
@@ -168,7 +169,7 @@ impl Words {
             if let Some(away) = slip(&typed, &letters)
                 && !found.iter().any(|near| near.word == *word)
             {
-                found.push(Near { word: word.clone(), rank: None, away, times: *times });
+                found.push(Near { word: Cow::Owned(word.clone()), rank: None, away, times: *times });
             }
         }
         found
@@ -213,8 +214,10 @@ impl Words {
 #[derive(Default)]
 pub struct Typing {
     pub word: String,
-    /// What was typed before it.
+    /// What was typed before it, here and in other places of the window.
     pub before: String,
+    /// Where the part of it begins that is right before the caret.
+    here: usize,
     /// The word a suggestion has put, and what was there.
     pub undo: Option<(String, String)>,
     /// It began at its first letter, and nothing before it was missed.
@@ -224,14 +227,28 @@ pub struct Typing {
 }
 
 impl Typing {
-    /// The caret may be anywhere now.
+    /// The caret may be anywhere now. What was typed still tells what it is about.
     pub fn forget(&mut self) {
-        *self = Self::default();
+        let mut before = std::mem::take(&mut self.before) + &self.word;
+        if !before.is_empty() && !before.ends_with('\n') {
+            before.push('\n');
+        }
+        *self = Self { here: before.len(), before, ..Self::default() };
     }
 
     /// A new field, or a touch at another place in it.
     pub fn restart(&mut self) {
-        *self = Self { whole: true, ..Self::default() };
+        self.forget();
+        self.whole = true;
+    }
+
+    /// Another window, with what was typed there before.
+    pub fn go(&mut self, before: String) -> String {
+        self.forget();
+        let old = std::mem::replace(&mut self.before, before);
+        self.here = self.before.len();
+        self.whole = true;
+        old
     }
 
     /// A key was typed; returns the word it has ended.
@@ -251,10 +268,10 @@ impl Typing {
         }
         match key {
             "BackSpace" => {
-                if self.word.pop().is_none() {
+                if self.word.pop().is_none() && self.before.len() > self.here {
                     // The word before is typed again.
                     self.before.pop();
-                    let from = self.before.rfind(|c: char| !c.is_alphabetic() && c != '\'' && c != '-').map_or(0, |i| i + self.before[i..].chars().next().map_or(1, char::len_utf8));
+                    let from = self.here + self.before[self.here..].rfind(|c: char| !c.is_alphabetic() && c != '\'' && c != '-').map_or(0, |i| i + self.before[self.here + i..].chars().next().map_or(1, char::len_utf8));
                     self.word = self.before.split_off(from);
                 }
                 None
@@ -279,6 +296,7 @@ impl Typing {
         if self.before.len() > 1200 {
             let from = (600..).find(|i| self.before.is_char_boundary(*i)).unwrap_or(0);
             self.before.drain(..from);
+            self.here = self.here.saturating_sub(from);
         }
         (self.whole && !word.is_empty()).then_some(word)
     }
@@ -314,7 +332,7 @@ mod tests {
     fn found(words: &mut Words, language: &str, typed: &str) -> Vec<String> {
         let mut near = words.near(language, typed);
         near.sort_by(|a, b| a.alone().total_cmp(&b.alone()));
-        near.into_iter().take(4).map(|n| n.word).collect()
+        near.into_iter().take(4).map(|n| n.word.into_owned()).collect()
     }
 
     #[test]
@@ -375,6 +393,11 @@ mod tests {
             typing.typed(key);
         }
         assert_eq!((typing.before.as_str(), typing.word.as_str()), ("я ", "да"));
+        typing.restart();
+        typing.typed("BackSpace");
+        assert_eq!((typing.before.as_str(), typing.word.as_str()), ("я да\n", ""), "it is not at the caret any more");
+        assert_eq!(typing.go("там\n".into()), "я да\n");
+        assert_eq!(typing.before, "там\n");
     }
 
     #[test]

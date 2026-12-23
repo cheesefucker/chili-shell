@@ -275,6 +275,17 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// A row whose key is not in the config would write what nobody can read.
+    #[test]
+    fn every_setting_is_in_the_config() {
+        let config = Config::default();
+        for page in crate::settings::pages::pages() {
+            for row in page.sections.iter().flat_map(|s| &s.rows).filter(|r| !r.key.is_empty()) {
+                assert!(current(&config, row.key).is_some(), "{}", row.key);
+            }
+        }
+    }
+
     #[test]
     fn reads_the_config() {
         let config = Config::default();

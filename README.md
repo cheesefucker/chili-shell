@@ -133,12 +133,12 @@ Drag the keyboard by the bar above its keys, and pull its upper corners to make 
 
 Over the letters there is a row of digits. While you type, the keyboard guesses the word, and when it is sure, shows it on the bar at the top: what you have typed is faint and the rest is bright. Tap it to take it, or just type on. It puts right a wrong letter too, and Backspace right after it brings back what you typed. The words you type are remembered in `~/.local/state/chili-shell/words.json`, but not those from passwords and terminals. `keyboard.suggest` and `keyboard.learn` turn these off.
 
-With a small language model the guesses fit the sentence. Every language has its own: put a link to Hugging Face into Settings, Keys and tablet, or into `[keyboard.models]`:
+With a small language model the guesses fit the sentence. Every language has its own: put a link to Hugging Face into Settings, Keys and tablet, or into the config:
 
 ```toml
-[keyboard.models]
-us = "https://huggingface.co/onnx-community/SmolLM2-135M-ONNX"
-ru = "https://huggingface.co/onnx-community/rugpt3small_based_on_gpt2-ONNX"
+[keyboard]
+model_us = "https://huggingface.co/onnx-community/SmolLM2-135M-ONNX"
+model_ru = "https://huggingface.co/onnx-community/rugpt3small_based_on_gpt2-ONNX"
 ```
 
 The model is loaded once, 140 and 280 MB for these two, into `~/.local/share/chili-shell/models/words`, and runs on the processor. Only that of the current language is in memory, about 450 MB, while the keyboard is there. Nothing you type leaves the computer. It has to be one that continues a text, in the ONNX format with a `tokenizer.json`; those of `onnx-community` are, and about 150 million parameters are enough. A link to one `.onnx` file takes that file. Without a model there is only a list of common words.
