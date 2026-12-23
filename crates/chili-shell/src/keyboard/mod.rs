@@ -49,6 +49,8 @@ const TOOLS: f32 = 48.0;
 const STRIP: f32 = 44.0;
 /// The least width of a sign there.
 const SIGN: f32 = 44.0;
+/// The least width of a word on the bar of a terminal.
+const WORD: f32 = 120.0;
 /// Under this width it has the keys of a phone.
 const NARROW: f32 = 900.0;
 /// The bar above the keys, by which it is moved, and its corners, by which it is pulled.
@@ -104,7 +106,7 @@ pub struct Keyboard {
     /// The height of the surface and the room kept for the keys, as last asked.
     asked: (f32, i32),
     grab: Option<Grab>,
-    /// The middle of its handle.
+    /// The middle of its handle, or no number while there are words in its place.
     handle: f32,
     page: Page,
     /// 0 off, 1 for the next key, 2 locked.
@@ -365,17 +367,16 @@ impl Keyboard {
         })
     }
 
-    /// Words are offered here: not for a password, a number or a command.
+    /// Words are offered here: not for a password or a number.
     fn suggests(&self, shell: &Shell) -> bool {
         shell.config.keyboard.suggest
             && !self.embedded
-            && !self.terminal
-            && !matches!(shell.state.text_field, Some(TextField::Password | TextField::Number | TextField::Terminal))
+            && !matches!(shell.state.text_field, Some(TextField::Password | TextField::Number))
     }
 
     fn learn(&mut self, shell: &Shell, word: &str) {
-        // A program that does not tell of its fields may ask for a password there.
-        if shell.config.keyboard.learn && shell.state.text_field == Some(TextField::Text) {
+        // A terminal, or a program that does not tell of its fields, may ask for a password there.
+        if shell.config.keyboard.learn && !self.terminal && shell.state.text_field == Some(TextField::Text) {
             let language = self.language(shell).to_owned();
             self.words.learn(&language, word);
         }
@@ -821,6 +822,7 @@ impl Keyboard {
             self.keys = place_small(layouts::small(&language, self.page, many), self.panel, over, shape.is_full());
             self.keys.extend(place_strips(strips, x + 8.0, top + BAR, wide - 16.0, 3));
             self.handle = x + wide / 2.0;
+            self.put_words(x + CORNER + 80.0, x + wide - CORNER - 80.0, top + 12.0);
             return;
         }
         let split = self.split.unwrap_or(shell.config.keyboard.split);
@@ -877,6 +879,22 @@ impl Keyboard {
             }
         }
         self.keys = keys;
+        self.put_words(first + 72.0 + GAP, last - 128.0 - 2.0 * GAP, inner_top);
+    }
+
+    /// The signs of a terminal stay where they are, so its words stand on the bar while one is
+    /// typed, in place of what is there between these two points.
+    fn put_words(&mut self, from: f32, to: f32, y: f32) {
+        if !self.terminal || self.embedded || self.page == Page::Number || self.offered.is_empty() {
+            return;
+        }
+        let count = (((to - from + GAP) / (WORD + GAP)) as usize).clamp(1, 5);
+        let w = (to - from + GAP) / count as f32 - GAP;
+        self.keys.retain(|k| k.id.0 != 255 || k.rect[0] + k.rect[2] <= from || k.rect[0] >= to);
+        for (i, spec) in layouts::words(&self.offered).into_iter().take(count).enumerate() {
+            self.keys.push(Placed { id: (255, 50 + i as u8, 0), rect: [from + i as f32 * (w + GAP), y, w, 40.0], spec });
+        }
+        self.handle = f32::NAN;
     }
 
     pub fn draw(
@@ -1084,7 +1102,9 @@ fn draw_ground(paint: &mut Paint, theme: &Theme, panel: [f32; 4], low: bool, gra
     }
     let long = if grabbed { 88.0 } else { 64.0 };
     let tone = if grabbed { theme.text } else { theme.text_dim };
-    paint.rect([(handle - long / 2.0).round(), y + 30.0, long, 4.0], tone, 2.0);
+    if !handle.is_nan() {
+        paint.rect([(handle - long / 2.0).round(), y + 30.0, long, 4.0], tone, 2.0);
+    }
     // The corners are pulled.
     for left in [x + 14.0, x + w - 14.0 - 20.0] {
         paint.rect([left, y + 14.0, 20.0, 3.0], tone, 0.0);

@@ -133,7 +133,7 @@ Drag the keyboard by the bar above its keys, and pull its upper corners to make 
 
 Over the letters there is a row of digits. While you type, it has words instead, in English and Russian: tap one to put it in the place of yours, also when a letter of it is wrong. The keyboard learns the words you type and keeps them in `~/.local/state/chili-shell/words.json`; it learns nothing from passwords and terminals. `keyboard.suggest` and `keyboard.learn` turn these off.
 
-In a terminal the row has the signs of a command line, and beside `Esc` there are `^C` and others like it, as many as fit. `Fn` changes the signs for F1 to F12. A narrow keyboard gets a row with `Esc`, `Tab`, `Ctrl`, `Alt` and the arrows as well. A terminal begins with English and keeps its own language, and shortcuts work with the Russian letters too: `Ctrl` and `с` is Ctrl+C. `keyboard.terminals` has the classes of the terminals.
+In a terminal the row has the signs of a command line, and beside `Esc` there are `^C` and others like it, as many as fit. `Fn` changes the signs for F1 to F12. The words stand on the bar above them while you type one. A narrow keyboard gets a row with `Esc`, `Tab`, `Ctrl`, `Alt` and the arrows as well. A terminal begins with English and keeps its own language, and shortcuts work with the Russian letters too: `Ctrl` and `с` is Ctrl+C. `keyboard.terminals` has the classes of the terminals.
 
 Three fingers that go to the side anywhere on the screen take the workspaces along: the overview opens under them, and closes over the workspace where they let go. A short quick swipe goes to the next one. It works in laptop mode as well, needs the group `input`, and `tablet.desks` turns it off.
 
