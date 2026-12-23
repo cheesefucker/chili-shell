@@ -231,6 +231,8 @@ programs = ["terminals", "kitty", "gtk", "qt"]
 | `hyprfm` | `theme = 'chili'` |
 | `kamina` | `theme = "chili"` |
 
+With `chili.cfg` Firefox follows the mode of the shell too, also without `firefox` in `theme.programs`. On a tablet its buttons, tabs and menus are large, and the toolbar has a button that asks the current site for its mobile version. The choice is kept for each site and only counts in tablet mode. A `userChrome.css` that needs a mouse can stay out of the way of fingers inside `@media not -moz-pref("chili.tablet") { … }`.
+
 Every file in `~/.config/chili-shell/templates` is filled and put into `~/.local/state/chili-shell/theme`, where a program can include it. `{{ primary.hex }}` stands for a colour without `#`, and there are `.hexalpha`, `.rgb`, `.rgbalpha` and `{{ mode }}`; the names are in `~/.local/state/chili-shell/programs.json`. `chili reload` fills them again.
 
 `theme.hook` runs a command after every change, with the file of the colours in `$CHILI_SCHEME` and `dark` or `light` in `$CHILI_MODE`. Before a file of yours is changed for the first time, a copy of it is kept beside it, with `.before-chili` at the end.
