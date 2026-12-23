@@ -33,6 +33,9 @@ pub struct Presence {
     told: Option<Instant>,
 }
 
+/// Fingers from the brim of the glass have numbers from here on.
+const BRIM: i32 = 1 << 20;
+
 /// A place on the glass as it was built, on a screen that was turned by so many quarters.
 fn turned([x, y]: [f32; 2], quarters: i32) -> [f32; 2] {
     match quarters.rem_euclid(4) {
@@ -40,6 +43,16 @@ fn turned([x, y]: [f32; 2], quarters: i32) -> [f32; 2] {
         2 => [1.0 - x, 1.0 - y],
         3 => [y, 1.0 - x],
         _ => [x, y],
+    }
+}
+
+/// Whether the zero of the glass is at the far end of the screen, which does not belong to it.
+fn outside([x, y]: [f32; 2], quarters: i32) -> bool {
+    match quarters.rem_euclid(4) {
+        1 => y == 0.0,
+        2 => x == 0.0 || y == 0.0,
+        3 => x == 0.0,
+        _ => false,
     }
 }
 
@@ -167,7 +180,13 @@ impl App {
                 }
                 self.draw(qh);
             }
-            Told::Finger { id, phase, at } => {
+            Told::Finger { id, phase, at } | Told::Brim { id, phase, at } => {
+                let lost = matches!(told, Told::Brim { .. });
+                // The compositor numbers its fingers by itself.
+                let id = if lost { id + BRIM } else { id };
+                if lost && phase == Phase::Down && !built_in(&self.shell).is_some_and(|m| outside(at, m.transform)) {
+                    return;
+                }
                 let Some((name, p)) = self.glass(at) else { return };
                 match phase {
                     Phase::Down => {
@@ -257,7 +276,8 @@ impl App {
         let monitor = built_in(&self.shell)?;
         let size = self.screens.iter().find(|s| s.name == monitor.name)?.size();
         let [x, y] = turned(at, monitor.transform);
-        Some((monitor.name.clone(), [x * size[0], y * size[1]]))
+        // The last pixel is the last place that is on it.
+        Some((monitor.name.clone(), [(x * size[0]).min(size[0] - 1.0), (y * size[1]).min(size[1] - 1.0)]))
     }
 
     /// Where the surface of the keyboard begins: it stands on the bottom.
@@ -382,6 +402,15 @@ mod tests {
         assert_eq!(turned([0.0, 0.0], 2), [1.0, 1.0]);
         assert_eq!(turned([0.0, 0.0], 3), [0.0, 1.0]);
         assert_eq!(turned([0.25, 0.5], 3), [0.5, 0.75]);
+    }
+
+    #[test]
+    fn the_zero_of_a_turned_glass_is_outside() {
+        for quarters in 0..4 {
+            for at in [[0.0, 0.5], [0.5, 0.0], [0.5, 0.5]] {
+                assert_eq!(outside(at, quarters), turned(at, quarters).contains(&1.0), "{at:?} {quarters}");
+            }
+        }
     }
 
     #[test]

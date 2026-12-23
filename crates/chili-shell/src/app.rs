@@ -823,7 +823,10 @@ impl OutputHandler for App {
         crate::lock::Locker::cover(self, qh, &output);
     }
 
-    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    /// Hyprland has no event for a screen that was turned.
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
+        crate::system::hyprland::look_again();
+    }
 
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
         crate::lock::Locker::uncover(self, &output);

@@ -63,6 +63,9 @@ pub enum Told {
     Touch,
     /// A finger that the compositor does not see.
     Finger { id: i32, phase: Phase, at: [f32; 2] },
+    /// A finger that came down on the very brim of the glass, at its zero. On a turned screen that is
+    /// one step outside, and the compositor gives it to nobody.
+    Brim { id: i32, phase: Phase, at: [f32; 2] },
     /// So many fingers rest, one or two, with this point between them.
     Rest { at: [f32; 2], fingers: usize },
     /// Those that rested go on without leaving the screen, and are here now.
@@ -162,9 +165,18 @@ struct Contact {
     since: Instant,
     /// It was told that it is down.
     told: bool,
+    /// It came down on the brim, and the compositor has the touchscreen.
+    brim: bool,
     /// It is a palm, or came before the touchscreen was taken.
     dead: bool,
     moved: bool,
+}
+
+impl Contact {
+    fn says(&self, phase: Phase) -> Told {
+        let (id, at) = (self.id, self.at);
+        if self.brim { Told::Brim { id, phase, at } } else { Told::Finger { id, phase, at } }
+    }
 }
 
 struct Panel {
@@ -220,7 +232,7 @@ impl Fingers {
         if let Some(old) = self.slots.remove(&self.slot)
             && old.told
         {
-            tell(Told::Finger { id: old.id, phase: Phase::Up, at: old.at });
+            tell(old.says(Phase::Up));
         }
         if id < 0 && self.held.take().is_some() {
             tell(Told::Lift);
@@ -229,7 +241,7 @@ impl Fingers {
             self.done = !self.slots.is_empty();
         } else {
             let at = self.places.get(&self.slot).copied().unwrap_or_default();
-            let contact = Contact { id, at, from: [f32::NAN; 2], since: now, told: false, dead, moved: true };
+            let contact = Contact { id, at, from: [f32::NAN; 2], since: now, told: false, brim: false, dead, moved: true };
             self.slots.insert(self.slot, contact);
         }
     }
@@ -251,11 +263,12 @@ impl Fingers {
             }
             if contact.from[0].is_nan() {
                 contact.from = contact.at;
+                contact.brim = !grabbed && contact.at.contains(&0.0);
             }
-            if grabbed && !contact.dead {
+            if (grabbed || contact.brim) && !contact.dead {
                 let phase = if contact.told { Phase::Move } else { Phase::Down };
                 contact.told = true;
-                tell(Told::Finger { id: contact.id, phase, at: contact.at });
+                tell(contact.says(phase));
             }
         }
     }
@@ -335,7 +348,7 @@ impl Fingers {
     /// Nothing is on the screen, whatever was known before.
     fn clear(&mut self, tell: &mut impl FnMut(Told)) {
         for contact in std::mem::take(&mut self.slots).into_values().filter(|c| c.told) {
-            tell(Told::Finger { id: contact.id, phase: Phase::Up, at: contact.at });
+            tell(contact.says(Phase::Up));
         }
         self.done = false;
         if self.held.take().is_some() {
@@ -643,6 +656,27 @@ mod tests {
         fingers.track(-1, now, false, &mut |t| told.push(t));
         assert_eq!(told.first(), Some(&Told::Drag([0.75, 0.5])));
         assert_eq!(told.last(), Some(&Told::Lift));
+    }
+
+    #[test]
+    fn a_finger_from_the_brim_is_told() {
+        let mut fingers = Fingers::new([290.0, 165.0]);
+        let (now, mut told) = (Instant::now(), Vec::new());
+        let mut go = |fingers: &mut Fingers, slot: i32, id: i32, y: f32| {
+            fingers.slot = slot;
+            if !fingers.slots.contains_key(&slot) {
+                fingers.track(id, now, false, &mut |t| told.push(t));
+                fingers.go(0, 0.5);
+            }
+            fingers.go(1, y);
+            fingers.frame(false, &mut |t| told.push(t));
+        };
+        go(&mut fingers, 0, 1, 0.0);
+        go(&mut fingers, 0, 1, 0.1);
+        go(&mut fingers, 1, 2, 0.01);
+        fingers.clear(&mut |t| told.push(t));
+        let brim = |phase, y| Told::Brim { id: 1, phase, at: [0.5, y] };
+        assert_eq!(told, [brim(Phase::Down, 0.0), brim(Phase::Move, 0.1), brim(Phase::Up, 0.1)]);
     }
 
     #[test]
