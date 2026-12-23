@@ -229,7 +229,7 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "chili"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "anyhow",
  "chili-ipc",
@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "chili-gfx"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "anyhow",
  "ash",
@@ -249,7 +249,7 @@ dependencies = [
 
 [[package]]
 name = "chili-ipc"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -257,7 +257,7 @@ dependencies = [
 
 [[package]]
 name = "chili-services"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "anyhow",
  "chili-ipc",
@@ -282,7 +282,7 @@ dependencies = [
 
 [[package]]
 name = "chili-shell"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "anyhow",
  "bitflags",
@@ -321,7 +321,7 @@ dependencies = [
 
 [[package]]
 name = "chili-splash"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "anyhow",
  "image",
