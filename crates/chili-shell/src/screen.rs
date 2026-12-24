@@ -94,6 +94,7 @@ pub struct Screen {
     /// The wallpaper takes the pointer: it is behind the windows.
     back_input: bool,
     briefs: crate::views::briefs::BriefsView,
+    alarm: crate::views::alarm::Alarm,
     tray_menu: crate::views::traymenu::TrayMenu,
     /// Around the pen or the fingers, over everything.
     radial: crate::views::radial::Radial,
@@ -179,6 +180,7 @@ impl Screen {
             raised: false,
             back_input: false,
             briefs: crate::views::briefs::BriefsView::new(),
+            alarm: crate::views::alarm::Alarm::new(),
             tray_menu: crate::views::traymenu::TrayMenu::new(),
             radial: crate::views::radial::Radial::new(),
             grab: None,
@@ -353,12 +355,16 @@ impl Screen {
     /// The surface of this screen a finger at this point is for.
     pub fn touched(&self, shell: &Shell, p: [f32; 2]) -> Option<&WlSurface> {
         // A window over the whole screen hides what is under it.
-        let hidden = !self.raised
-            && shell.hypr.monitor(&self.name).is_some_and(|m| shell.hypr.clients.iter().any(|c| c.workspace == m.workspace && c.covers));
+        let hidden = !self.raised && self.covered(shell);
         if !hidden && self.overlay.surface.takes(p) {
             return Some(self.overlay.surface.wl());
         }
         (self.back_input && self.empty(shell)).then(|| self.back.surface.wl())
+    }
+
+    /// A window takes the whole screen.
+    fn covered(&self, shell: &Shell) -> bool {
+        shell.hypr.monitor(&self.name).is_some_and(|m| shell.hypr.clients.iter().any(|c| c.workspace == m.workspace && c.covers))
     }
 
     /// The menu around the hand is open.
@@ -755,6 +761,10 @@ impl Screen {
             let panels = shell.panels.borrow();
             panels.open == "overview" && panels.screen == self.name || panels.pulled("overview", &self.name).is_some()
         };
+        // The alarm of the battery comes over such a window too, but without the rest of the shell.
+        let alarm = self.alarm.seen() || shell.system.battery_empty();
+        let alone = alarm && !raised && self.covered(shell);
+        let raised = raised || alone;
         if raised != self.raised && std::env::var_os("CHILI_ABOVE").is_none() {
             self.raised = raised;
             let layer = self.overlay.surface.layer();
@@ -808,6 +818,7 @@ impl Screen {
         moving |= self.overview.update(shell, &self.name, [w, h], dt);
         moving |= self.splits.update(shell, &self.name, dt);
         moving |= self.briefs.update(shell, &self.name, dt);
+        moving |= self.alarm.update(shell, dt);
         if shell.state.locked {
             self.radial.leave(shell);
         }
@@ -853,38 +864,41 @@ impl Screen {
                 clip: None,
                 origin: [0.0, 0.0],
             };
-            self.frame.draw(shell, &mut paint, &mut passes, w, h, &self.name);
-            self.splits.draw(shell, &self.name, &mut paint);
-            if self.overview.seen() {
-                let wallpaper = self.wallpaper.texture().filter(|_| shell.config.wallpaper.enabled);
-                self.overview.draw(shell, &self.name, &mut paint, &mut passes, wallpaper);
+            if !alone {
+                self.frame.draw(shell, &mut paint, &mut passes, w, h, &self.name);
+                self.splits.draw(shell, &self.name, &mut paint);
+                if self.overview.seen() {
+                    let wallpaper = self.wallpaper.texture().filter(|_| shell.config.wallpaper.enabled);
+                    self.overview.draw(shell, &self.name, &mut paint, &mut passes, wallpaper);
+                }
+                // The programs of a tablet are under everything else.
+                if self.launcher.seen() && self.launcher.tablet() {
+                    self.launcher.behind(self.wallpaper.texture().filter(|_| shell.config.wallpaper.enabled), [w, h], insets);
+                    self.launcher.draw(shell, &mut paint, &mut passes, [w, h - low]);
+                }
+                self.popups.draw(shell, &mut paint, &mut passes);
+                self.levels.draw(shell, &self.name, &mut paint, &mut passes);
+                self.tray_menu.draw(shell, &mut paint, &mut passes);
+                self.toasts.draw(shell, &mut paint, &mut passes);
+                self.briefs.draw(shell, &mut paint, [w - right, h], self.frame.bottom_inset().max(shell.thickness()));
+                if self.launcher.seen() && !self.launcher.tablet() {
+                    let board = Self::board(&self.name, shell, [w, h]);
+                    self.launcher.draw(shell, &mut paint, &mut passes, [w, h - board]);
+                }
+                if self.power.seen() {
+                    self.power.draw(shell, &mut paint, &mut passes);
+                }
+                if self.pen.seen() {
+                    self.pen.draw(shell, &mut paint, &mut passes);
+                }
+                if self.settings.seen() {
+                    self.settings.draw(shell, &mut paint, &mut passes, [w - left - right, h], [left, self.frame.top_inset()]);
+                }
+                self.shade.draw(shell, &mut paint, &mut passes);
+                self.tablet.draw(shell, &mut paint);
+                self.radial.draw(shell, &mut paint);
             }
-            // The programs of a tablet are under everything else.
-            if self.launcher.seen() && self.launcher.tablet() {
-                self.launcher.behind(self.wallpaper.texture().filter(|_| shell.config.wallpaper.enabled), [w, h], insets);
-                self.launcher.draw(shell, &mut paint, &mut passes, [w, h - low]);
-            }
-            self.popups.draw(shell, &mut paint, &mut passes);
-            self.levels.draw(shell, &self.name, &mut paint, &mut passes);
-            self.tray_menu.draw(shell, &mut paint, &mut passes);
-            self.toasts.draw(shell, &mut paint, &mut passes);
-            self.briefs.draw(shell, &mut paint, [w - right, h], self.frame.bottom_inset().max(shell.thickness()));
-            if self.launcher.seen() && !self.launcher.tablet() {
-                let board = Self::board(&self.name, shell, [w, h]);
-                self.launcher.draw(shell, &mut paint, &mut passes, [w, h - board]);
-            }
-            if self.power.seen() {
-                self.power.draw(shell, &mut paint, &mut passes);
-            }
-            if self.pen.seen() {
-                self.pen.draw(shell, &mut paint, &mut passes);
-            }
-            if self.settings.seen() {
-                self.settings.draw(shell, &mut paint, &mut passes, [w - left - right, h], [left, self.frame.top_inset()]);
-            }
-            self.shade.draw(shell, &mut paint, &mut passes);
-            self.tablet.draw(shell, &mut paint);
-            self.radial.draw(shell, &mut paint);
+            self.alarm.draw(&mut paint, left + (w - left - right) / 2.0, w - left - right, if alone { 0.0 } else { insets[1].max(self.frame.top_inset()) });
         }
         let mut region = self.frame.input_region(shell, w, h);
         region.extend(self.popups.input_region(shell));
@@ -900,6 +914,9 @@ impl Screen {
             region = vec![[0, 0, w as i32, h as i32]];
         }
         region.extend(self.tablet.input_region(shell, &self.name));
+        if alone {
+            region.clear();
+        }
         drawn.surface.set_input(compositor, Some(&region));
         passes.push(Pass {
             output: Output::Screen,

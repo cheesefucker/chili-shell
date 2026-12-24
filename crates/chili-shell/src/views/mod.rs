@@ -10,6 +10,7 @@ pub mod backdrop;
 pub mod bar;
 pub mod block;
 pub mod board;
+pub mod alarm;
 pub mod briefs;
 pub mod popups;
 pub mod power;

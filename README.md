@@ -239,6 +239,8 @@ items = [
 
 Short messages in the bottom right corner tell about the keyboard layout, Caps Lock and Num Lock, the microphone, the charger and a low battery, Wi-Fi and Bluetooth, and the modes. `toasts.show` chooses which. The locks are read from the keyboard lights, which needs the `input` group; the kernel keeps the keys themselves from the shell.
 
+Below 5% without the charger a red plate stands at the top of every screen, also over a window that takes the whole screen. It cannot be switched off or closed and goes only when the charger is connected. Clicks go through it.
+
 ### Hyprland
 
 [contrib/hyprland.lua](contrib/hyprland.lua) has the key bindings: Super opens the launcher, Super+Tab the overview, Super+A the modes, Super+D the dashboard, Super+V the clipboard.

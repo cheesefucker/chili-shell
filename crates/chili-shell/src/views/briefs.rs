@@ -232,7 +232,8 @@ impl Briefs {
                 Some(false) => [5, 10, 20].into_iter().find(|l| percent <= *l).unwrap_or(100),
                 _ => 0,
             };
-            if level > 0 && level < self.warned.max(1) && self.warned != 0 {
+            // Under the last one the alarm is there, see `alarm.rs`.
+            if level > 0 && level < self.warned.max(1) && self.warned != 0 && !shell.system.battery_empty() {
                 self.show(shell, Some(Toast::Power), "battery", "battery_alert", "Battery is low", &format!("{percent}%"), true);
             }
             self.warned = if level == 0 { 100 } else { level };

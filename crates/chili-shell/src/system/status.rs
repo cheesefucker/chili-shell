@@ -85,6 +85,13 @@ impl System {
             .is_some_and(|b| !self.charging() && b.percent <= 15)
     }
 
+    /// So little is left that it has to be told all the time.
+    pub fn battery_empty(&self) -> bool {
+        self.battery
+            .as_ref()
+            .is_some_and(|b| !self.charging() && b.percent < 5)
+    }
+
     pub fn battery_icon(&self) -> String {
         let percent = self.battery.as_ref().map_or(0, |b| b.percent);
         if self.charging() {
@@ -610,3 +617,17 @@ pub fn set_profile(runtime: &tokio::runtime::Handle, profile: String) {
     });
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_alarm_is_only_for_an_empty_battery_without_the_charger() {
+        let system = |percent, on_battery| System { battery: Some(Battery { percent, ..Battery::default() }), on_battery, ..System::default() };
+        assert!(system(4, true).battery_empty());
+        assert!(!system(5, true).battery_empty());
+        assert!(!system(4, false).battery_empty());
+        assert!(!System::default().battery_empty());
+    }
+}
