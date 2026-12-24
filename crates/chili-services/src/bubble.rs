@@ -1,7 +1,9 @@
 //! A small picture that floats beside the caret of the field in focus. The compositor knows where
 //! the caret is and puts the popup of an input method under it, or over it if there is no room
 //! under it. So the popup is nearly as tall as the screen, and clear: there is never room under the
-//! caret, except on the first lines, and there the picture must stand under it anyway.
+//! caret, except on the first lines, and there the picture must stand under it anyway. Hyprland gives
+//! the popup every touch in its box, whatever its input region, and before the keyboard. So a popup
+//! under the caret becomes as low as the picture at once, or it would lie over the keys.
 
 use std::{fs::File, io::Write, os::fd::AsFd, sync::Mutex};
 
@@ -35,6 +37,8 @@ const FIRST: i32 = 90;
 /// The popup keeps its size, as Hyprland squeezes a picture that grows with it.
 const WIDE: i32 = 480;
 const HIGH: i32 = 32;
+/// The popup that has only the picture in it.
+const LOW: i32 = HIGH + 2 * GAP;
 
 pub struct Picture {
     /// Rows of blue, green, red and alpha, multiplied by it.
@@ -43,8 +47,8 @@ pub struct Picture {
     pub height: u32,
     /// Its size on the screen.
     pub size: [i32; 2],
-    /// The height of the screen.
-    pub screen: i32,
+    /// The height of the screen, or nothing if the popup may not be taller than the picture.
+    pub screen: Option<i32>,
 }
 
 pub struct Bubble {
@@ -61,6 +65,8 @@ pub struct Bubble {
 #[derive(Default)]
 struct State {
     shown: bool,
+    /// The popup reaches over the screen, to stand over the caret.
+    tall: bool,
     size: [i32; 2],
     /// The caret, from the corner of the popup: its left, top and bottom.
     caret: Option<[i32; 3]>,
@@ -114,8 +120,10 @@ impl Bubble {
             self.popup.attach(Some(&self.buffer(&[0; 4], 1, 1)?), 0, 0);
             self.popup.damage_buffer(0, 0, i32::MAX, i32::MAX);
         }
-        let tall = (new.screen - HIGH - GAP - FIRST).max(HIGH + 2 * GAP);
-        self.popup_view.set_destination(WIDE, tall);
+        // Once it is low it stays so until it is gone, and does not cover the keys at every letter.
+        let high = new.screen.filter(|_| !state.shown || state.tall).map_or(LOW, |screen| (screen - HIGH - GAP - FIRST).max(LOW));
+        self.popup_view.set_destination(WIDE, high);
+        state.tall = high > LOW;
         state.shown = true;
         state.size = new.size;
         self.put(&mut state);
@@ -159,7 +167,12 @@ impl Dispatch<ZwpInputPopupSurfaceV2, ()> for Focus {
         {
             let mut state = bubble.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             state.caret = Some([x, y, y + height]);
-            if state.shown && bubble.put(&mut state) {
+            let lies_under = state.shown && state.tall && y <= 0;
+            if lies_under {
+                bubble.popup_view.set_destination(WIDE, LOW);
+                state.tall = false;
+            }
+            if state.shown && (bubble.put(&mut state) || lies_under) {
                 bubble.popup.commit();
                 let _ = connection.flush();
             }

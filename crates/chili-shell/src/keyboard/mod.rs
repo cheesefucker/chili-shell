@@ -452,20 +452,22 @@ impl Keyboard {
     }
 
     /// The guess floats beside the caret, over the program.
-    fn float(&mut self, shell: &Shell, text: &mut Text, screen: f32, scale: f32) {
+    fn float(&mut self, shell: &Shell, text: &mut Text, size: [f32; 2], scale: f32) {
         self.changed = false;
         let floats = self.offered.clone().map(|word| (self.typing.word.clone(), word));
         if floats == self.floats {
             return;
         }
         self.floats = floats;
+        // Lifted off the edge the keys may be over the caret, where a tall popup would take their touches.
+        let screen = (shell.keys_form.get().shape(size).lift <= 0.0).then_some(size[1] as i32);
         let theme = &shell.theme;
         let picture = self.floats.as_ref().map(|(typed, word)| {
             // One that puts right what is typed is bright as a whole.
             let (done, rest) = word.strip_prefix(typed.as_str()).map_or(("", word.as_str()), |rest| (typed.as_str(), rest));
             let words = [(done, theme.text_dim), (rest, theme.text)];
-            let (pixels, [width, height], size) = text.plate(&words, Font::mono(LETTERS), scale, theme.surface, theme.text_dim);
-            Picture { pixels, width, height, size, screen: screen as i32 }
+            let (pixels, [width, height], plate) = text.plate(&words, Font::mono(LETTERS), scale, theme.surface, theme.text_dim);
+            Picture { pixels, width, height, size: plate, screen }
         });
         show(shell, picture.as_ref());
     }
@@ -1063,7 +1065,7 @@ impl Keyboard {
             self.offer_word(shell);
         }
         if self.changed {
-            self.float(shell, text, size[1], scale);
+            self.float(shell, text, size, scale);
         }
         let mut moving = self.slide.step(dt);
         self.place(shell, size, self.slide.value.max(0.0));
