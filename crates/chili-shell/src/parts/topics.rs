@@ -24,6 +24,7 @@ enum Hit {
     Edit,
     Page,
     Widget,
+    Layouts,
 }
 
 pub struct Topics {
@@ -57,6 +58,10 @@ impl Topics {
             }
             Hit::Page => panels.add_page(),
             Hit::Widget => panels.show_sheet(Sheet::Catalog),
+            Hit::Layouts => {
+                let number = panels.dash.layout();
+                panels.show_sheet(Sheet::Layouts(number));
+            }
         }
     }
 }
@@ -96,6 +101,7 @@ impl Part for Topics {
             let mut page = Button::words("+ Page");
             page.enabled = panels.dash.tabs().len() < PAGES;
             buttons.push((page, Hit::Page));
+            buttons.push((Button::icon("dashboard"), Hit::Layouts));
         }
         for (mut button, hit) in buttons {
             let wide = button.width(paint).max(tall);

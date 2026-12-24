@@ -32,6 +32,8 @@ pub enum Sheet {
     Page(String),
     /// What is set in a widget.
     Widget(String),
+    /// All the layouts, and the name of the one with this number, which is seen.
+    Layouts(u64),
 }
 
 /// A swipe of fingers over the touchpad: it pulls a panel out, or takes away the one open.
@@ -390,10 +392,25 @@ impl Panels {
 
     /// The pages are again as they were at first.
     pub fn restore(&mut self) {
-        let old: Vec<String> = self.dash.tabs().iter().flat_map(|t| t.widgets().cloned()).collect();
         self.close_sheet();
-        self.dash.restore();
-        self.theme = "today".into();
+        self.relay(Dash::restore);
+    }
+
+    /// Changes the layout; its sheet stays and tells of the one that is there now.
+    pub fn lay(&mut self, change: impl FnOnce(&mut Dash)) {
+        self.close_sheet();
+        self.relay(change);
+        self.show_sheet(Sheet::Layouts(self.dash.layout()));
+    }
+
+    /// Other pages come instead of these.
+    fn relay(&mut self, change: impl FnOnce(&mut Dash)) {
+        let old: Vec<String> = self.dash.tabs().iter().flat_map(|t| t.widgets().cloned()).collect();
+        change(&mut self.dash);
+        if !self.dash.tabs().iter().any(|t| t.id == self.theme) {
+            self.theme = self.dash.tabs()[0].id.clone();
+        }
+        self.lost.clear();
         self.parts.retain(|p| !old.contains(p));
         self.refill();
     }

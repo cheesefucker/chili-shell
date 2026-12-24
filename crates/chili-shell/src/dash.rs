@@ -1,18 +1,26 @@
 //! What the dashboard is made of: its pages, the widgets on them and what is set in each. All of
 //! it can be changed in the edit mode, and is kept in `dashboard.json`.
 
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
     system::widgets::{self, Custom},
-    ui::theme::{read_state, write_state},
+    ui::theme::{read_state, state_dir, write_state},
 };
 
 const FILE: &str = "dashboard.json";
+/// So many older dashboards are kept beside it, `dashboard.json.1` is the newest.
+const COPIES: usize = 5;
 /// More pages than this have no room for their names.
 pub const PAGES: usize = 10;
+/// More layouts than this have no room in their list.
+pub const LAYOUTS: usize = 7;
 
 /// What a setting of a widget is.
 #[derive(Debug, Clone, PartialEq)]
@@ -141,17 +149,81 @@ pub fn kind_of(id: &str) -> &str {
     id.split('#').next().unwrap_or(id)
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+/// A whole dashboard with a name. There can be some, and one of them is seen.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Saved {
+struct Layout {
+    /// The first one has none, as those of older versions.
+    number: u64,
+    title: String,
     /// Where the hand put the widgets, by the screen and the name.
     spots: BTreeMap<String, [f32; 2]>,
     /// Nothing until the pages are changed for the first time.
     #[serde(skip_serializing_if = "Option::is_none")]
     tabs: Option<Vec<Tab>>,
     settings: BTreeMap<String, BTreeMap<String, String>>,
-    /// The number of the newest widget or page.
+}
+
+impl Layout {
+    fn pages(&self) -> Vec<Tab> {
+        self.tabs.clone().filter(|t| !t.is_empty()).unwrap_or_else(standard)
+    }
+
+    fn name(&self) -> &str {
+        if self.title.is_empty() { "Main" } else { &self.title }
+    }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Saved {
+    /// The one that is seen.
+    #[serde(flatten)]
+    now: Layout,
+    others: Vec<Layout>,
+    /// The number of the newest widget, page or layout.
     last: u64,
+}
+
+fn copy(dir: &Path, number: usize) -> PathBuf {
+    dir.join(format!("{FILE}.{number}"))
+}
+
+fn parsed(path: &Path) -> Option<Saved> {
+    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+}
+
+/// Puts the dashboard as it is now before the older copies of it, if it is good and new.
+fn keep(dir: &Path) {
+    let path = dir.join(FILE);
+    let Ok(text) = fs::read(&path) else { return };
+    if parsed(&path).is_none() || fs::read(copy(dir, 1)).is_ok_and(|last| last == text) {
+        return;
+    }
+    for number in (1..COPIES).rev() {
+        let _ = fs::rename(copy(dir, number), copy(dir, number + 1));
+    }
+    if let Err(error) = fs::write(copy(dir, 1), text) {
+        log::warn!("cannot keep a copy of the dashboard: {error}");
+    }
+}
+
+/// The dashboard, or its newest good copy if it cannot be read.
+fn read(dir: &Path) -> Saved {
+    let path = dir.join(FILE);
+    if let Some(saved) = parsed(&path) {
+        keep(dir);
+        return saved;
+    }
+    if !path.exists() {
+        // It may still be with Quickshell.
+        return read_state(FILE).unwrap_or_default();
+    }
+    log::warn!("{} cannot be read, it is now {FILE}.broken", path.display());
+    let _ = fs::rename(&path, dir.join(format!("{FILE}.broken")));
+    let Some(number) = (1..=COPIES).find(|number| parsed(&copy(dir, *number)).is_some()) else { return Saved::default() };
+    let _ = fs::copy(copy(dir, number), &path);
+    parsed(&path).unwrap_or_default()
 }
 
 pub struct Dash {
@@ -164,11 +236,12 @@ pub struct Dash {
 
 impl Dash {
     pub fn load() -> Self {
-        Self::new(read_state(FILE).unwrap_or_default(), widgets::find(), true)
+        Self::new(read(&state_dir()), widgets::find(), true)
     }
 
-    fn new(mut saved: Saved, custom: Vec<Custom>, keeps: bool) -> Self {
-        let tabs = saved.tabs.take().filter(|t| !t.is_empty()).unwrap_or_else(standard);
+    fn new(saved: Saved, custom: Vec<Custom>, keeps: bool) -> Self {
+        // They stay in what is saved: a widget that is moved writes all of it again.
+        let tabs = saved.now.pages();
         Self { tabs, saved, custom, keeps }
     }
 
@@ -180,7 +253,7 @@ impl Dash {
 
     /// The pages are not the standard ones any more.
     fn changed(&mut self) {
-        self.saved.tabs = Some(self.tabs.clone());
+        self.saved.now.tabs = Some(self.tabs.clone());
         self.save();
     }
 
@@ -228,35 +301,92 @@ impl Dash {
     }
 
     pub fn setting(&self, id: &str, key: &str) -> String {
-        if let Some(text) = self.saved.settings.get(id).and_then(|all| all.get(key)) {
+        if let Some(text) = self.saved.now.settings.get(id).and_then(|all| all.get(key)) {
             return text.clone();
         }
         self.settings(id).into_iter().find(|s| s.key == key).map(|s| s.default).unwrap_or_default()
     }
 
     pub fn set(&mut self, id: &str, key: &str, text: &str) {
-        self.saved.settings.entry(id.to_owned()).or_default().insert(key.to_owned(), text.to_owned());
+        self.saved.now.settings.entry(id.to_owned()).or_default().insert(key.to_owned(), text.to_owned());
         self.save();
     }
 
     pub fn spot(&self, screen: &str, id: &str) -> Option<[f32; 2]> {
-        self.saved.spots.get(&format!("{screen}/{id}")).copied()
+        self.saved.now.spots.get(&format!("{screen}/{id}")).copied()
     }
 
     pub fn place(&mut self, screen: &str, id: &str, at: [f32; 2]) {
-        self.saved.spots.insert(format!("{screen}/{id}"), at);
+        self.saved.now.spots.insert(format!("{screen}/{id}"), at);
         self.save();
     }
 
     pub fn tidy(&mut self) {
-        self.saved.spots.clear();
+        self.saved.now.spots.clear();
         self.save();
     }
 
     /// The pages are as they were at first, and nothing is set.
     pub fn restore(&mut self) {
+        if self.keeps {
+            keep(&state_dir());
+        }
         self.tabs = standard();
-        self.saved = Saved { last: self.saved.last, ..Saved::default() };
+        let now = &mut self.saved.now;
+        *now = Layout { number: now.number, title: std::mem::take(&mut now.title), ..Layout::default() };
+        self.save();
+    }
+
+    /// The number, the name and the count of pages of every layout, in the order they were made.
+    pub fn layouts(&self) -> Vec<(u64, String, usize)> {
+        let mut all: Vec<_> = std::iter::once(&self.saved.now).chain(&self.saved.others).map(|l| (l.number, l.name().to_owned(), l.pages().len())).collect();
+        all.sort_by_key(|(number, ..)| *number);
+        all
+    }
+
+    /// The number of the one that is seen.
+    pub fn layout(&self) -> u64 {
+        self.saved.now.number
+    }
+
+    pub fn switch(&mut self, number: u64) {
+        if let Some(at) = self.saved.others.iter().position(|l| l.number == number) {
+            std::mem::swap(&mut self.saved.now, &mut self.saved.others[at]);
+            self.tabs = self.saved.now.pages();
+            self.save();
+        }
+    }
+
+    /// One more layout, as the one that is seen or as the standard one. From now on it is seen.
+    pub fn add_layout(&mut self, copied: bool) {
+        if self.saved.others.len() + 1 >= LAYOUTS {
+            return;
+        }
+        let names: Vec<String> = self.layouts().into_iter().map(|(_, name, _)| name).collect();
+        let title = (names.len() + 1..).map(|i| format!("Layout {i}")).find(|name| !names.contains(name)).unwrap_or_default();
+        let number = self.number();
+        let base = if copied { self.saved.now.clone() } else { Layout::default() };
+        let old = std::mem::replace(&mut self.saved.now, Layout { number, title, ..base });
+        self.saved.others.push(old);
+        self.tabs = self.saved.now.pages();
+        self.save();
+    }
+
+    pub fn name_layout(&mut self, name: &str) {
+        name.trim().clone_into(&mut self.saved.now.title);
+        self.save();
+    }
+
+    /// Removes the one that is seen; the one before it comes instead.
+    pub fn remove_layout(&mut self) {
+        let all = self.layouts();
+        let Some(at) = all.iter().position(|(number, ..)| *number == self.layout()).filter(|_| all.len() > 1) else { return };
+        if self.keeps {
+            keep(&state_dir());
+        }
+        let gone = all[at].0;
+        self.switch(all[if at == 0 { 1 } else { at - 1 }].0);
+        self.saved.others.retain(|l| l.number != gone);
         self.save();
     }
 
@@ -306,8 +436,8 @@ impl Dash {
     }
 
     fn forget(&mut self, id: &str) {
-        self.saved.settings.remove(id);
-        self.saved.spots.retain(|key, _| key.split_once('/').is_none_or(|(_, name)| name != id));
+        self.saved.now.settings.remove(id);
+        self.saved.now.spots.retain(|key, _| key.split_once('/').is_none_or(|(_, name)| name != id));
     }
 
     /// Puts one more widget of a kind on a page; returns its name.
@@ -359,7 +489,7 @@ mod tests {
         let dash = dash(r#"{"spots":{"eDP-1/clock":[480.0,160.0]}}"#);
         assert_eq!(dash.spot("eDP-1", "clock"), Some([480.0, 160.0]));
         assert_eq!(dash.tabs().len(), 4);
-        assert!(dash.saved.tabs.is_none());
+        assert!(dash.saved.now.tabs.is_none());
     }
 
     #[test]
@@ -379,6 +509,73 @@ mod tests {
         assert_ne!(dash.spawn("today", "world"), Some(second));
         assert_eq!(dash.spawn("today", "nothing"), None);
         assert_eq!(dash.setting("clock", "seconds"), "true");
+    }
+
+    #[test]
+    fn the_pages_stay_when_a_widget_is_moved_after_a_start() {
+        let mut dash = dash(r#"{"tabs":[{"id":"mine","left":["clock"]}]}"#);
+        dash.place("eDP-1", "clock", [1.0, 2.0]);
+        dash.set("clock", "seconds", "false");
+        let written = serde_json::to_string(&dash.saved).unwrap();
+        let again = Dash::new(serde_json::from_str(&written).unwrap(), Vec::new(), false);
+        assert_eq!(again.tabs(), dash.tabs());
+        assert_eq!(again.tabs()[0].id, "mine");
+    }
+
+    #[test]
+    fn layouts_do_not_touch_each_other() {
+        // As an older version wrote it.
+        let mut dash = dash(r#"{"tabs":[{"id":"mine","left":["clock"]}],"spots":{"a/clock":[1.0,2.0]},"settings":{"clock":{"seconds":"false"}},"last":4}"#);
+        assert_eq!(dash.layouts(), [(0, "Main".to_owned(), 1)]);
+        dash.remove_layout();
+        assert_eq!(dash.tabs()[0].id, "mine");
+        dash.add_layout(true);
+        dash.name_layout("Work");
+        dash.place("a", "clock", [5.0, 6.0]);
+        dash.set("clock", "seconds", "true");
+        dash.add_tab();
+        dash.add_layout(false);
+        assert_eq!(dash.tabs(), standard());
+        assert_eq!(dash.layouts(), [(0, "Main".to_owned(), 1), (5, "Work".to_owned(), 2), (7, "Layout 3".to_owned(), 4)]);
+        let written = serde_json::to_string(&dash.saved).unwrap();
+        let mut dash = Dash::new(serde_json::from_str(&written).unwrap(), Vec::new(), false);
+        assert_eq!(dash.layout(), 7);
+        dash.switch(0);
+        assert_eq!((dash.spot("a", "clock"), dash.setting("clock", "seconds").as_str(), dash.tabs().len()), (Some([1.0, 2.0]), "false", 1));
+        dash.switch(5);
+        assert_eq!((dash.spot("a", "clock"), dash.setting("clock", "seconds").as_str(), dash.tabs().len()), (Some([5.0, 6.0]), "true", 2));
+        dash.restore();
+        assert_eq!((dash.tabs(), dash.layouts()[1].1.as_str()), (&standard()[..], "Work"));
+        dash.remove_layout();
+        assert_eq!((dash.layout(), dash.layouts().len()), (0, 2));
+        dash.remove_layout();
+        assert_eq!((dash.layout(), dash.layouts().len()), (7, 1));
+        for _ in 0..LAYOUTS + 2 {
+            dash.add_layout(true);
+        }
+        assert_eq!(dash.layouts().len(), LAYOUTS);
+    }
+
+    #[test]
+    fn a_broken_dashboard_comes_back_from_its_copy() {
+        let dir = std::env::temp_dir().join(format!("chili-dash-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let page = |id: usize| format!(r#"{{"tabs":[{{"id":"{id}"}}]}}"#);
+        for id in 0..8 {
+            fs::write(dir.join(FILE), page(id)).unwrap();
+            // The same one is not kept twice.
+            assert_eq!(read(&dir).now.tabs.unwrap()[0].id, id.to_string());
+            read(&dir);
+        }
+        assert_eq!(fs::read_to_string(copy(&dir, 1)).unwrap(), page(7));
+        assert_eq!(fs::read_to_string(copy(&dir, COPIES)).unwrap(), page(3));
+        assert!(!copy(&dir, COPIES + 1).exists());
+        fs::write(dir.join(FILE), "").unwrap();
+        assert_eq!(read(&dir).now.tabs.unwrap()[0].id, "7");
+        assert!(dir.join("dashboard.json.broken").exists());
+        // Also at the next start.
+        assert_eq!(read(&dir).now.tabs.unwrap()[0].id, "7");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

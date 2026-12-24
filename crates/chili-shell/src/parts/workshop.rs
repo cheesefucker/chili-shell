@@ -8,7 +8,7 @@ use chili_ipc::{Request, Visibility};
 
 use super::{Part, rule, words};
 use crate::{
-    dash::{Ask, ICONS, KINDS, PAGES, Setting},
+    dash::{Ask, Dash, ICONS, KINDS, LAYOUTS, PAGES, Setting},
     panels::Sheet,
     shell::Shell,
     system::cities::{self, City},
@@ -31,6 +31,8 @@ const LINE: f32 = 40.0;
 const CITIES: usize = 5;
 /// The name of a page is a line like those of the settings.
 const NAME: &str = "name of the page";
+/// So is the name of a layout.
+const TITLE: &str = "name of the layout";
 
 #[derive(Debug, Clone, PartialEq)]
 enum Hit {
@@ -45,6 +47,10 @@ enum Hit {
     Clean,
     Set(String, String),
     City(City),
+    Layout(u64),
+    /// One more layout: a copy, or the standard one.
+    Add(bool),
+    Drop,
 }
 
 #[derive(Default)]
@@ -94,6 +100,10 @@ impl Workshop {
                 // A new page has no name yet that is worth to be kept.
                 read(NAME.into(), name.filter(|n| n != "New page").unwrap_or_default());
             }
+            Some(Sheet::Layouts(number)) => {
+                let name = panels.dash.layouts().into_iter().find(|(n, ..)| n == number).map(|(_, name, _)| name);
+                read(TITLE.into(), name.unwrap_or_default());
+            }
             Some(Sheet::Widget(id)) => {
                 for setting in panels.dash.settings(id) {
                     if matches!(setting.ask, Ask::Text | Ask::City) {
@@ -115,6 +125,7 @@ impl Workshop {
         match self.shown.clone() {
             // A page without a name could not be clicked.
             Some(Sheet::Page(id)) if !text.trim().is_empty() => shell.panels.borrow_mut().dash.rename(&id, &text),
+            Some(Sheet::Layouts(_)) if !text.trim().is_empty() => shell.panels.borrow_mut().dash.name_layout(&text),
             Some(Sheet::Widget(id)) => {
                 let city = Self::settings(shell, &Sheet::Widget(id.clone())).iter().any(|s| s.key == line && s.ask == Ask::City);
                 if city {
@@ -161,7 +172,7 @@ impl Workshop {
             }
             Hit::Icon(icon) => shell.panels.borrow_mut().dash.picture(&page, icon),
             Hit::Shift(step) => shell.panels.borrow_mut().dash.shift_tab(&page, step),
-            Hit::Remove | Hit::Restore if sure.as_ref() != Some(&hit) => self.sure = Some(hit),
+            Hit::Remove | Hit::Restore | Hit::Drop if sure.as_ref() != Some(&hit) => self.sure = Some(hit),
             Hit::Remove => shell.panels.borrow_mut().remove_page(&page),
             Hit::Restore => shell.panels.borrow_mut().restore(),
             Hit::Clean => {
@@ -176,6 +187,9 @@ impl Workshop {
                 }
             }
             Hit::City(city) => self.city(shell, &city),
+            Hit::Layout(number) => shell.panels.borrow_mut().lay(|dash| dash.switch(number)),
+            Hit::Add(copied) => shell.panels.borrow_mut().lay(|dash| dash.add_layout(copied)),
+            Hit::Drop => shell.panels.borrow_mut().lay(Dash::remove_layout),
         }
     }
 
@@ -289,11 +303,57 @@ impl Workshop {
         self.button(shell, paint, restore, Hit::Restore, [SIDE + half + 8.0, y, half, LINE]);
         let told = match self.sure {
             Some(Hit::Remove) => "The page goes with its widgets and their settings",
-            Some(Hit::Restore) => "All pages, places and settings are again as they were at first",
+            Some(Hit::Restore) => "All pages of this layout are again as they were at first",
             _ if count >= PAGES => "There is no room for more pages",
             _ => "",
         };
         paint.centered(told, font, [SIDE, y - 34.0, wide, 24.0], theme.dull());
+    }
+
+    fn layouts(&mut self, shell: &Shell, paint: &mut Paint, [w, h]: [f32; 2]) {
+        let theme = &shell.theme;
+        let (all, now) = {
+            let dash = &shell.panels.borrow().dash;
+            (dash.layouts(), dash.layout())
+        };
+        let count = all.len();
+        let (small, wide) = (Font::mono(13.0), w - 2.0 * SIDE);
+        paint.label("The name of the one that is seen", small, SIDE, HEAD + 12.0, theme.dull());
+        self.write(shell, paint, TITLE, "Name of the layout", [SIDE, HEAD + 34.0, wide, LINE]);
+        let mut y = HEAD + 34.0 + LINE + 16.0;
+        for (number, name, pages) in all {
+            let rect = [SIDE, y, wide, LINE];
+            let (seen, over) = (number == now, self.pointer.over(rect));
+            paint.outline(rect, if over && !seen { theme.hover() } else { [0.0; 4] }, if seen { theme.accent } else { theme.edge() }, 1.0, RADIUS);
+            paint.centered(if seen { "radio_button_checked" } else { "radio_button_unchecked" }, Font::icons(20.0), [SIDE + 8.0, y, 28.0, LINE], if seen { theme.accent } else { theme.dull() });
+            let told = if pages == 1 { "1 page".to_owned() } else { format!("{pages} pages") };
+            let long = paint.measure(&told, small)[0];
+            paint.label(&told, small, SIDE + wide - 14.0 - long, y + 12.0, theme.dull());
+            paint.with_clip([SIDE + 46.0, y, wide - 80.0 - long, LINE], |paint| paint.label(&name, Font::mono(LETTERS), SIDE + 46.0, y + 10.0, theme.text));
+            if !seen {
+                self.hits.push((Hit::Layout(number), rect));
+            }
+            y += LINE + 6.0;
+        }
+        let y = h - LINE - 14.0;
+        let cell = (wide - 16.0) / 3.0;
+        for (i, (text, hit)) in [("Copy this one", Hit::Add(true)), ("New standard", Hit::Add(false))].into_iter().enumerate() {
+            let mut button = Button::words(text);
+            button.enabled = count < LAYOUTS;
+            self.button(shell, paint, button, hit, [SIDE + i as f32 * (cell + 8.0), y, cell, LINE]);
+        }
+        let sure = self.sure == Some(Hit::Drop);
+        let mut remove = Button::words(if sure { "Really?" } else { "Remove this one" });
+        remove.enabled = count > 1;
+        remove.tone = Some(theme.error);
+        remove.active = sure;
+        self.button(shell, paint, remove, Hit::Drop, [SIDE + 2.0 * (cell + 8.0), y, cell, LINE]);
+        let told = match sure {
+            true => "The layout goes with all its pages",
+            false if count >= LAYOUTS => "There is no room for more layouts",
+            false => "What you change is kept in the layout that is seen",
+        };
+        paint.centered(told, small, [SIDE, y - 32.0, wide, 24.0], theme.dull());
     }
 
     fn widget(&mut self, shell: &Shell, paint: &mut Paint, id: &str, [w, h]: [f32; 2]) {
@@ -453,6 +513,7 @@ impl Part for Workshop {
         let title = match &self.shown {
             Some(Sheet::Catalog) => "Add a widget".to_owned(),
             Some(Sheet::Page(_)) => "Page".to_owned(),
+            Some(Sheet::Layouts(_)) => "Layouts".to_owned(),
             Some(Sheet::Widget(id)) => shell.panels.borrow().dash.title(id),
             None => return,
         };
@@ -462,6 +523,7 @@ impl Part for Workshop {
         match self.shown.clone() {
             Some(Sheet::Catalog) => self.catalog(shell, paint, size),
             Some(Sheet::Page(id)) => self.page(shell, paint, &id, size),
+            Some(Sheet::Layouts(_)) => self.layouts(shell, paint, size),
             Some(Sheet::Widget(id)) => self.widget(shell, paint, &id, size),
             None => {}
         }

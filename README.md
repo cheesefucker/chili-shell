@@ -104,9 +104,10 @@ The pencil at the right of the tabs begins the edit mode, and the check mark or 
 - drag a widget and it stays where it was dropped; on a tablet its arrows move it along the column;
 - the bin on a widget takes it away, and the gear opens its settings, if it has any: the city of a clock or of the weather, the pairs of the rates, the seconds of the clock;
 - `+ Widget` shows all the widgets. The same one can be there many times, each with settings of its own;
-- `+ Page` adds a page, up to ten. A click on the tab that is open renames the page, gives it another icon, moves or removes it. "Standard dashboard" there brings back all as it was at first.
+- `+ Page` adds a page, up to ten. A click on the tab that is open renames the page, gives it another icon, moves or removes it. "Standard dashboard" there brings back the pages as they were at first;
+- the button left of `+ Page` shows the layouts, up to seven whole dashboards with names, such as one for work and one for home. A click on one switches to it. What you change is kept in the layout that is seen, and the others stay as they are.
 
-All is kept in `~/.local/state/chili-shell/dashboard.json`.
+All is kept in `~/.local/state/chili-shell/dashboard.json`. At every start, and before "Standard dashboard", a changed dashboard is copied beside it: `dashboard.json.1` is the newest of five. If the file cannot be read, the newest good copy is taken. To go back by hand, copy one of them over `dashboard.json` and restart the shell.
 
 A clock of another city comes in two sizes, "World clock" and "Small clock". The weather has two widgets: "Weather" shows it now and in the next hours, "Forecast" the week. Until you choose a city they take the one of your time zone. The weather is from [Open-Meteo](https://open-meteo.com), which needs no account. It is read every 15 minutes, only while such a widget is seen, and the service is told only where the city is, or its name if chili-shell does not know the place.
 
