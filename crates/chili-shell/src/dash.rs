@@ -28,6 +28,8 @@ pub enum Ask {
     Text,
     /// A city of the world, with its time zone beside it under `zone`.
     City,
+    /// Some cities, as `cities::listed` reads them.
+    Cities,
     /// `true` or `false`.
     Toggle,
     Choice(Vec<String>),
@@ -293,6 +295,10 @@ impl Dash {
             "weather" | "forecast" => vec![
                 one("city", "City", Ask::City, crate::system::cities::home().map_or("", |c| c.name.as_str())),
                 one("unit", "Degrees", Ask::Choice(vec!["°C".into(), "°F".into()]), "°C"),
+            ],
+            "globe" => vec![
+                one("cities", "Cities to mark", Ask::Cities, ""),
+                one("follow", "Also your city, and those of the clocks and the weather", Ask::Toggle, "true"),
             ],
             "rates" => vec![one("pairs", "Up to 6 pairs, such as USD/RUB, BTC/USD", Ask::Text, crate::parts::rates::USUAL)],
             "clock" => vec![one("seconds", "Seconds", Ask::Toggle, "true")],

@@ -102,7 +102,7 @@ The buttons of the bar open popups beside themselves, one at a time, and the rig
 The pencil at the right of the tabs begins the edit mode, and the check mark or Esc ends it. Only there can the widgets be moved. In it:
 
 - drag a widget and it stays where it was dropped; on a tablet its arrows move it along the column;
-- the bin on a widget takes it away, and the gear opens its settings, if it has any: the city of a clock or of the weather, the pairs of the rates, the seconds of the clock;
+- the bin on a widget takes it away, and the gear opens its settings, if it has any: the city of a clock or of the weather, the cities of the globe, the pairs of the rates, the seconds of the clock;
 - `+ Widget` shows all the widgets. The same one can be there many times, each with settings of its own;
 - `+ Page` adds a page, up to ten. A click on the tab that is open renames the page, gives it another icon, moves or removes it. "Standard dashboard" there brings back the pages as they were at first;
 - the button left of `+ Page` shows the layouts, up to seven whole dashboards with names, such as one for work and one for home. A click on one switches to it. What you change is kept in the layout that is seen, and the others stay as they are.
@@ -111,7 +111,7 @@ All is kept in `~/.local/state/chili-shell/dashboard.json`. At every start, and 
 
 A clock of another city comes in two sizes, "World clock" and "Small clock". The weather has two widgets: "Weather" shows it now and in the next hours, "Forecast" the week. Until you choose a city they take the one of your time zone. The weather is from [Open-Meteo](https://open-meteo.com), which needs no account. It is read every 15 minutes, only while such a widget is seen, and the service is told only where the city is, or its name if chili-shell does not know the place.
 
-"Globe" is the Earth as it is now, with its day and its night and with the cities of your clocks and of the weather; it turns by itself and by the hand. The clouds are only a picture. "Rates" shows up to 6 pairs of currencies and coins with their last week, such as `USD/RUB, BTC/USD`. Currencies come once a day from [currency-api](https://github.com/fawazahmed0/exchange-api), coins from [Binance](https://www.binance.com) at their price in USDT, which is taken for a dollar. Both need no account and are read every 5 minutes, only while the widget is seen.
+"Globe" is the Earth as it is now, with its day and its night. It marks the cities you list in its settings, and also yours with those of the clocks and of the weather, unless you turn that off. It turns by itself and by the hand. The clouds are only a picture. "Rates" shows up to 6 pairs of currencies and coins with their last week, such as `USD/RUB, BTC/USD`. Currencies come once a day from [currency-api](https://github.com/fawazahmed0/exchange-api), coins from [Binance](https://www.binance.com) at their price in USDT, which is taken for a dollar. Both need no account and are read every 5 minutes, only while the widget is seen.
 
 ### Widgets of other programs
 

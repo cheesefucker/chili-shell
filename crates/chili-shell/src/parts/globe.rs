@@ -39,6 +39,7 @@ struct Pin {
 }
 
 pub struct Globe {
+    id: String,
     map: Option<TextureId>,
     /// The point in the middle, in radians.
     north: f32,
@@ -53,7 +54,7 @@ pub struct Globe {
     radius: f32,
     /// The cities that were looked for, with those that are nowhere.
     pins: HashMap<(String, String), Option<Pin>>,
-    /// Those that are shown, home first.
+    /// Those that are shown, first the chosen ones.
     shown: Vec<(String, String)>,
 }
 
@@ -65,9 +66,10 @@ fn seen([up, right]: [f32; 2], north: f32, east: f32) -> Option<[f32; 2]> {
 }
 
 impl Globe {
-    pub fn new() -> Self {
+    pub fn new(id: &str) -> Self {
         let home = cities::home().and_then(cities::place).unwrap_or([20.0, 0.0]);
         Self {
+            id: id.to_owned(),
             map: None,
             north: LEAN * home[0].signum(),
             east: home[1].to_radians(),
@@ -95,11 +97,12 @@ impl Globe {
         self.map
     }
 
-    /// Finds the cities of the other widgets of the dashboard.
+    /// Finds the cities that were chosen, and those of the other widgets of the dashboard.
     fn follow(&mut self, shell: &Shell) {
-        let mut wanted: Vec<City> = cities::home().cloned().into_iter().collect();
-        {
-            let dash = &shell.panels.borrow().dash;
+        let dash = &shell.panels.borrow().dash;
+        let mut wanted = cities::listed(&dash.setting(&self.id, "cities"));
+        if dash.setting(&self.id, "follow") == "true" {
+            wanted.extend(cities::home().cloned());
             for id in dash.tabs().iter().flat_map(|tab| tab.widgets()).filter(|id| matches!(kind_of(id), "world" | "town" | "weather" | "forecast")) {
                 debug_assert!(dash.settings(id).iter().any(|s| s.ask == Ask::City));
                 let zone = dash.setting(id, "zone");

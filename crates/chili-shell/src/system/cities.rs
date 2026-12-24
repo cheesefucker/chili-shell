@@ -280,6 +280,15 @@ pub fn find(text: &str, most: usize) -> Vec<City> {
     found.into_iter().take(most).map(|(_, e)| City { name: e.name.clone(), zone: e.zone.clone() }).collect()
 }
 
+/// Cities in one line, as `Moscow|Europe/Moscow;Tokyo|Asia/Tokyo`.
+pub fn listed(text: &str) -> Vec<City> {
+    text.split(';').filter_map(|one| one.split_once('|')).map(|(name, zone)| City { name: name.into(), zone: zone.into() }).collect()
+}
+
+pub fn line(cities: &[City]) -> String {
+    cities.iter().map(|c| format!("{}|{}", c.name, c.zone)).collect::<Vec<_>>().join(";")
+}
+
 /// Where a city is, in degrees to the north and to the east.
 pub fn place(city: &City) -> Option<[f32; 2]> {
     let name = KNOWN.iter().find(|(_, russian, _)| *russian == city.name).map_or(city.name.as_str(), |(english, ..)| *english);
@@ -334,6 +343,14 @@ mod tests {
             assert_eq!(find(text, 5).first(), Some(&City { name: name.into(), zone: zone.into() }), "{text}");
         }
         assert!(find(" ", 5).is_empty() && find("qwerty", 5).is_empty());
+    }
+
+    #[test]
+    fn a_list_of_cities_is_a_line() {
+        let text = "Гоа|Asia/Kolkata;New York|America/New_York";
+        assert_eq!(listed(text).len(), 2);
+        assert_eq!(line(&listed(text)), text);
+        assert!(listed("").is_empty() && listed("Tokyo").is_empty());
     }
 
     #[test]

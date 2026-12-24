@@ -29,6 +29,8 @@ const CELL: f32 = 62.0;
 const LINE: f32 = 40.0;
 /// Cities that fit the text, under the line.
 const CITIES: usize = 5;
+/// The most cities in a list.
+const MANY: usize = 20;
 /// The name of a page is a line like those of the settings.
 const NAME: &str = "name of the page";
 /// So is the name of a layout.
@@ -47,6 +49,8 @@ enum Hit {
     Clean,
     Set(String, String),
     City(City),
+    /// Takes a city out of the list of a setting.
+    Uncity(String, City),
     Layout(u64),
     /// One more layout: a copy, or the standard one.
     Add(bool),
@@ -106,8 +110,9 @@ impl Workshop {
             }
             Some(Sheet::Widget(id)) => {
                 for setting in panels.dash.settings(id) {
-                    if matches!(setting.ask, Ask::Text | Ask::City) {
-                        let text = panels.dash.setting(id, &setting.key);
+                    if matches!(setting.ask, Ask::Text | Ask::City | Ask::Cities) {
+                        // The line of a list is for one more.
+                        let text = if setting.ask == Ask::Cities { String::new() } else { panels.dash.setting(id, &setting.key) };
                         read(setting.key, text);
                     }
                 }
@@ -127,7 +132,7 @@ impl Workshop {
             Some(Sheet::Page(id)) if !text.trim().is_empty() => shell.panels.borrow_mut().dash.rename(&id, &text),
             Some(Sheet::Layouts(_)) if !text.trim().is_empty() => shell.panels.borrow_mut().dash.name_layout(&text),
             Some(Sheet::Widget(id)) => {
-                let city = Self::settings(shell, &Sheet::Widget(id.clone())).iter().any(|s| s.key == line && s.ask == Ask::City);
+                let city = Self::settings(shell, &Sheet::Widget(id.clone())).iter().any(|s| s.key == line && matches!(s.ask, Ask::City | Ask::Cities));
                 if city {
                     // It is kept once it is chosen.
                     self.cities = cities::find(&text, CITIES);
@@ -142,14 +147,23 @@ impl Workshop {
 
     fn city(&mut self, shell: &Shell, city: &City) {
         let Some(sheet) = self.shown.clone() else { return };
-        let key = Self::settings(shell, &sheet).into_iter().find(|s| s.ask == Ask::City).map(|s| s.key);
-        if let (Sheet::Widget(id), Some(key)) = (sheet, key) {
+        let setting = Self::settings(shell, &sheet).into_iter().find(|s| matches!(s.ask, Ask::City | Ask::Cities));
+        if let (Sheet::Widget(id), Some(Setting { key, ask, .. })) = (sheet, setting) {
             let mut panels = shell.panels.borrow_mut();
-            panels.dash.set(&id, &key, &city.name);
-            panels.dash.set(&id, "zone", &city.zone);
+            let many = ask == Ask::Cities;
+            if many {
+                let mut all = cities::listed(&panels.dash.setting(&id, &key));
+                if !all.contains(city) && all.len() < MANY {
+                    all.push(city.clone());
+                    panels.dash.set(&id, &key, &cities::line(&all));
+                }
+            } else {
+                panels.dash.set(&id, &key, &city.name);
+                panels.dash.set(&id, "zone", &city.zone);
+            }
             panels.changed = true;
             if let Some(field) = self.fields.get_mut(&key) {
-                field.set(&city.name);
+                field.set(if many { "" } else { &city.name });
             }
         }
         self.cities.clear();
@@ -187,6 +201,14 @@ impl Workshop {
                 }
             }
             Hit::City(city) => self.city(shell, &city),
+            Hit::Uncity(key, city) => {
+                if let Some(Sheet::Widget(id)) = &self.shown {
+                    let dash = &mut shell.panels.borrow_mut().dash;
+                    let mut all = cities::listed(&dash.setting(id, &key));
+                    all.retain(|c| *c != city);
+                    dash.set(id, &key, &cities::line(&all));
+                }
+            }
             Hit::Layout(number) => shell.panels.borrow_mut().lay(|dash| dash.switch(number)),
             Hit::Add(copied) => shell.panels.borrow_mut().lay(|dash| dash.add_layout(copied)),
             Hit::Drop => shell.panels.borrow_mut().lay(Dash::remove_layout),
@@ -372,11 +394,17 @@ impl Workshop {
                 paint.label(&setting.title, small, SIDE, y, theme.dull());
                 y += 22.0;
                 match &setting.ask {
-                    Ask::Text | Ask::City => {
-                        let hint = if setting.ask == Ask::City { "Type a city" } else { "" };
+                    Ask::Text | Ask::City | Ask::Cities => {
+                        let all = if setting.ask == Ask::Cities { cities::listed(&now) } else { Vec::new() };
+                        let hint = match setting.ask {
+                            Ask::City => "Type a city",
+                            Ask::Cities if all.len() >= MANY => "The list is full",
+                            Ask::Cities => "Type a city to add it",
+                            _ => "",
+                        };
                         self.write(shell, paint, &setting.key, hint, [SIDE, y, wide, LINE]);
                         y += LINE + 6.0;
-                        if setting.ask == Ask::City {
+                        if setting.ask != Ask::Text {
                             let typed = self.fields.get(&setting.key).is_some_and(|f| !f.text.trim().is_empty() && f.text.trim() != now);
                             if typed && self.cities.is_empty() {
                                 paint.label("No such city is known. Try a larger one near it", small, SIDE, y + 4.0, theme.error);
@@ -393,6 +421,16 @@ impl Workshop {
                                 self.hits.push((Hit::City(city), rect));
                                 y += 36.0;
                             }
+                        }
+                        for city in all {
+                            let rect = [SIDE, y, wide, 34.0];
+                            paint.outline(rect, [0.0; 4], theme.edge(), 1.0, RADIUS);
+                            paint.centered("location_on", Font::icons(18.0), [SIDE + 8.0, y, 24.0, 34.0], theme.accent);
+                            paint.label(&city.name, Font::mono(LETTERS), SIDE + 40.0, y + 7.0, theme.text);
+                            let zone = paint.measure(&city.zone, small)[0];
+                            paint.label(&city.zone, small, SIDE + wide - 44.0 - zone, y + 9.0, theme.dull());
+                            self.button(shell, paint, Button::icon("close"), Hit::Uncity(setting.key.clone(), city), [SIDE + wide - 34.0, y + 2.0, 30.0, 30.0]);
+                            y += 38.0;
                         }
                     }
                     Ask::Toggle => {
