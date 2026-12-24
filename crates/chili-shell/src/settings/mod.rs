@@ -1623,7 +1623,7 @@ fn draw_tubes(paint: &mut Paint, shell: &Shell, theme: &Theme, c: [f32; 4], poin
 }
 
 /// Puts text into the clipboard.
-fn copy(text: &str) {
+pub fn copy(text: &str) {
     use std::io::Write;
     if let Ok(mut child) = std::process::Command::new("wl-copy").stdin(std::process::Stdio::piped()).spawn() {
         if let Some(stdin) = child.stdin.as_mut() {

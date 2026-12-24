@@ -11,7 +11,7 @@ use crate::{
     shell::Shell,
     ui::{
         flick::Pace,
-        input::{Input, LEFT, inside, offset, scrolled},
+        input::{Input, Key, LEFT, inside, offset, scrolled},
         leaf::Leaf,
         paint::Paint,
         still::Still,
@@ -85,6 +85,8 @@ pub struct Board {
     at: Option<[f32; 2]>,
     press: Option<Press>,
     size: [f32; 2],
+    /// What is typed into has to come into sight.
+    reveal: bool,
 }
 
 /// Puts the blocks of a page in two columns with the wide ones under them, or in a single column
@@ -178,6 +180,7 @@ impl Board {
             at: None,
             press: None,
             size: [WIDE, 0.0],
+            reveal: false,
         }
     }
 
@@ -279,6 +282,25 @@ impl Board {
         theirs || self.page(shell).is_some_and(|page| self.most(page) > 0.5)
     }
 
+    /// The block of the chosen page that waits for words.
+    fn writes(&self, shell: &Shell) -> Option<(usize, usize)> {
+        let page = self.page(shell)?;
+        let slab = self.pages[page].slabs.iter().position(|s| s.part.typing())?;
+        Some((page, slab))
+    }
+
+    pub fn typing(&self, shell: &Shell) -> bool {
+        self.writes(shell).is_some()
+    }
+
+    pub fn key(&mut self, shell: &Shell, key: &Key) -> bool {
+        let Some((page, slab)) = self.writes(shell) else {
+            return false;
+        };
+        self.reveal = true;
+        self.pages[page].slabs[slab].part.key(shell, key)
+    }
+
     /// Tells a block of the chosen page, in its own coordinates.
     fn tell(&mut self, shell: &Shell, slab: usize, inputs: &[Input]) {
         let Some(page) = self.page(shell) else { return };
@@ -373,7 +395,17 @@ impl Board {
     }
 
     pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, [w, h]: [f32; 2]) {
+        // The keyboard makes the card lower, and may hide what it was called for.
+        self.reveal |= self.size[1] != h;
         self.size = [w, h];
+        if std::mem::take(&mut self.reveal)
+            && let Some((page, slab)) = self.writes(shell)
+        {
+            let [_, y, _, tall] = self.pages[page].slabs[slab].rect;
+            let view = h - HEAD - PAD;
+            let page = &mut self.pages[page];
+            page.scroll = page.scroll.max(y + tall - view).min(y).max(0.0);
+        }
         for at in 0..self.pages.len() {
             let most = self.most(at);
             let page = &mut self.pages[at];

@@ -403,12 +403,15 @@ impl Shade {
     }
 
     pub fn key(&mut self, shell: &Shell, key: &crate::ui::input::Key) -> bool {
+        if self.middle.open {
+            return self.board.key(shell, key);
+        }
         self.inner().is_some_and(|(part, _)| part.key(shell, key))
     }
 
     /// A page may ask for something to be typed.
-    pub fn typing(&self) -> bool {
-        self.control.open && self.leaf.as_ref().is_some_and(|l| l.part.typing())
+    pub fn typing(&self, shell: &Shell) -> bool {
+        self.middle.open && self.board.typing(shell) || self.control.open && self.leaf.as_ref().is_some_and(|l| l.part.typing())
     }
 
     fn set_level(shell: &Shell, row: usize, part: f32) {

@@ -47,6 +47,8 @@ pub enum Message {
     Look(LookChange),
     /// Time to tell the other programs the colours, if nothing changed since this count.
     Inks(u32),
+    /// The text of the clipboard for the notes, and whether it is a note of its own.
+    Pasted(String, bool),
     /// The gate of the lock is open, and the lock may go.
     Opened,
     /// The shell ends; the script that started it starts it again.
@@ -93,6 +95,8 @@ pub struct Shell {
     pub apps: std::cell::RefCell<crate::system::apps::Apps>,
     pub icons: std::cell::RefCell<crate::system::icons::Icons>,
     pub notes: std::cell::RefCell<crate::system::notifications::Notes>,
+    /// What was written down on the dashboard.
+    pub memos: std::cell::RefCell<crate::parts::memo::Memos>,
     pub audio: crate::system::audio::Audio,
     pub auth: std::cell::RefCell<crate::system::auth::Auth>,
     /// Who logs in and into what, when this is the login screen.
@@ -230,6 +234,7 @@ impl Shell {
                 crate::system::icons::Loader::spawn(move |name, px, picture| post(Message::Icon(name, px, picture)))
             })),
             answers: std::collections::HashMap::new(),
+            memos: std::cell::RefCell::new(crate::parts::memo::Memos::load()),
             audio: Default::default(),
             tray: Vec::new(),
             players: Default::default(),

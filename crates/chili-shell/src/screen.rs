@@ -821,7 +821,7 @@ impl Screen {
         );
         let grabbed = self.popups.open() && !shell.panels.borrow().hovering;
         // The keys come here only while something here may want them.
-        let keys = if self.launcher.open() || self.power.open() || self.pen.open() || self.settings.open() || self.overview.open() || self.radial.ringed() || self.toasts.typing() || self.shade.typing() {
+        let keys = if self.launcher.open() || self.power.open() || self.pen.open() || self.settings.open() || self.overview.open() || self.radial.ringed() || self.toasts.typing() || self.shade.typing(shell) {
             KeyboardInteractivity::Exclusive
         } else if self.popups.open() {
             KeyboardInteractivity::OnDemand
