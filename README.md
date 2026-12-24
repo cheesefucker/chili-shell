@@ -76,7 +76,7 @@ In laptop mode popups open when the pointer stays at an edge of the screen, and 
 | Edge | Opens |
 |---|---|
 | left | bar; drag it to the right to pin it, to the left to hide it again |
-| top, in the middle | dashboard with themes: the day, media, the computer, language models; the wheel over their names, Tab and the arrows go through them |
+| top, in the middle | dashboard with themes: the day, notes, media, the computer, language models; the wheel over their names, Tab and the arrows go through them |
 | right | sound and brightness; pull them to the left, or click the arrow, for notifications and modes |
 | bottom, in the middle | launcher; it stays once something is typed |
 
@@ -89,7 +89,7 @@ Two fingers on a touchpad go further than the wheel, and what they move goes wit
 | overview | turns the room with the fingers, to the sides, to the special workspaces above and below, and aslant |
 | workspaces on the bar | up and down moves the light over them |
 
-The first theme of the dashboard has notes. Open it and type: Enter keeps the note, and what is not finished waits for the next time. The button beside the line, while it is empty, makes a note of the clipboard, and Ctrl+V adds its text to the line. A click on a note copies it, the cross throws it away, and the button brings the last one back. On a tablet tap the line for the keyboard. The notes are in `~/.local/state/chili-shell/memos.json`.
+The second theme of the dashboard is for notes. Open it and type: Enter keeps the note, and what is not finished waits for the next time. The button beside the line, while it is empty, makes a note of the clipboard, and Ctrl+V adds its text to the line. A click on a note copies it, the cross throws it away, and the button brings the last one back. On a tablet tap the line for the keyboard. The notes are in `~/.local/state/chili-shell/memos.json`.
 
 A click on a notification goes to the window of its program, on whatever workspace it is.
 

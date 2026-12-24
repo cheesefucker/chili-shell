@@ -75,6 +75,9 @@ impl Popup {
         };
         let mut block = Block::new(size, edge);
         block.retreats = name == "topics";
+        if name == "memos" {
+            block.turns = 0.25;
+        }
         Some(Self { name: name.to_owned(), part, block, felt: false })
     }
 

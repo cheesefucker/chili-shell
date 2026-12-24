@@ -80,6 +80,8 @@ pub struct Block {
     was_away: Option<f32>,
     /// It leaves over its edge as it came, and does not go dark where it stands.
     pub retreats: bool,
+    /// How much of the turn to the pointer it takes: less for a page to read.
+    pub turns: f32,
     retreating: bool,
     /// The fingers tug it out of its place, and it springs back.
     pub sag: f32,
@@ -128,6 +130,7 @@ impl Block {
             away: None,
             was_away: None,
             retreats: false,
+            turns: 1.0,
             retreating: false,
             sag: 0.0,
             pushed_by: None,
@@ -195,7 +198,7 @@ impl Block {
         let [x, y, w, h] = self.rect();
         let gaze = self.gaze.filter(|_| self.jumps() && self.pulled.is_none() && depth > 0.0);
         // A large one turns less, or its corners would go too far.
-        let most = if held { CARRIED } else { TURN } * depth * (LARGE / w.max(h)).sqrt().min(1.0);
+        let most = if held { CARRIED } else { TURN * self.turns } * depth * (LARGE / w.max(h)).sqrt().min(1.0);
         let half = [w / 2.0, h / 2.0];
         let away = gaze.map_or([0.0; 2], |p| [p[0] - x - half[0], p[1] - y - half[1]]);
         let mut busy = false;

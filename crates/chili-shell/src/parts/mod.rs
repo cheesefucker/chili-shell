@@ -110,7 +110,8 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
         "player" => Some((Box::new(player::Player::new()), [530.0, 342.0])),
         "calendar" => Some((Box::new(calendar::Calendar::new()), [375.0, 322.0])),
         "passed" => Some((Box::new(passed::Passed::new()), [530.0, 210.0])),
-        "memo" => Some((Box::new(memo::MemoPart::default()), [530.0, 200.0])),
+        // Alone on its page, under the themes.
+        "memos" => Some((Box::new(memo::MemoPart::default()), [929.0, (tall - 76.0).clamp(200.0, 720.0)])),
         "pad" => Some((Box::new(pad::Pad::default()), [530.0, 240.0])),
         "host" => Some((Box::new(host::Host::new()), [375.0, 110.0])),
         "battery" => Some((Box::new(battery::Battery::new()), [929.0, 130.0])),

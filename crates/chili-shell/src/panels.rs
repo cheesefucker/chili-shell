@@ -26,7 +26,14 @@ pub const THEMES: &[DashTheme] = &[
         icon: "calendar_month",
         left: &["clock", "passed"],
         right: &["calendar", "host"],
-        wide: &["battery", "memo"],
+        wide: &["battery"],
+    },
+    DashTheme {
+        name: "notes",
+        icon: "stylus_note",
+        left: &[],
+        right: &[],
+        wide: &["memos"],
     },
     DashTheme {
         name: "media",
