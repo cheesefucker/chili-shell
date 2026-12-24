@@ -89,7 +89,7 @@ Two fingers on a touchpad go further than the wheel, and what they move goes wit
 | overview | turns the room with the fingers, to the sides, to the special workspaces above and below, and aslant |
 | workspaces on the bar | up and down moves the light over them |
 
-The second theme of the dashboard is for notes. Open it and type: Enter keeps the note, and what is not finished waits for the next time. The button beside the line, while it is empty, makes a note of the clipboard, and Ctrl+V adds its text to the line. A click on a note copies it, the cross throws it away, and the button brings the last one back. On a tablet tap the line for the keyboard. The notes are in `~/.local/state/chili-shell/memos.json`.
+The second theme of the dashboard is for notes: a list of them, and a page to write in. Open it and type, and the first words on an empty page begin a note; all is saved by itself. The page is an editor of many lines: the mouse selects, two clicks take a word and three a paragraph, Shift with the arrows selects too, and Ctrl+A, C, X, V, Z and Shift+Z work with the Russian layout as well. Ctrl+N or "New note" gives an empty page. In the list a click opens a note, and its buttons copy it or throw it away; the last one thrown away comes back with the arrow. The arrows turn the themes only on an empty page, Tab always. On a tablet tap the page for the keyboard. The notes are in `~/.local/state/chili-shell/memos.json`.
 
 A click on a notification goes to the window of its program, on whatever workspace it is.
 

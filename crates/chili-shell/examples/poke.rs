@@ -1,6 +1,6 @@
 //! Moves a virtual pointer and types on a virtual keyboard, to try the shell without hands:
 //! `poke move X Y`, `poke click`, `poke press`, `poke release`, `poke drag X Y X2 Y2`,
-//! `poke rclick`, `poke scroll DY`, `poke key NAME` (esc, enter, backspace, tab, up, down, left, right),
+//! `poke rclick`, `poke scroll DY`, `poke key NAME` (esc, enter, backspace, tab, up, down, left, right, and with `ctrl+` or `shift+` before it; the layout is `POKE_LAYOUT`),
 //! `poke type TEXT` (small letters, digits, space), `poke fingers DX DY MS` (two fingers over a touchpad go so far to the right and down),
 //! `poke wait MS`, in any sequence.
 
@@ -59,7 +59,7 @@ fn keyboard(manager: &ZwpVirtualKeyboardManagerV1, seat: &wl_seat::WlSeat, qh: &
     use std::io::Write;
     use std::os::fd::AsFd;
     let context = xkbcommon::xkb::Context::new(xkbcommon::xkb::CONTEXT_NO_FLAGS);
-    let keymap = xkbcommon::xkb::Keymap::new_from_names(&context, "", "", "us", "", None, xkbcommon::xkb::KEYMAP_COMPILE_NO_FLAGS)
+    let keymap = xkbcommon::xkb::Keymap::new_from_names(&context, "", "", &std::env::var("POKE_LAYOUT").unwrap_or_else(|_| "us".into()), "", None, xkbcommon::xkb::KEYMAP_COMPILE_NO_FLAGS)
         .expect("a keymap");
     let text = keymap.get_as_string(xkbcommon::xkb::KEYMAP_FORMAT_TEXT_V1);
     let mut file = tempfile();
@@ -212,12 +212,16 @@ fn main() {
                     args[i + 1].chars().map(String::from).collect()
                 };
                 for name in names {
-                    let key = code(&name);
+                    let mut parts: Vec<&str> = name.split('+').collect();
+                    let key = code(parts.pop().unwrap_or_default());
+                    let held = parts.iter().fold(0, |held, part| held | if *part == "ctrl" { 4 } else { 1 });
+                    board.modifiers(held, 0, 0, 0);
                     time += 16;
                     board.key(time, key, 1);
                     flush(&mut queue);
                     time += 16;
                     board.key(time, key, 0);
+                    board.modifiers(0, 0, 0, 0);
                     flush(&mut queue);
                     thread::sleep(Duration::from_millis(20));
                 }

@@ -651,8 +651,8 @@ impl App {
                     screen.changed(&self.shell);
                 }
             }
-            Message::Pasted(text, whole) => {
-                self.shell.memos.get_mut().pasted(&text, whole);
+            Message::Pasted(text) => {
+                self.shell.memos.get_mut().arrived(text);
                 for screen in &mut self.screens {
                     screen.changed(&self.shell);
                 }

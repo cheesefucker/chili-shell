@@ -9,6 +9,7 @@ pub mod theme;
 pub mod tube;
 pub mod veil;
 pub mod marks;
+pub mod editor;
 pub mod field;
 pub mod flick;
 pub mod input;

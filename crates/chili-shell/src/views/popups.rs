@@ -75,8 +75,8 @@ impl Popup {
         };
         let mut block = Block::new(size, edge);
         block.retreats = name == "topics";
-        if name == "memos" {
-            block.turns = 0.25;
+        if matches!(name, "slips" | "paper") {
+            block.turns = 0.2;
         }
         Some(Self { name: name.to_owned(), part, block, felt: false })
     }
@@ -403,6 +403,13 @@ impl Popups {
                 let left = stack(theme.left, x, top);
                 let right_end = stack(theme.right, x + 554.0, top);
                 stack(theme.wide, x, left.max(right_end));
+            }
+            // The page of the notes is wider than the others, and the list is the narrow one.
+            if let (Some(slips), Some(paper)) = (size_of("slips"), size_of("paper")) {
+                let wide = slips[0] + 24.0 + paper[0];
+                let x = (((room.width - wide) / 2.0 / GRID).round() * GRID).max(start);
+                dash.insert("slips".into(), [x, top]);
+                dash.insert("paper".into(), [x + slips[0] + 24.0, top]);
             }
             dash.insert("topics".into(), [x, upper]);
             // The blocks go anywhere inside of the frame, beside the bar, on the lines of the grid.

@@ -91,7 +91,7 @@ pub struct Board {
 
 /// Puts the blocks of a page in two columns with the wide ones under them, or in a single column
 /// where there is no room for two. Returns the places and the height of it all.
-fn lay(blocks: &[(Column, f32)], inner: f32) -> (Vec<[f32; 4]>, f32) {
+fn lay(blocks: &[(Column, f32)], inner: f32, left_wide: f32) -> (Vec<[f32; 4]>, f32) {
     let mut rects = vec![[0.0; 4]; blocks.len()];
     let mut stack = |column: Option<Column>, x: f32, wide: f32, mut y: f32| {
         let mut last = None;
@@ -106,8 +106,8 @@ fn lay(blocks: &[(Column, f32)], inner: f32) -> (Vec<[f32; 4]>, f32) {
         let (end, _) = stack(None, PAD, inner, 0.0);
         return (rects, (end - GAP).max(0.0));
     }
-    let (left, last_left) = stack(Some(Column::Left), PAD, LEFT_WIDE, 0.0);
-    let (right, last_right) = stack(Some(Column::Right), PAD + LEFT_WIDE + GAP, RIGHT_WIDE, 0.0);
+    let (left, last_left) = stack(Some(Column::Left), PAD, left_wide, 0.0);
+    let (right, last_right) = stack(Some(Column::Right), PAD + left_wide + GAP, INNER - GAP - left_wide, 0.0);
     let (end, _) = stack(Some(Column::Wide), PAD, INNER, left.max(right));
     let short = if left < right { last_left } else { last_right };
     if let Some(i) = short.filter(|_| (left - right).abs() < EVEN) {
@@ -160,7 +160,7 @@ impl Page {
             slab.tall = grown(shell, slab.name).unwrap_or(slab.tall);
         }
         let blocks: Vec<(Column, f32)> = self.slabs.iter().map(|s| (s.column, s.tall)).collect();
-        let (rects, tall) = lay(&blocks, inner);
+        let (rects, tall) = lay(&blocks, inner, if self.name == "notes" { RIGHT_WIDE } else { LEFT_WIDE });
         for (slab, rect) in self.slabs.iter_mut().zip(rects) {
             slab.rect = rect;
         }
@@ -401,7 +401,13 @@ impl Board {
         if std::mem::take(&mut self.reveal)
             && let Some((page, slab)) = self.writes(shell)
         {
-            let [_, y, _, tall] = self.pages[page].slabs[slab].rect;
+            let slab = &self.pages[page].slabs[slab];
+            let [_, mut y, _, mut tall] = slab.rect;
+            if let Some([top, bottom]) = slab.part.sight() {
+                // A line more on both sides: the caret may be on its way there.
+                y = (y + top - 30.0).max(0.0);
+                tall = bottom - top + 60.0;
+            }
             let view = h - HEAD - PAD;
             let page = &mut self.pages[page];
             page.scroll = page.scroll.max(y + tall - view).min(y).max(0.0);
@@ -462,7 +468,7 @@ mod tests {
 
     #[test]
     fn two_columns_end_together_over_the_wide_ones() {
-        let (rects, tall) = lay(&BLOCKS, INNER);
+        let (rects, tall) = lay(&BLOCKS, INNER, LEFT_WIDE);
         assert_eq!(rects[0], [PAD, 0.0, LEFT_WIDE, 340.0]);
         assert_eq!(rects[2][1] + rects[2][3], 340.0);
         assert_eq!(rects[3], [PAD, 350.0, INNER, 130.0]);
@@ -471,7 +477,7 @@ mod tests {
 
     #[test]
     fn a_narrow_card_has_one_column() {
-        let (rects, tall) = lay(&BLOCKS, 600.0);
+        let (rects, tall) = lay(&BLOCKS, 600.0, LEFT_WIDE);
         assert!(rects.iter().all(|r| r[0] == PAD && r[2] == 600.0));
         assert_eq!(rects[3][1], 690.0);
         assert_eq!(tall, 820.0);

@@ -31,9 +31,9 @@ pub const THEMES: &[DashTheme] = &[
     DashTheme {
         name: "notes",
         icon: "stylus_note",
-        left: &[],
-        right: &[],
-        wide: &["memos"],
+        left: &["slips"],
+        right: &["paper"],
+        wide: &[],
     },
     DashTheme {
         name: "media",
