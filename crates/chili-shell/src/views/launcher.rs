@@ -8,7 +8,7 @@ use chili_ipc::{Request, SearchKind};
 
 use super::{
     block::{Block, Edge},
-    found::{self, Act, Found, LIMIT, tabs},
+    found::{self, Act, Found, LIMIT, TABS},
 };
 
 #[path = "tablet_launcher.rs"]
@@ -163,7 +163,7 @@ pub struct Launcher {
 
 impl Launcher {
     pub fn new() -> Self {
-        let mut kinds = Block::new([150.0, tabs().len() as f32 * KIND + 12.0], Edge::Bottom);
+        let mut kinds = Block::new([150.0, TABS.len() as f32 * KIND + 12.0], Edge::Bottom);
         kinds.delay = 2.0 * 0.024;
         let mut found = Block::new([535.0, LIMIT as f32 * ROW + 12.0], Edge::Bottom);
         found.delay = 0.024;
@@ -249,9 +249,6 @@ impl Launcher {
                 query,
             );
         }
-        if tab == "music" || (tab == "all" && long) {
-            Self::ask(shell, SearchKind::Music, query);
-        }
         if (tab == "all" || tab == "commands") && long {
             Self::ask(shell, SearchKind::Commands, query);
         }
@@ -292,9 +289,9 @@ impl Launcher {
 
     fn switch_tab(&mut self, shell: &Shell, by: i32) {
         let tab = Self::tab(shell);
-        let at = tabs().iter().position(|t| t.0 == tab).unwrap_or(0) as i32;
-        let next = (at + by).rem_euclid(tabs().len() as i32) as usize;
-        shell.panels.borrow_mut().tab = tabs()[next].0.into();
+        let at = TABS.iter().position(|t| t.0 == tab).unwrap_or(0) as i32;
+        let next = (at + by).rem_euclid(TABS.len() as i32) as usize;
+        shell.panels.borrow_mut().tab = TABS[next].0.into();
     }
 
     fn launch(&mut self, shell: &Shell, alternative: bool) {
@@ -335,7 +332,7 @@ impl Launcher {
     }
 
     fn turn_to(&self, shell: &Shell, page: i32) {
-        if let Some(tab) = tabs().get(page.max(0) as usize) {
+        if let Some(tab) = TABS.get(page.max(0) as usize) {
             shell.panels.borrow_mut().tab = tab.0.into();
         }
     }
@@ -412,9 +409,9 @@ impl Launcher {
         self.shown = shown;
         let mut busy = false;
         let tab = Self::tab(shell);
-        let tab_at = tabs().iter().position(|t| t.0 == tab).unwrap_or(0) as i32;
+        let tab_at = TABS.iter().position(|t| t.0 == tab).unwrap_or(0) as i32;
         self.leaf.first = 0.0;
-        self.leaf.last = tabs().len() as f32 - 1.0;
+        self.leaf.last = TABS.len() as f32 - 1.0;
         // It opens at its page and does not turn the others over on the way.
         if open && !opening {
             busy |= self.leaf.step(tab_at, dt);
@@ -448,7 +445,7 @@ impl Launcher {
         // The page that comes into sight beside the chosen one.
         let way = if self.leaf.value() > tab_at as f32 { 1 } else { -1 };
         let near = (self.leaf.busy() && (self.leaf.value() - tab_at as f32).abs() > 0.002)
-            .then(|| usize::try_from(tab_at + way).ok().and_then(|at| tabs().get(at)))
+            .then(|| usize::try_from(tab_at + way).ok().and_then(|at| TABS.get(at)))
             .flatten();
         self.beside = near.map(|near| {
             if self.beside_asked != near.0 {
@@ -715,7 +712,7 @@ impl Launcher {
             }
         }
         let tab = Self::tab(shell);
-        let tab_name = tabs().iter().find(|t| t.0 == tab).map_or("", |t| t.1);
+        let tab_name = TABS.iter().find(|t| t.0 == tab).map_or("", |t| t.1);
         let count = self.list.len();
 
         // The field.
@@ -736,7 +733,7 @@ impl Launcher {
         self.kinds.draw(shell, paint, passes, |paint, _| {
             let w = 150.0;
             charge(paint, theme, shell.look.drift, [6.0, 6.0 + (place * KIND / 2.0).round() * 2.0, w - 12.0, KIND], RADIUS);
-            for (i, (name, title, icon)) in tabs().iter().enumerate() {
+            for (i, (name, title, icon)) in TABS.iter().enumerate() {
                 let y = 6.0 + i as f32 * KIND;
                 let rect = [6.0, y, w - 12.0, KIND];
                 let global = [kinds_rect[0] + rect[0], kinds_rect[1] + rect[1], rect[2], rect[3]];
@@ -765,7 +762,7 @@ impl Launcher {
         let in_grid = self.grid;
         let beside = &self.beside;
         let leaf = self.leaf.value();
-        let at_tab = tabs().iter().position(|t| t.0 == tab).unwrap_or(0) as f32;
+        let at_tab = TABS.iter().position(|t| t.0 == tab).unwrap_or(0) as f32;
         let tall = found_rect[3];
         let mut row_hits = Vec::new();
         self.found.draw(shell, paint, passes, |paint, _| {

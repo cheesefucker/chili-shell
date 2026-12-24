@@ -153,10 +153,6 @@ fingers = true
 light = 0.0
 hard = 1.0
 
-[nia]
-# Where the launcher searches for music.
-server = "http://127.0.0.1:8765"
-
 # The menu around the pen has items for some programs already. This replaces them, up to eight:
 # "programs" are parts of the names of the windows, "*" is any other program, and "edit", "window",
 # "pen" and "shell" are the other rings. An item has "keys", a command in "run", or one of these in "shell": launcher, search,

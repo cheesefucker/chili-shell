@@ -27,7 +27,9 @@ pub struct Config {
     pub notifications: Notifications,
     pub toasts: Toasts,
     pub pen: Pen,
-    pub nia: Nia,
+    /// Of the music in the launcher, which is gone: older files with it are still read.
+    #[serde(skip_serializing)]
+    pub nia: serde::de::IgnoredAny,
     /// Around the pen or the fingers, by the program under them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub menu: Vec<Menu>,
@@ -306,13 +308,6 @@ pub struct MenuItem {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct Nia {
-    /// Where the launcher searches for music.
-    pub server: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
 pub struct Toasts {
     pub show: Vec<Toast>,
 }
@@ -340,14 +335,6 @@ impl Default for Toasts {
                 Toast::Connections,
                 Toast::Modes,
             ],
-        }
-    }
-}
-
-impl Default for Nia {
-    fn default() -> Self {
-        Self {
-            server: "http://127.0.0.1:8765".into(),
         }
     }
 }
@@ -585,6 +572,12 @@ mod tests {
                 .to_string()
                 .starts_with("line 2: unknown field `autohid`")
         );
+    }
+
+    #[test]
+    fn the_old_section_of_nia_is_ignored() {
+        let config = Config::parse("[nia]\nserver = \"http://127.0.0.1:8765\"").unwrap();
+        assert_eq!(config, Config::default());
     }
 
     #[test]

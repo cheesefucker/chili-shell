@@ -350,7 +350,6 @@ pub fn pages() -> Vec<Page> {
             ]),
             section("Search", vec![
                 switch("clipboard.history", "Clipboard history", "Needs wl-clipboard and cliphist"),
-                text("nia.server", "Music server", "Where nia is", "").shown(|_| crate::system::tools::found("nia")),
             ]),
         ]),
         page("defaults", "Default programs", "open_in_new", vec![section(

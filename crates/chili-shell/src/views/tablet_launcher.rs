@@ -7,7 +7,7 @@ use std::time::Instant;
 use chili_gfx::TextureId;
 use chili_ipc::{Request, Visibility};
 
-use super::{Found, Launcher, found};
+use super::{Found, Launcher};
 use crate::views::programs;
 use crate::{
     shell::Shell,
@@ -79,13 +79,8 @@ pub(super) struct Pad {
 }
 
 /// The tabs of a tablet: no apps and commands, they are among all.
-fn tabs(_shell: &Shell) -> Vec<(&'static str, &'static str)> {
-    let mut all = vec![("all", "All"), ("projects", "Projects")];
-    if found::tabs().iter().any(|t| t.0 == "music") {
-        all.push(("music", "Music"));
-    }
-    all.extend([("clipboard", "Clips"), ("emoji", "Emoji")]);
-    all
+fn tabs() -> Vec<(&'static str, &'static str)> {
+    vec![("all", "All"), ("projects", "Projects"), ("clipboard", "Clips"), ("emoji", "Emoji")]
 }
 
 fn app_of(item: &Found) -> Option<&str> {
@@ -306,7 +301,7 @@ impl Launcher {
         let text = alpha(theme.text, fade);
         // The search and the tabs, in one row if there is room.
         let font = Font::mono(LETTERS);
-        let tabs: Vec<(&'static str, String, f32)> = tabs(shell)
+        let tabs: Vec<(&'static str, String, f32)> = tabs()
             .into_iter()
             .map(|(name, title)| {
                 let title = title.to_uppercase();

@@ -67,7 +67,7 @@ chili reload
 
 In the launcher Enter opens, Ctrl+Enter opens the other way (the folder of a project, a command in a terminal), Tab switches the tabs and Delete removes a clipboard entry. Arithmetic is calculated as you type. Folders from your home directory open in the default file manager.
 
-With nia installed the launcher also finds albums and artists: Enter plays, Ctrl+Enter opens the player. With `llamactl` there are popups for local language models.
+With `llamactl` there are popups for local language models.
 
 ### Pointer
 
@@ -174,7 +174,7 @@ Nothing has to be pressed: point at an item, and the middle tells its name; pull
 
 The frequent programs are those of `dock.apps`, filled up to six with the ones used most. What does not fit is behind "More". A line under a program tells that it runs. Choosing it opens one more window all the same; one that has only a single window, like Telegram, brings that one to you. Hold a program for its menu: going to its window, pinning it to the frequent ones, and closing. With `tablet.swipe` a swipe up from the bottom brings the programs instead of the workspaces, which come then when the finger stops on its way. It does so anyway when `pen.fingers` is off or the shell does not see the fingers, which needs the group `input`.
 
-The search takes the whole screen and brings the keyboard. It has the projects, the music, the clipboard and the emoji as well. Letters of a real keyboard typed over the ring begin a search at once. Pull the list down from its beginning to close it.
+The search takes the whole screen and brings the keyboard. It has the projects, the clipboard and the emoji as well. Letters of a real keyboard typed over the ring begin a search at once. Pull the list down from its beginning to close it.
 
 While the screen is wide, the status stands at its right side, or at the left one with `tablet.side`, and takes nothing of the height. On a tall screen it is a line at the top. It has three parts. Tap one or pull it into the screen: the first one, with the time, brings the notifications, the middle one the dashboard, the last one the controls. The tabs of the dashboard turn with a swipe to the side. The icon of Wi-Fi or Bluetooth switches it, and its name opens the list. The icons of the tray are under the levels: a tap opens the menu of the program, with a button at its top that opens the program itself. While a pen is in use there is a button for its tools. The key with a keyboard beside the icons shows the keyboard and puts it away. Tap beside a card to put it away, or push it back to where it came from; at a side take it by its head.
 

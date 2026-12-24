@@ -11,7 +11,6 @@ pub mod hyprland;
 pub mod keep;
 pub mod keymap;
 pub mod leds;
-pub mod nia;
 pub mod palette;
 pub mod hand;
 pub mod pen;
