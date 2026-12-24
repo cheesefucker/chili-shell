@@ -254,7 +254,11 @@ pub enum Item {
         id: String,
     },
     /// Side by side, all as wide.
-    Row { items: Vec<Item> },
+    Row {
+        items: Vec<Item>,
+        #[serde(default = "gap")]
+        gap: f32,
+    },
     Rule,
     Space {
         #[serde(default = "space")]
@@ -263,6 +267,10 @@ pub enum Item {
     /// Of a newer version.
     #[serde(other)]
     Unknown,
+}
+
+fn gap() -> f32 {
+    8.0
 }
 
 fn space() -> f32 {

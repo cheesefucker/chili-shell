@@ -120,7 +120,6 @@ fn lay(blocks: &[(Column, f32)], inner: f32, left_wide: f32) -> (Vec<[f32; 4]>, 
 fn grown(shell: &Shell, name: &str) -> Option<f32> {
     match kind_of(name) {
         "devices" => Some(92.0 + parts::devices::rows(shell) as f32 * 38.0),
-        "shelf" | "events" => Some(parts::llama::shelf_height(shell)),
         "storage" => {
             let load = shell.load.borrow();
             load.stats.as_ref().map(|s| parts::storage::height(s.disks.len(), s.gpu.is_some()))

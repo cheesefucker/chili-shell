@@ -183,9 +183,7 @@ impl Panels {
     }
 
     pub fn themes(&self) -> impl Iterator<Item = &Tab> + '_ {
-        // The standard page of the language models is empty without them.
-        let empty = |t: &Tab| t.id == "models" && !t.widgets().any(|w| self.exists(w));
-        self.dash.tabs().iter().filter(move |t| self.llama || !empty(t))
+        self.dash.tabs().iter()
     }
 
     pub fn current_theme(&self) -> &Tab {
@@ -229,7 +227,7 @@ impl Panels {
             "sound" => self.has_sink,
             "battery" => self.has_battery,
             "graphics" => self.has_gpu,
-            "model" | "engine" | "shelf" | "events" | "models" => self.llama,
+            "models" => self.llama,
             _ => true,
         }
     }

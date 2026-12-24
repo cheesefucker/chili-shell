@@ -156,10 +156,6 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
             Some((Box::new(storage::Storage::new()), [375.0, storage::height(disks, gpu)]))
         }
         "processes" => Some((Box::new(processes::Processes::new()), [929.0, 238.0])),
-        "model" if shell.has_llama => Some((Box::new(llama::Model::new()), [530.0, 310.0])),
-        "engine" if shell.has_llama => Some((Box::new(llama::Engine::new()), [375.0, 310.0])),
-        "shelf" if shell.has_llama => Some((Box::new(llama::Shelf::new(shell)), [530.0, llama::shelf_height(shell)])),
-        "events" if shell.has_llama => Some((Box::new(llama::Events::new()), [375.0, llama::shelf_height(shell)])),
         "models" if shell.has_llama => Some((Box::new(llama::Models::new(shell)), [drawer, 620.0_f32.min(tall)])),
         "sound" => Some((Box::new(sound::Sound::new()), [375.0, 148.0])),
         "mixer" => Some((Box::new(mixer::Mixer::new()), [375.0, 170.0])),

@@ -95,18 +95,6 @@ impl Llama {
         self.service() == "active"
     }
 
-    pub fn idle(&self) -> bool {
-        self.model().is_some_and(|m| text(m, "phase") == "idle")
-    }
-
-    pub fn working(&self) -> bool {
-        self.model().is_some_and(|m| matches!(text(m, "phase"), "generating" | "prompt"))
-    }
-
-    pub fn speed(&self) -> f64 {
-        self.model().map_or(0.0, |m| number(m, if self.idle() { "avgGen" } else { "genSpeed" }))
-    }
-
     /// It stops to be online when it is silent for 5 seconds; a load is forgotten after 2 minutes.
     pub fn tick(&mut self) {
         if self.heard.is_some_and(|h| h.elapsed() > Duration::from_secs(5)) {

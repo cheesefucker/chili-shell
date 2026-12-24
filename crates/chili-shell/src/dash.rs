@@ -75,10 +75,6 @@ pub const KINDS: &[Kind] = &[
     kind("graphics", "Graphics card", "developer_board", "Its load and memory", Column::Right),
     kind("storage", "Disks", "hard_drive", "How full they are", Column::Right),
     kind("processes", "Programs", "monitoring", "Those that take the most", Column::Wide),
-    kind("model", "Language model", "neurology", "The one that is loaded", Column::Left),
-    kind("engine", "Engine", "bolt", "The server of the models", Column::Right),
-    kind("shelf", "Shelf of models", "shelves", "All that are here", Column::Left),
-    kind("events", "Events of models", "receipt_long", "What the server tells", Column::Right),
 ];
 
 /// Pictures for a page.
@@ -135,7 +131,6 @@ fn standard() -> Vec<Tab> {
         Tab::standard("notes", "stylus_note", &["slips"], &["paper"], &[]),
         Tab::standard("media", "music_note", &["player"], &["sound", "mixer"], &["devices"]),
         Tab::standard("system", "memory", &["processor", "network"], &["memory", "graphics", "storage"], &["processes"]),
-        Tab::standard("models", "neurology", &["model", "shelf"], &["engine", "events"], &[]),
     ]
 }
 
@@ -360,7 +355,7 @@ mod tests {
     fn the_places_of_an_older_version_stay() {
         let dash = dash(r#"{"spots":{"eDP-1/clock":[480.0,160.0]}}"#);
         assert_eq!(dash.spot("eDP-1", "clock"), Some([480.0, 160.0]));
-        assert_eq!(dash.tabs().len(), 5);
+        assert_eq!(dash.tabs().len(), 4);
         assert!(dash.saved.tabs.is_none());
     }
 
@@ -389,9 +384,9 @@ mod tests {
         let id = dash.add_tab().unwrap();
         dash.rename(&id, " Trips ");
         dash.shift_tab(&id, -1);
-        assert_eq!(dash.tabs()[4].name, "Trips");
+        assert_eq!(dash.tabs()[3].name, "Trips");
         dash.shift_tab(&id, 5);
-        assert_eq!(dash.tabs()[4].id, id);
+        assert_eq!(dash.tabs()[3].id, id);
         let written = serde_json::to_string(&dash.saved).unwrap();
         let mut again = Dash::new(serde_json::from_str(&written).unwrap(), Vec::new(), false);
         assert_eq!(again.tabs(), dash.tabs());

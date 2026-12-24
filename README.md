@@ -67,7 +67,7 @@ chili reload
 
 In the launcher Enter opens, Ctrl+Enter opens the other way (the folder of a project, a command in a terminal), Tab switches the tabs and Delete removes a clipboard entry. Arithmetic is calculated as you type. Folders from your home directory open in the default file manager.
 
-With `llamactl` there are popups for local language models.
+With `llamactl` there is a button for local language models among the modes. Its widgets for the dashboard come with `llamactl` itself: `llamactl widgets --install`.
 
 ### Pointer
 
@@ -149,7 +149,7 @@ The program prints pictures as JSON, one in a line, and the last one is seen:
 | `meter` | `value` from 0 to 1 |
 | `chart` | `values` from 0 to 1 |
 | `button` | `id`, `text` or `icon`, `active` |
-| `row` | `items` side by side |
+| `row` | `items` side by side, `gap` points apart (8) |
 | `rule` | a line |
 | `space` | `size` in points |
 

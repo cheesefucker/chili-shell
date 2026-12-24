@@ -194,9 +194,10 @@ impl Guest {
                 self.click(id, rect, area);
                 34.0
             }
-            Item::Row { items } => {
-                let wide = ((w + GAP) / items.len().max(1) as f32 - GAP).max(1.0);
-                let tall = items.iter().enumerate().map(|(i, item)| self.item(shell, paint, item, [x + i as f32 * (wide + GAP), y, wide], area));
+            Item::Row { items, gap } => {
+                let gap = gap.clamp(0.0, 200.0);
+                let wide = ((w + gap) / items.len().max(1) as f32 - gap).max(1.0);
+                let tall = items.iter().enumerate().map(|(i, item)| self.item(shell, paint, item, [x + i as f32 * (wide + gap), y, wide], area));
                 tall.fold(0.0, f32::max)
             }
             Item::Rule => {
