@@ -347,6 +347,44 @@ impl Text {
         Some((glyph, texture))
     }
 
+    /// Words in a row on a plate with a border, as pixels for other surfaces: blue, green, red and
+    /// alpha. With its size in pixels and on the screen.
+    pub fn plate(&mut self, words: &[(&str, [f32; 4])], font: Font, scale: f32, fill: [f32; 4], line: [f32; 4]) -> (Vec<u8>, [u32; 2], [i32; 2]) {
+        let layouts: Vec<_> = words.iter().map(|(word, color)| (self.layout(word, font, None, scale), *color)).collect();
+        let high = layouts.iter().map(|(l, _)| l.height).fold(0.0, f32::max);
+        let size = [layouts.iter().map(|(l, _)| l.width).sum::<f32>() + 16.0, high + 6.0].map(|v| v.ceil() as i32);
+        let [w, h] = size.map(|v| (v as f32 * scale).round() as i32);
+        let border = scale.round().max(1.0) as i32;
+        let bytes = |color: [f32; 4]| [color[2], color[1], color[0], 1.0].map(|v| (v * 255.0).round() as u8);
+        let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let edge = x < border || y < border || x >= w - border || y >= h - border;
+                pixels.extend(bytes(if edge { line } else { fill }));
+            }
+        }
+        let mut left = 8.0 * scale;
+        for (layout, color) in &layouts {
+            let ink = bytes(*color);
+            for placed in &layout.glyphs {
+                let Some(image) = self.swash.get_image_uncached(&mut self.fonts, placed.key).filter(|i| matches!(i.content, SwashContent::Mask)) else { continue };
+                let x0 = left.round() as i32 + placed.x + image.placement.left;
+                let y0 = (3.0 * scale).round() as i32 + placed.y - image.placement.top;
+                for (i, cover) in image.data.iter().enumerate() {
+                    let (x, y) = (x0 + i as i32 % image.placement.width as i32, y0 + i as i32 / image.placement.width as i32);
+                    if (0..w).contains(&x) && (0..h).contains(&y) {
+                        let at = ((y * w + x) * 4) as usize;
+                        for (old, new) in pixels[at..at + 3].iter_mut().zip(ink) {
+                            *old = (i32::from(*old) + (i32::from(new) - i32::from(*old)) * i32::from(*cover) / 255) as u8;
+                        }
+                    }
+                }
+            }
+            left += layout.width * scale;
+        }
+        (pixels, [w as u32, h as u32], size)
+    }
+
     /// Puts a layout at a logical point; colour is straight RGBA.
     pub fn draw(
         &mut self,

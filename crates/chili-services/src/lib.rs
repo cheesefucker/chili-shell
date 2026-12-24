@@ -1,3 +1,4 @@
+pub mod bubble;
 pub mod backlight;
 pub mod clipboard;
 pub mod config;

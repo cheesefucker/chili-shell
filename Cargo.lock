@@ -368,6 +368,7 @@ dependencies = [
  "tokio",
  "toml",
  "wayland-client",
+ "wayland-protocols",
  "wayland-protocols-misc",
  "xkbcommon 0.9.0",
  "zbus",

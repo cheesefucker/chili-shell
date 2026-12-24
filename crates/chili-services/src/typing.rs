@@ -30,6 +30,7 @@ use wayland_protocols_misc::{
 };
 
 use crate::{
+    bubble::{Bubble, Picture},
     hub::Hub,
     keymap::{Keymap, Position},
 };
@@ -41,11 +42,10 @@ const RELEASED: u32 = 0;
 #[derive(Default)]
 struct TextInput {
     method: Option<ZwpInputMethodV2>,
+    bubble: Option<Bubble>,
     active: AtomicBool,
     /// Number of `done` events, which the protocol wants back on commit.
     serial: AtomicU32,
-    /// There is a draft after the caret.
-    drafted: AtomicBool,
 }
 
 /// Types on behalf of the on-screen keyboard.
@@ -83,8 +83,14 @@ impl Typist {
             .inspect_err(|error| log::warn!("text fields are not tracked: {error}"))
             .map(|manager| manager.get_input_method(&seat, &handle, ()))
             .ok();
+        let bubble = method.as_ref().and_then(|method| {
+            Bubble::new(&globals, &handle, method)
+                .inspect_err(|error| log::warn!("nothing can be shown beside the caret: {error:#}"))
+                .ok()
+        });
         let text_input = Arc::new(TextInput {
             method,
+            bubble,
             ..TextInput::default()
         });
         connection.flush()?;
@@ -106,10 +112,6 @@ impl Typist {
 
     pub fn key(&self, key: &Key) -> Result<()> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        // A program must not take the key for a part of the draft.
-        if key.action != KeyAction::Release {
-            self.text_input.draft("");
-        }
         if key.action == KeyAction::Release {
             if let Some(position) = held.remove(&key.key) {
                 self.send(position, RELEASED);
@@ -132,10 +134,12 @@ impl Typist {
         Ok(())
     }
 
-    /// Shows text after the caret that is not typed yet, where the field can do that.
-    pub fn draft(&self, text: &str) -> Result<()> {
-        self.text_input.draft(text);
-        self.connection.flush()?;
+    /// Shows a picture beside the caret of the field in focus, or takes it away.
+    pub fn show(&self, picture: Option<&Picture>) -> Result<()> {
+        if let Some(bubble) = &self.text_input.bubble {
+            bubble.show(picture)?;
+            self.connection.flush()?;
+        }
         Ok(())
     }
 
@@ -150,15 +154,6 @@ impl Typist {
 }
 
 impl TextInput {
-    fn draft(&self, text: &str) {
-        let had = self.drafted.load(Ordering::Acquire);
-        if let Some(method) = self.method.as_ref().filter(|_| self.active.load(Ordering::Acquire) && (had || !text.is_empty())) {
-            method.set_preedit_string(text.to_owned(), 0, 0);
-            method.commit(self.serial.load(Ordering::Acquire));
-            self.drafted.store(!text.is_empty(), Ordering::Release);
-        }
-    }
-
     fn insert(&self, text: &str, connection: &Connection) -> Result<()> {
         let method = self
             .method
@@ -208,11 +203,17 @@ fn follow(mut queue: EventQueue<Focus>, hub: Arc<Hub>, text_input: Arc<TextInput
 }
 
 /// Collects the input method events, which take effect together on `done`.
-struct Focus {
+pub struct Focus {
     hub: Arc<Hub>,
     text_input: Arc<TextInput>,
     active: bool,
     field: TextField,
+}
+
+impl Focus {
+    pub fn bubble(&self) -> Option<&Bubble> {
+        self.text_input.bubble.as_ref()
+    }
 }
 
 impl Dispatch<ZwpInputMethodV2, ()> for Focus {
@@ -230,10 +231,7 @@ impl Dispatch<ZwpInputMethodV2, ()> for Focus {
                 focus.active = true;
                 focus.field = TextField::Text;
             }
-            Event::Deactivate => {
-                focus.active = false;
-                focus.text_input.drafted.store(false, Ordering::Release);
-            }
+            Event::Deactivate => focus.active = false,
             Event::ContentType { purpose, .. } => {
                 let purpose = match purpose {
                     WEnum::Value(purpose) => purpose as u32,

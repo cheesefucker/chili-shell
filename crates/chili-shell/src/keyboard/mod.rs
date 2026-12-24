@@ -16,6 +16,7 @@ use std::{
 
 use anyhow::Result;
 use chili_gfx::{Output, Pass, Renderer, Scene};
+use chili_services::bubble::Picture;
 use chili_ipc::{Key as Sent, KeyAction, Modifier, Request, TextField, Visibility};
 use smithay_client_toolkit::{
     compositor::CompositorState,
@@ -131,8 +132,10 @@ pub struct Keyboard {
     asked_words: u64,
     /// The one word that is offered.
     offered: Option<String>,
-    /// What stands of it after the caret, in the program itself.
-    drafted: String,
+    /// What floats beside the caret of it: what is typed already, and the word.
+    floats: Option<(String, String)>,
+    /// It is to be drawn again.
+    changed: bool,
     /// The caret is somewhere else, and the next word is to be asked for.
     stale: bool,
     split: Option<bool>,
@@ -160,9 +163,13 @@ pub fn embedded_height(shell: &Shell, size: [f32; 2]) -> f32 {
     shell.keys_form.get().shape(size).height(common(shell, size, true), size[1])
 }
 
-/// What to show after the caret for a guess. One that puts right what is typed stands there whole.
-fn draft(word: &str, typed: &str) -> String {
-    word.strip_prefix(typed).map_or_else(|| format!(" → {word}"), str::to_owned)
+/// Puts a picture beside the caret of the program, or takes it away.
+fn show(shell: &Shell, picture: Option<&Picture>) {
+    if let Some(typist) = &shell.services.typist
+        && let Err(error) = typist.show(picture)
+    {
+        log::warn!("cannot show the guess: {error:#}");
+    }
 }
 
 /// What the windows leave free for them. Lifted off the edge they lie over the windows.
@@ -227,7 +234,8 @@ impl Keyboard {
             guesser: None,
             asked_words: 0,
             offered: None,
-            drafted: String::new(),
+            floats: None,
+            changed: false,
             stale: false,
             split: None,
             field: None,
@@ -427,7 +435,7 @@ impl Keyboard {
         self.asked_words += 1;
         if !self.suggests(shell) {
             self.offered = None;
-            self.show_draft(shell);
+            self.changed = true;
             return;
         }
         let Typing { word, before, .. } = &self.typing;
@@ -439,25 +447,32 @@ impl Keyboard {
         if let Some(guesser) = &self.guesser {
             guesser.ask(ask);
         }
-        self.show_draft(shell);
+        // Without a word the last one stays for a moment, until the answer is here.
+        self.changed |= self.offered.is_some();
     }
 
-    /// The guess stands in the line itself, after the caret, until it is taken or does not fit.
-    fn show_draft(&mut self, shell: &Shell) {
-        let draft = self.offered.as_deref().filter(|_| self.surface.is_some()).map_or(String::new(), |word| draft(word, &self.typing.word));
-        if draft == self.drafted {
+    /// The guess floats beside the caret, over the program.
+    fn float(&mut self, shell: &Shell, text: &mut Text, screen: f32, scale: f32) {
+        self.changed = false;
+        let floats = self.offered.clone().map(|word| (self.typing.word.clone(), word));
+        if floats == self.floats {
             return;
         }
-        self.drafted = draft;
-        self.wake();
-        if std::env::var_os("CHILI_DRY_KEYS").is_none() {
-            shell.ask(Request::Draft { text: self.drafted.clone() });
-        }
+        self.floats = floats;
+        let theme = &shell.theme;
+        let picture = self.floats.as_ref().map(|(typed, word)| {
+            // One that puts right what is typed is bright as a whole.
+            let (done, rest) = word.strip_prefix(typed.as_str()).map_or(("", word.as_str()), |rest| (typed.as_str(), rest));
+            let words = [(done, theme.text_dim), (rest, theme.text)];
+            let (pixels, [width, height], size) = text.plate(&words, Font::mono(LETTERS), scale, theme.surface, theme.text_dim);
+            Picture { pixels, width, height, size, screen: screen as i32 }
+        });
+        show(shell, picture.as_ref());
     }
 
     /// This key takes the guess when it is let go, and is itself when it is held.
     fn takes(&self, key: &str, id: Id) -> bool {
-        key == "Tab" && id.0 < 200 && !self.drafted.is_empty() && self.shift == 0 && self.mods.values().all(|v| *v == 0)
+        key == "Tab" && id.0 < 200 && self.offered.is_some() && self.shift == 0 && self.mods.values().all(|v| *v == 0)
     }
 
     fn wake_guesser(&mut self, shell: &Shell) {
@@ -478,10 +493,11 @@ impl Keyboard {
         }
     }
 
-    pub fn guessed(&mut self, shell: &Shell, count: u64, word: Option<String>) {
-        if count == self.asked_words && word != self.offered {
+    pub fn guessed(&mut self, count: u64, word: Option<String>) {
+        if count == self.asked_words {
             self.offered = word;
-            self.show_draft(shell);
+            self.changed = true;
+            self.wake();
         }
     }
 
@@ -505,7 +521,7 @@ impl Keyboard {
             self.typing.forget();
             self.offered = None;
             self.asked_words += 1;
-            self.show_draft(shell);
+            self.changed = true;
             return;
         }
         if spec.ctrl || self.mods.values().any(|v| *v > 0) {
@@ -540,7 +556,7 @@ impl Keyboard {
         self.offer_word(shell);
     }
 
-    fn replace(&mut self, shell: &Shell, gone: usize, rest: &str) {
+    fn replace(&self, shell: &Shell, gone: usize, rest: &str) {
         for _ in 0..gone {
             self.type_key(shell, "BackSpace".into());
         }
@@ -550,7 +566,7 @@ impl Keyboard {
     }
 
     /// A tap of a key with nothing held.
-    fn type_key(&mut self, shell: &Shell, key: String) {
+    fn type_key(&self, shell: &Shell, key: String) {
         self.pass(shell, Sent { key, action: KeyAction::Tap, mods: Vec::new(), layout: self.language(shell).to_owned() });
     }
 
@@ -572,7 +588,8 @@ impl Keyboard {
             }
             board.offered = None;
             board.asked_words += 1;
-            board.show_draft(&app.shell);
+            board.floats = None;
+            show(&app.shell, None);
             board.press = None;
             board.offer = None;
             board.grab = None;
@@ -698,7 +715,7 @@ impl Keyboard {
         self.mods.retain(|_, v| *v == 2);
     }
 
-    fn send(&mut self, shell: &Shell, spec: &Spec, action: KeyAction, char: Option<char>) {
+    fn send(&self, shell: &Shell, spec: &Spec, action: KeyAction, char: Option<char>) {
         let key = char.map_or_else(|| spec.key.clone(), |c| c.to_string());
         if key.is_empty() {
             return;
@@ -731,15 +748,11 @@ impl Keyboard {
         self.pass(shell, Sent { key, action, mods, layout });
     }
 
-    fn pass(&mut self, shell: &Shell, sent: Sent) {
+    fn pass(&self, shell: &Shell, sent: Sent) {
         // A shell under test does not type into the window in focus.
         if std::env::var_os("CHILI_DRY_KEYS").is_some() {
             log::info!("the keyboard would send {sent:?}");
             return;
-        }
-        // It takes the draft away.
-        if sent.action != KeyAction::Release {
-            self.drafted.clear();
         }
         shell.ask(Request::Key(sent));
     }
@@ -1049,6 +1062,9 @@ impl Keyboard {
         if std::mem::take(&mut self.stale) {
             self.offer_word(shell);
         }
+        if self.changed {
+            self.float(shell, text, size[1], scale);
+        }
         let mut moving = self.slide.step(dt);
         self.place(shell, size, self.slide.value.max(0.0));
         for i in 0..self.keys.len() {
@@ -1280,17 +1296,5 @@ fn draw_key(paint: &mut Paint, theme: &Theme, key: &Placed, press: f32, engaged:
     if !spec.hint.is_empty() {
         let size = paint.measure(&spec.hint, Font::mono(LETTERS));
         paint.label(&spec.hint, Font::mono(LETTERS), x + w - 8.0 - size[0], y + 5.0, theme.text_dim);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_draft_is_what_is_left_of_the_word() {
-        assert_eq!(draft("большое", "бол"), "ьшое");
-        assert_eq!(draft("ответ", ""), "ответ");
-        assert_eq!(draft("прогулку", "пнр"), " → прогулку");
     }
 }
