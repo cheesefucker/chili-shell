@@ -25,8 +25,16 @@ const SMALL: f32 = 0.88;
 const TURN: f32 = 8.0;
 const CARRIED: f32 = 14.0;
 const FAR: f32 = 700.0;
-/// From this size on it turns less.
+/// From this size on it turns less, so that its edges go no farther than those of a small one.
 const LARGE: f32 = 480.0;
+
+/// How much of the turn a block takes along its width and along its height. The way of an edge
+/// grows with the size twice: by the arm, and by how much nearer to the eye it comes.
+fn share(size: [f32; 2]) -> [f32; 2] {
+    let longest = size[0].max(size[1]).max(1.0);
+    size.map(|side| (LARGE * LARGE / (side.max(1.0) * longest)).min(1.0))
+}
+
 /// Seconds it takes to appear and to go.
 const COME: f32 = 0.24;
 const GO: f32 = 0.16;
@@ -197,13 +205,12 @@ impl Block {
     fn look(&mut self, depth: f32, held: bool, dt: f32) -> bool {
         let [x, y, w, h] = self.rect();
         let gaze = self.gaze.filter(|_| self.jumps() && self.pulled.is_none() && depth > 0.0);
-        // A large one turns less, or its corners would go too far.
-        let most = if held { CARRIED } else { TURN * self.turns } * depth * (LARGE / w.max(h)).sqrt().min(1.0);
+        let most = share([w, h]).map(|share| if held { CARRIED } else { TURN * self.turns } * depth * share);
         let half = [w / 2.0, h / 2.0];
         let away = gaze.map_or([0.0; 2], |p| [p[0] - x - half[0], p[1] - y - half[1]]);
         let mut busy = false;
         for (i, turn) in self.turn.iter_mut().enumerate() {
-            turn.set(most * (away[i] / FAR).clamp(-1.0, 1.0));
+            turn.set(most[i] * (away[i] / FAR).clamp(-1.0, 1.0));
             busy |= turn.step(dt);
             self.tube.tilt[i] = turn.value.to_radians();
         }
@@ -474,6 +481,15 @@ impl Block {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_edges_of_a_large_block_go_no_farther() {
+        let way = |size: [f32; 2]| (size[0] / 2.0).powi(2) * share(size)[0];
+        assert_eq!(share([375.0, 200.0]), [1.0, 1.0]);
+        assert!(way([929.0, 130.0]) <= way([LARGE, 130.0]) + 1.0);
+        // A long and low one still nods.
+        assert_eq!(share([929.0, 130.0])[1], 1.0);
+    }
 
     #[test]
     fn a_new_block_is_dark_and_not_at_its_place() {
