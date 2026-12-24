@@ -17,16 +17,19 @@ use crate::{
     },
 };
 
+pub const SMALL: [f32; 2] = [208.0, 116.0];
+
 pub struct World {
     id: String,
+    small: bool,
     digits: Digits,
     /// The zone that was read last, by its name.
     zone: (String, Option<TimeZone>),
 }
 
 impl World {
-    pub fn new(id: &str) -> Self {
-        Self { id: id.to_owned(), digits: Digits::new(), zone: Default::default() }
+    pub fn new(id: &str, small: bool) -> Self {
+        Self { id: id.to_owned(), small, digits: Digits::new(), zone: Default::default() }
     }
 }
 
@@ -65,22 +68,32 @@ impl Part for World {
             self.zone = (zone.clone(), cities::zone(&zone));
         }
         let Some(zone) = &self.zone.1 else {
-            paint.centered("Choose a city in the edit mode", Font::mono(LETTERS), [0.0, 0.0, w, h], theme.dull());
+            paint.centered(if self.small { "Choose a city" } else { "Choose a city in the edit mode" }, Font::mono(LETTERS), [0.0, 0.0, w, h], theme.dull());
             return;
         };
         let now = Timestamp::now();
         let there = now.to_zoned_datetime(zone.clone());
         let here = now.to_zoned_datetime(TimeZone::system());
-        words(paint, if name.is_empty() { &city } else { &name }, LETTERS, 18.0, 13.0, theme.text);
-        words_right(paint, &apart(there.offset().seconds() - here.offset().seconds()), LETTERS, w - 18.0, 13.0, 110.0, theme.accent);
-        rule(paint, theme, 0.0, 46.0, w, false);
+        let name = if name.is_empty() { &city } else { &name };
+        let far = apart(there.offset().seconds() - here.offset().seconds());
         let text = format!("{:02}:{:02}", there.hour(), there.minute());
-        self.digits.draw(shell, paint, passes, &text, 64.0, 15.0, 46.0, h - 46.0, theme.text);
         let day = match there.date().since(here.date()).map_or(0, |s| s.get_days()) {
             0 => "today",
             1 => "tomorrow",
             _ => "yesterday",
         };
+        if self.small {
+            let name = paint.elided(&name.to_uppercase(), Font::mono(LETTERS), w - 32.0);
+            words(paint, &name, LETTERS, 16.0, 10.0, theme.text);
+            self.digits.draw(shell, paint, passes, &text, 44.0, 14.0, 32.0, h - 62.0, theme.text);
+            words(paint, day, 13.0, 16.0, h - 27.0, theme.dull());
+            words_right(paint, &far, 13.0, w - 16.0, h - 27.0, 80.0, theme.accent);
+            return;
+        }
+        words(paint, name, LETTERS, 18.0, 13.0, theme.text);
+        words_right(paint, &far, LETTERS, w - 18.0, 13.0, 110.0, theme.accent);
+        rule(paint, theme, 0.0, 46.0, w, false);
+        self.digits.draw(shell, paint, passes, &text, 64.0, 15.0, 46.0, h - 46.0, theme.text);
         let week = crate::system::time::WEEKDAYS[there.weekday().to_monday_zero_offset() as usize];
         let month = &crate::system::time::MONTHS[there.month() as usize - 1][..3];
         let middle = 46.0 + (h - 46.0) / 2.0;

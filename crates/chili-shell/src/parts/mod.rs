@@ -27,6 +27,7 @@ pub mod sound;
 pub mod topics;
 pub mod tray;
 pub mod wallpapers;
+pub mod weather;
 pub mod wifi;
 pub mod workshop;
 pub mod world;
@@ -117,7 +118,10 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
     let drawer = 475.0_f32.min(width - 60.0);
     match kind_of(name) {
         "sheet" => Some((Box::new(workshop::Workshop::default()), [660.0, 600.0_f32.min(tall)])),
-        "world" => Some((Box::new(world::World::new(name)), [375.0, 148.0])),
+        "world" => Some((Box::new(world::World::new(name, false)), [375.0, 148.0])),
+        "town" => Some((Box::new(world::World::new(name, true)), world::SMALL)),
+        "weather" => Some((Box::new(weather::Weather::new(name, false)), weather::NOW)),
+        "forecast" => Some((Box::new(weather::Weather::new(name, true)), weather::WEEK)),
         kind if kind.starts_with(MARK) => {
             let custom = shell.panels.borrow().dash.custom_of(name).cloned();
             let size = custom.as_ref().map_or([375.0, 110.0], |c| c.size);

@@ -161,6 +161,7 @@ open_in_new
 package_2
 palette
 partly_cloudy_day
+partly_cloudy_night
 pause
 payments
 pedal_bike

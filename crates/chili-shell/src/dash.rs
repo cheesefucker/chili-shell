@@ -56,6 +56,9 @@ const fn kind(id: &'static str, title: &'static str, icon: &'static str, about: 
 pub const KINDS: &[Kind] = &[
     kind("clock", "Clock", "schedule", "The time and the light of the day", Column::Left),
     kind("world", "World clock", "public", "The time in a city you choose", Column::Right),
+    kind("town", "Small clock", "schedule", "A city in a small block", Column::Right),
+    kind("weather", "Weather", "partly_cloudy_day", "Now and the next hours", Column::Right),
+    kind("forecast", "Forecast", "thunderstorm", "The weather of a week", Column::Right),
     kind("calendar", "Calendar", "calendar_month", "A month, turned by the wheel", Column::Right),
     kind("passed", "Time passed", "hourglass_bottom", "Day, week, month and year", Column::Left),
     kind("battery", "Battery", "battery_full", "Charge, flow and health", Column::Wide),
@@ -216,7 +219,11 @@ impl Dash {
     pub fn settings(&self, id: &str) -> Vec<Setting> {
         let one = |key: &str, title: &str, ask: Ask, default: &str| Setting { key: key.into(), title: title.into(), ask, default: default.into() };
         match kind_of(id) {
-            "world" => vec![one("city", "City", Ask::City, ""), one("name", "Name instead of the city", Ask::Text, "")],
+            "world" | "town" => vec![one("city", "City", Ask::City, ""), one("name", "Name instead of the city", Ask::Text, "")],
+            "weather" | "forecast" => vec![
+                one("city", "City", Ask::City, crate::system::cities::home().map_or("", |c| c.name.as_str())),
+                one("unit", "Degrees", Ask::Choice(vec!["°C".into(), "°F".into()]), "°C"),
+            ],
             "clock" => vec![one("seconds", "Seconds", Ask::Toggle, "true")],
             _ => self.custom_of(id).map(|c| c.settings.clone()).unwrap_or_default(),
         }
@@ -400,7 +407,7 @@ mod tests {
     fn the_font_has_the_pictures() {
         let font: Vec<&str> = include_str!("../../../fonts/icons.txt").lines().map(|l| l.split(':').next().unwrap()).collect();
         let standard = standard();
-        for icon in KINDS.iter().map(|k| k.icon).chain(ICONS).chain(standard.iter().map(|t| t.icon.as_str())).chain(["edit", "extension"]) {
+        for icon in KINDS.iter().map(|k| k.icon).chain(ICONS).chain(standard.iter().map(|t| t.icon.as_str())).chain(["edit", "extension"]).chain((0..100).flat_map(|code| [true, false].map(|light| crate::system::weather::sky(code, light).0))) {
             assert!(font.contains(&icon), "{icon}");
         }
     }

@@ -102,11 +102,13 @@ The buttons of the bar open popups beside themselves, one at a time, and the rig
 The pencil at the right of the tabs begins the edit mode, and the check mark or Esc ends it. Only there can the widgets be moved. In it:
 
 - drag a widget and it stays where it was dropped; on a tablet its arrows move it along the column;
-- the bin on a widget takes it away, and the gear opens its settings, if it has any: the city of a world clock, the seconds of the clock;
+- the bin on a widget takes it away, and the gear opens its settings, if it has any: the city of a clock or of the weather, the seconds of the clock;
 - `+ Widget` shows all the widgets. The same one can be there many times, each with settings of its own;
 - `+ Page` adds a page, up to ten. A click on the tab that is open renames the page, gives it another icon, moves or removes it. "Standard dashboard" there brings back all as it was at first.
 
 All is kept in `~/.local/state/chili-shell/dashboard.json`.
+
+A clock of another city comes in two sizes, "World clock" and "Small clock". The weather has two widgets: "Weather" shows it now and in the next hours, "Forecast" the week. Until you choose a city they take the one of your time zone. The weather is from [Open-Meteo](https://open-meteo.com), which needs no account. It is read every 15 minutes, only while such a widget is seen, and the service is told only the city.
 
 ### Widgets of other programs
 

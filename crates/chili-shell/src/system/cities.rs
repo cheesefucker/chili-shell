@@ -278,6 +278,28 @@ pub fn find(text: &str, most: usize) -> Vec<City> {
     found.into_iter().take(most).map(|(_, e)| City { name: e.name.clone(), zone: e.zone.clone() }).collect()
 }
 
+/// The name by which the rest of the world finds a city.
+pub fn international(name: &str) -> &str {
+    let name = KNOWN.iter().find(|(_, russian, _)| *russian == name).map_or(name, |(english, ..)| *english);
+    match name {
+        "Bangalore" => "Bengaluru",
+        // It is a land, and this is its capital.
+        "Goa" => "Panaji",
+        name => name,
+    }
+}
+
+/// The city by which the clock of the computer is set, if it names one.
+pub fn home() -> Option<&'static City> {
+    static HOME: OnceLock<Option<City>> = OnceLock::new();
+    HOME.get_or_init(|| {
+        let system = TimeZone::system();
+        let zone = system.iana_name()?;
+        all().iter().find(|e| e.zone == zone && plain(zone).ends_with(&format!("/{}", e.keys[0]))).map(|e| City { name: e.name.clone(), zone: e.zone.clone() })
+    })
+    .as_ref()
+}
+
 pub fn zone(name: &str) -> Option<TimeZone> {
     if name.is_empty() { None } else { TimeZone::get(name).ok() }
 }
@@ -299,6 +321,13 @@ mod tests {
             assert_eq!(find(text, 5).first(), Some(&City { name: name.into(), zone: zone.into() }), "{text}");
         }
         assert!(find(" ", 5).is_empty() && find("qwerty", 5).is_empty());
+    }
+
+    #[test]
+    fn the_world_has_its_own_names() {
+        for (name, known) in [("Токио", "Tokyo"), ("Гоа", "Panaji"), ("Ushuaia", "Ushuaia")] {
+            assert_eq!(international(name), known);
+        }
     }
 
     #[test]

@@ -6,7 +6,6 @@ use std::{
     collections::HashMap,
     fs,
     path::PathBuf,
-    process::Command,
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     thread,
     time::Duration,
@@ -19,7 +18,7 @@ use super::{
     think::Thinker,
     words::{Words, dressed},
 };
-use crate::system::lm::Lm;
+use crate::system::{lm::Lm, web::curl};
 
 /// The model is forgotten when nobody has typed for so long, and sooner without a keyboard.
 const RESTS: Duration = Duration::from_secs(600);
@@ -325,12 +324,6 @@ impl Source {
         }
         Ok(())
     }
-}
-
-fn curl(args: &[&str]) -> Result<Vec<u8>> {
-    let done = Command::new("curl").args(["-sSfL", "--proto", "=https", "--connect-timeout", "15"]).args(args).output().context("curl is not installed")?;
-    ensure!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr).trim());
-    Ok(done.stdout)
 }
 
 #[cfg(test)]

@@ -9,6 +9,8 @@ pub mod llama;
 pub mod lm;
 pub mod menus;
 pub mod time;
+pub mod weather;
+pub mod web;
 pub mod tools;
 pub mod tray;
 pub mod apps;

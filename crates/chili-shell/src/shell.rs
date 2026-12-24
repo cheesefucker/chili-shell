@@ -49,6 +49,8 @@ pub enum Message {
     Inks(u32),
     /// The text of the clipboard for the notes, or for the sheet of the dashboard.
     Pasted(String),
+    /// The weather of a city was read, or why it was not.
+    Weather(crate::system::cities::City, Result<crate::system::weather::Report, String>),
     /// What the program of a widget wants to be seen.
     Picture(String, crate::system::widgets::Shown),
     /// The gate of the lock is open, and the lock may go.
@@ -101,6 +103,7 @@ pub struct Shell {
     pub memos: std::cell::RefCell<crate::parts::memo::Memos>,
     /// The last pictures of the widgets of other programs, by the name of the widget.
     pub pictures: std::cell::RefCell<std::collections::HashMap<String, crate::system::widgets::Shown>>,
+    pub weather: std::cell::RefCell<crate::system::weather::Weather>,
     pub audio: crate::system::audio::Audio,
     pub auth: std::cell::RefCell<crate::system::auth::Auth>,
     /// Who logs in and into what, when this is the login screen.
@@ -240,6 +243,7 @@ impl Shell {
             answers: std::collections::HashMap::new(),
             memos: std::cell::RefCell::new(crate::parts::memo::Memos::load()),
             pictures: Default::default(),
+            weather: Default::default(),
             audio: Default::default(),
             tray: Vec::new(),
             players: Default::default(),
