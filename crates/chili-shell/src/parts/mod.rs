@@ -13,6 +13,7 @@ pub mod effects;
 pub mod host;
 pub mod pad;
 pub mod passed;
+pub mod globe;
 pub mod graphics;
 pub mod custom;
 pub mod memo;
@@ -23,6 +24,7 @@ pub mod processes;
 pub mod processor;
 pub mod storage;
 pub mod player;
+pub mod rates;
 pub mod sound;
 pub mod topics;
 pub mod tray;
@@ -121,6 +123,8 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
         "world" => Some((Box::new(world::World::new(name, false)), [375.0, 148.0])),
         "town" => Some((Box::new(world::World::new(name, true)), world::SMALL)),
         "weather" => Some((Box::new(weather::Weather::new(name, false)), weather::NOW)),
+        "globe" => Some((Box::new(globe::Globe::new()), globe::SIZE)),
+        "rates" => Some((Box::new(rates::Rates::new(name)), rates::SIZE)),
         "forecast" => Some((Box::new(weather::Weather::new(name, true)), weather::WEEK)),
         kind if kind.starts_with(MARK) => {
             let custom = shell.panels.borrow().dash.custom_of(name).cloned();

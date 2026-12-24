@@ -5,6 +5,8 @@ use std::sync::OnceLock;
 
 use jiff::tz::TimeZone;
 
+use super::places::PLACES;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct City {
     pub name: String,
@@ -278,15 +280,26 @@ pub fn find(text: &str, most: usize) -> Vec<City> {
     found.into_iter().take(most).map(|(_, e)| City { name: e.name.clone(), zone: e.zone.clone() }).collect()
 }
 
-/// The name by which the rest of the world finds a city.
-pub fn international(name: &str) -> &str {
-    let name = KNOWN.iter().find(|(_, russian, _)| *russian == name).map_or(name, |(english, ..)| *english);
-    match name {
-        "Bangalore" => "Bengaluru",
-        // It is a land, and this is its capital.
-        "Goa" => "Panaji",
-        name => name,
-    }
+/// Where a city is, in degrees to the north and to the east.
+pub fn place(city: &City) -> Option<[f32; 2]> {
+    let name = KNOWN.iter().find(|(_, russian, _)| *russian == city.name).map_or(city.name.as_str(), |(english, ..)| *english);
+    let known = PLACES.iter().find(|(place, ..)| *place == name).map(|(_, north, east)| [*north, *east]);
+    // The others are here for their zones, and the base of the zones knows where they are.
+    known.or_else(|| std::fs::read_to_string("/usr/share/zoneinfo/zone.tab").ok().and_then(|table| zone_place(&table, &city.zone)))
+}
+
+fn zone_place(table: &str, zone: &str) -> Option<[f32; 2]> {
+    let line = table.lines().find(|line| !line.starts_with('#') && line.split('\t').nth(2) == Some(zone))?;
+    let text = line.split('\t').nth(1)?;
+    // As +4230+00131 or +404251-0740023: degrees, minutes and maybe seconds.
+    let (north, east) = text.split_at(text.rfind(['+', '-'])?);
+    let read = |text: &str, degrees: usize| {
+        let (sign, digits) = (if text.starts_with('-') { -1.0 } else { 1.0 }, text.get(1..)?);
+        let whole: f32 = digits.get(..degrees)?.parse().ok()?;
+        let minutes: f32 = digits.get(degrees..degrees + 2)?.parse().ok()?;
+        Some(sign * (whole + minutes / 60.0))
+    };
+    Some([read(north, 2)?, read(east, 3)?])
 }
 
 /// The city by which the clock of the computer is set, if it names one.
@@ -324,10 +337,13 @@ mod tests {
     }
 
     #[test]
-    fn the_world_has_its_own_names() {
-        for (name, known) in [("Токио", "Tokyo"), ("Гоа", "Panaji"), ("Ushuaia", "Ushuaia")] {
-            assert_eq!(international(name), known);
-        }
+    fn cities_have_their_places() {
+        assert!(KNOWN.iter().all(|(name, ..)| PLACES.iter().any(|(place, ..)| place == name)));
+        assert_eq!(place(&City { name: "Гоа".into(), zone: "Asia/Kolkata".into() }), Some([15.50, 73.83]));
+        let table = "#c\nAD\t+4230+00131\tEurope/Andorra\nUS\t+404251-0740023\tAmerica/New_York\tEastern";
+        assert_eq!(zone_place(table, "Europe/Andorra"), Some([42.5, 1.0 + 31.0 / 60.0]));
+        assert_eq!(zone_place(table, "America/New_York"), Some([40.7, -74.0]));
+        assert_eq!(zone_place(table, "Asia/Tokyo"), None);
     }
 
     #[test]

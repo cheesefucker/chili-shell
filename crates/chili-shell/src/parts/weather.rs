@@ -10,8 +10,9 @@ use crate::{
     shell::{Message, Shell},
     system::{
         cities::{self, City},
+        kept::Seen,
         time::{self, WEEKDAYS},
-        weather::{self, Report, Seen, sky},
+        weather::{self, Report, sky},
     },
     ui::{
         marks::Marks,
@@ -212,15 +213,16 @@ impl Part for Weather {
         // What is typed into the settings is not finished while the sheet is there.
         let waits = shell.panels.borrow().sheet.is_some();
         if !waits && let Some(city) = self.city(shell) {
+            let key = weather::key(&city);
             let mut all = shell.weather.borrow_mut();
-            if all.due(&city) {
-                let (post, city) = (shell.post(), city.clone());
+            self.next = Some(Instant::now() + all.rest(&key));
+            if all.due(&key) {
+                let post = shell.post();
                 std::thread::spawn(move || {
                     let report = weather::read(&city).map_err(|e| format!("{e:#}"));
-                    post(Message::Weather(city, report));
+                    post(Message::Weather(key, report));
                 });
             }
-            self.next = Some(Instant::now() + all.rest(&city));
         }
         self.digits.step(dt);
         // The sky is never still.
@@ -240,7 +242,7 @@ impl Part for Weather {
             return;
         };
         let fahrenheit = shell.panels.borrow().dash.setting(&self.id, "unit") == "°F";
-        let seen = shell.weather.borrow().seen(&city);
+        let seen = shell.weather.borrow().seen(&weather::key(&city));
         let (told, tone) = match &seen {
             Seen::Shown(_, Some(at)) => {
                 let at = time::at(*at);

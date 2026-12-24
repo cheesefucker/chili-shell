@@ -59,6 +59,8 @@ pub const KINDS: &[Kind] = &[
     kind("town", "Small clock", "schedule", "A city in a small block", Column::Right),
     kind("weather", "Weather", "partly_cloudy_day", "Now and the next hours", Column::Right),
     kind("forecast", "Forecast", "thunderstorm", "The weather of a week", Column::Right),
+    kind("globe", "Globe", "language", "Day and night, and your cities", Column::Right),
+    kind("rates", "Rates", "currency_bitcoin", "Currencies and coins", Column::Right),
     kind("calendar", "Calendar", "calendar_month", "A month, turned by the wheel", Column::Right),
     kind("passed", "Time passed", "hourglass_bottom", "Day, week, month and year", Column::Left),
     kind("battery", "Battery", "battery_full", "Charge, flow and health", Column::Wide),
@@ -219,6 +221,7 @@ impl Dash {
                 one("city", "City", Ask::City, crate::system::cities::home().map_or("", |c| c.name.as_str())),
                 one("unit", "Degrees", Ask::Choice(vec!["°C".into(), "°F".into()]), "°C"),
             ],
+            "rates" => vec![one("pairs", "Up to 6 pairs, such as USD/RUB, BTC/USD", Ask::Text, crate::parts::rates::USUAL)],
             "clock" => vec![one("seconds", "Seconds", Ask::Toggle, "true")],
             _ => self.custom_of(id).map(|c| c.settings.clone()).unwrap_or_default(),
         }

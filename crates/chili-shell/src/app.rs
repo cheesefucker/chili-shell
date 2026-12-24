@@ -668,8 +668,14 @@ impl App {
                     screen.changed(&self.shell);
                 }
             }
+            Message::Rates(pairs, quotes) => {
+                self.shell.rates.get_mut().told(&pairs, quotes);
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
             Message::Weather(city, report) => {
-                self.shell.weather.get_mut().told(city, report);
+                self.shell.weather.get_mut().told(&city, report);
                 for screen in &mut self.screens {
                     screen.changed(&self.shell);
                 }
