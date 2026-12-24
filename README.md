@@ -76,7 +76,7 @@ In laptop mode popups open when the pointer stays at an edge of the screen, and 
 | Edge | Opens |
 |---|---|
 | left | bar; drag it to the right to pin it, to the left to hide it again |
-| top, in the middle | dashboard with themes: the day, notes, media, the computer, language models; the wheel over their names, Tab and the arrows go through them |
+| top, in the middle | dashboard with pages: the day, notes, media, the computer, language models; the wheel over their names, Tab and the arrows go through them |
 | right | sound and brightness; pull them to the left, or click the arrow, for notifications and modes |
 | bottom, in the middle | launcher; it stays once something is typed |
 
@@ -89,13 +89,71 @@ Two fingers on a touchpad go further than the wheel, and what they move goes wit
 | overview | turns the room with the fingers, to the sides, to the special workspaces above and below, and aslant |
 | workspaces on the bar | up and down moves the light over them |
 
-The second theme of the dashboard is for notes: a list of them, and a page to write in. Open it and type, and the first words on an empty page begin a note; all is saved by itself. The page is an editor of many lines: the mouse selects, two clicks take a word and three a paragraph, Shift with the arrows selects too, and Ctrl+A, C, X, V, Z and Shift+Z work with the Russian layout as well. Ctrl+N or "New note" gives an empty page. In the list a click opens a note, and its buttons copy it or throw it away; the last one thrown away comes back with the arrow. The arrows turn the themes only on an empty page, Tab always. On a tablet tap the page for the keyboard. The notes are in `~/.local/state/chili-shell/memos.json`.
+The second page of the dashboard is for notes: a list of them, and a page to write in. Open it and type, and the first words on an empty page begin a note; all is saved by itself. The page is an editor of many lines: the mouse selects, two clicks take a word and three a paragraph, Shift with the arrows selects too, and Ctrl+A, C, X, V, Z and Shift+Z work with the Russian layout as well. Ctrl+N or "New note" gives an empty page. In the list a click opens a note, and its buttons copy it or throw it away; the last one thrown away comes back with the arrow. The arrows turn the themes only on an empty page, Tab always. On a tablet tap the page for the keyboard. The notes are in `~/.local/state/chili-shell/memos.json`.
 
 A click on a notification goes to the window of its program, on whatever workspace it is.
 
 `bar.autohide = false` keeps the bar pinned from the start. The bar has a button for the overview, the workspaces, the tray, the state of the system and the clock. The tray unfolds while the pointer is over its arrow, and the pointer on a tray icon opens its menu. The icons have their own colours; a program that gives only an outline gets the icon it has in the launcher, with a dot while it calls. A click on the layout switches it.
 
-Drag a popup away and it stays where it was dropped. Throw it over an edge of the screen to close it. The buttons of the bar open popups beside themselves, one at a time, and the right button on the clock returns them all to their places. The right button on a mode with a list, such as Wi-Fi, opens the list.
+The buttons of the bar open popups beside themselves, one at a time, and the right button on the clock returns the widgets of the dashboard to their places. The right button on a mode with a list, such as Wi-Fi, opens the list.
+
+### Your own dashboard
+
+The pencil at the right of the tabs begins the edit mode, and the check mark or Esc ends it. Only there can the widgets be moved. In it:
+
+- drag a widget and it stays where it was dropped; on a tablet its arrows move it along the column;
+- the bin on a widget takes it away, and the gear opens its settings, if it has any: the city of a world clock, the seconds of the clock;
+- `+ Widget` shows all the widgets. The same one can be there many times, each with settings of its own;
+- `+ Page` adds a page, up to ten. A click on the tab that is open renames the page, gives it another icon, moves or removes it. "Standard dashboard" there brings back all as it was at first.
+
+All is kept in `~/.local/state/chili-shell/dashboard.json`.
+
+### Widgets of other programs
+
+A widget is a folder with a `widget.toml` in `~/.local/share/chili-shell/widgets/`. A package puts it into `/usr/share/chili-shell/widgets/`. It is in the list of `+ Widget` as soon as the list is opened again. There are two examples in [contrib/widgets](contrib/widgets), in a package they are in `/usr/share/doc/chili-shell/widgets`:
+
+```sh
+mkdir -p ~/.local/share/chili-shell/widgets
+cp -r contrib/widgets/timer contrib/widgets/weather ~/.local/share/chili-shell/widgets/
+```
+
+```toml
+name = "Weather"
+icon = "partly_cloudy_day"       # a name from fonts/icons.txt
+description = "Now and the next days"
+command = ["./weather.py"]       # any program, it runs in the folder of the widget
+interval = 900                   # run again after so many seconds; without it the program stays
+width = 375
+height = 264
+
+[[settings]]                     # what the gear asks for
+key = "city"
+title = "City"
+type = "city"                    # text, city, toggle or choice with options = ["a", "b"]
+default = ""
+```
+
+The program prints pictures as JSON, one in a line, and the last one is seen:
+
+```json
+{"title": "Rome", "items": [{"type": "text", "text": "21°", "size": "huge"}, {"type": "button", "id": "more", "text": "More"}]}
+```
+
+| Item | Fields |
+|---|---|
+| `text` | `text`, `size` (small, normal, big, huge), `tone`, `align` (left, center, right), `id` |
+| `icon` | `icon`, `size`, `tone`, `align`, `id` |
+| `pair` | `left`, `right`, `tone`, `id`: a name and what it is |
+| `meter` | `value` from 0 to 1 |
+| `chart` | `values` from 0 to 1 |
+| `button` | `id`, `text` or `icon`, `active` |
+| `row` | `items` side by side |
+| `rule` | a line |
+| `space` | `size` in points |
+
+`tone` is `text`, `dim`, `accent`, `error` or a colour such as `#ff8800`. What has an `id` can be clicked. A program that stays gets a line `{"event": "click", "id": "more"}` on its input; one with an interval is run at once with this line in `CHILI_EVENT`.
+
+The settings are in the environment: `CHILI_SETTING_CITY` for the key `city`, and all of them as JSON in `CHILI_SETTINGS`. A setting of the type `city` also gives `CHILI_SETTING_ZONE`, its time zone. `CHILI_WIDGET` is the name of this very widget, and `CHILI_WIDTH` and `CHILI_HEIGHT` its size. The program runs only while its widget is seen and is ended with it, so what has to last belongs in a file. It has the rights of any program of yours: take widgets only from those you trust.
 
 ### Touch
 

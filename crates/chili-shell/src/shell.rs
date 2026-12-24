@@ -47,8 +47,10 @@ pub enum Message {
     Look(LookChange),
     /// Time to tell the other programs the colours, if nothing changed since this count.
     Inks(u32),
-    /// The text of the clipboard for the notes.
+    /// The text of the clipboard for the notes, or for the sheet of the dashboard.
     Pasted(String),
+    /// What the program of a widget wants to be seen.
+    Picture(String, crate::system::widgets::Shown),
     /// The gate of the lock is open, and the lock may go.
     Opened,
     /// The shell ends; the script that started it starts it again.
@@ -97,6 +99,8 @@ pub struct Shell {
     pub notes: std::cell::RefCell<crate::system::notifications::Notes>,
     /// What was written down on the dashboard.
     pub memos: std::cell::RefCell<crate::parts::memo::Memos>,
+    /// The last pictures of the widgets of other programs, by the name of the widget.
+    pub pictures: std::cell::RefCell<std::collections::HashMap<String, crate::system::widgets::Shown>>,
     pub audio: crate::system::audio::Audio,
     pub auth: std::cell::RefCell<crate::system::auth::Auth>,
     /// Who logs in and into what, when this is the login screen.
@@ -235,6 +239,7 @@ impl Shell {
             })),
             answers: std::collections::HashMap::new(),
             memos: std::cell::RefCell::new(crate::parts::memo::Memos::load()),
+            pictures: Default::default(),
             audio: Default::default(),
             tray: Vec::new(),
             players: Default::default(),

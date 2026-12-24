@@ -2,8 +2,12 @@ use std::time::Instant;
 
 use chili_gfx::{Pass, renderer::Renderer, shaders};
 
-use super::block::{Block, Edge};
+use super::{
+    badges::{self, Badge},
+    block::{Block, Edge},
+};
 use crate::{
+    dash::{Column, kind_of},
     views::wire::{self, Style, Wire},
     parts::{self, Part},
     shell::Shell,
@@ -51,6 +55,8 @@ struct Popup {
     block: Block,
     /// The part knows of the pointer, and has to hear when it leaves.
     felt: bool,
+    /// It is on a page of the dashboard, and can be edited there.
+    widget: bool,
 }
 
 impl Popup {
@@ -63,28 +69,35 @@ impl Popup {
                 Edge::Left
             } else if name == "topics" {
                 Edge::Top
-            } else if crate::panels::THEMES.iter().any(|t| t.left.contains(&name)) {
-                Edge::Left
-            } else if crate::panels::THEMES.iter().any(|t| t.wide.contains(&name)) {
-                Edge::Bottom
-            } else if crate::panels::THEMES.iter().any(|t| t.right.contains(&name)) || matches!(name, "news" | "modes") {
+            } else if matches!(name, "news" | "modes") {
                 Edge::Right
             } else {
-                Edge::Left
+                match panels.dash.tabs().iter().find_map(|t| t.column_of(name)) {
+                    Some(Column::Wide) => Edge::Bottom,
+                    Some(Column::Right) => Edge::Right,
+                    _ => Edge::Left,
+                }
             }
         };
         let mut block = Block::new(size, edge);
         block.retreats = name == "topics";
-        if matches!(name, "slips" | "paper") {
+        if matches!(kind_of(name), "slips" | "paper") {
             block.turns = 0.2;
         }
-        Some(Self { name: name.to_owned(), part, block, felt: false })
+        Some(Self { name: name.to_owned(), part, block, felt: false, widget: false })
     }
 
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>) {
         let size = self.block.size;
         let part = &mut self.part;
-        self.block.draw(shell, paint, passes, |paint, passes| part.draw(shell, paint, passes, size));
+        let edited = shell.panels.borrow().editing && self.widget;
+        let (name, pointer) = (&self.name, self.block.pointer.at.filter(|_| self.block.hovered));
+        self.block.draw(shell, paint, passes, |paint, passes| {
+            part.draw(shell, paint, passes, size);
+            if edited {
+                badges::draw(shell, paint, name, size, shell.rounding(), pointer);
+            }
+        });
     }
 }
 
@@ -106,6 +119,8 @@ pub struct Popups {
     /// The room the blocks may be dropped in.
     floor: [f32; 4],
     grab: Option<Grab>,
+    /// The button of the edit mode that went down, and on which widget.
+    pressed: Option<(String, Badge)>,
     /// The outline of where the block in the hand would land glides from place to place.
     outline: Option<[Spring; 2]>,
     /// The themes of the dashboard are pages.
@@ -156,19 +171,15 @@ const PITCH: f32 = 460.0;
 /// `Easing.OutCubic`.
 const OUT_CUBIC: Curve = Curve([0.33, 1.0, 0.68, 1.0]);
 
-/// A block of the dashboard held still for a moment is taken, and then goes with the hand.
+/// In the edit mode a block of the dashboard goes with the hand.
 struct Grab {
     name: String,
     /// Where the hand went down, and where the block stood then.
     from: [f32; 2],
     base: [f32; 2],
-    since: Instant,
     armed: bool,
-    /// The hand moved before it was taken: it is no grab.
-    stirred: bool,
 }
 
-const TAKE: std::time::Duration = std::time::Duration::from_millis(380);
 const GRID: f32 = 16.0;
 
 /// The nearest point of the grid where a block of this size stands inside the room and a cell
@@ -253,6 +264,7 @@ impl Popups {
             homes: Default::default(),
             floor: [0.0; 4],
             grab: None,
+            pressed: None,
             outline: None,
             leaf: Leaf::new(0, PITCH),
             canvas: Tween::new(0.0, 0.28, OUT_CUBIC),
@@ -278,9 +290,9 @@ impl Popups {
     /// Turns the themes with the hand, and chooses the one it leaves them at.
     fn turn_to(&mut self, shell: &Shell, page: Option<i32>) {
         if let Some(page) = page {
-            let name = shell.panels.borrow().themes().nth(page.max(0) as usize).map(|t| t.name);
+            let name = shell.panels.borrow().themes().nth(page.max(0) as usize).map(|t| t.id.clone());
             if let Some(name) = name {
-                shell.panels.borrow_mut().choose(name);
+                shell.panels.borrow_mut().choose(&name);
             }
         }
     }
@@ -288,11 +300,9 @@ impl Popups {
     /// Follows what is open; returns whether something moves.
     pub fn update(&mut self, shell: &Shell, screen: &str, dt: f32) -> bool {
         self.screen = screen.to_owned();
-        // Held still for a moment, it is taken.
+        // The next frame after the hand went down it is taken.
         if let Some(grab) = self.grab.as_mut()
             && !grab.armed
-            && !grab.stirred
-            && grab.since.elapsed() >= TAKE
             && let Some(at) = self.list.iter().position(|p| p.name == grab.name)
         {
             grab.armed = true;
@@ -357,9 +367,9 @@ impl Popups {
         let beside: Vec<String> = panels
             .themes()
             .filter(|_| board)
-            .flat_map(|t| t.left.iter().chain(t.right).chain(t.wide))
+            .flat_map(|t| t.widgets())
             .filter(|name| panels.exists(name) && sheet(name).is_some_and(|far| far.abs() < 0.98))
-            .map(|name| (*name).to_owned())
+            .cloned()
             .collect();
         for name in panels.parts.iter().filter(|_| here).chain(&topics).chain(&beside) {
             if !self.list.iter().any(|p| &p.name == name)
@@ -368,6 +378,12 @@ impl Popups {
                 self.list.push(popup);
             }
         }
+        // The sheet of the edit mode lies over the others.
+        if let Some(at) = self.list.iter().position(|p| p.name == "sheet").filter(|at| at + 1 < self.list.len()) {
+            let sheet = self.list.remove(at);
+            self.list.push(sheet);
+        }
+        let mut lost: Vec<String> = Vec::new();
         let room = self.room;
         let upper = room.upper(tablet);
         let lower = room.lower();
@@ -390,22 +406,23 @@ impl Popups {
             };
             let size_of = |name: &str| self.list.iter().find(|p| p.name == name).map(|p| p.block.size);
             let top = upper + 52.0 + 24.0;
-            let mut stack = |names: &[&str], x: f32, mut y: f32| {
+            let mut stack = |names: &[String], x: f32, mut y: f32| {
                 for name in names {
                     if let Some(size) = size_of(name) {
-                        dash.insert((*name).to_owned(), [x, y]);
+                        dash.insert(name.clone(), [x, y]);
                         y += size[1] + 24.0;
                     }
                 }
                 y
             };
-            for theme in crate::panels::THEMES {
-                let left = stack(theme.left, x, top);
-                let right_end = stack(theme.right, x + 554.0, top);
-                stack(theme.wide, x, left.max(right_end));
+            for theme in panels.dash.tabs() {
+                let left = stack(&theme.left, x, top);
+                let right_end = stack(&theme.right, x + 554.0, top);
+                stack(&theme.wide, x, left.max(right_end));
             }
             // The page of the notes is wider than the others, and the list is the narrow one.
-            if let (Some(slips), Some(paper)) = (size_of("slips"), size_of("paper")) {
+            let notes = panels.dash.tabs().iter().any(|t| t.left == ["slips"] && t.right == ["paper"]);
+            if notes && let (Some(slips), Some(paper)) = (size_of("slips"), size_of("paper")) {
                 let wide = slips[0] + 24.0 + paper[0];
                 let x = (((room.width - wide) / 2.0 / GRID).round() * GRID).max(start);
                 dash.insert("slips".into(), [x, top]);
@@ -420,10 +437,16 @@ impl Popups {
             let floor = [left, top, down(room.width - shell.thickness() - 12.0) - left, down(lower) - top];
             self.floor = floor;
             // Where the hand put them comes first, and the others make room for them.
-            for theme in crate::panels::THEMES {
-                let names: Vec<&str> = theme.left.iter().chain(theme.right).chain(theme.wide).copied().filter(|n| dash.contains_key(*n)).collect();
+            for theme in panels.dash.tabs() {
+                let names: Vec<&str> = theme.widgets().map(String::as_str).filter(|n| dash.contains_key(*n)).collect();
+                let rects: Vec<[f32; 4]> = names.iter().map(|n| {
+                    let size = size_of(n).unwrap_or([0.0; 2]);
+                    [dash[*n][0], dash[*n][1], size[0], size[1]]
+                }).collect();
+                let within = |r: &[f32; 4]| r[0] >= 0.0 && r[0] + r[2] <= room.width && r[1] + r[3] <= lower + 2.0;
+                let neat = rects.iter().enumerate().all(|(i, r)| within(r) && rects[..i].iter().all(|o| !crosses(*r, *o)));
                 let (moved, rest): (Vec<&str>, Vec<&str>) = names.into_iter().partition(|n| panels.spot(screen, n).is_some());
-                if moved.is_empty() {
+                if moved.is_empty() && neat {
                     continue;
                 }
                 let mut taken = vec![[x, upper, 929.0, 52.0]];
@@ -431,10 +454,10 @@ impl Popups {
                 for name in moved.into_iter().chain(rest) {
                     let size = size_of(name).unwrap_or([0.0; 2]);
                     let at = clear(panels.spot(screen, name).unwrap_or(dash[name]), size, floor, &taken);
-                    // On a screen too small for that they all stand as they do by themselves.
-                    if taken.iter().any(|t| crosses([at[0], at[1], size[0], size[1]], *t)) {
-                        homes.clear();
-                        break;
+                    // On a screen too small for all of them the last ones are left out.
+                    if taken.iter().any(|t| crosses([at[0], at[1], size[0], size[1]], *t)) || size[1] > floor[3] || size[0] > floor[2] {
+                        lost.push(name.to_owned());
+                        continue;
                     }
                     homes.push((name.to_owned(), at));
                     taken.push([at[0], at[1], size[0], size[1]]);
@@ -452,7 +475,7 @@ impl Popups {
         let hub = {
             let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
             let theme = panels.current_theme();
-            let shown = |name: &str| name == "topics" || theme.left.iter().chain(theme.right).chain(theme.wide).any(|n| *n == name);
+            let shown = |name: &str| name == "topics" || theme.has(name);
             for popup in self.list.iter().filter(|p| shown(&p.name)) {
                 if let Some(home) = dash.get(&popup.name) {
                     bounds = [
@@ -471,7 +494,12 @@ impl Popups {
         };
         let tug = self.tug.value;
         let backing = self.backing.value;
+        let settled = panels.fresh.as_ref().filter(|_| here).and_then(|id| {
+            let home = self.homes.get(id)?;
+            Some((!lost.contains(id)).then_some([home[0], home[1]]))
+        });
         for popup in &mut self.list {
+            popup.widget = panels.page_of(&popup.name).is_some() && !panels.beside.contains_key(&popup.name);
             let called = panels.beside.contains_key(&popup.name);
             let far = sheet(&popup.name);
             let mut open = match far {
@@ -495,6 +523,10 @@ impl Popups {
                         block.home = [right, modes_y];
                         block.source = Some(dock);
                     }
+                    "sheet" => {
+                        let [wide, tall] = block.size;
+                        block.home = [((room.width - wide) / 2.0).round(), (upper + 76.0).min((lower - tall).max(0.0)).round()];
+                    }
                     // In the middle of the screen, or beside what it was called from.
                     name if crate::panels::LISTS.contains(&name) => {
                         let [wide, tall] = block.size;
@@ -512,7 +544,7 @@ impl Popups {
                 block.home = [shell.bar_edge() + BESIDE, (upper + (lower - upper - tall).max(0.0) / 2.0).round()];
             }
             // What does not fit on a low screen is left out.
-            if !called && dash.contains_key(&popup.name) && block.home[1] + block.size[1] > lower + 2.0 {
+            if !called && (lost.contains(&popup.name) || dash.contains_key(&popup.name) && block.home[1] + block.size[1] > lower + 2.0) {
                 open = false;
             }
             let order = panels.group(panels.group_of(&popup.name)).and_then(|all| all.iter().position(|n| *n == popup.name)).unwrap_or(0) as f32;
@@ -538,14 +570,10 @@ impl Popups {
             block.gaze = self.hand;
             block.set_open(shell, open);
             busy |= block.step(shell, dt);
-            // What is inside does nothing more once it leaves.
-            if block.started || block.pulled.is_some() {
-                busy |= popup.part.update(shell, dt);
-            }
         }
         let landing = self.grab.as_ref().filter(|g| g.armed).and_then(|grab| {
             let held = self.list.iter().find(|p| p.name == grab.name)?.block.carried?;
-            Some((self.landing(&grab.name, held), grab.base))
+            Some((self.landing(shell, &grab.name, held), grab.base))
         });
         match landing {
             Some((at, from)) => {
@@ -557,7 +585,24 @@ impl Popups {
             }
             None => self.outline = None,
         }
+        drop(panels);
+        // What is inside does nothing more once it leaves.
+        for popup in self.list.iter_mut().filter(|p| p.block.started || p.block.pulled.is_some()) {
+            busy |= popup.part.update(shell, dt);
+        }
         busy |= self.tie(shell);
+        if here && board {
+            let mut panels = shell.panels.borrow_mut();
+            let theme = panels.current_theme();
+            let of: Vec<String> = lost.into_iter().filter(|l| theme.has(l)).collect();
+            if panels.lost != of {
+                panels.lost = of;
+            }
+            if let Some(at) = settled {
+                panels.settle(screen, at);
+                busy = true;
+            }
+        }
         busy
     }
 
@@ -570,14 +615,11 @@ impl Popups {
         let mut wanted: Vec<(String, String, Style)> = Vec::new();
         let theme = panels.current_theme();
         let blocks: Vec<(String, [f32; 4])> = theme
-            .left
-            .iter()
-            .chain(theme.right)
-            .chain(theme.wide)
+            .widgets()
             .filter_map(|name| {
                 self.list
                     .iter()
-                    .find(|p| p.name == *name && p.block.started && p.block.gather == 0.0 && !panels.beside.contains_key(*name))
+                    .find(|p| p.name == *name && p.block.started && p.block.gather == 0.0 && !panels.beside.contains_key(name))
                     .map(|p| (p.name.clone(), [p.block.home[0], p.block.home[1], p.block.size[0], p.block.size[1]]))
             })
             .collect();
@@ -757,7 +799,13 @@ impl Popups {
                     let page = self.leaf.drop(speed);
                     self.turn_to(shell, Some(page));
                 } else if input != Input::Leave {
-                    shell.panels.borrow_mut().close();
+                    let mut panels = shell.panels.borrow_mut();
+                    // The edit mode is left by its button, or a hand that misses would end it.
+                    if panels.sheet.is_some() {
+                        panels.close_sheet();
+                    } else if !panels.editing {
+                        panels.close();
+                    }
                 }
             }
             _ => {}
@@ -765,19 +813,12 @@ impl Popups {
     }
 
     /// Where the block would stand if it was dropped at `at`.
-    fn landing(&self, name: &str, at: [f32; 2]) -> [f32; 2] {
+    fn landing(&self, shell: &Shell, name: &str, at: [f32; 2]) -> [f32; 2] {
         let size = self.homes.get(name).map_or([0.0; 2], |r| [r[2], r[3]]);
-        let theme = crate::panels::THEMES.iter().find(|t| t.left.contains(&name) || t.right.contains(&name) || t.wide.contains(&name));
+        let panels = shell.panels.borrow();
+        let theme = panels.dash.tabs().iter().find(|t| t.has(name));
         let mut taken: Vec<[f32; 4]> = theme
-            .map(|t| {
-                t.left
-                    .iter()
-                    .chain(t.right)
-                    .chain(t.wide)
-                    .filter(|n| **n != name)
-                    .filter_map(|n| self.homes.get(*n).copied())
-                    .collect()
-            })
+            .map(|t| t.widgets().filter(|n| *n != name && !panels.lost.contains(n)).filter_map(|n| self.homes.get(n).copied()).collect())
             .unwrap_or_default();
         taken.extend(self.homes.get("topics").copied());
         clear(at, size, self.floor, &taken)
@@ -793,7 +834,7 @@ impl Popups {
             return;
         }
         popup.block.tube.waves.tear(0.6, shell.theme.glitches());
-        let at = self.landing(&grab.name, held);
+        let at = self.landing(shell, &grab.name, held);
         shell.panels.borrow_mut().place(&self.screen, &grab.name, at);
         let middle = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
         for other in self.list.iter_mut().filter(|p| p.name != grab.name) {
@@ -802,9 +843,6 @@ impl Popups {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        if let Some(grab) = self.grab.as_ref().filter(|g| !g.armed && !g.stirred) {
-            return Some(grab.since + TAKE);
-        }
         self.list
             .iter()
             .filter(|p| p.block.started)
@@ -851,9 +889,6 @@ impl Popups {
                         }
                         return true;
                     }
-                    if (p[0] - grab.from[0]).hypot(p[1] - grab.from[1]) > 8.0 {
-                        grab.stirred = true;
-                    }
                 }
                 Input::Release(LEFT) | Input::Leave => {
                     let grab = self.grab.take().expect("it is there");
@@ -865,6 +900,8 @@ impl Popups {
                 _ => {}
             }
         }
+        let editing = shell.panels.borrow().editing;
+        let mut badge: Option<(String, Badge)> = None;
         let mut over = false;
         let mut taken: Option<Grab> = None;
         for popup in self.list.iter_mut().rev() {
@@ -893,16 +930,28 @@ impl Popups {
                 popup.felt = true;
                 if let Input::Press(LEFT) = input {
                     shell.panels.borrow_mut().hold();
-                    let movable = popup.name != "topics" && self.homes.contains_key(&popup.name) && !shell.panels.borrow().beside.contains_key(&popup.name);
-                    if movable && let Some(at) = self.hand {
-                        taken = Some(Grab { name: popup.name.clone(), from: at, base: [rect[0], rect[1]], since: Instant::now(), armed: false, stirred: false });
-                    }
                 }
-                changed |= popup.part.input(shell, local);
-                if popup.part.busy() {
-                    taken = None;
+                // A widget that is edited does nothing itself.
+                if editing && popup.widget {
+                    changed = true;
+                    let under = popup.block.pointer.at.and_then(|p| badges::under(shell, &popup.name, rect[2], p));
+                    match (input, under) {
+                        (Input::Press(LEFT), Some(under)) => self.pressed = Some((popup.name.clone(), under)),
+                        (Input::Press(LEFT), None) => {
+                            taken = self.hand.map(|from| Grab { name: popup.name.clone(), from, base: [rect[0], rect[1]], armed: false });
+                        }
+                        (Input::Release(LEFT), under) => {
+                            badge = self.pressed.take().filter(|(name, was)| *name == popup.name && Some(*was) == under);
+                        }
+                        _ => {}
+                    }
+                } else {
+                    changed |= popup.part.input(shell, local);
                 }
             }
+        }
+        if let Some((name, badge)) = badge {
+            badges::run(shell, &name, badge);
         }
         if taken.is_some() {
             self.grab = taken;
@@ -922,10 +971,11 @@ impl Popups {
 
     /// The newest popup that takes the key has it.
     pub fn key(&mut self, shell: &Shell, key: &crate::ui::input::Key) -> bool {
+        let editing = shell.panels.borrow().editing;
         self.list
             .iter_mut()
             .rev()
-            .filter(|p| p.block.started)
+            .filter(|p| p.block.started && !(editing && p.widget))
             .any(|p| p.part.key(shell, key))
             || self.turn_by_key(shell, key)
     }
@@ -968,7 +1018,7 @@ impl Popups {
             paint.effect("grid", shaders::GRID_FRAG, [0.0, 0.0, area[0], area[1]], &mut u, [None; 4]);
         }
         let held = self.grab.as_ref().filter(|g| g.armed).map(|g| g.name.clone());
-        for popup in self.list.iter_mut().filter(|p| Some(&p.name) != held.as_ref()) {
+        for popup in self.list.iter_mut().filter(|p| Some(&p.name) != held.as_ref() && p.name != "sheet") {
             popup.draw(shell, paint, passes);
         }
         // Where what is held would land, and its edges over the whole screen.
@@ -1008,6 +1058,9 @@ impl Popups {
             let tone = if to.block.hovered { shell.theme.accent } else { shell.theme.text_dim };
             let route = wire::path(from_rect, to.block.seen_rect(), wire.style);
             wire::draw(shell, paint, &route, tone, share * come, self.hand);
+        }
+        if let Some(sheet) = self.list.iter_mut().find(|p| p.name == "sheet") {
+            sheet.draw(shell, paint, passes);
         }
         // What is in the hand is over everything.
         if let Some(popup) = held.and_then(|name| self.list.iter_mut().find(|p| p.name == name)) {

@@ -1,0 +1,14 @@
+name = "Timer"
+icon = "timer"
+description = "Counts down to a break"
+# The program stays while the widget is seen, and hears what is clicked.
+command = ["./timer.py"]
+width = 375
+height = 200
+
+[[settings]]
+key = "minutes"
+title = "Minutes"
+type = "choice"
+options = ["5", "15", "25", "45"]
+default = "25"

@@ -652,7 +652,18 @@ impl App {
                 }
             }
             Message::Pasted(text) => {
-                self.shell.memos.get_mut().arrived(text);
+                let panels = self.shell.panels.get_mut();
+                if std::mem::take(&mut panels.awaits) {
+                    panels.pasted = Some(text);
+                } else {
+                    self.shell.memos.get_mut().arrived(text);
+                }
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
+            Message::Picture(widget, shown) => {
+                self.shell.pictures.get_mut().insert(widget, shown);
                 for screen in &mut self.screens {
                     screen.changed(&self.shell);
                 }

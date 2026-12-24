@@ -18,15 +18,19 @@ const OUT_EXPO: Curve = Curve([0.16, 1.0, 0.3, 1.0]);
 
 /// The time, and the light of the day.
 pub struct Clock {
+    id: String,
+    seconds: bool,
     digits: Digits,
     grown: Tween,
 }
 
 impl Clock {
-    pub fn new() -> Self {
+    pub fn new(id: &str) -> Self {
         let mut grown = Tween::new(0.0, 0.7, OUT_EXPO);
         grown.set(1.0);
         Self {
+            id: id.to_owned(),
+            seconds: true,
             digits: Digits::new(),
             grown,
         }
@@ -34,13 +38,17 @@ impl Clock {
 }
 
 impl Part for Clock {
-    fn update(&mut self, _shell: &Shell, dt: f32) -> bool {
+    fn update(&mut self, shell: &Shell, dt: f32) -> bool {
+        self.seconds = shell.panels.borrow().dash.setting(&self.id, "seconds") == "true";
         let a = self.grown.step(dt);
         let b = self.digits.step(dt);
         a || b
     }
 
     fn deadline(&self) -> Option<Instant> {
+        if !self.seconds {
+            return Some(Instant::now() + Duration::from_secs(time::now().to_next_minute()));
+        }
         // The seconds tick.
         let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         Some(Instant::now() + Duration::from_nanos(1_000_000_000 - since.subsec_nanos() as u64))
@@ -59,7 +67,8 @@ impl Part for Clock {
             (format!("{} {}", now.day, &now.month_name()[..3]), theme.text_dim),
             (format!("{:02}", now.second), theme.accent),
         ];
-        for (i, (line, color)) in lines.iter().enumerate() {
+        let count = if self.seconds { 3 } else { 2 };
+        for (i, (line, color)) in lines.iter().take(count).enumerate() {
             let width = words_width(paint, line, 16.0);
             let y = 16.0 + i as f32 * 28.0;
             words(paint, line, 16.0, w - 18.0 - width, y + 5.0, *color);

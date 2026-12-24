@@ -14,6 +14,7 @@ pub mod host;
 pub mod pad;
 pub mod passed;
 pub mod graphics;
+pub mod custom;
 pub mod memo;
 pub mod memory;
 pub mod mixer;
@@ -27,12 +28,16 @@ pub mod topics;
 pub mod tray;
 pub mod wallpapers;
 pub mod wifi;
+pub mod workshop;
+pub mod world;
 
 use std::time::Instant;
 
 use chili_gfx::{Pass, scene::Scene, renderer::Renderer, Output};
 
 use crate::{
+    dash::kind_of,
+    system::widgets::MARK,
     shell::Shell,
     ui::{
         input::{Input, Stroke},
@@ -110,8 +115,15 @@ pub trait Part {
 pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn Part>, [f32; 2])> {
     // The lists share the width of the drawer.
     let drawer = 475.0_f32.min(width - 60.0);
-    match name {
-        "clock" => Some((Box::new(clock::Clock::new()), [530.0, 222.0])),
+    match kind_of(name) {
+        "sheet" => Some((Box::new(workshop::Workshop::default()), [660.0, 600.0_f32.min(tall)])),
+        "world" => Some((Box::new(world::World::new(name)), [375.0, 148.0])),
+        kind if kind.starts_with(MARK) => {
+            let custom = shell.panels.borrow().dash.custom_of(name).cloned();
+            let size = custom.as_ref().map_or([375.0, 110.0], |c| c.size);
+            Some((Box::new(custom::Guest::new(name, custom)), size))
+        }
+        "clock" => Some((Box::new(clock::Clock::new(name)), [530.0, 222.0])),
         "player" => Some((Box::new(player::Player::new()), [530.0, 342.0])),
         "calendar" => Some((Box::new(calendar::Calendar::new()), [375.0, 322.0])),
         "passed" => Some((Box::new(passed::Passed::new()), [530.0, 210.0])),

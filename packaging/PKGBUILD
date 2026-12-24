@@ -89,6 +89,10 @@ package() {
     install -Dm644 contrib/greeter/hyprland.lua -t "$pkgdir/usr/share/chili-shell/greeter"
     install -Dm644 config.example.toml contrib/hyprland.lua README.md -t "$pkgdir/usr/share/doc/chili-shell"
     install -Dm644 contrib/firefox/* -t "$pkgdir/usr/share/doc/chili-shell/firefox"
+    for widget in timer weather; do
+        install -Dm644 contrib/widgets/$widget/widget.toml -t "$pkgdir/usr/share/doc/chili-shell/widgets/$widget"
+        install -Dm755 contrib/widgets/$widget/$widget.py -t "$pkgdir/usr/share/doc/chili-shell/widgets/$widget"
+    done
     install -Dm644 LICENSE fonts/JetBrainsMono-LICENSE.txt -t "$pkgdir/usr/share/licenses/$pkgname"
     install -Dm644 crates/chili-shell/sounds/LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/AndroidSounds-LICENSE.txt"
 }

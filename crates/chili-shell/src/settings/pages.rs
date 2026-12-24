@@ -610,6 +610,13 @@ pub fn pages() -> Vec<Page> {
                 },
                 Row::new(Kind::Button("restart_alt", |shell| shell.panels.borrow_mut().tidy()), "Arrange the dashboard anew")
                     .detail("Its blocks go back to where they were at first"),
+                Row::new(Kind::Button("edit", |shell| {
+                    let screen = shell.focused_screen();
+                    let mut panels = shell.panels.borrow_mut();
+                    panels.show("dashboard", &screen, shell.tablet());
+                    panels.edit(true);
+                }), "Edit the dashboard")
+                    .detail("Its pages, the widgets on them and what is set in each"),
             ]),
         ]),
     ]

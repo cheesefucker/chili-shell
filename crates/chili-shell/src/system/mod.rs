@@ -1,4 +1,6 @@
+pub mod cities;
 pub mod host;
+pub mod widgets;
 pub mod dot;
 pub mod gpu;
 pub mod greetd;

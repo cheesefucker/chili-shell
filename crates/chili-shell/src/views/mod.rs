@@ -1,3 +1,4 @@
+pub mod badges;
 pub mod found;
 pub mod frame;
 pub mod gate;

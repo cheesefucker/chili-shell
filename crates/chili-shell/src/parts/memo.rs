@@ -186,6 +186,11 @@ fn heads(text: &str) -> [String; 2] {
 /// Asks for the text of the clipboard; the program that has it may be slow.
 fn paste(shell: &Shell) {
     shell.memos.borrow_mut().waits = true;
+    fetch(shell);
+}
+
+/// The text comes as a message, if there is any.
+pub fn fetch(shell: &Shell) {
     let post = shell.post();
     std::thread::spawn(move || {
         let output = std::process::Command::new("wl-paste").args(["--no-newline", "--type", "text"]).output();

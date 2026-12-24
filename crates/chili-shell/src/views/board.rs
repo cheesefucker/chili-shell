@@ -6,9 +6,10 @@ use std::time::Instant;
 use chili_gfx::{Pass, renderer::Renderer};
 
 use crate::{
-    panels::DashTheme,
+    dash::{Column, Tab, kind_of},
     parts::{self, Part, topics::Topics},
     shell::Shell,
+    views::badges,
     ui::{
         flick::Pace,
         input::{Input, Key, LEFT, inside, offset, scrolled},
@@ -30,18 +31,13 @@ const TABS: f32 = 52.0;
 const HEAD: f32 = 8.0 + TABS + GAP;
 /// Columns that differ by less than this end together.
 const EVEN: f32 = 24.0;
+/// How tall the sheet of the edit mode is.
+const SHEET: f32 = 600.0;
 /// The finger has gone so far when it is clear where to.
 const SURE: f32 = 12.0;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Column {
-    Left,
-    Right,
-    Wide,
-}
-
 struct Slab {
-    name: &'static str,
+    name: String,
     column: Column,
     part: Box<dyn Part>,
     tall: f32,
@@ -50,8 +46,10 @@ struct Slab {
 }
 
 struct Page {
-    name: &'static str,
+    name: String,
     slabs: Vec<Slab>,
+    /// Its left column is the narrow one.
+    narrow: bool,
     tall: f32,
     scroll: f32,
     /// Its picture while the pages turn.
@@ -87,6 +85,8 @@ pub struct Board {
     size: [f32; 2],
     /// What is typed into has to come into sight.
     reveal: bool,
+    /// The sheet of the edit mode is in the place of the page.
+    sheet: Option<Box<dyn Part>>,
 }
 
 /// Puts the blocks of a page in two columns with the wide ones under them, or in a single column
@@ -118,7 +118,7 @@ fn lay(blocks: &[(Column, f32)], inner: f32, left_wide: f32) -> (Vec<[f32; 4]>, 
 
 /// The height of what may grow while it is open.
 fn grown(shell: &Shell, name: &str) -> Option<f32> {
-    match name {
+    match kind_of(name) {
         "devices" => Some(92.0 + parts::devices::rows(shell) as f32 * 38.0),
         "shelf" | "events" => Some(parts::llama::shelf_height(shell)),
         "storage" => {
@@ -130,37 +130,56 @@ fn grown(shell: &Shell, name: &str) -> Option<f32> {
 }
 
 impl Page {
-    fn new(shell: &Shell, theme: &'static DashTheme) -> Self {
-        let mut slabs = Vec::new();
-        for (column, names) in [(Column::Left, theme.left), (Column::Right, theme.right), (Column::Wide, theme.wide)] {
+    fn new(name: &str) -> Self {
+        Self { name: name.to_owned(), slabs: Vec::new(), narrow: false, tall: 0.0, scroll: 0.0, still: Still::default() }
+    }
+
+    /// Has the widgets that the page has now, in their order. Those that are gone are dropped.
+    fn follow(&mut self, shell: &Shell, theme: &Tab, dropped: &mut Vec<Box<dyn Part>>) {
+        let mut old = std::mem::take(&mut self.slabs);
+        for (column, names) in [(Column::Left, &theme.left), (Column::Right, &theme.right), (Column::Wide, &theme.wide)] {
             for name in names {
-                if shell.panels.borrow().exists(name)
-                    && let Some((part, [_, tall])) = parts::make(shell, name, INNER, 620.0)
-                {
-                    slabs.push(Slab { name, column, part, tall, rect: [0.0; 4] });
+                if let Some(at) = old.iter().position(|s| &s.name == name) {
+                    self.slabs.push(old.remove(at));
+                    continue;
+                }
+                let exists = shell.panels.borrow().exists(name);
+                if exists && let Some((part, [_, tall])) = parts::make(shell, name, INNER, 620.0) {
+                    self.slabs.push(Slab { name: name.clone(), column, part, tall, rect: [0.0; 4] });
                 }
             }
         }
-        Self { name: theme.name, slabs, tall: 0.0, scroll: 0.0, still: Still::default() }
+        for mut slab in old {
+            slab.part.close(shell);
+            dropped.push(slab.part);
+        }
+        // The list of the notes is the narrow one, though it is on the left.
+        self.narrow = theme.left == ["slips"] && theme.right == ["paper"];
     }
 
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>) {
         let theme = &shell.theme;
+        let editing = shell.panels.borrow().editing;
         for slab in &mut self.slabs {
             let [x, y, w, h] = slab.rect;
             paint.outline(slab.rect, theme.surface, theme.edge(), 1.0, RADIUS + 4.0);
             paint.with_clip(slab.rect, |paint| {
-                paint.with_origin([x, y], |paint| slab.part.draw(shell, paint, passes, [w, h]));
+                paint.with_origin([x, y], |paint| {
+                    slab.part.draw(shell, paint, passes, [w, h]);
+                    if editing {
+                        badges::draw(shell, paint, &slab.name, [w, h], RADIUS + 4.0, None);
+                    }
+                });
             });
         }
     }
 
     fn place(&mut self, shell: &Shell, inner: f32) {
         for slab in &mut self.slabs {
-            slab.tall = grown(shell, slab.name).unwrap_or(slab.tall);
+            slab.tall = grown(shell, &slab.name).unwrap_or(slab.tall);
         }
         let blocks: Vec<(Column, f32)> = self.slabs.iter().map(|s| (s.column, s.tall)).collect();
-        let (rects, tall) = lay(&blocks, inner, if self.name == "notes" { RIGHT_WIDE } else { LEFT_WIDE });
+        let (rects, tall) = lay(&blocks, inner, if self.narrow { RIGHT_WIDE } else { LEFT_WIDE });
         for (slab, rect) in self.slabs.iter_mut().zip(rects) {
             slab.rect = rect;
         }
@@ -181,12 +200,13 @@ impl Board {
             press: None,
             size: [WIDE, 0.0],
             reveal: false,
+            sheet: None,
         }
     }
 
     /// Follows the theme that is chosen; returns whether it moves, and how tall the card has to be.
     pub fn update(&mut self, shell: &Shell, wide: f32, dropped: &mut Vec<Box<dyn Part>>, dt: f32) -> (bool, f32) {
-        let themes: Vec<&'static DashTheme> = shell.panels.borrow().themes().collect();
+        let themes: Vec<Tab> = shell.panels.borrow().themes().cloned().collect();
         self.current = shell.panels.borrow().theme_index();
         self.leaf.first = 0.0;
         self.leaf.last = themes.len() as f32 - 1.0;
@@ -199,23 +219,25 @@ impl Board {
         let leaf = self.leaf.value();
         shell.panels.borrow_mut().leaf = leaf;
         // Only what is seen lives.
-        let wanted: Vec<&'static DashTheme> = themes
+        let wanted: Vec<&Tab> = themes
             .iter()
             .enumerate()
             .filter(|(i, _)| *i == self.current || (*i as f32 - leaf).abs() < 0.98)
-            .map(|(_, theme)| *theme)
+            .map(|(_, theme)| theme)
             .collect();
         let (kept, gone): (Vec<Page>, Vec<Page>) =
-            self.pages.drain(..).partition(|p| wanted.iter().any(|t| t.name == p.name));
+            self.pages.drain(..).partition(|p| wanted.iter().any(|t| t.id == p.name));
         self.pages = kept;
         for mut page in gone {
             self.gone.push(std::mem::take(&mut page.still));
             Self::drop_page(shell, page, dropped);
         }
         for theme in wanted {
-            if !self.pages.iter().any(|p| p.name == theme.name) {
-                self.pages.push(Page::new(shell, theme));
-            }
+            let at = self.pages.iter().position(|p| p.name == theme.id).unwrap_or_else(|| {
+                self.pages.push(Page::new(&theme.id));
+                self.pages.len() - 1
+            });
+            self.pages[at].follow(shell, theme, dropped);
         }
         for page in &mut self.pages {
             page.place(shell, wide - 2.0 * PAD);
@@ -223,8 +245,19 @@ impl Board {
                 busy |= slab.part.update(shell, dt);
             }
         }
+        let wants = shell.panels.borrow().sheet.is_some();
+        if wants {
+            let sheet = self.sheet.get_or_insert_with(|| parts::make(shell, "sheet", INNER, SHEET).expect("the sheet is always there").0);
+            busy |= sheet.update(shell, dt);
+            return (busy, HEAD + SHEET + PAD);
+        }
+        if let Some(mut sheet) = self.sheet.take() {
+            sheet.close(shell);
+            dropped.push(sheet);
+        }
         let tall = self.page(shell).map_or(0.0, |at| self.pages[at].tall);
-        (busy, HEAD + tall + PAD)
+        // An empty page is seen as well.
+        (busy, HEAD + tall.max(120.0) + PAD)
     }
 
     fn drop_page(shell: &Shell, page: Page, dropped: &mut Vec<Box<dyn Part>>) {
@@ -240,17 +273,19 @@ impl Board {
             self.gone.push(std::mem::take(&mut page.still));
             Self::drop_page(shell, page, dropped);
         }
+        dropped.extend(self.sheet.take());
         self.press = None;
         self.at = None;
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        self.pages.iter().flat_map(|p| &p.slabs).filter_map(|s| s.part.deadline()).min()
+        let sheet = self.sheet.as_ref().and_then(|s| s.deadline());
+        self.pages.iter().flat_map(|p| &p.slabs).filter_map(|s| s.part.deadline()).chain(sheet).min()
     }
 
     /// The page of the theme that is chosen.
     fn page(&self, shell: &Shell) -> Option<usize> {
-        let name = shell.panels.borrow().current_theme().name;
+        let name = shell.panels.borrow().current_theme().id.clone();
         self.pages.iter().position(|p| p.name == name)
     }
 
@@ -278,6 +313,9 @@ impl Board {
         if p[1] < HEAD {
             return false;
         }
+        if let Some(sheet) = &self.sheet {
+            return sheet.scrolls();
+        }
         let theirs = self.under(shell, p).is_some_and(|(page, slab)| self.pages[page].slabs[slab].part.scrolls());
         theirs || self.page(shell).is_some_and(|page| self.most(page) > 0.5)
     }
@@ -290,10 +328,16 @@ impl Board {
     }
 
     pub fn typing(&self, shell: &Shell) -> bool {
-        self.writes(shell).is_some()
+        match &self.sheet {
+            Some(sheet) => sheet.typing(),
+            None => self.writes(shell).is_some(),
+        }
     }
 
     pub fn key(&mut self, shell: &Shell, key: &Key) -> bool {
+        if let Some(sheet) = self.sheet.as_mut() {
+            return sheet.key(shell, key);
+        }
         let Some((page, slab)) = self.writes(shell) else {
             return false;
         };
@@ -314,7 +358,8 @@ impl Board {
 
     /// The finger goes to the side: a slider under it takes it, or the pages turn.
     fn decide(&mut self, shell: &Shell, from: [f32; 2]) -> Way {
-        if let Some((page, slab)) = self.under(shell, from) {
+        let still = self.sheet.is_some() || shell.panels.borrow().editing;
+        if !still && let Some((page, slab)) = self.under(shell, from) {
             self.tell(shell, slab, &[Input::Move(from), Input::Press(LEFT)]);
             if self.pages[page].slabs[slab].part.busy() {
                 return Way::Theirs(slab);
@@ -353,9 +398,9 @@ impl Board {
                 match press.way {
                     Way::Turns => {
                         let page = self.leaf.drop(press.pace.end());
-                        let name = shell.panels.borrow().themes().nth(page.max(0) as usize).map(|t| t.name);
+                        let name = shell.panels.borrow().themes().nth(page.max(0) as usize).map(|t| t.id.clone());
                         if let Some(name) = name {
-                            shell.panels.borrow_mut().choose(name);
+                            shell.panels.borrow_mut().choose(&name);
                         }
                     }
                     Way::Theirs(slab) => self.tell(shell, slab, &[input, Input::Leave]),
@@ -368,6 +413,10 @@ impl Board {
             }
             Input::Scroll { dy, fingers } => {
                 let Some(p) = self.at else { return };
+                if let Some(sheet) = self.sheet.as_mut() {
+                    sheet.input(shell, input);
+                    return;
+                }
                 let under = self.under(shell, p);
                 if let Some((page, slab)) = under
                     && self.pages[page].slabs[slab].part.scrolls()
@@ -389,8 +438,22 @@ impl Board {
             for input in told {
                 self.tabs.input(shell, offset(input, PAD, 8.0));
             }
-        } else if let Some((_, slab)) = self.under(shell, p) {
-            self.tell(shell, slab, &told);
+        } else if let Some(sheet) = self.sheet.as_mut() {
+            for input in told {
+                sheet.input(shell, offset(input, PAD, HEAD));
+            }
+        } else if let Some((page, slab)) = self.under(shell, p) {
+            let editing = shell.panels.borrow().editing;
+            if !editing {
+                self.tell(shell, slab, &told);
+                return;
+            }
+            let [x, y] = self.origin(page);
+            let slab = &self.pages[page].slabs[slab];
+            let [left, top, wide, _] = slab.rect;
+            if let Some(badge) = badges::under(shell, &slab.name, wide, [p[0] - x - left, p[1] - y - top]) {
+                badges::run(shell, &slab.name.clone(), badge);
+            }
         }
     }
 
@@ -419,7 +482,15 @@ impl Board {
         }
         paint.with_origin([PAD, 8.0], |paint| self.tabs.draw(shell, paint, passes, [w - 2.0 * PAD, TABS]));
         let (leaf, turning) = (self.leaf.value(), self.turning);
-        let names: Vec<&'static str> = shell.panels.borrow().themes().map(|t| t.name).collect();
+        if let Some(sheet) = self.sheet.as_mut() {
+            let rect = [PAD, HEAD, w - 2.0 * PAD, (h - HEAD - PAD).max(0.0)];
+            paint.outline(rect, shell.theme.surface, shell.theme.edge(), 1.0, RADIUS + 4.0);
+            paint.with_clip(rect, |paint| {
+                paint.with_origin([rect[0], rect[1]], |paint| sheet.draw(shell, paint, passes, [rect[2], rect[3]]));
+            });
+            return;
+        }
+        let names: Vec<String> = shell.panels.borrow().themes().map(|t| t.id.clone()).collect();
         paint.with_clip([2.0, HEAD, w - 4.0, (h - HEAD - 2.0).max(0.0)], |paint| {
             for page in &mut self.pages {
                 let at = names.iter().position(|n| *n == page.name).unwrap_or(0) as f32;

@@ -3,60 +3,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use serde::{Deserialize, Serialize};
-
-use crate::ui::{
-    input::Stroke,
-    motion::Spring,
-    theme::{read_state, write_state},
+use crate::{
+    dash::{Dash, KINDS, Tab, kind_of},
+    ui::{input::Stroke, motion::Spring},
 };
-
-/// A theme of the dashboard: two columns of popups, and wide ones under them.
-pub struct DashTheme {
-    pub name: &'static str,
-    pub icon: &'static str,
-    pub left: &'static [&'static str],
-    pub right: &'static [&'static str],
-    pub wide: &'static [&'static str],
-}
-
-pub const THEMES: &[DashTheme] = &[
-    DashTheme {
-        name: "today",
-        icon: "calendar_month",
-        left: &["clock", "passed"],
-        right: &["calendar", "host"],
-        wide: &["battery"],
-    },
-    DashTheme {
-        name: "notes",
-        icon: "stylus_note",
-        left: &["slips"],
-        right: &["paper"],
-        wide: &[],
-    },
-    DashTheme {
-        name: "media",
-        icon: "music_note",
-        left: &["player"],
-        right: &["sound", "mixer"],
-        wide: &["devices"],
-    },
-    DashTheme {
-        name: "system",
-        icon: "memory",
-        left: &["processor", "network"],
-        right: &["memory", "graphics", "storage"],
-        wide: &["processes"],
-    },
-    DashTheme {
-        name: "models",
-        icon: "neurology",
-        left: &["model", "shelf"],
-        right: &["engine", "events"],
-        wide: &[],
-    },
-];
 
 /// These share a place.
 pub const LISTS: &[&str] = &["wifi", "bluetooth", "models", "wallpapers"];
@@ -73,10 +23,15 @@ pub fn card_at(at: f32, long: f32) -> &'static str {
     CARDS[((at / long.max(1.0) * 3.0).max(0.0) as usize).min(2)]
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-struct Saved {
-    spots: BTreeMap<String, [f32; 2]>,
+/// What is edited on the dashboard, in a block over the others.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Sheet {
+    /// All the kinds of widgets, to put one on the page.
+    Catalog,
+    /// The name and the picture of a page.
+    Page(String),
+    /// What is set in a widget.
+    Widget(String),
 }
 
 /// A swipe of fingers over the touchpad: it pulls a panel out, or takes away the one open.
@@ -138,7 +93,21 @@ pub struct Panels {
     /// Something was opened by the pointer, and goes away after it.
     pub hovering: bool,
     pub edge_hovered: bool,
-    pub theme: &'static str,
+    /// The page of the dashboard that is chosen.
+    pub theme: String,
+    pub dash: Dash,
+    /// The widgets can be moved, added and taken away.
+    pub editing: bool,
+    pub sheet: Option<Sheet>,
+    /// A widget that was just added: a laptop has to find a place for it.
+    pub fresh: Option<String>,
+    /// Those of the page that have no place on this screen.
+    pub lost: Vec<String>,
+    /// What went wrong in the edit mode.
+    pub told: Option<&'static str>,
+    /// The sheet waits for the clipboard, and what came from there.
+    pub awaits: bool,
+    pub pasted: Option<String>,
     /// What exists on this machine.
     pub llama: bool,
     pub has_battery: bool,
@@ -167,7 +136,6 @@ pub struct Panels {
     pub typed: Option<String>,
     /// A program was held by a finger here: its menu comes.
     pub menu: Option<(String, [f32; 2])>,
-    saved: Saved,
     /// Something changed that the screens have to see.
     pub changed: bool,
 }
@@ -185,7 +153,15 @@ impl Panels {
             central: false,
             hovering: false,
             edge_hovered: false,
-            theme: "today",
+            theme: "today".into(),
+            dash: Dash::load(),
+            editing: false,
+            sheet: None,
+            fresh: None,
+            lost: Vec::new(),
+            told: None,
+            awaits: false,
+            pasted: None,
             llama: false,
             has_battery: false,
             has_sink: true,
@@ -202,21 +178,18 @@ impl Panels {
             around: None,
             typed: None,
             menu: None,
-            saved: read_state("dashboard.json").unwrap_or_default(),
             changed: true,
         }
     }
 
-    pub fn themes(&self) -> impl Iterator<Item = &'static DashTheme> + '_ {
-        THEMES
-            .iter()
-            .filter(|t| t.name != "models" || self.llama)
+    pub fn themes(&self) -> impl Iterator<Item = &Tab> + '_ {
+        // The standard page of the language models is empty without them.
+        let empty = |t: &Tab| t.id == "models" && !t.widgets().any(|w| self.exists(w));
+        self.dash.tabs().iter().filter(move |t| self.llama || !empty(t))
     }
 
-    pub fn current_theme(&self) -> &'static DashTheme {
-        self.themes()
-            .find(|t| t.name == self.theme)
-            .unwrap_or(&THEMES[0])
+    pub fn current_theme(&self) -> &Tab {
+        self.themes().find(|t| t.id == self.theme).unwrap_or(&self.dash.tabs()[0])
     }
 
     /// How far a finger goes until this card of a tablet is out.
@@ -226,7 +199,7 @@ impl Panels {
 
     /// The page a block of the dashboard is on.
     pub fn page_of(&self, part: &str) -> Option<usize> {
-        self.themes().position(|t| t.left.iter().chain(t.right).chain(t.wide).any(|n| *n == part))
+        self.themes().position(|t| t.has(part))
     }
 
     /// The themes of the dashboard are open on this screen, as pages.
@@ -235,37 +208,24 @@ impl Panels {
     }
 
     pub fn theme_index(&self) -> usize {
-        self.themes().position(|t| t.name == self.theme).unwrap_or(0)
+        self.themes().position(|t| t.id == self.theme).unwrap_or(0)
     }
 
-    fn themed(&self) -> Vec<&'static str> {
-        self.themes()
-            .flat_map(|t| t.left.iter().chain(t.right).chain(t.wide).copied())
-            .collect()
-    }
-
-    pub fn group(&self, name: &str) -> Option<Vec<&'static str>> {
+    pub fn group(&self, name: &str) -> Option<Vec<String>> {
         match name {
-            "control" => Some(vec!["news", "modes"]),
-            "dashboard" => {
-                let t = self.current_theme();
-                let mut all = vec!["topics"];
-                all.extend(t.left.iter().chain(t.right).chain(t.wide));
-                Some(all)
-            }
+            "control" => Some(vec!["news".into(), "modes".into()]),
+            "dashboard" => Some(std::iter::once("topics".to_owned()).chain(self.current_theme().widgets().cloned()).collect()),
             _ => None,
         }
     }
 
-    fn names(&self) -> Vec<&'static str> {
-        let mut all = vec!["news", "modes", "topics"];
-        all.extend(self.themed());
-        all.extend(LISTS);
-        all
+    /// It is a popup, also a widget that is on no page.
+    fn known(&self, part: &str) -> bool {
+        matches!(part, "news" | "modes" | "topics") || LISTS.contains(&part) || self.group_of(part) == "dashboard"
     }
 
     pub fn exists(&self, part: &str) -> bool {
-        match part {
+        match kind_of(part) {
             "sound" => self.has_sink,
             "battery" => self.has_battery,
             "graphics" => self.has_gpu,
@@ -275,7 +235,7 @@ impl Panels {
     }
 
     pub fn group_of(&self, part: &str) -> &'static str {
-        if part == "topics" || self.themed().contains(&part) {
+        if part == "topics" || KINDS.iter().any(|k| k.id == kind_of(part)) || self.dash.tabs().iter().any(|t| t.has(part)) {
             "dashboard"
         } else {
             "control"
@@ -303,44 +263,156 @@ impl Panels {
         self.parts.iter().any(|p| self.beside.contains_key(p))
     }
 
-    pub fn choose(&mut self, name: &'static str) {
+    pub fn choose(&mut self, name: &str) {
         if name == self.theme {
             return;
         }
         let old = self.group("dashboard").unwrap_or_default();
-        self.theme = name;
+        self.close_sheet();
+        name.clone_into(&mut self.theme);
         // The card of a tablet turns its pages itself.
         if self.open == "board" {
             self.changed = true;
             return;
         }
-        self.parts
-            .retain(|p| p == "topics" || !old.contains(&p.as_str()));
-        let screen = self.parts_screen.clone();
-        self.add(&self.group("dashboard").unwrap_or_default(), &screen);
+        self.parts.retain(|p| p == "topics" || !old.contains(p));
+        self.refill();
+    }
+
+    /// The popups of the page that is chosen, if the dashboard is open.
+    fn refill(&mut self) {
+        if self.open != "board" && self.parts.iter().any(|p| p == "topics") {
+            let screen = self.parts_screen.clone();
+            self.add(&self.group("dashboard").unwrap_or_default(), &screen);
+        }
+        self.changed = true;
     }
 
     pub fn turn(&mut self, step: i32) {
-        let themes: Vec<_> = self.themes().collect();
         let at = self.theme_index() as i32 + step;
-        if at >= 0 && (at as usize) < themes.len() {
-            self.choose(themes[at as usize].name);
+        let name = usize::try_from(at).ok().and_then(|at| self.themes().nth(at)).map(|t| t.id.clone());
+        if let Some(name) = name {
+            self.choose(&name);
         }
     }
 
+    /// Begins to edit the dashboard, or ends it.
+    pub fn edit(&mut self, on: bool) {
+        self.close_sheet();
+        self.editing = on;
+        self.hovering = false;
+        self.changed = true;
+    }
+
+    pub fn show_sheet(&mut self, sheet: Sheet) {
+        self.close_sheet();
+        if sheet == Sheet::Catalog {
+            self.dash.look();
+        }
+        self.sheet = Some(sheet);
+        if self.open != "board" {
+            self.parts.push("sheet".into());
+        }
+        self.changed = true;
+    }
+
+    pub fn close_sheet(&mut self) {
+        self.sheet = None;
+        self.told = None;
+        self.awaits = false;
+        self.pasted = None;
+        self.parts.retain(|p| p != "sheet");
+        self.changed = true;
+    }
+
+    /// Esc leaves the sheet, then the edit mode, and then the dashboard.
+    pub fn escape(&mut self) {
+        if self.sheet.is_some() {
+            self.close_sheet();
+        } else if self.editing {
+            self.edit(false);
+        } else {
+            self.close();
+        }
+    }
+
+    pub fn add_page(&mut self) {
+        if let Some(id) = self.dash.add_tab() {
+            self.choose(&id);
+            self.show_sheet(Sheet::Page(id));
+        }
+    }
+
+    pub fn remove_page(&mut self, id: &str) {
+        if self.themes().count() < 2 {
+            return;
+        }
+        if self.theme == id {
+            let step = if self.theme_index() == 0 { 1 } else { -1 };
+            self.turn(step);
+        }
+        self.close_sheet();
+        self.dash.remove_tab(id);
+        self.changed = true;
+    }
+
+    /// Puts a widget on the page that is seen, and asks what it has to be told.
+    pub fn spawn(&mut self, kind: &str) {
+        let page = self.current_theme().id.clone();
+        let Some(id) = self.dash.spawn(&page, kind) else { return };
+        self.close_sheet();
+        self.refill();
+        self.fresh = (self.open != "board").then(|| id.clone());
+        if !self.dash.settings(&id).is_empty() {
+            self.show_sheet(Sheet::Widget(id));
+        }
+    }
+
+    pub fn remove_widget(&mut self, id: &str) {
+        self.dash.remove(id);
+        if self.sheet == Some(Sheet::Widget(id.to_owned())) {
+            self.close_sheet();
+        }
+        self.lost.retain(|l| l != id);
+        self.shut(id);
+    }
+
+    /// The new widget has a place, or there is none for it on this screen.
+    pub fn settle(&mut self, screen: &str, at: Option<[f32; 2]>) {
+        let Some(id) = self.fresh.take() else { return };
+        match at {
+            Some(at) => self.place(screen, &id, at),
+            None => {
+                self.remove_widget(&id);
+                self.show_sheet(Sheet::Catalog);
+                self.told = Some("There is no room for it on this page. Move or remove something first");
+            }
+        }
+    }
+
+    /// The pages are again as they were at first.
+    pub fn restore(&mut self) {
+        let old: Vec<String> = self.dash.tabs().iter().flat_map(|t| t.widgets().cloned()).collect();
+        self.close_sheet();
+        self.dash.restore();
+        self.theme = "today".into();
+        self.parts.retain(|p| !old.contains(p));
+        self.refill();
+    }
+
     /// Opens popups beside the ones that are there.
-    pub fn add(&mut self, wanted: &[&str], screen: &str) {
+    pub fn add<S: AsRef<str>>(&mut self, wanted: &[S], screen: &str) {
         self.open.clear();
         if self.parts_screen != screen {
             self.parts.clear();
             self.parts_screen = screen.to_owned();
         }
-        let list = wanted.iter().any(|p| LISTS.contains(p));
+        let list = wanted.iter().any(|p| LISTS.contains(&p.as_ref()));
         self.parts
             .retain(|p| !list || !LISTS.contains(&p.as_str()));
-        for part in wanted {
+        for part in wanted.iter().map(AsRef::as_ref) {
             if self.exists(part) && !self.part_open(part) {
-                self.parts.push((*part).to_owned());
+                self.parts.push(part.to_owned());
             }
         }
         self.forget();
@@ -397,12 +469,11 @@ impl Panels {
 
     /// Where a block of the dashboard was dragged to on a screen.
     pub fn spot(&self, screen: &str, name: &str) -> Option<[f32; 2]> {
-        self.saved.spots.get(&format!("{screen}/{name}")).copied()
+        self.dash.spot(screen, name)
     }
 
     pub fn place(&mut self, screen: &str, name: &str, at: [f32; 2]) {
-        self.saved.spots.insert(format!("{screen}/{name}"), at);
-        write_state("dashboard.json", &self.saved);
+        self.dash.place(screen, name, at);
         self.changed = true;
     }
 
@@ -412,8 +483,7 @@ impl Panels {
             self.beside.clear();
             self.beside.insert(last, at);
         }
-        self.saved.spots.clear();
-        write_state("dashboard.json", &self.saved);
+        self.dash.tidy();
         self.hovering = false;
         self.changed = true;
     }
@@ -442,7 +512,7 @@ impl Panels {
             self.show_group(panel, screen);
             return;
         }
-        if self.names().contains(&panel) {
+        if self.known(panel) {
             self.add(&[panel], screen);
             return;
         }
@@ -693,6 +763,8 @@ impl Panels {
             self.open.push_str("launcher");
         }
         self.shade_page = None;
+        self.close_sheet();
+        self.editing = false;
         self.parts.clear();
         self.forget();
         self.hovering = false;
@@ -702,7 +774,7 @@ impl Panels {
     pub fn toggle(&mut self, wanted: &str, screen: &str, tablet: bool) {
         let panel = known(wanted, tablet);
         if let Some(group) = self.group(panel) {
-            if self.parts.iter().any(|p| group.contains(&p.as_str())) {
+            if self.parts.iter().any(|p| group.contains(p)) {
                 self.close();
             } else {
                 self.show(wanted, screen, tablet);
@@ -717,7 +789,7 @@ impl Panels {
             }
             return;
         }
-        if self.names().contains(&panel) {
+        if self.known(panel) {
             self.part(panel, screen);
             return;
         }
