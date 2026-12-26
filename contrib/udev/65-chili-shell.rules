@@ -1,5 +1,6 @@
 # Whoever sits at the computer may make input devices: the mouse, the keys and the pen of a linked
 # computer work here through them.
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
-# And the shell sees the pen among them, for its trail and its menu.
+# And the shell sees the pen and the fingers among them, for the trail, the menus and the swipes.
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="chili-link *", ENV{ID_INPUT_TABLET}=="1", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="chili-link *", ENV{ID_INPUT_TOUCHSCREEN}=="1", TAG+="uaccess"

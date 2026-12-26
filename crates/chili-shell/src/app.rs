@@ -386,7 +386,7 @@ impl App {
         crate::keyboard::Keyboard::sync(self, qh);
         crate::idle::Idle::sync(self, qh);
         crate::trail::Trail::sync(self, qh);
-        self.trail.draw(&self.shell.theme, self.shell.config.pen.dot, &mut self.text, &mut self.renderer, self.display, qh);
+        self.trail.draw(&self.shell.theme, self.shell.config.pen.dot, self.shell.links.drawn.is_some(), &mut self.text, &mut self.renderer, self.display, qh);
         crate::edges::Edges::sync(self, qh);
         self.edges.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         self.point();

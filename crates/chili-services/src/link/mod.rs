@@ -5,7 +5,7 @@ mod book;
 mod clips;
 mod files;
 mod net;
-pub(crate) mod steer;
+pub mod steer;
 mod wire;
 
 use std::{
@@ -161,6 +161,24 @@ struct Guest {
     id: String,
     /// Sends them back, at this part of the edge.
     back: UnboundedSender<f32>,
+    /// The screen it draws on.
+    screen: Option<String>,
+}
+
+/// While the pen draws on another computer, the shell leaves the touchscreen alone.
+struct Lent;
+
+impl Lent {
+    fn new() -> Self {
+        crate::hand::lend(true);
+        Self
+    }
+}
+
+impl Drop for Lent {
+    fn drop(&mut self) {
+        crate::hand::lend(false);
+    }
 }
 
 /// While the pen of another computer draws here, this one is a tablet.
@@ -351,6 +369,7 @@ impl Core {
             pairing: self.pairing.borrow().as_ref().map(|t| t.view.clone()),
             away: self.trip.borrow().as_ref().map(|t| t.view.clone()),
             guest: self.guest.borrow().as_ref().map(|g| g.id.clone()),
+            drawn: self.guest.borrow().as_ref().and_then(|g| g.screen.clone()),
         }
     }
 
@@ -887,7 +906,7 @@ impl Core {
         ensure!(!self.locked.get(), "the screen is locked");
         ensure!(self.guest.borrow().is_none(), "another computer works here now");
         ensure!(self.lanes.borrow().get(id).is_some_and(|l| l.online), "{} is not there", self.name(id));
-        let view = Away { id: id.to_owned(), name: self.name(id), tablet, part: None };
+        let view = Away { id: id.to_owned(), name: self.name(id), tablet, part: None, held: false };
         let core = self.clone();
         let (id, name) = (id.to_owned(), view.name.clone());
         let task = self.spawn(async move {
@@ -915,6 +934,7 @@ impl Core {
     /// The hands are there until they come back, and at this part of the edge if over it.
     async fn steer(self: &Rc<Self>, id: &str, tablet: bool, part: Option<f32>) -> Result<Option<f32>> {
         let friend = self.friend(id).context("it is not paired any more")?;
+        let _lent = tablet.then(Lent::new);
         let sources = steer::sources(tablet)?;
         let shapes: Vec<Shape> = sources.iter().map(|s| s.shape.clone()).collect();
         let mut stream = self.reach(id, &Hello::Hands { version: VERSION, token: friend.token, shapes, tablet, part }, false).await?;
@@ -925,11 +945,17 @@ impl Core {
             _ => bail!("it says something else"),
         };
         let glass = sources.iter().find_map(steer::Source::glass);
-        let fit = glass.filter(|_| tablet && aspect.is_finite() && aspect > 0.0).map(|glass| Fit::new(glass, aspect, self.hub.state().transform));
-        if let (Some(fit), Some(trip)) = (fit, self.trip.borrow_mut().as_mut()) {
-            trip.view.part = Some(fit.part);
-        }
-        self.publish();
+        let hub = self.hub.clone();
+        // The screen may be turned on the way.
+        let fit = glass.filter(|_| tablet && aspect.is_finite() && aspect > 0.0).map(|glass| move || Fit::new(glass, aspect, hub.state().transform));
+        let view = |change: &dyn Fn(&mut Away)| {
+            if let Some(trip) = self.trip.borrow_mut().as_mut() {
+                change(&mut trip.view);
+            }
+            self.publish();
+        };
+        let first = fit.as_ref().map(|fit| fit().part);
+        view(&|away| away.part = first);
         let (told, mut tells) = unbounded_channel();
         let _hold = steer::hold(sources, fit, move |out| {
             let _ = told.send(out);
@@ -942,6 +968,14 @@ impl Core {
             loop {
                 let bytes = match timeout(BEAT, tells.recv()).await {
                     Ok(Some(Out::Batch(bytes))) => bytes,
+                    Ok(Some(Out::Part(part))) => {
+                        view(&|away| away.part = Some(part));
+                        continue;
+                    }
+                    Ok(Some(Out::Held(held))) => {
+                        view(&|away| away.held = held);
+                        continue;
+                    }
                     Ok(Some(Out::Home) | None) => return anyhow::Ok(None),
                     Err(_) => vec![0; steer::HEAD],
                 };
@@ -972,7 +1006,7 @@ impl Core {
             return refuse(&mut stream, "It is busy with another one").await;
         }
         let (back, mut backs) = unbounded_channel();
-        *self.guest.borrow_mut() = Some(Guest { id: node.id.clone(), back });
+        *self.guest.borrow_mut() = Some(Guest { id: node.id.clone(), back, screen: None });
         let key = (node.id.clone(), tablet);
         let mut copies = self.copies.borrow_mut().remove(&key).filter(|c| c.are(shapes));
         let result = async {
@@ -987,8 +1021,15 @@ impl Core {
                 sleep(NEW_DEVICE).await;
             }
             let copies = copies.as_mut().context("no devices")?;
-            let pens = copies.pens();
-            let aspect = if tablet { tokio::task::spawn_blocking(move || crate::hyprland::draw_on_focused(&pens)).await?? } else { 1.0 };
+            let glasses = copies.glasses();
+            let mut aspect = 1.0;
+            if tablet {
+                let (wide, screen) = tokio::task::spawn_blocking(move || crate::hyprland::draw_on_focused(&glasses)).await??;
+                aspect = wide;
+                if let Some(guest) = self.guest.borrow_mut().as_mut() {
+                    guest.screen = Some(screen);
+                }
+            }
             wire::write(&mut stream, &Answer::Ready { aspect }).await?;
             let _drawn = tablet.then(|| Drawn::new(&self.hub));
             self.publish();

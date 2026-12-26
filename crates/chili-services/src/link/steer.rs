@@ -4,7 +4,7 @@
 //! everything back by itself if the shell falls.
 
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     io::{self, Read},
     os::{fd::AsRawFd, unix::net::UnixStream},
     time::{Duration, Instant},
@@ -22,11 +22,17 @@ pub const NAME: &str = "chili-link ";
 /// Nobody has touched anything for so long: the hands come back, and the computer may sleep.
 const REST: Duration = Duration::from_secs(300);
 const MOST: usize = 16;
+/// Where the button that brings the pen back is on the glass, as parts of it. A finger that comes
+/// down there does not go to the other computer.
+pub const STOP: [f32; 4] = [0.41, 0.055, 0.18, 0.06];
+/// It is held for so long, as a palm may lie on it.
+pub const STOP_HOLD: Duration = Duration::from_millis(700);
 /// A device tells this about one event.
 const EVENT: usize = 8;
 
 const BTN_TOUCH: u16 = KeyCode::BTN_TOUCH.0;
 const SLOT: u16 = AbsoluteAxisCode::ABS_MT_SLOT.0;
+const PLACE: [AbsoluteAxisCode; 2] = [AbsoluteAxisCode::ABS_MT_POSITION_X, AbsoluteAxisCode::ABS_MT_POSITION_Y];
 const TRACK: u16 = AbsoluteAxisCode::ABS_MT_TRACKING_ID.0;
 const KEYS: u16 = EventType::KEY.0;
 const AXES: u16 = EventType::ABSOLUTE.0;
@@ -68,6 +74,10 @@ impl Shape {
         [KeyCode::KEY_A, KeyCode::KEY_SPACE, KeyCode::KEY_ENTER].iter().all(|k| self.keys.contains(&k.0))
     }
 
+    fn is_touch(&self) -> bool {
+        !self.is_pen() && self.marks.contains(&PropType::DIRECT.0) && [SLOT, PLACE[0].0, PLACE[1].0].iter().all(|c| self.axis(*c).is_some())
+    }
+
     fn is_mouse(&self) -> bool {
         let mouse = self.ways.contains(&RelativeAxisCode::REL_X.0) && self.keys.contains(&KeyCode::BTN_LEFT.0);
         let pad = self.keys.contains(&KeyCode::BTN_TOOL_FINGER.0) && !self.marks.contains(&PropType::DIRECT.0);
@@ -107,14 +117,19 @@ impl Fit {
         Self { turn, part }
     }
 
-    /// From a place on the glass as it was built to the one on the screen, both from 0 to 1.
-    fn place(&self, [x, y]: [f32; 2]) -> [f32; 2] {
-        let seen = match self.turn % 4 {
+    /// From a place on the glass as it was built to the one that is seen, both from 0 to 1.
+    fn seen(&self, [x, y]: [f32; 2]) -> [f32; 2] {
+        match self.turn % 4 {
             1 => [1.0 - y, x],
             2 => [1.0 - x, 1.0 - y],
             3 => [y, 1.0 - x],
             _ => [x, y],
-        };
+        }
+    }
+
+    /// And to the one on the screen of the other computer.
+    fn place(&self, at: [f32; 2]) -> [f32; 2] {
+        let seen = self.seen(at);
         [0, 1].map(|i| ((seen[i] - (1.0 - self.part[i]) / 2.0) / self.part[i]).clamp(0.0, 1.0))
     }
 
@@ -135,11 +150,123 @@ struct Pair {
     now: [i32; 2],
 }
 
+/// Where this value is along its axis, from 0 to 1, and back.
+fn part(end: [i32; 5], value: i32) -> f32 {
+    (value - end[0]) as f32 / (end[1] - end[0]).max(1) as f32
+}
+
+fn whole(end: [i32; 5], part: f32) -> i32 {
+    end[0] + (part * (end[1] - end[0]) as f32).round() as i32
+}
+
+/// A finger on the touchscreen.
+#[derive(Debug, Clone, Copy, Default)]
+struct Finger {
+    at: [i32; 2],
+    on: bool,
+    /// Since when it holds the button, if it is there and not for the other computer.
+    stops: Option<Instant>,
+    /// It is for this computer until it leaves the glass.
+    kept: bool,
+}
+
+/// The fingers of a touchscreen, told in the way the other screen sees them.
+struct Touch {
+    ends: [[i32; 5]; 2],
+    slot: i32,
+    fingers: BTreeMap<i32, Finger>,
+}
+
+impl Touch {
+    fn at(&self, finger: &Finger) -> [f32; 2] {
+        [0, 1].map(|i| part(self.ends[i], finger.at[i]))
+    }
+
+    fn translate(&mut self, events: &[InputEvent], fit: Fit) -> Vec<InputEvent> {
+        // What each finger does, in its order, and what is of no finger.
+        let mut parts: Vec<(i32, Vec<InputEvent>, bool)> = Vec::new();
+        let mut rest = Vec::new();
+        for event in events {
+            let code = event.code();
+            // All axes from the slot on are of one finger.
+            if event.event_type().0 != AXES || code < SLOT {
+                rest.push(*event);
+                continue;
+            }
+            if code == SLOT {
+                self.slot = event.value();
+                continue;
+            }
+            if parts.last().is_none_or(|p| p.0 != self.slot) {
+                parts.push((self.slot, Vec::new(), false));
+            }
+            let Some(own) = parts.last_mut() else { continue };
+            let finger = self.fingers.entry(self.slot).or_default();
+            if let Some(i) = PLACE.iter().position(|p| p.0 == code) {
+                finger.at[i] = event.value();
+                own.2 = true;
+            } else {
+                if code == TRACK {
+                    finger.on = event.value() >= 0;
+                    own.2 |= finger.on;
+                    if finger.on {
+                        // Decided below, once it is known where it came down.
+                        *finger = Finger { at: finger.at, on: true, stops: Some(Instant::now()), kept: false };
+                    }
+                }
+                own.1.push(*event);
+            }
+        }
+        let mut out = Vec::new();
+        let mut kept = false;
+        for (slot, events, moved) in parts {
+            let others = self.fingers.iter().any(|(s, f)| *s != slot && f.on);
+            let Some(finger) = self.fingers.get(&slot).copied() else { continue };
+            let seen = fit.seen(self.at(&finger));
+            let stops = (0..2).all(|i| (STOP[i]..STOP[i] + STOP[i + 2]).contains(&seen[i]));
+            let began = events.iter().any(|e| e.code() == TRACK && e.value() >= 0);
+            let place = fit.place(self.at(&finger));
+            let Some(own) = self.fingers.get_mut(&slot) else { continue };
+            if began {
+                own.kept = stops && !others;
+            }
+            if !stops || !own.on || !own.kept {
+                own.stops = None;
+            }
+            if own.kept {
+                kept = true;
+                continue;
+            }
+            // One that was there before the hands went is nobody's.
+            if !own.on && !events.iter().any(|e| e.code() == TRACK) {
+                continue;
+            }
+            out.push(InputEvent::new(AXES, SLOT, slot));
+            out.extend(events);
+            if moved {
+                out.extend([0, 1].map(|i| InputEvent::new(AXES, PLACE[i].0, whole(self.ends[i], place[i]))));
+            }
+        }
+        if !kept || self.fingers.values().any(|f| f.on && !f.kept) {
+            out.extend(rest);
+        }
+        out
+    }
+
+    /// Since when the button is held.
+    fn stops(&self) -> Option<Instant> {
+        self.fingers.values().find_map(|f| f.stops.filter(|_| f.on && f.kept))
+    }
+}
+
 pub struct Source {
     device: Device,
     pub shape: Shape,
     place: Option<Pair>,
     tilt: Option<Pair>,
+    touch: Option<Touch>,
+    /// It could not be taken, and stays with this computer.
+    stays: bool,
 }
 
 impl Source {
@@ -149,18 +276,22 @@ impl Source {
             let codes = codes.map(|c| c.0);
             Some(Pair { codes, ends: [shape.axis(codes[0])?, shape.axis(codes[1])?], now: [0; 2] })
         };
+        let ends = shape.axis(PLACE[0].0).zip(shape.axis(PLACE[1].0));
+        let touch = ends.filter(|_| shape.is_touch()).map(|(x, y)| Touch { ends: [x, y], slot: 0, fingers: BTreeMap::new() });
         let (place, tilt) = if shape.is_pen() {
             (pair([AbsoluteAxisCode::ABS_X, AbsoluteAxisCode::ABS_Y]), pair([AbsoluteAxisCode::ABS_TILT_X, AbsoluteAxisCode::ABS_TILT_Y]))
+        } else if touch.is_some() {
+            (pair([AbsoluteAxisCode::ABS_X, AbsoluteAxisCode::ABS_Y]), None)
         } else {
             (None, None)
         };
-        Ok(Self { device, shape, place, tilt })
+        Ok(Self { device, shape, place, tilt, touch, stays: false })
     }
 
     /// How much wider the glass of the pen is than tall.
     pub fn glass(&self) -> Option<f32> {
         let long = |e: [i32; 5]| (e[1] - e[0]) as f32 / e[4].max(1) as f32;
-        let place = self.place.as_ref()?;
+        let place = self.place.as_ref().filter(|_| self.shape.is_pen())?;
         Some(long(place.ends[0]) / long(place.ends[1]))
     }
 
@@ -186,7 +317,9 @@ impl Source {
 
     /// The events as they are for the other computer.
     fn translate(&mut self, events: &[InputEvent], fit: Option<Fit>) -> Vec<InputEvent> {
-        let Some(fit) = fit.filter(|_| self.place.is_some()) else { return events.to_vec() };
+        let Some(fit) = fit.filter(|_| self.place.is_some() || self.touch.is_some()) else { return events.to_vec() };
+        let fingers = self.touch.as_mut().map(|t| t.translate(events, fit));
+        let events = fingers.as_deref().unwrap_or(events);
         let mut out = Vec::new();
         let (mut moved, mut leaned) = (false, false);
         for event in events {
@@ -207,9 +340,8 @@ impl Source {
         }
         if let Some(pair) = self.place.as_ref().filter(|_| moved) {
             let ends = pair.ends;
-            let long = |i: usize| (ends[i][1] - ends[i][0]) as f32;
-            let at = fit.place([0, 1].map(|i| (pair.now[i] - ends[i][0]) as f32 / long(i)));
-            out.extend([0, 1].map(|i| InputEvent::new(AXES, pair.codes[i], ends[i][0] + (at[i] * long(i)).round() as i32)));
+            let at = fit.place([0, 1].map(|i| part(ends[i], pair.now[i])));
+            out.extend([0, 1].map(|i| InputEvent::new(AXES, pair.codes[i], whole(ends[i], at[i]))));
         }
         if let Some(pair) = self.tilt.as_ref().filter(|_| leaned) {
             let now = fit.tilt(pair.now);
@@ -223,6 +355,11 @@ impl Source {
         if let Ok(state) = self.device.get_abs_state() {
             for pair in [&mut self.place, &mut self.tilt].into_iter().flatten() {
                 pair.now = pair.codes.map(|c| state[usize::from(c)].value);
+            }
+            if let (Some(touch), Some([_, last, ..])) = (&mut self.touch, self.shape.axis(SLOT)) {
+                touch.slot = state[usize::from(SLOT)].value;
+                let [x, y] = PLACE.map(|code| crate::hand::slots(&self.device, code, last.clamp(0, 63) as usize + 1));
+                touch.fingers = x.into_iter().zip(y).enumerate().map(|(i, (x, y))| (i as i32, Finger { at: [x, y], ..Finger::default() })).collect();
             }
         }
     }
@@ -239,7 +376,7 @@ fn allowed(_: &str) -> bool {
     true
 }
 
-/// The devices for the hands, or for the pen with the keys beside it.
+/// The devices for the hands, and for the pen the glass with it.
 pub fn sources(pen: bool) -> Result<Vec<Source>> {
     let mut found = Vec::new();
     for (path, device) in evdev::enumerate() {
@@ -255,7 +392,7 @@ pub fn sources(pen: bool) -> Result<Vec<Source>> {
             }
         };
         let shape = &source.shape;
-        if shape.is_keyboard() || if pen { shape.is_pen() } else { shape.is_mouse() } {
+        if shape.is_keyboard() || shape.is_mouse() || pen && (shape.is_pen() || shape.is_touch()) {
             source.device.set_nonblocking(true)?;
             found.push(source);
         }
@@ -270,6 +407,10 @@ pub fn sources(pen: bool) -> Result<Vec<Source>> {
 pub enum Out {
     /// A batch for the other computer.
     Batch(Vec<u8>),
+    /// The screen was turned, and this part of the glass counts now.
+    Part([f32; 2]),
+    /// The button that brings the pen back is held, or no more.
+    Held(bool),
     /// The hands are back.
     Home,
 }
@@ -280,23 +421,37 @@ pub struct Hold {
 }
 
 /// Takes the devices from this computer and tells what they do.
-pub fn hold(mut sources: Vec<Source>, fit: Option<Fit>, tell: impl Fn(Out) + Send + 'static) -> Result<Hold> {
+pub fn hold(mut sources: Vec<Source>, fit: Option<impl Fn() -> Fit + Send + 'static>, tell: impl Fn(Out) + Send + 'static) -> Result<Hold> {
     let (stop, mut stopped) = UnixStream::pair()?;
     for source in &mut sources {
         source.let_go();
         // What they did so far was for this computer.
         while source.device.fetch_events().is_ok_and(|events| events.count() > 0) {}
         source.look();
-        if let Err(error) = source.device.grab() {
+        let mut taken = source.device.grab();
+        // The shell itself may have the touchscreen, and gives it back when nothing touches it.
+        for _ in 0..10 {
+            if taken.is_ok() || source.touch.is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+            taken = source.device.grab();
+        }
+        if let Err(error) = taken {
+            if source.touch.is_some() {
+                log::warn!("{} stays here: {error}", source.shape.name);
+                source.stays = true;
+                continue;
+            }
             // Those before it come back with their files.
             return Err(error).with_context(|| format!("{} belongs to somebody else", source.shape.name));
         }
     }
     std::thread::Builder::new().name("chili-steer".into()).spawn(move || {
-        if let Err(error) = follow(&mut sources, fit, &mut stopped, &tell) {
+        if let Err(error) = follow(&mut sources, fit.as_ref(), &mut stopped, &tell) {
             log::warn!("the hands come back: {error:#}");
         }
-        for source in &mut sources {
+        for source in sources.iter_mut().filter(|s| !s.stays) {
             source.let_go();
             let _ = source.device.ungrab();
         }
@@ -305,15 +460,22 @@ pub fn hold(mut sources: Vec<Source>, fit: Option<Fit>, tell: impl Fn(Out) + Sen
     Ok(Hold { _stop: stop })
 }
 
-fn follow(sources: &mut [Source], fit: Option<Fit>, stopped: &mut UnixStream, tell: &impl Fn(Out)) -> Result<()> {
+fn follow(sources: &mut [Source], fit: Option<&impl Fn() -> Fit>, stopped: &mut UnixStream, tell: &impl Fn(Out)) -> Result<()> {
     let mut held: HashSet<u16> = HashSet::new();
     let mut last = Instant::now();
+    let mut turn = fit.map(|fit| fit().turn);
+    let mut stops: Option<Instant> = None;
     loop {
         let mut files: Vec<libc::pollfd> = std::iter::once(stopped.as_raw_fd())
             .chain(sources.iter().map(|s| s.device.as_raw_fd()))
             .map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 })
             .collect();
-        let wait = REST.saturating_sub(last.elapsed()).as_millis() as i32 + 1;
+        for (file, _) in files[1..].iter_mut().zip(sources.iter()).filter(|(_, s)| s.stays) {
+            // The kernel passes over it.
+            file.fd = -1;
+        }
+        let rests = REST.saturating_sub(last.elapsed());
+        let wait = stops.map_or(rests, |since| rests.min(STOP_HOLD.saturating_sub(since.elapsed()))).as_millis() as i32 + 1;
         // SAFETY: the array lives through the call, and the files are open.
         if unsafe { libc::poll(files.as_mut_ptr(), files.len() as libc::nfds_t, wait) } < 0 {
             let error = io::Error::last_os_error();
@@ -326,8 +488,13 @@ fn follow(sources: &mut [Source], fit: Option<Fit>, stopped: &mut UnixStream, te
             let _ = stopped.read(&mut [0; 8]);
             return Ok(());
         }
-        if last.elapsed() >= REST {
+        if last.elapsed() >= REST || stops.is_some_and(|since| since.elapsed() >= STOP_HOLD) {
             return Ok(());
+        }
+        let now = fit.map(|fit| fit());
+        if let Some(now) = now.filter(|now| turn != Some(now.turn)) {
+            turn = Some(now.turn);
+            tell(Out::Part(now.part));
         }
         for (i, source) in sources.iter_mut().enumerate() {
             if files[i + 1].revents == 0 {
@@ -350,9 +517,17 @@ fn follow(sources: &mut [Source], fit: Option<Fit>, stopped: &mut UnixStream, te
                 if calls_home(&held) {
                     return Ok(());
                 }
-                tell(Out::Batch(encode(i as u8, &source.translate(group, fit))));
+                let events = source.translate(group, now);
+                if !events.is_empty() {
+                    tell(Out::Batch(encode(i as u8, &events)));
+                }
             }
         }
+        let held = sources.iter().find_map(|s| s.touch.as_ref()?.stops());
+        if held.is_some() != stops.is_some() {
+            tell(Out::Held(held.is_some()));
+        }
+        stops = held;
     }
 }
 
@@ -484,9 +659,9 @@ impl Copies {
         self.0.iter_mut().for_each(Copy::let_go);
     }
 
-    /// The pens, by the names that Hyprland gives them.
-    pub fn pens(&self) -> Vec<String> {
-        self.0.iter().filter(|c| c.shape.is_pen()).map(|c| c.shape.compositor_name()).collect()
+    /// The pens and the touchscreens, by the names that Hyprland gives them.
+    pub fn glasses(&self) -> Vec<String> {
+        self.0.iter().filter(|c| c.shape.is_pen() || c.shape.is_touch()).map(|c| c.shape.compositor_name()).collect()
     }
 }
 
@@ -517,6 +692,49 @@ mod tests {
         let quarter = Fit::new(2.0, 0.5, 1);
         assert!(near(quarter.part, [1.0, 1.0]));
         assert!(near(quarter.place([0.0, 0.0]), [1.0, 0.0]));
+    }
+
+    fn touch() -> Touch {
+        Touch { ends: [[0, 1000, 0, 0, 10]; 2], slot: 0, fingers: BTreeMap::new() }
+    }
+
+    fn told(events: &[(u16, i32)]) -> Vec<InputEvent> {
+        events.iter().map(|(code, value)| InputEvent::new(AXES, *code, *value)).collect()
+    }
+
+    fn plain(events: Vec<InputEvent>) -> Vec<(u16, i32)> {
+        events.iter().map(|e| (e.code(), e.value())).collect()
+    }
+
+    #[test]
+    fn fingers_turn_with_the_screen() {
+        let [x, y] = PLACE.map(|p| p.0);
+        let (mut touch, quarter) = (touch(), Fit { turn: 1, part: [1.0, 1.0] });
+        let down = touch.translate(&told(&[(TRACK, 5), (x, 200), (y, 300), (SLOT, 1), (TRACK, 6), (x, 0), (y, 900)]), quarter);
+        assert_eq!(plain(down), [(SLOT, 0), (TRACK, 5), (x, 700), (y, 200), (SLOT, 1), (TRACK, 6), (x, 100), (y, 0)]);
+        // One axis of the glass moves the other one of the screen.
+        assert_eq!(plain(touch.translate(&told(&[(x, 250)]), quarter)), [(SLOT, 1), (x, 100), (y, 250)]);
+        assert_eq!(plain(touch.translate(&told(&[(TRACK, -1)]), quarter)), [(SLOT, 1), (TRACK, -1)]);
+    }
+
+    #[test]
+    fn a_finger_on_the_button_stays_here() {
+        let [x, y] = PLACE.map(|p| p.0);
+        let (mut touch, fit) = (touch(), Fit { turn: 0, part: [1.0, 1.0] });
+        assert!(touch.translate(&told(&[(TRACK, 5), (x, 500), (y, 80)]), fit).is_empty());
+        assert!(touch.stops().is_some());
+        assert!(touch.translate(&told(&[(y, 500)]), fit).is_empty(), "also when it slips away");
+        assert!(touch.stops().is_none());
+        assert!(touch.translate(&told(&[(TRACK, -1)]), fit).is_empty());
+        // With another finger on the glass it is a gesture.
+        touch.translate(&told(&[(TRACK, 6), (x, 100), (y, 500)]), fit);
+        assert!(!touch.translate(&told(&[(SLOT, 1), (TRACK, 7), (x, 500), (y, 80)]), fit).is_empty());
+        assert!(touch.stops().is_none());
+    }
+
+    #[test]
+    fn a_finger_from_before_is_nobodys() {
+        assert!(touch().translate(&told(&[(PLACE[0].0, 500)]), Fit { turn: 0, part: [1.0, 1.0] }).is_empty());
     }
 
     #[test]

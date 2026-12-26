@@ -104,6 +104,8 @@ struct Shared {
     wake: Option<UnixStream>,
     pens: Vec<String>,
     touch: bool,
+    /// Another computer has them now.
+    lent: bool,
 }
 
 static LISTENER: OnceLock<Listener> = OnceLock::new();
@@ -132,6 +134,16 @@ pub fn want(want: Want) {
         if let Some(wake) = &mut shared.wake {
             let _ = wake.write_all(&[1]);
         }
+    }
+}
+
+/// The touchscreen is let go for another computer, or may be taken again.
+pub fn lend(lent: bool) {
+    let mut shared = shared();
+    let shared = shared.get_or_insert_default();
+    shared.lent = lent;
+    if let Some(wake) = &mut shared.wake {
+        let _ = wake.write_all(&[1]);
     }
 }
 
@@ -190,6 +202,8 @@ impl Contact {
 struct Panel {
     device: Device,
     name: String,
+    /// It is that of a linked computer.
+    far: bool,
     grabbed: bool,
     /// The smallest value and the length of each axis.
     axes: [(f32, f32); 2],
@@ -378,7 +392,7 @@ impl Fingers {
 }
 
 /// What the kernel knows of an axis in each slot.
-fn slots(device: &Device, code: AbsoluteAxisCode, count: usize) -> Vec<i32> {
+pub fn slots(device: &Device, code: AbsoluteAxisCode, count: usize) -> Vec<i32> {
     let mut told = vec![0_i32; count + 1];
     told[0] = i32::from(code.0);
     let size = std::mem::size_of_val(told.as_slice());
@@ -392,7 +406,7 @@ fn slots(device: &Device, code: AbsoluteAxisCode, count: usize) -> Vec<i32> {
 }
 
 impl Panel {
-    fn open(device: Device) -> Option<Self> {
+    fn open(device: Device, far: bool) -> Option<Self> {
         let axis = |wanted: AbsoluteAxisCode| device.get_absinfo().ok()?.find(|(code, _)| *code == wanted).map(|(_, info)| info);
         let x = axis(AbsoluteAxisCode::ABS_MT_POSITION_X)?;
         let y = axis(AbsoluteAxisCode::ABS_MT_POSITION_Y)?;
@@ -414,7 +428,7 @@ impl Panel {
         }
         fingers.touched = device.get_key_state().is_ok_and(|keys| keys.contains(KeyCode::BTN_TOUCH));
         let name = device.name().unwrap_or("unnamed").to_owned();
-        Some(Self { device, name, grabbed: false, axes, fingers })
+        Some(Self { device, name, far, grabbed: false, axes, fingers })
     }
 
     /// Takes the touchscreen from the compositor or gives it back, while nothing touches it: a
@@ -487,17 +501,19 @@ impl Devices {
             }
             let name = device.name().unwrap_or("unnamed").to_owned();
             let far = name.starts_with(crate::link::steer::NAME);
-            if device.supported_keys().is_some_and(|keys| keys.contains(KeyCode::BTN_TOOL_PEN)) {
-                #[cfg(debug_assertions)]
-                let device = match kept(device, far) {
-                    Some(device) => device,
-                    None => continue,
-                };
+            let pen = device.supported_keys().is_some_and(|keys| keys.contains(KeyCode::BTN_TOOL_PEN));
+            if !pen && !device.properties().contains(PropType::DIRECT) {
+                continue;
+            }
+            #[cfg(debug_assertions)]
+            let device = match kept(device, far) {
+                Some(device) => device,
+                None => continue,
+            };
+            if pen {
                 log::info!("pen: {name} ({})", path.display());
                 self.pens.insert(path, Pen { device, name, far, down: false, over: None });
-            } else if !far && device.properties().contains(PropType::DIRECT)
-                && let Some(panel) = Panel::open(device)
-            {
+            } else if let Some(panel) = Panel::open(device, far) {
                 log::info!("touchscreen: {name} ({})", path.display());
                 self.panels.insert(path, panel);
             }
@@ -510,7 +526,7 @@ impl Devices {
         let mut shared = shared();
         let shared = shared.get_or_insert_default();
         shared.pens = self.pens.values().filter(|p| !p.far).map(|p| p.name.clone()).collect();
-        shared.touch = !self.panels.is_empty();
+        shared.touch = self.panels.values().any(|p| !p.far);
     }
 }
 
@@ -525,17 +541,18 @@ fn follow(near: &Sender<bool>, hub: &Hub) -> Result<()> {
     let mut devices = Devices::default();
     devices.find(hub);
     let mut buffer = [0; 4096];
-    let mut close = false;
-    let mut left: Option<Instant> = None;
+    // The pens of this computer, and those of another one: a hand lies on the glass of its own pen.
+    let mut close = [false; 2];
+    let mut left: [Option<Instant>; 2] = [None; 2];
     loop {
-        let want = shared().as_ref().map(|s| s.want).unwrap_or_default();
+        let (want, lent) = shared().as_ref().map(|s| (s.want, s.lent)).unwrap_or_default();
         // Without a pen the fingers are all there is.
-        let only = want.only && devices.pens.values().any(|p| !p.far);
+        let only = want.only && !lent && devices.pens.values().any(|p| !p.far);
         for panel in devices.panels.values_mut() {
-            panel.settle(only);
+            panel.settle(only && !panel.far);
         }
-        let palm = close || left.is_some_and(|at| at.elapsed() < PALM);
-        let rest = devices.panels.values().filter(|_| want.rest && !palm).filter_map(|p| p.fingers.rest_at(want.hold)).min();
+        let palm = [0, 1].map(|i| close[i] || left[i].is_some_and(|at| at.elapsed() < PALM));
+        let rest = devices.panels.values().filter(|p| want.rest && !palm[usize::from(p.far)]).filter_map(|p| p.fingers.rest_at(want.hold)).min();
         let mut files: Vec<libc::pollfd> = [woken.as_raw_fd(), inotify.as_raw_fd()]
             .into_iter()
             .chain(devices.pens.values().map(|p| p.device.as_raw_fd()))
@@ -563,22 +580,22 @@ fn follow(near: &Sender<bool>, hub: &Hub) -> Result<()> {
             match read_pen(pen, near, want.trail) {
                 Ok(Some(now)) => {
                     tell(Told::Near(now));
-                    if !pen.far {
-                        left = (close && !now).then(Instant::now);
-                        close = now;
-                    }
+                    let glass = usize::from(pen.far);
+                    left[glass] = (close[glass] && !now).then(Instant::now);
+                    close[glass] = now;
                 }
                 Ok(None) => {}
                 Err(error) => {
                     log::info!("the pen {} is gone: {error}", pen.name);
                     tell(Told::Near(false));
-                    close &= pen.far;
+                    close[usize::from(pen.far)] = false;
                     lost.push(path.clone());
                 }
             }
         }
-        let palm = close || left.is_some_and(|at| at.elapsed() < PALM);
+        let palms = [0, 1].map(|i| close[i] || left[i].is_some_and(|at| at.elapsed() < PALM));
         for (path, panel) in &mut devices.panels {
+            let palm = palms[usize::from(panel.far)];
             if ready(panel.device.as_raw_fd())
                 && let Err(error) = panel.read(palm)
             {

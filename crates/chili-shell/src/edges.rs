@@ -21,6 +21,8 @@ use smithay_client_toolkit::{
     },
 };
 
+use chili_services::link::steer::{STOP, STOP_HOLD as HOLD};
+
 use crate::{
     app::App,
     parts::{meter, words, words_width},
@@ -39,8 +41,6 @@ use crate::{
 const DWELL: Duration = Duration::from_millis(120);
 /// So far from the edge it comes in.
 const INSIDE: f32 = 24.0;
-/// The button of the sheet is held for so long, as a palm may lie on it.
-const HOLD: Duration = Duration::from_millis(700);
 
 /// The edge of a screen, behind which another computer stands.
 struct Strip {
@@ -61,6 +61,8 @@ struct Sheet {
     pointer: Option<[f32; 2]>,
     button: [f32; 4],
     held: Option<Instant>,
+    /// The same, when the finger is seen only by the link.
+    felt: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -212,6 +214,14 @@ impl Edges {
                 ask(LinkAsk::Edge { id: strip.id.clone(), part });
             }
         }
+        let felt = links.away.as_ref().is_some_and(|a| a.held);
+        let sheet = &mut app.edges.sheet;
+        if felt != sheet.felt.is_some() {
+            sheet.felt = felt.then(Instant::now);
+            if let Some(surface) = &mut sheet.surface {
+                surface.damage_all();
+            }
+        }
         if app.edges.sheet.held.take_if(|since| since.elapsed() >= HOLD).is_some() {
             ask(LinkAsk::Home);
         }
@@ -283,14 +293,14 @@ impl Sheet {
 
         let title = format!("The pen draws on {}", away.name);
         let wide = words_width(paint, &title, LETTERS);
-        words(paint, &title, LETTERS, (w - wide) / 2.0, field[1] + 18.0, theme.text);
-        let label = "HOLD TO STOP";
-        let button = [(w - 220.0) / 2.0, field[1] + 46.0, 220.0, 48.0];
+        words(paint, &title, LETTERS, (w - wide) / 2.0, STOP[1] * h - 26.0, theme.text);
+        let label = if chili_services::hand::touch() { "HOLD TO STOP" } else { "CTRL+ALT+ESC STOPS" };
+        let button = [STOP[0] * w, STOP[1] * h, STOP[2] * w, STOP[3] * h];
         let over = self.pointer.is_some_and(|p| inside(button, p));
         paint.outline(button, if over { theme.hover() } else { theme.surface }, if over { theme.text } else { theme.edge() }, 1.0, RADIUS);
         paint.centered(label, Font::mono(LETTERS), button, theme.text);
-        if let Some(since) = self.held {
-            let part = since.elapsed().as_secs_f32() / HOLD.as_secs_f32();
+        if let Some(since) = self.held.or(self.felt) {
+            let part = (since.elapsed().as_secs_f32() / HOLD.as_secs_f32()).min(1.0);
             meter(paint, theme, [button[0], button[1] + button[3] + 8.0, button[2], 12.0], shell.look.drift, part, theme.accent);
         }
         self.button = button;
@@ -300,7 +310,7 @@ impl Sheet {
         if let Some(last) = passes.last_mut() {
             self.scene = std::mem::take(&mut last.scene);
         }
-        if self.held.is_some() {
+        if self.held.or(self.felt).is_some() {
             surface.damage_all();
         }
         result

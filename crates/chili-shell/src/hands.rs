@@ -215,6 +215,9 @@ impl App {
                 let lost = matches!(told, Told::Brim { .. });
                 // The compositor numbers its fingers by itself.
                 let id = if lost { id + BRIM } else { id };
+                if lost && phase == Phase::Down && self.shell.links.drawn.is_some() {
+                    return;
+                }
                 if lost && phase == Phase::Down && !built_in(&self.shell).is_some_and(|m| outside(at, m.transform)) {
                     return;
                 }
@@ -292,6 +295,8 @@ impl App {
         let drawn = pen.trail && self.shell.theme.motion() > 0.0 && !self.locker.active;
         let under = match self.pen_near && pen.dot {
             false => Under::Arrow,
+            // The compositor has the newest place of a pen that comes through the network.
+            true if self.shell.links.drawn.is_some() => Under::Dot,
             // A mouse needs its arrow while the pen lies there.
             true if drawn && !self.trail.held() => Under::Arrow,
             true if drawn && self.trail.draws() => Under::Nothing,
@@ -316,7 +321,7 @@ impl App {
             // Whole pixels are told, and the middle of one is nearer to the truth.
             self.trail.go(&name, origin, moves.then_some([p[0] + 0.5, p[1] + 0.5]));
             crate::trail::Trail::sync(self, qh);
-            self.trail.draw(&self.shell.theme, self.shell.config.pen.dot, &mut self.text, &mut self.renderer, self.display, qh);
+            self.trail.draw(&self.shell.theme, self.shell.config.pen.dot, self.shell.links.drawn.is_some(), &mut self.text, &mut self.renderer, self.display, qh);
             self.point();
         }
     }
@@ -347,6 +352,11 @@ impl App {
 
     /// The name of the screen with the glass, and the place on it.
     fn glass(&self, at: [f32; 2]) -> Option<(String, [f32; 2])> {
+        if let Some(name) = &self.shell.links.drawn {
+            // The glass is that of another computer, which has turned it already.
+            let size = self.screens.iter().find(|s| s.name == *name)?.size();
+            return Some((name.clone(), [0, 1].map(|i| (at[i] * size[i]).min(size[i] - 1.0))));
+        }
         let monitor = built_in(&self.shell)?;
         let size = self.screens.iter().find(|s| s.name == monitor.name)?.size();
         let [x, y] = turned(at, monitor.transform);

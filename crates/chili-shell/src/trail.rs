@@ -282,7 +282,9 @@ impl Trail {
             .collect()
     }
 
-    pub fn draw(&mut self, theme: &Theme, dot: bool, text: &mut Text, renderer: &mut Renderer, display: *mut c_void, qh: &QueueHandle<App>) {
+    /// The place of a far pen comes in bursts, so nothing is guessed from its speed, and its dot is the
+    /// cursor.
+    pub fn draw(&mut self, theme: &Theme, dot: bool, far: bool, text: &mut Text, renderer: &mut Renderer, display: *mut c_void, qh: &QueueHandle<App>) {
         let now = Instant::now();
         while self.points.front().is_some_and(|p| now.saturating_duration_since(p.since) >= LIFE) {
             self.points.pop_front();
@@ -300,7 +302,8 @@ impl Trail {
             self.shown += (wanted - self.shown).clamp(-step, step);
             self.at = now;
         }
-        let ahead = self.ahead(now);
+        let dot = dot && !far;
+        let ahead = self.ahead(now).filter(|_| !far);
         self.points.extend(ahead);
         let nodes = self.nodes(now);
         if ahead.is_some() {

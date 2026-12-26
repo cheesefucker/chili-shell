@@ -114,8 +114,9 @@ pub fn screens() -> Result<Vec<String>> {
         .collect())
 }
 
-/// How much wider than tall the screen in focus is, and these pens draw on it alone.
-pub fn draw_on_focused(pens: &[String]) -> Result<f32> {
+/// How much wider than tall the screen in focus is, its name, and these pens and
+/// touchscreens work on it alone.
+pub fn draw_on_focused(pens: &[String]) -> Result<(f32, String)> {
     let monitors: serde_json::Value = serde_json::from_str(&request("j/monitors")?)?;
     let all = monitors.as_array().context("no screens")?;
     let monitor = all.iter().find(|m| m["focused"] == true).or(all.first()).context("no screens")?;
@@ -136,7 +137,7 @@ pub fn draw_on_focused(pens: &[String]) -> Result<f32> {
         }
     }
     let aspect = if turned { height / width } else { width / height };
-    Ok(aspect as f32)
+    Ok((aspect as f32, name))
 }
 
 /// The words of an option, as `input:kb_layout`.
