@@ -29,7 +29,7 @@ Then:
 
 `chili-shell` starts the shell, restarts it if it crashes, and ends with Hyprland. What the shell says is in `~/.local/state/chili-shell/shell.log`, and of the one before it in `shell.log.1`.
 
-Optional programs add more: `iio-sensor-proxy` rotates the screen, `wl-clipboard` and `cliphist` keep the clipboard history, `grim`, `slurp` and `satty` take screenshots and draw on them, `gpu-screen-recorder` records the screen, `hyprsunset` is the night light, `ddcutil` sets the brightness of external monitors through DDC/CI.
+Optional programs add more: `iio-sensor-proxy` rotates the screen, `wl-clipboard` and `cliphist` keep the clipboard history, `grim`, `slurp` and `satty` take screenshots and draw on them, `gpu-screen-recorder` records the screen, `hyprsunset` is the night light, `ddcutil` sets the brightness of external monitors through DDC/CI, `tailscale` links your computers.
 
 The page Health in the settings shows which of them are missing, what each is for and the command that installs it. In Arch Linux it has a button for each, and one for all of them. It also tells about the `input` group, services that do not run and programs that do not take the colours yet.
 
@@ -52,6 +52,7 @@ chili mode auto|laptop|tablet|toggle     # auto follows the tablet switch
 chili bar show|hide|toggle               # show pins the bar
 chili keyboard show|hide|toggle          # opens by itself when a text field is touched in tablet mode
 chili rotate auto|lock|normal|left|inverted|right
+chili send [LINK|FILE...] [--to NAME]
 chili toggle launcher|search|clipboard|emoji|power|overview|pen|settings
 chili toggle control|dashboard           # groups of popups
 chili toggle sound|light|modes|news|wifi|bluetooth|models|wallpapers
@@ -161,6 +162,16 @@ The program prints pictures as JSON, one in a line, and the last one is seen:
 `tone` is `text`, `dim`, `accent`, `error` or a colour such as `#ff8800`. What has an `id` can be clicked. A program that stays gets a line `{"event": "click", "id": "more"}` on its input; one with an interval is run at once with this line in `CHILI_EVENT`.
 
 The settings are in the environment: `CHILI_SETTING_CITY` for the key `city`, and all of them as JSON in `CHILI_SETTINGS`. A setting of the type `city` also gives `CHILI_SETTING_ZONE`, its time zone. `CHILI_WIDGET` is the name of this very widget, and `CHILI_WIDTH` and `CHILI_HEIGHT` its size. The program runs only while its widget is seen and is ended with it, so what has to last belongs in a file. It has the rights of any program of yours: take widgets only from those you trust.
+
+### Your other computers
+
+Two computers with chili-shell can work as one. Both need [Tailscale](https://tailscale.com) with the same account. Turn on "Link with my computers" on both, in the settings on the page "Computers", and press "Pair" on one of them. The same code comes up on both screens, and the link is there once you agree on each.
+
+- What is copied on one can be pasted on the other: texts up to 1 MB and pictures up to 20 MB. What a program marks as a secret, like a password manager or the secret notes, stays where it is
+- `chili send` opens the link of the clipboard on the other computer, `chili send LINK` a link, and `chili send FILE` offers a file, which is saved once it is accepted there. With several computers name one with `--to`. A link typed into the launcher can be opened there too
+- The widget "Another computer" of the dashboard shows its load, its battery and what plays, and locks it or puts it to sleep
+
+Each computer decides on that page what the other may do on it. The shell listens only on the address of Tailscale, at port 47110, and answers only computers of your account that were paired. They can not run commands on each other. The secrets of the pairs are in `~/.local/state/chili-shell/links.json`, which only you can read.
 
 ### Touch
 

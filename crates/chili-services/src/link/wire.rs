@@ -1,0 +1,85 @@
+//! What two shells say to each other: the length in four bytes, and JSON.
+
+use anyhow::{Context, Result, ensure};
+use chili_ipc::link::{Act, Health};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+pub const PORT: u16 = 47110;
+pub const VERSION: u32 = 1;
+/// A greeting is short; until it is over nobody is known.
+pub const SHORT: u32 = 4 * 1024;
+/// A picture of the clipboard fits, also as letters.
+pub const LONG: u32 = 30 * 1024 * 1024;
+
+/// The first words of a connection.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "hello", rename_all = "lowercase")]
+pub enum Hello {
+    Link { version: u32, token: String },
+    /// A half of the secret that both are going to have.
+    Pair { version: u32, part: String },
+    /// The bytes of a file that was taken come after the answer.
+    File { version: u32, token: String, id: String },
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "answer", rename_all = "lowercase")]
+pub enum Answer {
+    Welcome,
+    Refused { why: String },
+    Part { part: String },
+    Agreed,
+    /// The whole file is there.
+    Got,
+}
+
+/// There is nothing here that runs a command of the other one.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "word", rename_all = "lowercase")]
+pub enum Word {
+    Ping,
+    Pong,
+    Look,
+    Health { health: Health },
+    Clip { picture: bool, data: String },
+    Open { url: String },
+    Offer { id: String, name: String, size: u64 },
+    Take { id: String },
+    Act { act: Act },
+    /// The other one was forgotten.
+    Bye,
+}
+
+pub async fn read<T: DeserializeOwned>(from: &mut (impl AsyncRead + Unpin), most: u32) -> Result<T> {
+    let length = from.read_u32().await?;
+    ensure!(length <= most, "{length} bytes are too many");
+    // Not all at once: the length is only what the other one says.
+    let mut bytes = Vec::new();
+    from.take(length.into()).read_to_end(&mut bytes).await?;
+    ensure!(bytes.len() == length as usize, "it was cut off");
+    serde_json::from_slice(&bytes).context("not known here")
+}
+
+pub async fn write(to: &mut (impl AsyncWrite + Unpin), what: &impl Serialize) -> Result<()> {
+    let bytes = serde_json::to_vec(what)?;
+    let length = u32::try_from(bytes.len()).ok().filter(|l| *l <= LONG).context("too much for one word")?;
+    to.write_all(&[&length.to_be_bytes()[..], &bytes].concat()).await?;
+    to.flush().await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn words_go_through_and_long_ones_do_not() {
+        let mut bytes = Vec::new();
+        write(&mut bytes, &Word::Open { url: "https://a".into() }).await.unwrap();
+        assert!(matches!(read(&mut &bytes[..], SHORT).await.unwrap(), Word::Open { url } if url == "https://a"));
+        assert!(read::<Word>(&mut &bytes[..], 8).await.is_err());
+        assert!(read::<Word>(&mut &bytes[..bytes.len() - 1], SHORT).await.is_err());
+        assert!(read::<Word>(&mut &b"\0\0\0\x0e{\"word\":\"run\"}"[..], SHORT).await.is_err());
+    }
+}

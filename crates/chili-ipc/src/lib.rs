@@ -1,8 +1,12 @@
 //! Wire format: one JSON object per line over a unix socket.
 
+pub mod link;
+
 use std::{env, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+use link::{LinkAsk, LinkEvent};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -243,6 +247,10 @@ pub enum Request {
     },
     /// Measure the load of the computer.
     Stats,
+    /// About the other computers.
+    Link {
+        link: LinkAsk,
+    },
     /// Read the config file again.
     Reload,
 }
@@ -420,6 +428,7 @@ pub enum Event<C> {
         items: Vec<Item>,
     },
     Stats(Stats),
+    Link(LinkEvent),
     Defaults {
         openers: Vec<Opener>,
         /// Everything that is installed.

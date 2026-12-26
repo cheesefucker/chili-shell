@@ -9,7 +9,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use chili_ipc::{
     Area, Choice, Event, Mode, ModeRequest, Opener, Panel, Request, RotationRequest, State,
-    Visibility, socket_path,
+    Visibility, link::LinkAsk, socket_path,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -98,6 +98,14 @@ enum Command {
         /// Leave the choice to the system again
         #[arg(long, requires = "kind")]
         reset: bool,
+    },
+    /// Open a link on another computer, or offer it files
+    Send {
+        /// Links and files; without them the link of the clipboard
+        what: Vec<String>,
+        /// Its name, if there are some
+        #[arg(long)]
+        to: Option<String>,
     },
     /// Read the config file again
     Reload,
@@ -282,6 +290,7 @@ fn main() -> Result<()> {
             program,
             reset,
         } => return default_programs(kind, program, reset),
+        Command::Send { what, to } => return send_there(what, to),
         Command::Reload => Request::Reload,
     };
 
@@ -298,6 +307,31 @@ fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn send_there(mut what: Vec<String>, to: Option<String>) -> Result<()> {
+    if what.is_empty() {
+        let output = std::process::Command::new("wl-paste").args(["--no-newline", "--type", "text"]).output().context("wl-paste")?;
+        let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        if !is_link(&text) {
+            bail!("there is no link in the clipboard");
+        }
+        what.push(text);
+    }
+    for one in what {
+        let what = if is_link(&one) {
+            one
+        } else {
+            let path = std::fs::canonicalize(&one).with_context(|| one.clone())?;
+            path.into_os_string().into_string().map_err(|path| anyhow::anyhow!("{} is not UTF-8", path.display()))?
+        };
+        send(Request::Link { link: LinkAsk::Send { id: to.clone(), what } })?;
+    }
+    Ok(())
+}
+
+fn is_link(text: &str) -> bool {
+    text.starts_with("https://") || text.starts_with("http://")
 }
 
 fn as_panel(arg: PanelArg) -> Panel {

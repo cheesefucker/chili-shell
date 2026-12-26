@@ -731,6 +731,41 @@ impl App {
         });
     }
 
+    /// About the other computers.
+    fn linked(&mut self, event: chili_ipc::link::LinkEvent) {
+        use chili_ipc::link::{Act, LinkAsk, LinkEvent, Told};
+        let shell = &mut self.shell;
+        match event {
+            LinkEvent::Links { links } => shell.links = links,
+            LinkEvent::Asked => {
+                let battery = shell.system.battery.as_ref();
+                let players = shell.players.borrow();
+                let player = players.active();
+                let told = Told {
+                    battery: battery.map(|b| b.percent.min(100) as u8),
+                    charging: battery.is_some_and(|b| b.charging),
+                    title: player.map(|p| p.title.clone()).unwrap_or_default(),
+                    artist: player.map(|p| p.artist.clone()).unwrap_or_default(),
+                    playing: player.is_some_and(|p| p.playing),
+                };
+                drop(players);
+                shell.ask(chili_ipc::Request::Link { link: LinkAsk::Tell { told } });
+            }
+            LinkEvent::Knock => crate::views::found::start(shell, &crate::views::found::Act::Settings("computers".into())),
+            LinkEvent::Player { act } => {
+                let bus = shell.players.borrow().active().map(|p| p.bus.clone());
+                if let Some(bus) = bus {
+                    let _ = match act {
+                        Act::Next => shell.music.send(crate::system::mpris::Ask::Next(bus)),
+                        Act::Previous => shell.music.send(crate::system::mpris::Ask::Previous(bus)),
+                        _ => shell.music.send(crate::system::mpris::Ask::Toggle(bus)),
+                    };
+                }
+            }
+            LinkEvent::Said { title, detail, wrong } => shell.briefs.borrow_mut().link(shell, &title, &detail, wrong),
+        }
+    }
+
     fn event(&mut self, event: chili_ipc::Event<chili_services::config::Config>) {
         use chili_ipc::Event;
         match event {
@@ -768,6 +803,7 @@ impl App {
             Event::Stats(stats) => {
                 self.shell.load.get_mut().take(stats);
             }
+            Event::Link(event) => self.linked(event),
             Event::Results { kind, text, items } => {
                 self.shell.answers.insert(kind, (text, items));
             }

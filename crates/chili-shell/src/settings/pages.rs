@@ -170,7 +170,7 @@ pub struct Group {
 pub const GROUPS: &[Group] = &[
     Group { title: "Look", pages: &["appearance", "wallpaper", "effects"] },
     Group { title: "Desktop", pages: &["frame", "messages", "launcher", "defaults"] },
-    Group { title: "Devices", pages: &["wifi", "bluetooth", "sound", "display", "input", "pen"] },
+    Group { title: "Devices", pages: &["wifi", "bluetooth", "computers", "sound", "display", "input", "pen"] },
     Group { title: "System", pages: &["power", "lock", "start", "health", "about"] },
 ];
 
@@ -383,6 +383,21 @@ pub fn pages() -> Vec<Page> {
             words: "headphones mouse pair",
             shown: Some(|shell| shell.system.bluetooth.is_some()),
             ..page("bluetooth", "Bluetooth", "bluetooth", vec![])
+        },
+        Page {
+            words: "link pair share pc laptop tailscale send files clipboard remote",
+            ..page("computers", "Computers", "computer", vec![
+                section("This one", vec![switch(
+                    "link.enabled",
+                    "Link with my computers",
+                    "They need chili-shell and the same account of Tailscale. Only those you pair can do anything here",
+                )]),
+                section("Others", vec![Row::new(
+                    Kind::Part("computers", |shell| crate::parts::machines::height(&shell.links)),
+                    "Computers",
+                )
+                .words("pair forget send file")]),
+            ])
         },
         Page {
             shown: Some(|shell| !shell.audio.sinks.is_empty()),

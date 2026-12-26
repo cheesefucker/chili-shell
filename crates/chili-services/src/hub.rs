@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{Result, ensure};
-use chili_ipc::{Event, Mode, ModeRequest, Panels, RotationRequest, State, TextField, Visibility};
+use chili_ipc::{link::LinkEvent, Event, Mode, ModeRequest, Panels, RotationRequest, State, TextField, Visibility};
 use tokio::sync::watch;
 
 use crate::{config::Config, leds::Locks};
@@ -61,6 +61,8 @@ struct Inner {
     /// Listeners in the same process: the shell itself.
     listeners: Vec<Listener>,
     watch: watch::Sender<State>,
+    /// How the links are, for those who begin to listen later.
+    links: Option<Event<Config>>,
 }
 
 impl Hub {
@@ -92,6 +94,7 @@ impl Hub {
             subscribers: Vec::new(),
             listeners: Vec::new(),
             watch: watch::Sender::new(State::default()),
+            links: None,
         };
         inner.watch.send_replace(inner.state());
         Self {
@@ -275,6 +278,9 @@ impl Hub {
     /// Passes an event on to the shell.
     pub fn send(&self, event: &Event<Config>) -> Result<()> {
         let mut inner = self.lock();
+        if matches!(event, Event::Link(LinkEvent::Links { .. })) {
+            inner.links = Some(event.clone());
+        }
         inner.broadcast(event);
         ensure!(
             !inner.subscribers.is_empty() || !inner.listeners.is_empty(),
@@ -306,6 +312,9 @@ impl Hub {
         let mut inner = self.lock();
         stream.write_all(&line(&inner.config_event())?)?;
         stream.write_all(&line(&Event::State(inner.state()))?)?;
+        if let Some(links) = &inner.links {
+            stream.write_all(&line(links)?)?;
+        }
         inner.subscribers.push(stream);
         Ok(())
     }
@@ -315,6 +324,9 @@ impl Hub {
         let mut inner = self.lock();
         listener(&inner.config_event());
         listener(&Event::State(inner.state()));
+        if let Some(links) = &inner.links {
+            listener(links);
+        }
         inner.listeners.push(listener);
     }
 

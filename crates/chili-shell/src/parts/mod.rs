@@ -4,6 +4,7 @@ pub mod bluetooth;
 pub mod clock;
 pub mod list;
 pub mod llama;
+pub mod machines;
 pub mod modes;
 pub mod news;
 pub mod battery;
@@ -140,6 +141,8 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
         "paper" => Some((Box::new(memo::Paper::default()), [(width - 600.0).clamp(530.0, 848.0), (tall - 76.0).clamp(200.0, 720.0)])),
         "pad" => Some((Box::new(pad::Pad::default()), [530.0, 240.0])),
         "host" => Some((Box::new(host::Host::new()), [375.0, 110.0])),
+        "computers" => Some((Box::new(machines::Machines::default()), [drawer, machines::height(&shell.links)])),
+        "neighbour" => Some((Box::new(machines::Neighbour::default()), machines::SIZE)),
         "battery" => Some((Box::new(battery::Battery::new()), [929.0, 130.0])),
         "devices" => Some((Box::new(devices::Devices::new()), [929.0, 92.0 + devices::rows(shell) as f32 * 38.0])),
         "processor" => {

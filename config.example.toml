@@ -104,6 +104,11 @@ history = true
 # Clear the history when the screen is locked, before sleep and between the sessions.
 forget = true
 
+[link]
+# Be there for your other computers with chili-shell, in the network of Tailscale. They are paired
+# in the settings, on the page "Computers".
+enabled = false
+
 [wallpaper]
 # Turn off to draw it with another program.
 enabled = true

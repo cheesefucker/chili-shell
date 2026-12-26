@@ -19,6 +19,8 @@ pub enum Act {
     Clip(String),
     /// A page of the settings.
     Settings(String),
+    /// To another computer, by its id.
+    Send(String, String),
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -361,6 +363,27 @@ fn settings(shell: &Shell, query: &str) -> Vec<Found> {
     found
 }
 
+/// A link goes to another computer that is there.
+fn elsewhere(shell: &Shell, query: &str) -> Vec<Found> {
+    let link = query.trim();
+    if !link.starts_with("https://") && !link.starts_with("http://") {
+        return Vec::new();
+    }
+    shell
+        .links
+        .machines
+        .iter()
+        .filter(|m| m.online)
+        .map(|m| Found {
+            title: format!("Open on {}", m.name),
+            detail: link.to_owned(),
+            icon: "computer".into(),
+            open: Some(Act::Send(m.id.clone(), link.to_owned())),
+            ..Found::default()
+        })
+        .collect()
+}
+
 /// What a tab shows for a query.
 pub fn list(shell: &Shell, tab: &str, query: &str) -> Vec<Found> {
     match tab {
@@ -394,6 +417,7 @@ pub fn list(shell: &Shell, tab: &str, query: &str) -> Vec<Found> {
     rest.truncate(2);
     rest.extend(commands(shell, query).into_iter().take(2));
     let mut all = calculation(query);
+    all.extend(elsewhere(shell, query));
     all.extend(
         rated
             .into_iter()
@@ -456,6 +480,9 @@ pub fn start(shell: &Shell, act: &Act) {
         Act::Clip(id) => shell.ask(chili_ipc::Request::Clipboard {
             action: chili_ipc::ClipboardAction::Copy,
             id: id.clone(),
+        }),
+        Act::Send(id, what) => shell.ask(chili_ipc::Request::Link {
+            link: chili_ipc::link::LinkAsk::Send { id: Some(id.clone()), what: what.clone() },
         }),
         Act::Settings(page) => {
             let screen = shell.focused_screen();

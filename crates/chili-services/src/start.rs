@@ -48,8 +48,10 @@ pub fn start() -> Result<Services> {
         .inspect_err(|error| log::warn!("the on-screen keyboard cannot type: {error:#}"))
         .ok();
 
+    let link = Some(crate::link::Link::spawn(&hub));
     Ok(Services {
             hub,
+            link,
             typist,
             clipboard,
             projects: Projects::default(),
@@ -79,6 +81,7 @@ pub fn start_greeter() -> Result<Services> {
     sensors::keep_rotation(hub.clone());
     Ok(Services {
         hub,
+        link: None,
         typist: None,
         clipboard: Clipboard::default(),
         projects: Projects::default(),

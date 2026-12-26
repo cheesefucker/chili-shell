@@ -18,6 +18,7 @@ use crate::{
     defaults::Defaults,
     folders::Folders,
     hub::{Hub, line},
+    link::Link,
     palette, programs,
     projects::Projects,
     search,
@@ -47,6 +48,8 @@ pub struct Services {
     pub hub: Arc<Hub>,
     pub typist: Option<Typist>,
     pub clipboard: Clipboard,
+    /// The login screen has none.
+    pub link: Option<Link>,
     pub projects: Projects,
     pub folders: Folders,
     pub backlight: UnboundedSender<u8>,
@@ -231,6 +234,10 @@ impl Services {
             }
             Request::Clipboard { action, id } => {
                 self.clipboard.act(action, &id)?;
+                hub.state()
+            }
+            Request::Link { link } => {
+                self.link.as_ref().context("there are no links here")?.ask(link)?;
                 hub.state()
             }
             Request::Brightness { percent } => {

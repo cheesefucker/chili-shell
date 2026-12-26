@@ -1,0 +1,991 @@
+//! The other computers of the same person: a line to each of them that was paired. Every shell
+//! holds a line of its own to the other one and speaks only there, and listens on the other's.
+
+mod book;
+mod clips;
+mod files;
+mod net;
+mod wire;
+
+use std::{
+    cell::{Cell, RefCell},
+    collections::{HashMap, HashSet},
+    net::{IpAddr, SocketAddr},
+    path::PathBuf,
+    process::Stdio,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use chili_ipc::{
+    Event,
+    link::{Act, Health, LinkAsk, LinkEvent, Links, Machine, Pairing, Right, Rights, Told},
+};
+use tokio::{
+    io::AsyncWriteExt,
+    net::{TcpSocket, TcpStream},
+    process::Command,
+    sync::{
+        Notify,
+        mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+    },
+    task::{AbortHandle, JoinSet, LocalSet},
+    time::{sleep, timeout},
+};
+
+use self::{
+    book::Friend,
+    clips::Clip,
+    net::{Node, Survey},
+    wire::{Answer, Hello, PORT, VERSION, Word},
+};
+use crate::{hub::Hub, stats::Monitor};
+
+const REACH: Duration = Duration::from_secs(6);
+const GREET: Duration = Duration::from_secs(5);
+const PING: Duration = Duration::from_secs(15);
+/// Without a word for so long the other one is gone.
+const SILENCE: Duration = Duration::from_secs(50);
+const RETRY: Duration = Duration::from_secs(5);
+const RETRY_MOST: Duration = Duration::from_secs(120);
+const PAIRING: Duration = Duration::from_secs(120);
+/// The clipboard as it is when the watching begins is not a copy.
+const BEFORE: Duration = Duration::from_millis(700);
+/// Connections of those who are not known yet.
+const STRANGERS: usize = 8;
+
+enum In {
+    Ask(LinkAsk),
+    Enabled(bool),
+    Locked(bool),
+}
+
+/// Takes what the shell and the command line ask for.
+pub struct Link {
+    asks: UnboundedSender<In>,
+}
+
+impl Link {
+    pub fn spawn(hub: &Arc<Hub>) -> Self {
+        let (asks, mut asked) = unbounded_channel();
+        let heard = asks.clone();
+        hub.listen(Box::new(move |event| {
+            let _ = match event {
+                Event::Config { config } => heard.send(In::Enabled(config.link.enabled)),
+                Event::State(state) => heard.send(In::Locked(state.locked)),
+                _ => Ok(()),
+            };
+        }));
+        let hub = hub.clone();
+        crate::keep::thread("link", move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            match runtime {
+                Ok(runtime) => LocalSet::new().block_on(&runtime, run(hub.clone(), &mut asked)),
+                Err(error) => log::error!("no links: {error}"),
+            }
+        });
+        Self { asks }
+    }
+
+    pub fn ask(&self, ask: LinkAsk) -> Result<()> {
+        self.asks.send(In::Ask(ask)).map_err(|_| anyhow!("the links are not running"))
+    }
+}
+
+async fn run(hub: Arc<Hub>, asked: &mut UnboundedReceiver<In>) {
+    let friends = book::load().unwrap_or_else(|error| {
+        log::error!("the paired computers are not known: {error:#}");
+        Vec::new()
+    });
+    let core = Rc::new(Core::new(hub, friends));
+    core.locked.set(core.hub.state().locked);
+    if core.hub.config().link.enabled {
+        core.start();
+    }
+    while let Some(input) = asked.recv().await {
+        match input {
+            In::Enabled(on) if on != core.enabled.get() => {
+                if on {
+                    core.start();
+                } else {
+                    core.stop();
+                }
+            }
+            In::Enabled(_) => {}
+            In::Locked(locked) => core.set_locked(locked),
+            In::Ask(ask) => {
+                if let Err(error) = core.ask(ask) {
+                    core.say("Computers", &format!("{error:#}"), true);
+                }
+            }
+        }
+    }
+}
+
+/// The line to a paired computer.
+struct Lane {
+    words: UnboundedSender<Word>,
+    /// It may have come back, so it is tried at once.
+    wake: Rc<Notify>,
+    task: AbortHandle,
+    online: bool,
+    health: Option<Health>,
+}
+
+struct Talk {
+    view: Pairing,
+    decide: UnboundedSender<bool>,
+}
+
+struct Offer {
+    to: String,
+    path: PathBuf,
+    name: String,
+}
+
+struct Core {
+    hub: Arc<Hub>,
+    monitor: Monitor,
+    enabled: Cell<bool>,
+    locked: Cell<bool>,
+    trouble: RefCell<String>,
+    survey: RefCell<Option<Survey>>,
+    surveyed: Cell<Option<Instant>>,
+    friends: RefCell<Vec<Friend>>,
+    lanes: RefCell<HashMap<String, Lane>>,
+    pairing: RefCell<Option<Talk>>,
+    strangers: Cell<usize>,
+    /// Those who look at this computer now.
+    lookers: RefCell<HashSet<String>>,
+    offers: RefCell<HashMap<String, Offer>>,
+    /// Files that were agreed to: from whom, the name and the size.
+    awaited: RefCell<HashMap<String, (String, String, u64)>>,
+    /// What went through the clipboard last, so that it does not come back.
+    mark: Cell<[u8; 32]>,
+    /// It came while the screen was locked.
+    later: RefCell<Option<Clip>>,
+    watchers: RefCell<Vec<AbortHandle>>,
+    tasks: RefCell<JoinSet<()>>,
+    told: RefCell<Links>,
+}
+
+/// Counts a stranger while it is here.
+struct Stranger(Rc<Core>);
+
+impl Drop for Stranger {
+    fn drop(&mut self) {
+        self.0.strangers.set(self.0.strangers.get() - 1);
+    }
+}
+
+impl Core {
+    fn new(hub: Arc<Hub>, friends: Vec<Friend>) -> Self {
+        Self {
+            hub,
+            monitor: Monitor::find(),
+            enabled: Cell::new(false),
+            locked: Cell::new(false),
+            trouble: RefCell::default(),
+            survey: RefCell::default(),
+            surveyed: Cell::default(),
+            friends: RefCell::new(friends),
+            lanes: RefCell::default(),
+            pairing: RefCell::default(),
+            strangers: Cell::default(),
+            lookers: RefCell::default(),
+            offers: RefCell::default(),
+            awaited: RefCell::default(),
+            mark: Cell::default(),
+            later: RefCell::default(),
+            watchers: RefCell::default(),
+            tasks: RefCell::default(),
+            told: RefCell::default(),
+        }
+    }
+
+    fn spawn(&self, task: impl Future<Output = ()> + 'static) -> AbortHandle {
+        let mut tasks = self.tasks.borrow_mut();
+        while tasks.try_join_next().is_some() {}
+        tasks.spawn_local(task)
+    }
+
+    fn start(self: &Rc<Self>) {
+        self.enabled.set(true);
+        // The first measure tells only where to count from.
+        self.monitor.stats();
+        let core = self.clone();
+        self.spawn(async move {
+            loop {
+                if let Err(error) = core.listen().await {
+                    log::info!("no links: {error:#}");
+                    *core.trouble.borrow_mut() = format!("{error:#}");
+                    core.publish();
+                }
+                sleep(Duration::from_secs(10)).await;
+            }
+        });
+        let ids: Vec<String> = self.friends.borrow().iter().map(|f| f.id.clone()).collect();
+        for id in ids {
+            self.hold(&id);
+        }
+        self.publish();
+    }
+
+    fn stop(self: &Rc<Self>) {
+        self.enabled.set(false);
+        self.tasks.borrow_mut().abort_all();
+        self.lanes.borrow_mut().clear();
+        self.pairing.take();
+        self.lookers.borrow_mut().clear();
+        self.offers.borrow_mut().clear();
+        self.awaited.borrow_mut().clear();
+        self.watchers.borrow_mut().clear();
+        self.later.take();
+        self.trouble.borrow_mut().clear();
+        self.publish();
+    }
+
+    fn send(&self, event: LinkEvent) {
+        let _ = self.hub.send(&Event::Link(event));
+    }
+
+    fn say(&self, title: &str, detail: &str, wrong: bool) {
+        self.send(LinkEvent::Said { title: title.into(), detail: detail.into(), wrong });
+    }
+
+    /// Tells the shell how the links are, if anything is different.
+    fn publish(self: &Rc<Self>) {
+        self.tend_clipboard();
+        let links = self.links();
+        if *self.told.borrow() != links {
+            *self.told.borrow_mut() = links.clone();
+            self.send(LinkEvent::Links { links });
+        }
+    }
+
+    fn links(&self) -> Links {
+        let survey = self.survey.borrow();
+        let nodes = survey.as_ref().map_or(&[][..], |s| &s.others);
+        let friends = self.friends.borrow();
+        let lanes = self.lanes.borrow();
+        let mut machines: Vec<Machine> = friends
+            .iter()
+            .map(|f| {
+                let node = nodes.iter().find(|n| n.id == f.id);
+                let lane = lanes.get(&f.id);
+                Machine {
+                    id: f.id.clone(),
+                    name: node.map_or(&f.name, |n| &n.name).clone(),
+                    near: node.is_some_and(|n| n.near),
+                    paired: true,
+                    online: lane.is_some_and(|l| l.online),
+                    rights: f.rights,
+                    health: lane.and_then(|l| l.health.clone()),
+                }
+            })
+            .collect();
+        let mut rest: Vec<&Node> = nodes.iter().filter(|n| !friends.iter().any(|f| f.id == n.id)).collect();
+        rest.sort_by_key(|n| (!n.near, n.name.clone()));
+        machines.extend(rest.into_iter().map(|n| Machine { id: n.id.clone(), name: n.name.clone(), near: n.near, ..Machine::default() }));
+        Links {
+            enabled: self.enabled.get(),
+            trouble: self.trouble.borrow().clone(),
+            machines: if self.enabled.get() { machines } else { Vec::new() },
+            pairing: self.pairing.borrow().as_ref().map(|t| t.view.clone()),
+        }
+    }
+
+    fn friend(&self, id: &str) -> Option<Friend> {
+        self.friends.borrow().iter().find(|f| f.id == id).cloned()
+    }
+
+    fn may(&self, id: &str, right: Right) -> bool {
+        self.friends.borrow().iter().any(|f| f.id == id && f.rights.has(right))
+    }
+
+    fn name(&self, id: &str) -> String {
+        let survey = self.survey.borrow();
+        let node = survey.iter().flat_map(|s| &s.others).find(|n| n.id == id).map(|n| n.name.clone());
+        node.or_else(|| self.friend(id).map(|f| f.name)).unwrap_or_default()
+    }
+
+    /// Speaks to a computer that is there.
+    fn word(&self, id: &str, word: Word) -> Result<()> {
+        let lanes = self.lanes.borrow();
+        let lane = lanes.get(id).filter(|l| l.online).with_context(|| format!("{} is not there", self.name(id)))?;
+        lane.words.send(word).map_err(|_| anyhow!("{} is not there", self.name(id)))
+    }
+
+    async fn look_around(self: &Rc<Self>) -> Result<()> {
+        let survey = net::survey().await;
+        self.surveyed.set(Some(Instant::now()));
+        match survey {
+            Ok(survey) => {
+                *self.survey.borrow_mut() = Some(survey);
+                self.trouble.borrow_mut().clear();
+                self.publish();
+                Ok(())
+            }
+            Err(error) => {
+                *self.trouble.borrow_mut() = format!("{error:#}");
+                self.publish();
+                Err(error)
+            }
+        }
+    }
+
+    async fn node(self: &Rc<Self>, wanted: impl Fn(&Node) -> bool, fresh: bool) -> Result<Option<Node>> {
+        let find = || self.survey.borrow().as_ref().and_then(|s| s.others.iter().find(|n| wanted(n)).cloned());
+        let old = self.surveyed.get().is_none_or(|at| at.elapsed() > RETRY);
+        if old && (fresh || find().is_none()) {
+            self.look_around().await?;
+        }
+        Ok(find())
+    }
+
+    // Those who call.
+
+    async fn listen(self: &Rc<Self>) -> Result<()> {
+        self.look_around().await?;
+        let me = self.me()?;
+        // Only the network of Tailscale reaches this address.
+        let socket = socket(me)?;
+        socket.set_reuseaddr(true)?;
+        socket.bind(SocketAddr::new(me, PORT))?;
+        let listener = socket.listen(16)?;
+        log::info!("other computers can call at port {PORT}");
+        loop {
+            let (stream, from) = listener.accept().await?;
+            if self.strangers.get() >= STRANGERS {
+                continue;
+            }
+            self.strangers.set(self.strangers.get() + 1);
+            let stranger = Stranger(self.clone());
+            let core = self.clone();
+            self.spawn(async move {
+                if let Err(error) = core.answer(stream, from.ip(), stranger).await {
+                    log::debug!("a computer that called: {error:#}");
+                }
+            });
+        }
+    }
+
+    fn me(&self) -> Result<IpAddr> {
+        self.survey.borrow().as_ref().map(|s| s.me.address).context("there is no network")
+    }
+
+    async fn answer(self: &Rc<Self>, mut stream: TcpStream, from: IpAddr, stranger: Stranger) -> Result<()> {
+        let node = self.node(|n| n.address == from, false).await?.with_context(|| format!("{from} is not known"))?;
+        stream.set_nodelay(true)?;
+        let hello: Hello = timeout(GREET, wire::read(&mut stream, wire::SHORT)).await??;
+        let (version, token) = match &hello {
+            Hello::Link { version, token } | Hello::File { version, token, .. } => (*version, Some(token)),
+            Hello::Pair { version, .. } => (*version, None),
+        };
+        if version != VERSION {
+            return refuse(&mut stream, "Another version of chili-shell").await;
+        }
+        if let Some(token) = token
+            && !self.friend(&node.id).is_some_and(|f| f.knows(token))
+        {
+            return refuse(&mut stream, "Not paired").await;
+        }
+        match hello {
+            Hello::Pair { part, .. } => {
+                ensure!(part.len() == 64, "a wrong secret");
+                if self.locked.get() || self.pairing.borrow().is_some() {
+                    return refuse(&mut stream, "It is locked or busy").await;
+                }
+                let own = book::random()?;
+                wire::write(&mut stream, &Answer::Part { part: own.clone() }).await?;
+                let (code, token) = book::meet(&part, &own);
+                self.agree(stream, node, code, token, true).await
+            }
+            Hello::Link { .. } => {
+                drop(stranger);
+                wire::write(&mut stream, &Answer::Welcome).await?;
+                if let Some(lane) = self.lanes.borrow().get(&node.id) {
+                    lane.wake.notify_one();
+                }
+                loop {
+                    match timeout(SILENCE, wire::read(&mut stream, wire::LONG)).await?? {
+                        Word::Ping => timeout(GREET, wire::write(&mut stream, &Word::Pong)).await??,
+                        // It may have been forgotten since it has called.
+                        word if self.friend(&node.id).is_some() => {
+                            if let Err(error) = self.heard(&node.id, word).await {
+                                log::info!("{}: {error:#}", node.name);
+                            }
+                        }
+                        _ => return Ok(()),
+                    }
+                }
+            }
+            Hello::File { id, .. } => {
+                drop(stranger);
+                self.take(&node, &id, stream).await
+            }
+        }
+    }
+
+    async fn heard(self: &Rc<Self>, id: &str, word: Word) -> Result<()> {
+        let needs = match &word {
+            Word::Look => Some(Right::Look),
+            Word::Clip { .. } => Some(Right::Clipboard),
+            Word::Open { .. } => Some(Right::Links),
+            Word::Offer { .. } => Some(Right::Files),
+            Word::Act { .. } => Some(Right::Control),
+            _ => None,
+        };
+        if let Some(right) = needs {
+            ensure!(self.may(id, right), "{right:?} is not allowed");
+        }
+        match word {
+            Word::Ping | Word::Pong => {}
+            Word::Look => {
+                self.lookers.borrow_mut().insert(id.to_owned());
+                self.send(LinkEvent::Asked);
+            }
+            Word::Health { health } => {
+                if let Some(lane) = self.lanes.borrow_mut().get_mut(id) {
+                    lane.health = Some(health);
+                }
+                self.publish();
+            }
+            Word::Clip { picture, data } => {
+                let clip = Clip::decode(picture, &data)?;
+                self.mark.set(clip.mark());
+                if self.locked.get() {
+                    *self.later.borrow_mut() = Some(clip);
+                } else {
+                    clip.put().await?;
+                }
+            }
+            Word::Open { url } => {
+                ensure!(is_link(&url), "it is not a link");
+                ensure!(!self.locked.get(), "a link came while the screen is locked");
+                let mut child = Command::new("xdg-open").arg(&url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+                self.spawn(async move {
+                    let _ = child.wait().await;
+                });
+                self.say(&format!("From {}", self.name(id)), &url, false);
+            }
+            Word::Offer { id: offer, name, size } => {
+                ensure!(offer.len() == 64, "a wrong offer");
+                let (core, from) = (self.clone(), id.to_owned());
+                self.spawn(async move {
+                    if let Err(error) = core.offered(&from, offer, &name, size).await {
+                        log::warn!("an offered file: {error:#}");
+                    }
+                });
+            }
+            Word::Take { id: offer } => {
+                let known = self.offers.borrow().get(&offer).is_some_and(|o| o.to == id);
+                ensure!(known, "nothing like that was offered");
+                let given = self.offers.borrow_mut().remove(&offer);
+                if let Some(given) = given {
+                    let core = self.clone();
+                    self.spawn(async move {
+                        let name = core.name(&given.to);
+                        match core.give(&offer, &given).await {
+                            Ok(()) => core.say(&format!("{name} has it"), &given.name, false),
+                            Err(error) => core.say(&format!("Not sent to {name}"), &format!("{error:#}"), true),
+                        }
+                    });
+                }
+            }
+            Word::Act { act } => self.act(act)?,
+            Word::Bye => {
+                let name = self.name(id);
+                self.forget(id)?;
+                self.say("Computers", &format!("{name} has forgotten this computer"), false);
+            }
+        }
+        Ok(())
+    }
+
+    fn act(&self, act: Act) -> Result<()> {
+        match act {
+            Act::Lock => self.hub.send(&Event::Lock { locked: true }),
+            Act::Sleep => {
+                let mut child = Command::new("systemctl").arg("suspend").stdin(Stdio::null()).spawn()?;
+                self.spawn(async move {
+                    let _ = child.wait().await;
+                });
+                Ok(())
+            }
+            Act::Play | Act::Next | Act::Previous => {
+                self.send(LinkEvent::Player { act });
+                Ok(())
+            }
+        }
+    }
+
+    // The lines to the others.
+
+    fn hold(self: &Rc<Self>, id: &str) {
+        let (words, spoken) = unbounded_channel();
+        let wake = Rc::new(Notify::new());
+        let core = self.clone();
+        let task = self.spawn({
+            let (id, wake) = (id.to_owned(), wake.clone());
+            async move { core.keep(&id, spoken, &wake).await }
+        });
+        let lane = Lane { words, wake, task, online: false, health: None };
+        if let Some(old) = self.lanes.borrow_mut().insert(id.to_owned(), lane) {
+            old.task.abort();
+        }
+    }
+
+    fn set_online(self: &Rc<Self>, id: &str, online: bool) {
+        if let Some(lane) = self.lanes.borrow_mut().get_mut(id) {
+            lane.online = online;
+            lane.health = None;
+        }
+        self.publish();
+    }
+
+    async fn keep(self: &Rc<Self>, id: &str, mut spoken: UnboundedReceiver<Word>, wake: &Notify) {
+        let mut pause = RETRY;
+        while let Some(friend) = self.friend(id) {
+            let since = Instant::now();
+            if let Err(error) = self.speak(&friend, &mut spoken).await {
+                log::debug!("{}: {error:#}", friend.name);
+            }
+            let was = self.lanes.borrow().get(id).is_some_and(|l| l.online);
+            if was {
+                self.set_online(id, false);
+                pause = RETRY;
+            }
+            tokio::select! {
+                () = sleep(pause) => pause = (pause * 2).min(RETRY_MOST),
+                () = wake.notified() => {
+                    // It calls, so it is there; but not in circles.
+                    sleep(Duration::from_secs(1).saturating_sub(since.elapsed())).await;
+                    pause = RETRY;
+                }
+            }
+        }
+    }
+
+    async fn reach(self: &Rc<Self>, id: &str, hello: &Hello) -> Result<TcpStream> {
+        let node = self.node(|n| n.id == id, true).await?.context("it is not in the network")?;
+        ensure!(node.near, "it is turned off");
+        let me = self.me()?;
+        let socket = socket(me)?;
+        socket.bind(SocketAddr::new(me, 0))?;
+        let mut stream = timeout(REACH, socket.connect(SocketAddr::new(node.address, PORT)))
+            .await
+            .context("it does not answer")?
+            .context("chili-shell does not answer there")?;
+        stream.set_nodelay(true)?;
+        wire::write(&mut stream, hello).await?;
+        Ok(stream)
+    }
+
+    async fn speak(self: &Rc<Self>, friend: &Friend, spoken: &mut UnboundedReceiver<Word>) -> Result<()> {
+        let mut stream = self.reach(&friend.id, &Hello::Link { version: VERSION, token: friend.token.clone() }).await?;
+        welcomed(&mut stream).await?;
+        // What was said to nobody is late now.
+        while spoken.try_recv().is_ok() {}
+        self.set_online(&friend.id, true);
+        log::info!("{} is there", friend.name);
+        let (mut reads, mut writes) = stream.split();
+        let last = Cell::new(Instant::now());
+        let pongs = async {
+            loop {
+                let _: Word = wire::read(&mut reads, wire::SHORT).await?;
+                last.set(Instant::now());
+            }
+            #[allow(unreachable_code)]
+            anyhow::Ok(())
+        };
+        tokio::pin!(pongs);
+        let mut ping = tokio::time::interval(PING);
+        loop {
+            tokio::select! {
+                end = &mut pongs => return end,
+                word = spoken.recv() => {
+                    let word = word.context("it is over")?;
+                    timeout(SILENCE, wire::write(&mut writes, &word)).await??;
+                }
+                _ = ping.tick() => {
+                    ensure!(last.get().elapsed() < SILENCE, "it is silent");
+                    timeout(GREET, wire::write(&mut writes, &Word::Ping)).await??;
+                }
+            }
+        }
+    }
+
+    // Getting to know each other.
+
+    fn pair(self: &Rc<Self>, id: &str) -> Result<()> {
+        if self.pairing.borrow().is_some() {
+            return Ok(());
+        }
+        let survey = self.survey.borrow();
+        let node = survey.iter().flat_map(|s| &s.others).find(|n| n.id == id).cloned().context("it is not in the network")?;
+        drop(survey);
+        let (decide, _) = unbounded_channel();
+        let view = Pairing { id: node.id.clone(), name: node.name.clone(), code: String::new(), theirs: false, agreed: false };
+        *self.pairing.borrow_mut() = Some(Talk { view, decide });
+        self.publish();
+        let core = self.clone();
+        self.spawn(async move {
+            let name = node.name.clone();
+            if let Err(error) = core.call(node).await {
+                core.say(&format!("Not paired with {name}"), &format!("{error:#}"), true);
+            }
+            core.pairing.take();
+            core.publish();
+        });
+        Ok(())
+    }
+
+    async fn call(self: &Rc<Self>, node: Node) -> Result<()> {
+        let own = book::random()?;
+        let mut stream = self.reach(&node.id, &Hello::Pair { version: VERSION, part: own.clone() }).await?;
+        let part = match timeout(GREET, wire::read(&mut stream, wire::SHORT)).await.context("it does not answer")?? {
+            Answer::Part { part } if part.len() == 64 => part,
+            Answer::Refused { why } => bail!(why),
+            _ => bail!("it says something else"),
+        };
+        let (code, token) = book::meet(&own, &part);
+        self.agree(stream, node, code, token, false).await
+    }
+
+    /// Both show the code, and both have to agree.
+    async fn agree(self: &Rc<Self>, mut stream: TcpStream, node: Node, code: String, token: String, theirs: bool) -> Result<()> {
+        let (decide, mut decided) = unbounded_channel();
+        let view = Pairing { id: node.id.clone(), name: node.name.clone(), code, theirs, agreed: false };
+        *self.pairing.borrow_mut() = Some(Talk { view, decide });
+        self.publish();
+        if theirs {
+            self.send(LinkEvent::Knock);
+        }
+        let result = timeout(PAIRING, self.both(&mut stream, &mut decided)).await;
+        self.pairing.take();
+        self.publish();
+        let agreed = match result {
+            Ok(agreed) => agreed?,
+            Err(_) => bail!("nobody has agreed in time"),
+        };
+        let _ = stream.shutdown().await;
+        if !agreed {
+            return Ok(());
+        }
+        {
+            let mut friends = self.friends.borrow_mut();
+            let rights = friends.iter().find(|f| f.id == node.id).map_or_else(Rights::default, |f| f.rights);
+            friends.retain(|f| f.id != node.id);
+            friends.push(Friend { id: node.id.clone(), name: node.name.clone(), token, rights });
+            book::save(&friends)?;
+        }
+        self.hold(&node.id);
+        self.publish();
+        self.say("Paired", &node.name, false);
+        Ok(())
+    }
+
+    async fn both(self: &Rc<Self>, stream: &mut TcpStream, decided: &mut UnboundedReceiver<bool>) -> Result<bool> {
+        let (mut reads, mut writes) = stream.split();
+        let answer = wire::read::<Answer>(&mut reads, wire::SHORT);
+        tokio::pin!(answer);
+        let (mut mine, mut theirs) = (false, false);
+        while !(mine && theirs) {
+            tokio::select! {
+                yes = decided.recv(), if !mine => {
+                    if yes != Some(true) {
+                        wire::write(&mut writes, &Answer::Refused { why: "The other side said no".into() }).await?;
+                        return Ok(false);
+                    }
+                    wire::write(&mut writes, &Answer::Agreed).await?;
+                    mine = true;
+                    if let Some(talk) = self.pairing.borrow_mut().as_mut() {
+                        talk.view.agreed = true;
+                    }
+                    self.publish();
+                }
+                said = &mut answer, if !theirs => match said? {
+                    Answer::Agreed => theirs = true,
+                    Answer::Refused { why } => bail!(why),
+                    _ => bail!("it says something else"),
+                },
+            }
+        }
+        Ok(true)
+    }
+
+    fn forget(self: &Rc<Self>, id: &str) -> Result<()> {
+        {
+            let mut friends = self.friends.borrow_mut();
+            friends.retain(|f| f.id != id);
+            book::save(&friends)?;
+        }
+        if let Some(lane) = self.lanes.borrow_mut().remove(id) {
+            lane.task.abort();
+        }
+        self.offers.borrow_mut().retain(|_, o| o.to != id);
+        self.awaited.borrow_mut().retain(|_, (from, ..)| from != id);
+        self.publish();
+        Ok(())
+    }
+
+    // The clipboard.
+
+    fn tend_clipboard(self: &Rc<Self>) {
+        let wanted = self.lanes.borrow().iter().any(|(id, lane)| lane.online && self.may(id, Right::Clipboard));
+        let mut watchers = self.watchers.borrow_mut();
+        if !wanted {
+            for watcher in watchers.drain(..) {
+                watcher.abort();
+            }
+        } else if watchers.is_empty() {
+            watchers.extend([false, true].map(|picture| {
+                let core = self.clone();
+                self.spawn(async move {
+                    loop {
+                        let since = Instant::now();
+                        let end = clips::watch(picture, |clip| {
+                            if since.elapsed() > BEFORE {
+                                core.copied(&clip);
+                            }
+                        });
+                        if let Err(error) = end.await {
+                            log::warn!("the clipboard is not shared: {error:#}");
+                        }
+                        sleep(RETRY_MOST).await;
+                    }
+                })
+            }));
+        }
+    }
+
+    fn copied(&self, clip: &Clip) {
+        if self.locked.get() || self.mark.replace(clip.mark()) == clip.mark() {
+            return;
+        }
+        let ids: Vec<String> = self.lanes.borrow().keys().filter(|id| self.may(id, Right::Clipboard)).cloned().collect();
+        for id in ids {
+            let _ = self.word(&id, Word::Clip { picture: clip.picture, data: clip.encode() });
+        }
+    }
+
+    fn set_locked(self: &Rc<Self>, locked: bool) {
+        self.locked.set(locked);
+        if !locked && let Some(clip) = self.later.take() {
+            self.spawn(async move {
+                if let Err(error) = clip.put().await {
+                    log::warn!("{error:#}");
+                }
+            });
+        }
+    }
+
+    // Files.
+
+    fn offer(&self, to: &str, path: PathBuf) -> Result<()> {
+        let about = std::fs::metadata(&path).with_context(|| path.display().to_string())?;
+        ensure!(about.is_file(), "only files can be sent");
+        let name = path.file_name().context("it has no name")?.to_string_lossy().into_owned();
+        let id = book::random()?;
+        self.word(to, Word::Offer { id: id.clone(), name: name.clone(), size: about.len() })?;
+        self.say(&format!("Offered to {}", self.name(to)), &name, false);
+        self.offers.borrow_mut().insert(id, Offer { to: to.into(), path, name });
+        Ok(())
+    }
+
+    async fn offered(&self, from: &str, id: String, name: &str, size: u64) -> Result<()> {
+        let name = files::plain(name);
+        let title = format!("{} sends a file", self.name(from));
+        let body = format!("{name}, {}", files::measure(size));
+        if files::ask(&title, &body, &[("take", "Save"), ("no", "No")]).await?.as_deref() == Some("take") {
+            self.awaited.borrow_mut().insert(id.clone(), (from.to_owned(), name, size));
+            self.word(from, Word::Take { id })?;
+        }
+        Ok(())
+    }
+
+    /// Sends the bytes of a file that was taken.
+    async fn give(self: &Rc<Self>, id: &str, offer: &Offer) -> Result<()> {
+        let friend = self.friend(&offer.to).context("it is not paired any more")?;
+        let mut file = tokio::fs::File::open(&offer.path).await?;
+        let mut stream = self.reach(&offer.to, &Hello::File { version: VERSION, token: friend.token, id: id.into() }).await?;
+        welcomed(&mut stream).await?;
+        tokio::io::copy(&mut file, &mut stream).await?;
+        stream.shutdown().await?;
+        match timeout(SILENCE, wire::read(&mut stream, wire::SHORT)).await?? {
+            Answer::Got => Ok(()),
+            _ => bail!("it was not saved"),
+        }
+    }
+
+    async fn take(&self, node: &Node, id: &str, mut stream: TcpStream) -> Result<()> {
+        let known = self.awaited.borrow().get(id).is_some_and(|(from, ..)| *from == node.id);
+        let Some((_, name, size)) = known.then(|| self.awaited.borrow_mut().remove(id)).flatten() else {
+            return refuse(&mut stream, "Nobody waits for it").await;
+        };
+        wire::write(&mut stream, &Answer::Welcome).await?;
+        let path = match files::save(&mut stream, &name, size).await {
+            Ok(path) => path,
+            Err(error) => {
+                self.say(&format!("{name} did not come"), &format!("{error:#}"), true);
+                return refuse(&mut stream, "It was not saved").await;
+            }
+        };
+        wire::write(&mut stream, &Answer::Got).await?;
+        let dir = path.parent().map(|p| p.to_owned()).unwrap_or_default();
+        let shown = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let title = format!("Saved from {}", node.name);
+        if files::ask(&title, &shown, &[("folder", "Folder")]).await?.is_some() {
+            Command::new("xdg-open").arg(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?.wait().await?;
+        }
+        Ok(())
+    }
+
+    // What is asked here.
+
+    fn ask(self: &Rc<Self>, ask: LinkAsk) -> Result<()> {
+        ensure!(self.enabled.get(), "the links are turned off in the settings");
+        match ask {
+            LinkAsk::Find => {
+                if self.surveyed.get().is_none_or(|at| at.elapsed() > Duration::from_secs(3)) {
+                    let core = self.clone();
+                    self.spawn(async move {
+                        let _ = core.look_around().await;
+                    });
+                }
+            }
+            LinkAsk::Pair { id } => self.pair(&id)?,
+            LinkAsk::Agree { yes } => {
+                if let Some(talk) = self.pairing.borrow().as_ref() {
+                    let _ = talk.decide.send(yes);
+                }
+            }
+            LinkAsk::Forget { id } => {
+                let _ = self.word(&id, Word::Bye);
+                let core = self.clone();
+                self.spawn(async move {
+                    // The word has to go out first.
+                    sleep(Duration::from_millis(300)).await;
+                    if let Err(error) = core.forget(&id) {
+                        log::error!("{error:#}");
+                    }
+                });
+            }
+            LinkAsk::Allow { id, right, on } => {
+                {
+                    let mut friends = self.friends.borrow_mut();
+                    friends.iter_mut().find(|f| f.id == id).context("it is not paired")?.rights.set(right, on);
+                    book::save(&friends)?;
+                }
+                self.publish();
+            }
+            LinkAsk::Look { id } => {
+                // Whoever looks sees anyway that nobody is there.
+                let _ = self.word(&id, Word::Look);
+            }
+            LinkAsk::Act { id, act } => self.word(&id, Word::Act { act })?,
+            LinkAsk::Send { id, what } => {
+                let to = self.only(id)?;
+                if is_link(&what) {
+                    self.word(&to, Word::Open { url: what.clone() })?;
+                    self.say(&format!("Opened on {}", self.name(&to)), &what, false);
+                } else {
+                    ensure!(what.starts_with('/'), "it is neither a link nor a file");
+                    self.offer(&to, what.into())?;
+                }
+            }
+            LinkAsk::Pick { id } => {
+                let core = self.clone();
+                self.spawn(async move {
+                    let title = format!("Send to {}", core.name(&id));
+                    let sent = match files::pick(&title).await {
+                        Ok(Some(path)) => core.offer(&id, path),
+                        Ok(None) => Ok(()),
+                        Err(error) => Err(error),
+                    };
+                    if let Err(error) = sent {
+                        core.say("Not sent", &format!("{error:#}"), true);
+                    }
+                });
+            }
+            LinkAsk::Tell { told } => self.tell(told),
+        }
+        Ok(())
+    }
+
+    /// The computer that is meant when none is named.
+    fn only(&self, id: Option<String>) -> Result<String> {
+        let lanes = self.lanes.borrow();
+        let mut online = lanes.iter().filter(|(_, l)| l.online).map(|(id, _)| id.clone());
+        match id {
+            // The command line knows only the name.
+            Some(wanted) => {
+                let friends = self.friends.borrow();
+                friends.iter().find(|f| f.id == wanted || f.name == wanted).map(|f| f.id.clone()).with_context(|| format!("{wanted} is not paired"))
+            }
+            None => match (online.next(), online.next()) {
+                (Some(id), None) => Ok(id),
+                (None, _) => bail!("no other computer is there"),
+                _ => bail!("there are some computers, name one"),
+            },
+        }
+    }
+
+    fn tell(&self, told: Told) {
+        let stats = self.monitor.stats();
+        let uptime = std::fs::read_to_string("/proc/uptime").ok();
+        let part = |used: u64, total: u64| (used * 100).checked_div(total).unwrap_or(0).min(100) as u8;
+        let health = Health {
+            cpu: stats.cpu.percent,
+            temperature: stats.cpu.temperature,
+            gpu: stats.gpu.map(|g| g.percent),
+            memory: part(stats.memory.used, stats.memory.total),
+            uptime: uptime.and_then(|u| u.split('.').next()?.parse().ok()).unwrap_or(0),
+            locked: self.locked.get(),
+            told,
+        };
+        for id in self.lookers.take() {
+            let _ = self.word(&id, Word::Health { health: health.clone() });
+        }
+    }
+}
+
+fn socket(address: IpAddr) -> Result<TcpSocket> {
+    Ok(if address.is_ipv4() { TcpSocket::new_v4()? } else { TcpSocket::new_v6()? })
+}
+
+async fn refuse(stream: &mut TcpStream, why: &str) -> Result<()> {
+    timeout(GREET, wire::write(stream, &Answer::Refused { why: why.into() })).await??;
+    let _ = stream.shutdown().await;
+    Ok(())
+}
+
+async fn welcomed(stream: &mut TcpStream) -> Result<()> {
+    match timeout(GREET, wire::read(stream, wire::SHORT)).await.context("it does not answer")?? {
+        Answer::Welcome => Ok(()),
+        Answer::Refused { why } => bail!(why),
+        _ => bail!("it says something else"),
+    }
+}
+
+/// Only what a browser opens: a program of another kind could do more with it.
+fn is_link(text: &str) -> bool {
+    let rest = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://"));
+    rest.is_some_and(|r| !r.is_empty()) && text.len() < 4096 && !text.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_pages_are_links() {
+        assert!(is_link("https://a.b/c?d#e") && is_link("http://a"));
+        for wrong in ["file:///etc/passwd", "https://", "https://a b", "-x", "javascript:1", "/home", "https://a\n"] {
+            assert!(!is_link(wrong), "{wrong}");
+        }
+    }
+}

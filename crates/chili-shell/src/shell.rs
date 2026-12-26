@@ -130,6 +130,8 @@ pub struct Shell {
     pub briefs: std::cell::RefCell<crate::views::briefs::Briefs>,
     /// Pictures of windows.
     pub shots: std::cell::RefCell<crate::capture::Shots>,
+    /// The other computers.
+    pub links: chili_ipc::link::Links,
     /// Which programs open which kinds of things, and all the programs.
     pub openers: Vec<chili_ipc::Opener>,
     pub programs: Vec<chili_ipc::Application>,
@@ -272,6 +274,7 @@ impl Shell {
             health: Default::default(),
             briefs: Default::default(),
             shots: Default::default(),
+            links: chili_ipc::link::Links::default(),
             openers: Vec::new(),
             programs: Vec::new(),
             watching: Default::default(),

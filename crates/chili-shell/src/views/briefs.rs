@@ -118,6 +118,11 @@ impl Briefs {
         self.show(shell, None, "error", "warning", "Error", message, true);
     }
 
+    /// About another computer.
+    pub fn link(&mut self, shell: &Shell, title: &str, detail: &str, wrong: bool) {
+        self.show(shell, None, "link", if wrong { "warning" } else { "computer" }, title, detail, wrong);
+    }
+
     /// About the language models of the keyboard.
     pub fn model(&mut self, shell: &Shell, message: &str, good: bool) {
         self.show(shell, None, "model", if good { "keyboard" } else { "warning" }, "Keyboard", message, !good);

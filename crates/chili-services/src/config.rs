@@ -20,6 +20,7 @@ pub struct Config {
     pub rotation: Rotation,
     pub projects: Projects,
     pub clipboard: Clipboard,
+    pub link: Link,
     pub wallpaper: Wallpaper,
     pub lock: Lock,
     pub idle: Idle,
@@ -197,6 +198,14 @@ pub struct Clipboard {
     pub history: bool,
     /// The history is cleared with the lock, with sleep and between the sessions.
     pub forget: bool,
+}
+
+/// The other computers of the same person.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Link {
+    /// Be there for them in the network of Tailscale.
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

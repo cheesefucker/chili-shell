@@ -75,6 +75,7 @@ pub const KINDS: &[Kind] = &[
     kind("passed", "Time passed", "hourglass_bottom", "Day, week, month and year", Column::Left),
     kind("battery", "Battery", "battery_full", "Charge, flow and health", Column::Wide),
     kind("host", "Computer", "computer", "Its name, kernel and uptime", Column::Right),
+    kind("neighbour", "Another computer", "computer", "How it is, its player and its lock", Column::Right),
     kind("slips", "List of notes", "list_alt", "All that you wrote down", Column::Right),
     kind("paper", "Note", "edit_note", "The page to write a note", Column::Left),
     kind("player", "Player", "music_note", "What plays now", Column::Left),

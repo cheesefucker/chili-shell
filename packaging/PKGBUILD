@@ -41,6 +41,7 @@ optdepends=(
     'rnote: handwritten notes'
     'satty: drawing on screenshots'
     'slurp: screenshots of a part of the screen'
+    'tailscale: link with your other computers'
     'upower: battery'
     'wireplumber: sound'
     'wl-clipboard: clipboard history'
