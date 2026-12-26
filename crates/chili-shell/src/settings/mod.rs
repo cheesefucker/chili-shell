@@ -1623,6 +1623,41 @@ fn draw_tubes(paint: &mut Paint, shell: &Shell, theme: &Theme, c: [f32; 4], poin
 }
 
 /// Puts text into the clipboard.
+/// How long a secret stays in the clipboard.
+const SECRET_STAYS: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Copies a secret: it does not come into the history, and the clipboard forgets it after a while.
+pub fn copy_secret(text: &str) {
+    use std::{io::Write, process::{Command, Stdio}};
+    let text = zeroize::Zeroizing::new(text.to_owned());
+    std::thread::spawn(move || {
+        // The clipboard is empty when its program ends. setpriv ends it together with the shell.
+        let child = Command::new("setpriv")
+            .args(["--pdeathsig", "TERM", "wl-copy", "--foreground", "--sensitive", "--type", "text/plain;charset=utf-8"])
+            .stdin(Stdio::piped())
+            .spawn();
+        let mut child = match child {
+            Ok(child) => child,
+            Err(error) => return log::warn!("wl-copy: {error}"),
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        drop(text);
+        let until = std::time::Instant::now() + SECRET_STAYS;
+        while std::time::Instant::now() < until {
+            // Something else was copied.
+            if !matches!(child.try_wait(), Ok(None)) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        // Asked politely, it leaves no file behind.
+        unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+        let _ = child.wait();
+    });
+}
+
 pub fn copy(text: &str) {
     use std::io::Write;
     if let Ok(mut child) = std::process::Command::new("wl-copy").stdin(std::process::Stdio::piped()).spawn() {

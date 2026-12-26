@@ -385,6 +385,9 @@ impl App {
         self.point();
         self.board.draw(&self.shell, &mut self.text, &mut self.renderer, &self.compositor, self.display, qh);
         self.text.trim();
+        if self.shell.memos.get_mut().forgets() {
+            self.text.forget();
+        }
         self.inhibit(qh);
         crate::capture::Captures::start(self, qh);
         // They are needed until the overview is gone, and not only until it is told to go.
@@ -658,6 +661,12 @@ impl App {
                 } else {
                     self.shell.memos.get_mut().arrived(text);
                 }
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
+            Message::Unlocked(told) => {
+                self.shell.memos.get_mut().unlocked(told);
                 for screen in &mut self.screens {
                     screen.changed(&self.shell);
                 }

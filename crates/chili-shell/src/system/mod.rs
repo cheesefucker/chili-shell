@@ -17,6 +17,7 @@ pub mod weather;
 pub mod web;
 pub mod tools;
 pub mod tray;
+pub mod vault;
 pub mod apps;
 pub mod audio;
 pub mod auth;

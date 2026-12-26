@@ -12,6 +12,7 @@ use crate::views::programs;
 use crate::{
     shell::Shell,
     ui::{
+        button::Button,
         flick::{Pace, glide},
         input::{Input, LEFT, inside},
         marks::Plate,
@@ -34,6 +35,8 @@ enum Hit {
     Field,
     Tab(&'static str),
     Item(Box<Found>),
+    /// Clears the history of the clipboard.
+    Wipe,
     /// The list that scrolls.
     Page,
 }
@@ -246,6 +249,7 @@ impl Launcher {
                             self.pad.scroll = 0.0;
                         }
                         Some(Hit::Item(item)) => self.pick(shell, &item),
+                        Some(Hit::Wipe) => self.wipe(shell),
                         Some(Hit::Page) | None => {}
                     },
                 }
@@ -336,6 +340,17 @@ impl Launcher {
             tx += tw + 4.0;
         }
         y += tall + 16.0;
+        if let Some(words) = self.wipes(&tab)
+            && fade > 0.6
+        {
+            let mut button = Button::words(words);
+            button.active = self.sure.is_some();
+            button.tone = Some(theme.error);
+            let rect = [left, y, wide, 48.0];
+            button.draw(paint, theme, rect);
+            hits.push((Hit::Wipe, rect));
+            y += 48.0 + 12.0;
+        }
         self.pad.top = y - rise;
         let pressed = self.pad.pressed_item.clone();
         // The last row can be pulled up over the end of the page.

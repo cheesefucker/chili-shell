@@ -5,6 +5,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use zeroize::Zeroize;
+
 use super::{
     input::{Key, Keysym},
     paint::Paint,
@@ -18,6 +20,8 @@ const AGAIN: Duration = Duration::from_millis(400);
 /// What is typed without such a pause is undone at once.
 const PAUSE: Duration = Duration::from_millis(1200);
 const DEEP: usize = 200;
+/// What stands for a letter that is not to be seen.
+const DOT: char = '•';
 
 /// What a key did, or what it asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +71,8 @@ pub struct Editor {
     more: f32,
     /// The caret has to come into sight.
     follow: bool,
+    /// Dots stand for everything under the first line.
+    pub veiled: bool,
 }
 
 fn kind(c: char) -> u8 {
@@ -107,6 +113,16 @@ pub fn shortcut(key: &Key, wanted: char) -> bool {
     key.ctrl && !key.alt && letter(key.sym) == Some(wanted)
 }
 
+/// As many dots as there are letters.
+fn veil(words: &str) -> String {
+    words.chars().map(|_| DOT).collect()
+}
+
+/// A place among the dots, as it is in the words.
+fn unveil(words: &str, at: usize) -> usize {
+    words.char_indices().nth(at / DOT.len_utf8()).map_or(words.len(), |(i, _)| i)
+}
+
 impl Editor {
     pub fn text(&self) -> &str {
         &self.text
@@ -115,7 +131,22 @@ impl Editor {
     /// Another text, with nothing to undo.
     pub fn load(&mut self, text: &str) {
         let text = plain(text);
+        self.wipe();
         *self = Self { caret: text.len(), text, ..Self::default() };
+    }
+
+    /// Leaves nothing of the text in memory, nor of what it was before.
+    pub fn wipe(&mut self) {
+        self.text.zeroize();
+        for (text, _) in self.past.iter_mut().chain(&mut self.ahead) {
+            text.zeroize();
+        }
+        *self = Self::default();
+    }
+
+    /// The line of the caret.
+    pub fn line(&self) -> &str {
+        &self.text[self.paragraph(self.caret)]
     }
 
     fn range(&self) -> Option<Range<usize>> {
@@ -441,12 +472,13 @@ impl Editor {
         let mut shown = Vec::new();
         let mut from = 0;
         let mut top = 0.0;
-        for words in self.text.split('\n') {
-            let layout = paint.layout(words, font, Some(w - 2.0));
+        for (at, words) in self.text.split('\n').enumerate() {
+            let dots = (self.veiled && at > 0).then(|| veil(words));
+            let layout = paint.layout(dots.as_deref().unwrap_or(words), font, Some(w - 2.0));
             let count = layout.lines.len();
             for (i, line) in layout.lines.iter().enumerate() {
                 let wraps = i + 1 < count;
-                let mut stops: Vec<(usize, f32)> = line.stops.iter().map(|(at, x)| (from + at, *x)).collect();
+                let mut stops: Vec<(usize, f32)> = line.stops.iter().map(|(at, x)| (from + if dots.is_some() { unveil(words, *at) } else { *at }, *x)).collect();
                 // Spaces at the end may have no place of their own.
                 if !wraps && stops.last().is_some_and(|s| s.0 < from + words.len()) {
                     let x = stops.last().map_or(0.0, |s| s.1);
@@ -590,6 +622,24 @@ mod tests {
         editor.key(&key(Keysym::Down, false, false));
         editor.key(&key(Keysym::Home, false, false));
         assert_eq!(editor.caret, 4);
+    }
+
+    #[test]
+    fn a_place_among_the_dots_is_a_place_in_the_words() {
+        let words = "aпa€";
+        let dots = veil(words);
+        assert_eq!(dots, "••••");
+        let places: Vec<usize> = dots.char_indices().map(|(i, _)| i).chain([dots.len()]).map(|i| unveil(words, i)).collect();
+        assert_eq!(places, [0, 1, 3, 4, 7]);
+    }
+
+    #[test]
+    fn nothing_is_left_after_a_wipe() {
+        let mut editor = Editor::default();
+        editor.put("name\nsecret");
+        assert_eq!(editor.line(), "secret");
+        editor.wipe();
+        assert_eq!((editor.text(), editor.can_undo(), editor.line()), ("", false, ""));
     }
 
     #[test]

@@ -298,6 +298,7 @@ impl Locker {
         }
         app.locker.leaving = false;
         app.shell.panels.borrow_mut().close();
+        app.shell.memos.borrow_mut().leave();
         app.shell.auth.borrow_mut().reset();
         app.locker.active = true;
         let quiet = std::mem::take(&mut app.locker.quiet);

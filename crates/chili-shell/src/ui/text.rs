@@ -6,6 +6,7 @@ use cosmic_text::{
     Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent, Weight,
     Wrap,
 };
+use zeroize::Zeroize;
 
 pub const MONO: &str = "Chili Mono";
 pub const ICONS: &str = "Chili Icons";
@@ -277,6 +278,16 @@ impl Text {
         self.layouts.insert(key.clone(), layout.clone());
         self.used.push(key);
         layout
+    }
+
+    /// Forgets every text that was seen, also the secret ones.
+    pub fn forget(&mut self) {
+        for (mut key, _) in self.layouts.drain() {
+            key.text.zeroize();
+        }
+        for mut key in self.used.drain(..) {
+            key.text.zeroize();
+        }
     }
 
     /// Forgets the layouts when there are too many; they are cheap to make again.

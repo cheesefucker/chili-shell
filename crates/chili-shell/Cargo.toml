@@ -38,6 +38,11 @@ wayland-scanner = "0.31.11"
 zbus = { version = "6.7", default-features = false, features = ["tokio", "service"] }
 bitflags = "2"
 tokenizers = { version = "1.0.0", default-features = false, features = ["normalizers", "bpe", "unigram", "regex", "convert"] }
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
+zeroize = "1"
+getrandom = "0.4"
+base64 = "0.22"
 
 [dev-dependencies]
 evdev = "0.13.2"

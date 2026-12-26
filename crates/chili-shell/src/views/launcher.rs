@@ -1,7 +1,7 @@
 //! Finds programs and more, as one types: the field at the bottom, and blocks that jump out of
 //! one point over it.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use chili_gfx::{Pass, TextureId, renderer::Renderer, shaders};
 use chili_ipc::{Request, SearchKind};
@@ -16,6 +16,7 @@ mod tablet;
 use crate::{
     shell::Shell,
     ui::{
+        button::Button,
         field::{Edit, Field},
         input::{FINGER, Fingers, Input, Key, Keysym, LEFT, Stroke, inside},
         leaf::Leaf,
@@ -34,6 +35,8 @@ const FOUND: f32 = 535.0;
 /// The way of the fingers for one page, and for one row.
 const PITCH: f32 = 330.0;
 const STEP: f32 = 30.0;
+/// How long the button that clears the clipboard waits for the second click.
+const SURE: Duration = Duration::from_secs(3);
 const ROW: f32 = 58.0;
 const KIND: f32 = 44.0;
 /// The emoji stand in a grid of cells this big.
@@ -47,6 +50,8 @@ const OUT_CUBIC: Curve = Curve([0.33, 1.0, 0.68, 1.0]);
 enum Hit {
     Row(usize),
     Tab(&'static str),
+    /// Clears the history of the clipboard.
+    Wipe,
     Block,
 }
 
@@ -156,6 +161,8 @@ pub struct Launcher {
     hits: Vec<(Hit, [f32; 4])>,
     at: Option<[f32; 2]>,
     pressed: Option<Hit>,
+    /// The button that clears the clipboard was clicked once.
+    sure: Option<Instant>,
     /// Opened in tablet mode: the search over the whole screen.
     tablet: bool,
     pad: tablet::Pad,
@@ -197,6 +204,7 @@ impl Launcher {
             hits: Vec::new(),
             at: None,
             pressed: None,
+            sure: None,
             tablet: false,
             pad: Default::default(),
         }
@@ -252,6 +260,21 @@ impl Launcher {
         if (tab == "all" || tab == "commands") && long {
             Self::ask(shell, SearchKind::Commands, query);
         }
+    }
+
+    /// What was in the clipboard comes back only from there, so it takes two clicks.
+    fn wipe(&mut self, shell: &Shell) {
+        if self.sure.take().is_none() {
+            self.sure = Some(Instant::now());
+            return;
+        }
+        shell.ask(Request::Clipboard { action: chili_ipc::ClipboardAction::Wipe, id: String::new() });
+        Self::ask(shell, SearchKind::Clipboard, "");
+    }
+
+    /// The button that clears the clipboard, where there is something to clear.
+    fn wipes(&self, tab: &str) -> Option<&'static str> {
+        (tab == "clipboard" && !self.list.is_empty()).then_some(if self.sure.is_some() { "Sure?" } else { "Clear all" })
     }
 
     fn chosen(&self) -> Option<&Found> {
@@ -409,6 +432,9 @@ impl Launcher {
         self.shown = shown;
         let mut busy = false;
         let tab = Self::tab(shell);
+        if opening || tab != "clipboard" || self.sure.is_some_and(|at| at.elapsed() >= SURE) {
+            self.sure = None;
+        }
         let tab_at = TABS.iter().position(|t| t.0 == tab).unwrap_or(0) as i32;
         self.leaf.first = 0.0;
         self.leaf.last = TABS.len() as f32 - 1.0;
@@ -517,7 +543,7 @@ impl Launcher {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        [self.field.deadline(self.open), self.fingers.rest_at(), self.pad.deadline()].into_iter().flatten().min()
+        [self.field.deadline(self.open), self.fingers.rest_at(), self.pad.deadline(), self.sure.map(|at| at + SURE)].into_iter().flatten().min()
     }
 
     pub fn key(&mut self, shell: &Shell, key: &Key) -> bool {
@@ -542,10 +568,7 @@ impl Launcher {
                         action: chili_ipc::ClipboardAction::Delete,
                         id: id.clone(),
                     });
-                    if let Some((_, items)) = shell.answers.get(&SearchKind::Clipboard) {
-                        // Gone at once, before the services answer.
-                        let _ = items;
-                    }
+                    Self::ask(shell, SearchKind::Clipboard, "");
                     self.list.retain(|f| f.remove.as_ref() != Some(&id));
                     self.select(self.current);
                 }
@@ -609,6 +632,7 @@ impl Launcher {
                     (Some(Hit::Tab(a)), Some(Hit::Tab(b))) if a == b => {
                         shell.panels.borrow_mut().tab = a.into();
                     }
+                    (Some(Hit::Wipe), Some(Hit::Wipe)) => self.wipe(shell),
                     _ => {}
                 }
             }
@@ -716,14 +740,38 @@ impl Launcher {
         let count = self.list.len();
 
         // The field.
+        let wipes = self.wipes(&tab);
+        let search_rect = self.search.rect();
+        let sure = self.sure.is_some();
+        let pressed = self.pressed == Some(Hit::Wipe);
+        let pointer = self.at;
+        let mut wipe_hit = None;
         let field = &mut self.field;
         let focused = self.open;
         self.search.draw(shell, paint, passes, |paint, _| {
             let kind = format!("{} {count}", tab_name).to_uppercase();
             let size = paint.measure(&kind, Font::mono(LETTERS));
             paint.label(&kind, Font::mono(LETTERS), WIDE - size[0] - 24.0, (72.0 - size[1]) / 2.0, theme.dull());
-            field.draw(paint, theme, [20.0, 9.0, WIDE - 40.0 - size[0] - 16.0, 54.0], 2.0, "Search", focused);
+            let mut room = WIDE - 40.0 - size[0] - 16.0;
+            if let Some(words) = wipes {
+                let mut button = Button::words(words);
+                // As wide with both of its words.
+                let wide = Button::words("Clear all").width(paint);
+                let rect = [WIDE - size[0] - 24.0 - 16.0 - wide, 18.0, wide, 36.0];
+                let global = [search_rect[0] + rect[0], search_rect[1] + rect[1], rect[2], rect[3]];
+                button.hovered = pointer.is_some_and(|p| inside(global, p));
+                button.pressed = button.hovered && pressed;
+                button.active = sure;
+                button.tone = Some(theme.error);
+                button.draw(paint, theme, rect);
+                wipe_hit = Some((Hit::Wipe, global));
+                room -= wide + 16.0;
+            }
+            field.draw(paint, theme, [20.0, 9.0, room, 54.0], 2.0, "Search", focused);
         });
+        if self.open {
+            self.hits.splice(0..0, wipe_hit);
+        }
 
         // The kinds.
         let kinds_rect = self.kinds.rect();

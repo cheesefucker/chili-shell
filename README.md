@@ -65,7 +65,7 @@ chili default [browser [firefox]]         # which programs open what, --reset ta
 chili reload
 ```
 
-In the launcher Enter opens, Ctrl+Enter opens the other way (the folder of a project, a command in a terminal), Tab switches the tabs and Delete removes a clipboard entry. Arithmetic is calculated as you type. Folders from your home directory open in the default file manager.
+In the launcher Enter opens, Ctrl+Enter opens the other way (the folder of a project, a command in a terminal), Tab switches the tabs and Delete removes a clipboard entry. "Clear all" beside the search clears the whole history of the clipboard, with a second click to be sure. Arithmetic is calculated as you type. Folders from your home directory open in the default file manager.
 
 With `llamactl` there is a button for local language models among the modes. Its widgets for the dashboard come with `llamactl` itself: `llamactl widgets --install`.
 
@@ -90,6 +90,8 @@ Two fingers on a touchpad go further than the wheel, and what they move goes wit
 | workspaces on the bar | up and down moves the light over them |
 
 The second page of the dashboard is for notes: a list of them, and a page to write in. Open it and type, and the first words on an empty page begin a note; all is saved by itself. The page is an editor of many lines: the mouse selects, two clicks take a word and three a paragraph, Shift with the arrows selects too, and Ctrl+A, C, X, V, Z and Shift+Z work with the Russian layout as well. Ctrl+N or "New note" gives an empty page. In the list a click opens a note, and its buttons copy it or throw it away; the last one thrown away comes back with the arrow. The arrows turn the themes only on an empty page, Tab always. On a tablet tap the page for the keyboard. The notes are in `~/.local/state/chili-shell/memos.json`.
+
+The lock over the page makes a note secret, and on an empty page begins one. The first time it asks for a new master password. Of a secret note only the first line is written to the disk as it is, for the list; all of it is sealed with XChaCha20-Poly1305, and the key is made of the master password with Argon2id. Nobody can restore a forgotten one; when no secret notes are left, the next one asks for a new password. Dots stand for what is under the first line, and the eye lifts them. Ctrl+C without a selection copies the line of the caret, past the history of the clipboard, and it is gone from there after 30 seconds. The notes are locked with the lock again, when the dashboard closes, when the screen is locked and after two minutes without a hand. A note that was already written stays for a while in the free blocks of the disk, so begin a secret one as secret. All this protects the file: a program that runs in your name while a note is open, or while you type the password, can still read them.
 
 A click on a notification goes to the window of its program, on whatever workspace it is.
 

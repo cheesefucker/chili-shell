@@ -49,6 +49,8 @@ pub enum Message {
     Inks(u32),
     /// The text of the clipboard for the notes, or for the sheet of the dashboard.
     Pasted(String),
+    /// The master password of the secret notes was checked.
+    Unlocked(crate::parts::memo::Unlocked),
     /// The weather of a city was read, or why it was not.
     Weather(String, Result<crate::system::weather::Report, String>),
     /// The rates of these pairs were read, or why they were not.
