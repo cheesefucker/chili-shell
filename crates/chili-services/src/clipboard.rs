@@ -11,6 +11,8 @@ use std::{
 use anyhow::{Context, Result, bail};
 use chili_ipc::{ClipboardAction, Item};
 
+use crate::config::Config;
+
 const MAX_ITEMS: usize = 100;
 
 #[derive(Default)]
@@ -75,10 +77,7 @@ impl Clipboard {
                 delete.wait()?;
             }
             ClipboardAction::Wipe => {
-                Command::new("cliphist").arg("wipe").status()?;
-                if let Some(dir) = preview_dir() {
-                    let _ = fs::remove_dir_all(dir);
-                }
+                wipe()?;
             }
         }
         Ok(())
@@ -88,6 +87,29 @@ impl Clipboard {
 impl Drop for Clipboard {
     fn drop(&mut self) {
         self.record(false);
+    }
+}
+
+fn wipe() -> Result<()> {
+    // The pictures go also when cliphist can not clear the rest.
+    if let Some(dir) = preview_dir() {
+        let _ = fs::remove_dir_all(dir);
+    }
+    let status = Command::new("cliphist").arg("wipe").stdin(Stdio::null()).status().context("cliphist")?;
+    if !status.success() {
+        bail!("cliphist wipe: {status}");
+    }
+    Ok(())
+}
+
+/// Clears the history where a session ends or rests, unless the config keeps it. It takes a moment.
+pub fn forget(config: &Config) {
+    if !config.clipboard.forget {
+        return;
+    }
+    match wipe() {
+        Ok(()) => log::info!("the history of the clipboard is cleared"),
+        Err(error) => log::warn!("the history of the clipboard stays: {error:#}"),
     }
 }
 

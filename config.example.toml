@@ -101,6 +101,8 @@ open = "xdg-terminal-exec"
 [clipboard]
 # Needs wl-clipboard and cliphist.
 history = true
+# Clear the history when the screen is locked, before sleep and between the sessions.
+forget = true
 
 [wallpaper]
 # Turn off to draw it with another program.

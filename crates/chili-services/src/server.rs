@@ -13,7 +13,7 @@ use chili_ipc::{Event, Item, Request, SearchKind, State};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
-    clipboard::Clipboard,
+    clipboard::{self, Clipboard},
     config::Config,
     defaults::Defaults,
     folders::Folders,
@@ -247,7 +247,13 @@ impl Services {
             }
             Request::Shown { shown } => hub.set_panel_shown(shown),
             Request::Panels { launcher, dashboard } => hub.set_panels(launcher, dashboard),
-            Request::Locked { locked } => hub.set_locked(locked),
+            Request::Locked { locked } => {
+                if locked {
+                    let config = hub.config();
+                    thread::spawn(move || clipboard::forget(&config));
+                }
+                hub.set_locked(locked)
+            }
             Request::Wallpaper { path } => {
                 let state = hub.set_wallpaper(Some(wallpaper::set(path.as_ref())?));
                 palette::refresh(hub);

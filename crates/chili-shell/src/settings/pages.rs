@@ -350,6 +350,7 @@ pub fn pages() -> Vec<Page> {
             ]),
             section("Search", vec![
                 switch("clipboard.history", "Clipboard history", "Needs wl-clipboard and cliphist"),
+                switch("clipboard.forget", "Forget the clipboard", "Clears the history with the lock, sleep and the end of the session"),
             ]),
         ]),
         page("defaults", "Default programs", "open_in_new", vec![section(

@@ -45,3 +45,5 @@ while [ -S "$display" ] && [ -z "$ending" ]; do
     child=
     [ -n "$ending" ] || sleep 1 9>&-
 done
+# The session is over, and nothing of its clipboard stays on the disk.
+"$shell" --forget >> "$state/shell.log" 2>&1 9>&-

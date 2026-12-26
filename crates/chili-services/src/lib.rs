@@ -29,4 +29,4 @@ pub mod wallpaper;
 pub mod watch;
 mod start;
 
-pub use start::{start, start_greeter};
+pub use start::{forget, start, start_greeter};

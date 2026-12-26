@@ -195,6 +195,8 @@ pub struct Projects {
 #[serde(default, deny_unknown_fields)]
 pub struct Clipboard {
     pub history: bool,
+    /// The history is cleared with the lock, with sleep and between the sessions.
+    pub forget: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -402,7 +404,7 @@ impl Default for Projects {
 
 impl Default for Clipboard {
     fn default() -> Self {
-        Self { history: true }
+        Self { history: true, forget: true }
     }
 }
 

@@ -65,7 +65,7 @@ chili default [browser [firefox]]         # which programs open what, --reset ta
 chili reload
 ```
 
-In the launcher Enter opens, Ctrl+Enter opens the other way (the folder of a project, a command in a terminal), Tab switches the tabs and Delete removes a clipboard entry. "Clear all" beside the search clears the whole history of the clipboard, with a second click to be sure. Arithmetic is calculated as you type. Folders from your home directory open in the default file manager.
+In the launcher Enter opens, Ctrl+Enter opens the other way (the folder of a project, a command in a terminal), Tab switches the tabs and Delete removes a clipboard entry. "Clear all" beside the search clears the whole history of the clipboard, with a second click to be sure. The history is also cleared when the screen is locked, before sleep and between the sessions, unless `clipboard.forget` is off. Arithmetic is calculated as you type. Folders from your home directory open in the default file manager.
 
 With `llamactl` there is a button for local language models among the modes. Its widgets for the dashboard come with `llamactl` itself: `llamactl widgets --install`.
 

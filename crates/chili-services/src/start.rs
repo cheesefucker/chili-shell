@@ -38,6 +38,10 @@ pub fn start() -> Result<Services> {
 
     let backlight = system(&hub);
     let clipboard = Clipboard::default();
+    // Only the first start of a session has it: a shell that comes back keeps the history.
+    if std::env::var_os("CHILI_FIRST").is_some() {
+        crate::clipboard::forget(&hub.config());
+    }
     clipboard.record(hub.config().clipboard.history);
     sensors::keep_rotation(hub.clone());
     let typist = Typist::start(&hub.config().keyboard.layouts, &hub)
@@ -56,9 +60,18 @@ pub fn start() -> Result<Services> {
     })
 }
 
+/// The session has ended, see `bin/chili-shell`.
+pub fn forget() -> Result<()> {
+    crate::clipboard::forget(&Config::load(&config::path()?)?);
+    Ok(())
+}
+
 /// Starts only what the login screen needs: nothing that acts for a user.
 pub fn start_greeter() -> Result<Services> {
-    let hub = Arc::new(Hub::new(greeter::config()));
+    let mut config = greeter::config();
+    // It has no history to clear.
+    config.clipboard.forget = false;
+    let hub = Arc::new(Hub::new(config));
     greeter::look(&hub);
     tablet::spawn(&hub);
     leds::spawn(&hub);
@@ -101,6 +114,7 @@ fn watch_system(hub: Arc<Hub>, brightness: &mut UnboundedReceiver<u8>) {
                 "sleep",
                 session::guard_sleep(bus.clone(), hub.clone(), state.clone())
             ),
+            report("shutdown", session::guard_shutdown(bus.clone(), hub.clone())),
             report(
                 "session",
                 session::follow_session(bus.clone(), hub.clone(), state.clone())

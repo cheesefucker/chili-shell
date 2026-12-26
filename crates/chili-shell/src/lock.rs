@@ -388,6 +388,7 @@ impl Locker {
 
     fn secured(app: &mut App) {
         app.shell.ask(chili_ipc::Request::Locked { locked: true });
+        app.shell.answers.remove(&chili_ipc::SearchKind::Clipboard);
         // If the shell falls while it is locked, the next one locks again.
         if !app.locker.preview
             && !app.locker.greets
