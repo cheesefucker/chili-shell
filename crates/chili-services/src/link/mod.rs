@@ -163,6 +163,22 @@ struct Guest {
     back: UnboundedSender<f32>,
 }
 
+/// While the pen of another computer draws here, this one is a tablet.
+struct Drawn(Arc<Hub>);
+
+impl Drawn {
+    fn new(hub: &Arc<Hub>) -> Self {
+        hub.set_drawn(true);
+        Self(hub.clone())
+    }
+}
+
+impl Drop for Drawn {
+    fn drop(&mut self) {
+        self.0.set_drawn(false);
+    }
+}
+
 struct Offer {
     to: String,
     path: PathBuf,
@@ -974,6 +990,7 @@ impl Core {
             let pens = copies.pens();
             let aspect = if tablet { tokio::task::spawn_blocking(move || crate::hyprland::draw_on_focused(&pens)).await?? } else { 1.0 };
             wire::write(&mut stream, &Answer::Ready { aspect }).await?;
+            let _drawn = tablet.then(|| Drawn::new(&self.hub));
             self.publish();
             if let (Some(part), Some(side)) = (part, self.friend(&node.id).and_then(|f| f.side)) {
                 self.send(LinkEvent::Enter { side, part: part.clamp(0.0, 1.0) });

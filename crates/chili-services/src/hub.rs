@@ -31,6 +31,8 @@ pub struct Hub {
 struct Inner {
     forced: Option<Mode>,
     switch: Option<Mode>,
+    /// The pen of another computer draws here, which makes a tablet of this one for the time.
+    drawn: bool,
     bar_visible: bool,
     keyboard_visible: bool,
     text_field: Option<TextField>,
@@ -70,6 +72,7 @@ impl Hub {
         let inner = Inner {
             forced: None,
             switch: None,
+            drawn: false,
             bar_visible: !config.bar.autohide,
             keyboard_visible: false,
             text_field: None,
@@ -125,7 +128,9 @@ impl Hub {
                     Mode::Laptop => Mode::Tablet,
                     Mode::Tablet => Mode::Laptop,
                 }),
-            }
+            };
+            // Whoever asks for a mode gets it, also while a far pen is here.
+            inner.drawn = false;
         })
     }
 
@@ -245,6 +250,10 @@ impl Hub {
         self.update(|inner| inner.switch = Some(position));
     }
 
+    pub fn set_drawn(&self, drawn: bool) {
+        self.update(|inner| inner.drawn = drawn);
+    }
+
     pub fn set_brightness(&self, percent: Option<u8>) {
         self.update(|inner| inner.brightness = percent);
     }
@@ -358,7 +367,7 @@ impl Hub {
 impl Inner {
     fn state(&self) -> State {
         State {
-            mode: self.forced.or(self.switch).unwrap_or(Mode::Laptop),
+            mode: if self.drawn { Mode::Tablet } else { self.forced.or(self.switch).unwrap_or(Mode::Laptop) },
             forced: self.forced,
             switch: self.switch,
             bar_visible: self.bar_visible,
@@ -488,6 +497,20 @@ mod tests {
         assert_eq!(hub.state().mode, Mode::Laptop);
 
         assert_eq!(hub.request_mode(ModeRequest::Auto).mode, Mode::Tablet);
+    }
+
+    #[test]
+    fn a_far_pen_makes_a_tablet_for_the_time() {
+        let hub = Hub::new(Config::default());
+        hub.request_mode(ModeRequest::Laptop);
+        hub.set_drawn(true);
+        assert_eq!(hub.state().mode, Mode::Tablet);
+        hub.set_drawn(false);
+        assert_eq!(hub.state().mode, Mode::Laptop);
+
+        hub.set_drawn(true);
+        assert_eq!(hub.request_mode(ModeRequest::Toggle).mode, Mode::Laptop);
+        assert_eq!(hub.request_mode(ModeRequest::Auto).mode, Mode::Laptop);
     }
 
     #[test]

@@ -86,7 +86,7 @@ package() {
     for login in getty@tty1 ly@; do
         install -Dm644 contrib/splash/chili-splash.conf -t "$pkgdir/usr/lib/systemd/system/$login.service.d"
     done
-    install -Dm644 contrib/udev/60-chili-shell.rules -t "$pkgdir/usr/lib/udev/rules.d"
+    install -Dm644 contrib/udev/65-chili-shell.rules -t "$pkgdir/usr/lib/udev/rules.d"
     install -Dm644 contrib/splash/initcpio -t "$pkgdir/usr/share/chili-shell/splash"
     install -Dm644 contrib/greeter/hyprland.lua -t "$pkgdir/usr/share/chili-shell/greeter"
     install -Dm644 config.example.toml contrib/hyprland.lua README.md -t "$pkgdir/usr/share/doc/chili-shell"

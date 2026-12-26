@@ -158,6 +158,8 @@ pub fn spawn(hub: &Arc<Hub>) {
 struct Pen {
     device: Device,
     name: String,
+    /// It is the pen of a linked computer: it draws here, but no hand lies on this glass.
+    far: bool,
     /// Its tip touches the screen.
     down: bool,
     over: Option<Instant>,
@@ -460,6 +462,15 @@ impl Panel {
     }
 }
 
+/// Keeps the pen of a test from the compositor of whoever sits here.
+#[cfg(debug_assertions)]
+fn kept(mut device: Device, far: bool) -> Option<Device> {
+    if far && std::env::var_os("CHILI_STEER_KEEP").is_some() {
+        device.grab().ok()?;
+    }
+    Some(device)
+}
+
 /// The devices by their files.
 #[derive(Default)]
 struct Devices {
@@ -475,14 +486,16 @@ impl Devices {
                 continue;
             }
             let name = device.name().unwrap_or("unnamed").to_owned();
-            // The pen of another computer is not over this glass.
-            if name.starts_with(crate::link::steer::NAME) {
-                continue;
-            }
+            let far = name.starts_with(crate::link::steer::NAME);
             if device.supported_keys().is_some_and(|keys| keys.contains(KeyCode::BTN_TOOL_PEN)) {
+                #[cfg(debug_assertions)]
+                let device = match kept(device, far) {
+                    Some(device) => device,
+                    None => continue,
+                };
                 log::info!("pen: {name} ({})", path.display());
-                self.pens.insert(path, Pen { device, name, down: false, over: None });
-            } else if device.properties().contains(PropType::DIRECT)
+                self.pens.insert(path, Pen { device, name, far, down: false, over: None });
+            } else if !far && device.properties().contains(PropType::DIRECT)
                 && let Some(panel) = Panel::open(device)
             {
                 log::info!("touchscreen: {name} ({})", path.display());
@@ -496,7 +509,7 @@ impl Devices {
         hub.set_touch(!self.panels.is_empty());
         let mut shared = shared();
         let shared = shared.get_or_insert_default();
-        shared.pens = self.pens.values().map(|p| p.name.clone()).collect();
+        shared.pens = self.pens.values().filter(|p| !p.far).map(|p| p.name.clone()).collect();
         shared.touch = !self.panels.is_empty();
     }
 }
@@ -517,7 +530,7 @@ fn follow(near: &Sender<bool>, hub: &Hub) -> Result<()> {
     loop {
         let want = shared().as_ref().map(|s| s.want).unwrap_or_default();
         // Without a pen the fingers are all there is.
-        let only = want.only && !devices.pens.is_empty();
+        let only = want.only && devices.pens.values().any(|p| !p.far);
         for panel in devices.panels.values_mut() {
             panel.settle(only);
         }
@@ -550,14 +563,16 @@ fn follow(near: &Sender<bool>, hub: &Hub) -> Result<()> {
             match read_pen(pen, near, want.trail) {
                 Ok(Some(now)) => {
                     tell(Told::Near(now));
-                    left = (close && !now).then(Instant::now);
-                    close = now;
+                    if !pen.far {
+                        left = (close && !now).then(Instant::now);
+                        close = now;
+                    }
                 }
                 Ok(None) => {}
                 Err(error) => {
                     log::info!("the pen {} is gone: {error}", pen.name);
                     tell(Told::Near(false));
-                    close = false;
+                    close &= pen.far;
                     lost.push(path.clone());
                 }
             }
