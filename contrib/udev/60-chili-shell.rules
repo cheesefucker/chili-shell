@@ -1,0 +1,3 @@
+# Whoever sits at the computer may make input devices: the mouse, the keys and the pen of a linked
+# computer work here through them.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

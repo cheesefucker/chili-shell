@@ -161,6 +161,8 @@ pub enum Do {
     Back,
     Screens(bool),
     Exit,
+    /// The pointer goes to this place.
+    Point([i32; 2]),
     /// The compositor finds out what is under the pointer only when it moves. What has come
     /// under a pointer that stands still gets it once it is moved to where it already is.
     Stir,
@@ -229,6 +231,7 @@ impl Do {
             Self::Back => "send_shortcut({ mods = \"\", key = \"XF86Back\", window = \"activewindow\" })".into(),
             Self::Screens(on) => format!("dpms({{ action = \"{}\" }})", if *on { "enable" } else { "disable" }),
             Self::Exit => "exit()".into(),
+            Self::Point([x, y]) => format!("cursor.move({{ x = {x}, y = {y} }})"),
             Self::Stir => "cursor.move({ x = hl.get_cursor_pos().x, y = hl.get_cursor_pos().y })".into(),
         };
         format!("hl.dsp.{inside}")
@@ -253,6 +256,7 @@ impl Do {
             Self::Back => "sendshortcut ,XF86Back,activewindow".into(),
             Self::Screens(on) => format!("dpms {}", if *on { "on" } else { "off" }),
             Self::Exit => "exit".into(),
+            Self::Point([x, y]) => format!("movecursor {x} {y}"),
             Self::Stir => match request("cursorpos").ok().as_deref().and_then(|a| a.trim().split_once(',')) {
                 Some((x, y)) => format!("movecursor {} {}", x.trim(), y.trim()),
                 None => String::new(),

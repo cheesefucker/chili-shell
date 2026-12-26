@@ -107,6 +107,18 @@ enum Command {
         #[arg(long)]
         to: Option<String>,
     },
+    /// Work on another computer with the mouse and the keys of this one, or come back
+    Control {
+        /// Its name, if there are some
+        #[arg(long)]
+        to: Option<String>,
+    },
+    /// Draw on another computer with the pen of this one, or stop
+    Tablet {
+        /// Its name, if there are some
+        #[arg(long)]
+        to: Option<String>,
+    },
     /// Read the config file again
     Reload,
 }
@@ -291,6 +303,8 @@ fn main() -> Result<()> {
             reset,
         } => return default_programs(kind, program, reset),
         Command::Send { what, to } => return send_there(what, to),
+        Command::Control { to } => Request::Link { link: LinkAsk::Steer { id: to, tablet: false } },
+        Command::Tablet { to } => Request::Link { link: LinkAsk::Steer { id: to, tablet: true } },
         Command::Reload => Request::Reload,
     };
 

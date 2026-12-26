@@ -114,6 +114,31 @@ pub fn screens() -> Result<Vec<String>> {
         .collect())
 }
 
+/// How much wider than tall the screen in focus is, and these pens draw on it alone.
+pub fn draw_on_focused(pens: &[String]) -> Result<f32> {
+    let monitors: serde_json::Value = serde_json::from_str(&request("j/monitors")?)?;
+    let all = monitors.as_array().context("no screens")?;
+    let monitor = all.iter().find(|m| m["focused"] == true).or(all.first()).context("no screens")?;
+    let name: String = monitor["name"].as_str().unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+    let size = |key: &str| monitor[key].as_f64().filter(|v| *v > 0.0).context("a screen without a size");
+    let (width, height) = (size("width")?, size("height")?);
+    let turned = monitor["transform"].as_i64().unwrap_or(0) % 2 == 1;
+    let status: Option<Status> = request("j/status").ok().and_then(|reply| serde_json::from_str(&reply).ok());
+    let lua = status.is_some_and(|s| s.config_provider == "lua");
+    for pen in pens {
+        let reply = request(&if lua {
+            format!("eval hl.device({{ name = \"{pen}\", output = \"{name}\", transform = 0 }})")
+        } else {
+            format!("[[BATCH]]keyword device[{pen}]:output {name};keyword device[{pen}]:transform 0")
+        })?;
+        if reply.split_whitespace().any(|word| word != "ok") {
+            log::warn!("Hyprland did not give {name} to {pen}: {}", reply.trim());
+        }
+    }
+    let aspect = if turned { height / width } else { width / height };
+    Ok(aspect as f32)
+}
+
 /// The words of an option, as `input:kb_layout`.
 pub fn option(name: &str) -> Result<String> {
     let reply: serde_json::Value = serde_json::from_str(&request(&format!("j/getoption {name}"))?)?;

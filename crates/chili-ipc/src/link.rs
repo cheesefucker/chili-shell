@@ -16,6 +16,8 @@ pub enum Right {
     Look,
     /// It locks this computer, puts it to sleep and moves the player.
     Control,
+    /// Its mouse, keys and pen work here. Whoever types here can do everything.
+    Hands,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,16 +28,17 @@ pub struct Rights {
     pub files: bool,
     pub look: bool,
     pub control: bool,
+    pub hands: bool,
 }
 
 impl Default for Rights {
     fn default() -> Self {
-        Self { clipboard: true, links: true, files: true, look: true, control: true }
+        Self { clipboard: true, links: true, files: true, look: true, control: true, hands: false }
     }
 }
 
 impl Rights {
-    pub const ALL: [Right; 5] = [Right::Clipboard, Right::Links, Right::Files, Right::Look, Right::Control];
+    pub const ALL: [Right; 6] = [Right::Clipboard, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands];
 
     pub fn has(&self, right: Right) -> bool {
         match right {
@@ -44,6 +47,7 @@ impl Rights {
             Right::Files => self.files,
             Right::Look => self.look,
             Right::Control => self.control,
+            Right::Hands => self.hands,
         }
     }
 
@@ -54,6 +58,7 @@ impl Rights {
             Right::Files => &mut self.files,
             Right::Look => &mut self.look,
             Right::Control => &mut self.control,
+            Right::Hands => &mut self.hands,
         } = on;
     }
 }
@@ -96,6 +101,41 @@ pub struct Health {
     pub told: Told,
 }
 
+/// Where another computer stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Left,
+    Right,
+    Above,
+    Below,
+}
+
+impl Side {
+    pub const ALL: [Self; 4] = [Self::Left, Self::Right, Self::Above, Self::Below];
+
+    /// Where this one stands for the other.
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+            Self::Above => Self::Below,
+            Self::Below => Self::Above,
+        }
+    }
+}
+
+/// The hands of this computer are on another one.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Away {
+    pub id: String,
+    pub name: String,
+    /// The pen draws there.
+    pub tablet: bool,
+    /// The part of the glass that stands for its screen, once it is known.
+    pub part: Option<[f32; 2]>,
+}
+
 /// A computer in the network.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Machine {
@@ -109,6 +149,10 @@ pub struct Machine {
     pub online: bool,
     pub rights: Rights,
     pub health: Option<Health>,
+    /// The mouse goes there over this edge.
+    pub side: Option<Side>,
+    /// Why it did not answer last time.
+    pub trouble: String,
 }
 
 /// Two computers are getting to know each other.
@@ -124,16 +168,19 @@ pub struct Pairing {
     pub agreed: bool,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Links {
     pub enabled: bool,
     /// Why there is no network.
     pub trouble: String,
     pub machines: Vec<Machine>,
     pub pairing: Option<Pairing>,
+    pub away: Option<Away>,
+    /// The computer whose hands are here.
+    pub guest: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum LinkAsk {
     /// Look for computers.
@@ -154,12 +201,25 @@ pub enum LinkAsk {
     },
     /// Choose a file and send it.
     Pick { id: String },
+    /// Where it stands.
+    Place { id: String, side: Option<Side> },
+    /// The mouse, the keys or the pen go to another computer, or come back from there.
+    Steer {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        tablet: bool,
+    },
+    /// The mouse has come over the edge to it, at this part of the edge.
+    Edge { id: String, part: f32 },
+    /// The hands come back.
+    Home,
     /// The shell tells how its computer is.
     Tell { told: Told },
 }
 
 /// What the links want of the shell.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "link", rename_all = "lowercase")]
 pub enum LinkEvent {
     Links { links: Links },
@@ -168,6 +228,8 @@ pub enum LinkEvent {
     /// Another computer wants to pair, so its code has to be seen.
     Knock,
     Player { act: Act },
+    /// The pointer comes in over this edge.
+    Enter { side: Side, part: f32 },
     /// Something to say for a moment.
     Said { title: String, detail: String, wrong: bool },
 }

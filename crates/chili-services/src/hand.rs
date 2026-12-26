@@ -475,6 +475,10 @@ impl Devices {
                 continue;
             }
             let name = device.name().unwrap_or("unnamed").to_owned();
+            // The pen of another computer is not over this glass.
+            if name.starts_with(crate::link::steer::NAME) {
+                continue;
+            }
             if device.supported_keys().is_some_and(|keys| keys.contains(KeyCode::BTN_TOOL_PEN)) {
                 log::info!("pen: {name} ({})", path.display());
                 self.pens.insert(path, Pen { device, name, down: false, over: None });

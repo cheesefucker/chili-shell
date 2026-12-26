@@ -5,6 +5,7 @@ mod book;
 mod clips;
 mod files;
 mod net;
+pub(crate) mod steer;
 mod wire;
 
 use std::{
@@ -21,10 +22,10 @@ use std::{
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use chili_ipc::{
     Event,
-    link::{Act, Health, LinkAsk, LinkEvent, Links, Machine, Pairing, Right, Rights, Told},
+    link::{Act, Away, Health, LinkAsk, LinkEvent, Links, Machine, Pairing, Right, Rights, Side, Told},
 };
 use tokio::{
-    io::AsyncWriteExt,
+    io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpSocket, TcpStream},
     process::Command,
     sync::{
@@ -39,6 +40,7 @@ use self::{
     book::Friend,
     clips::Clip,
     net::{Node, Survey},
+    steer::{Copies, Fit, Out, Shape},
     wire::{Answer, Hello, PORT, VERSION, Word},
 };
 use crate::{hub::Hub, stats::Monitor};
@@ -53,6 +55,14 @@ const RETRY_MOST: Duration = Duration::from_secs(120);
 const PAIRING: Duration = Duration::from_secs(120);
 /// The clipboard as it is when the watching begins is not a copy.
 const BEFORE: Duration = Duration::from_millis(700);
+/// While the hands are away both sides say so often that they are there.
+const BEAT: Duration = Duration::from_secs(1);
+/// And without that for so long the hands come back.
+const NO_BEAT: Duration = Duration::from_secs(4);
+/// The compositor sees a new device a little later.
+const NEW_DEVICE: Duration = Duration::from_millis(700);
+/// After a failure the edge is only an edge for a while.
+const EDGE_RESTS: Duration = Duration::from_secs(15);
 /// Connections of those who are not known yet.
 const STRANGERS: usize = 8;
 
@@ -132,11 +142,25 @@ struct Lane {
     task: AbortHandle,
     online: bool,
     health: Option<Health>,
+    trouble: String,
 }
 
 struct Talk {
     view: Pairing,
     decide: UnboundedSender<bool>,
+}
+
+/// The hands of this computer are on another one.
+struct Trip {
+    view: Away,
+    task: AbortHandle,
+}
+
+/// The hands of another computer are here.
+struct Guest {
+    id: String,
+    /// Sends them back, at this part of the edge.
+    back: UnboundedSender<f32>,
 }
 
 struct Offer {
@@ -167,6 +191,12 @@ struct Core {
     /// It came while the screen was locked.
     later: RefCell<Option<Clip>>,
     watchers: RefCell<Vec<AbortHandle>>,
+    trip: RefCell<Option<Trip>>,
+    guest: RefCell<Option<Guest>>,
+    /// The devices that were made for others, by the computer and whether for its pen.
+    copies: RefCell<HashMap<(String, bool), Copies>>,
+    /// No hands went over the edge.
+    refused: Cell<Option<Instant>>,
     tasks: RefCell<JoinSet<()>>,
     told: RefCell<Links>,
 }
@@ -200,6 +230,10 @@ impl Core {
             mark: Cell::default(),
             later: RefCell::default(),
             watchers: RefCell::default(),
+            trip: RefCell::default(),
+            guest: RefCell::default(),
+            copies: RefCell::default(),
+            refused: Cell::default(),
             tasks: RefCell::default(),
             told: RefCell::default(),
         }
@@ -242,6 +276,9 @@ impl Core {
         self.offers.borrow_mut().clear();
         self.awaited.borrow_mut().clear();
         self.watchers.borrow_mut().clear();
+        self.trip.take();
+        self.guest.take();
+        self.copies.borrow_mut().clear();
         self.later.take();
         self.trouble.borrow_mut().clear();
         self.publish();
@@ -283,6 +320,8 @@ impl Core {
                     online: lane.is_some_and(|l| l.online),
                     rights: f.rights,
                     health: lane.and_then(|l| l.health.clone()),
+                    side: f.side,
+                    trouble: lane.map(|l| l.trouble.clone()).unwrap_or_default(),
                 }
             })
             .collect();
@@ -294,6 +333,8 @@ impl Core {
             trouble: self.trouble.borrow().clone(),
             machines: if self.enabled.get() { machines } else { Vec::new() },
             pairing: self.pairing.borrow().as_ref().map(|t| t.view.clone()),
+            away: self.trip.borrow().as_ref().map(|t| t.view.clone()),
+            guest: self.guest.borrow().as_ref().map(|g| g.id.clone()),
         }
     }
 
@@ -379,9 +420,9 @@ impl Core {
     async fn answer(self: &Rc<Self>, mut stream: TcpStream, from: IpAddr, stranger: Stranger) -> Result<()> {
         let node = self.node(|n| n.address == from, false).await?.with_context(|| format!("{from} is not known"))?;
         stream.set_nodelay(true)?;
-        let hello: Hello = timeout(GREET, wire::read(&mut stream, wire::SHORT)).await??;
+        let hello: Hello = timeout(GREET, wire::read(&mut stream, wire::HELLO)).await??;
         let (version, token) = match &hello {
-            Hello::Link { version, token } | Hello::File { version, token, .. } => (*version, Some(token)),
+            Hello::Link { version, token } | Hello::File { version, token, .. } | Hello::Hands { version, token, .. } => (*version, Some(token)),
             Hello::Pair { version, .. } => (*version, None),
         };
         if version != VERSION {
@@ -426,6 +467,10 @@ impl Core {
                 drop(stranger);
                 self.take(&node, &id, stream).await
             }
+            Hello::Hands { shapes, tablet, part, .. } => {
+                drop(stranger);
+                self.host(&node, stream, &shapes, tablet, part).await
+            }
         }
     }
 
@@ -442,7 +487,8 @@ impl Core {
             ensure!(self.may(id, right), "{right:?} is not allowed");
         }
         match word {
-            Word::Ping | Word::Pong => {}
+            Word::Ping | Word::Pong | Word::Unknown => {}
+            Word::Place { side } => self.place(id, side.map(Side::opposite))?,
             Word::Look => {
                 self.lookers.borrow_mut().insert(id.to_owned());
                 self.send(LinkEvent::Asked);
@@ -532,7 +578,7 @@ impl Core {
             let (id, wake) = (id.to_owned(), wake.clone());
             async move { core.keep(&id, spoken, &wake).await }
         });
-        let lane = Lane { words, wake, task, online: false, health: None };
+        let lane = Lane { words, wake, task, online: false, health: None, trouble: String::new() };
         if let Some(old) = self.lanes.borrow_mut().insert(id.to_owned(), lane) {
             old.task.abort();
         }
@@ -542,6 +588,9 @@ impl Core {
         if let Some(lane) = self.lanes.borrow_mut().get_mut(id) {
             lane.online = online;
             lane.health = None;
+            if online {
+                lane.trouble.clear();
+            }
         }
         self.publish();
     }
@@ -552,6 +601,10 @@ impl Core {
             let since = Instant::now();
             if let Err(error) = self.speak(&friend, &mut spoken).await {
                 log::debug!("{}: {error:#}", friend.name);
+                if let Some(lane) = self.lanes.borrow_mut().get_mut(id) {
+                    lane.trouble = format!("{error:#}");
+                }
+                self.publish();
             }
             let was = self.lanes.borrow().get(id).is_some_and(|l| l.online);
             if was {
@@ -569,8 +622,8 @@ impl Core {
         }
     }
 
-    async fn reach(self: &Rc<Self>, id: &str, hello: &Hello) -> Result<TcpStream> {
-        let node = self.node(|n| n.id == id, true).await?.context("it is not in the network")?;
+    async fn reach(self: &Rc<Self>, id: &str, hello: &Hello, fresh: bool) -> Result<TcpStream> {
+        let node = self.node(|n| n.id == id, fresh).await?.context("it is not in the network")?;
         ensure!(node.near, "it is turned off");
         let me = self.me()?;
         let socket = socket(me)?;
@@ -585,7 +638,7 @@ impl Core {
     }
 
     async fn speak(self: &Rc<Self>, friend: &Friend, spoken: &mut UnboundedReceiver<Word>) -> Result<()> {
-        let mut stream = self.reach(&friend.id, &Hello::Link { version: VERSION, token: friend.token.clone() }).await?;
+        let mut stream = self.reach(&friend.id, &Hello::Link { version: VERSION, token: friend.token.clone() }, true).await?;
         welcomed(&mut stream).await?;
         // What was said to nobody is late now.
         while spoken.try_recv().is_ok() {}
@@ -645,7 +698,7 @@ impl Core {
 
     async fn call(self: &Rc<Self>, node: Node) -> Result<()> {
         let own = book::random()?;
-        let mut stream = self.reach(&node.id, &Hello::Pair { version: VERSION, part: own.clone() }).await?;
+        let mut stream = self.reach(&node.id, &Hello::Pair { version: VERSION, part: own.clone() }, true).await?;
         let part = match timeout(GREET, wire::read(&mut stream, wire::SHORT)).await.context("it does not answer")?? {
             Answer::Part { part } if part.len() == 64 => part,
             Answer::Refused { why } => bail!(why),
@@ -677,9 +730,10 @@ impl Core {
         }
         {
             let mut friends = self.friends.borrow_mut();
-            let rights = friends.iter().find(|f| f.id == node.id).map_or_else(Rights::default, |f| f.rights);
+            let old = friends.iter().find(|f| f.id == node.id);
+            let (rights, side) = old.map_or_else(|| (Rights::default(), None), |f| (f.rights, f.side));
             friends.retain(|f| f.id != node.id);
-            friends.push(Friend { id: node.id.clone(), name: node.name.clone(), token, rights });
+            friends.push(Friend { id: node.id.clone(), name: node.name.clone(), token, rights, side });
             book::save(&friends)?;
         }
         self.hold(&node.id);
@@ -726,6 +780,9 @@ impl Core {
         if let Some(lane) = self.lanes.borrow_mut().remove(id) {
             lane.task.abort();
         }
+        self.trip.borrow_mut().take_if(|t| t.view.id == id).inspect(|t| t.task.abort());
+        self.guest.borrow_mut().take_if(|g| g.id == id);
+        self.copies.borrow_mut().retain(|(of, _), _| of != id);
         self.offers.borrow_mut().retain(|_, o| o.to != id);
         self.awaited.borrow_mut().retain(|_, (from, ..)| from != id);
         self.publish();
@@ -774,6 +831,9 @@ impl Core {
 
     fn set_locked(self: &Rc<Self>, locked: bool) {
         self.locked.set(locked);
+        if locked {
+            self.come_home();
+        }
         if !locked && let Some(clip) = self.later.take() {
             self.spawn(async move {
                 if let Err(error) = clip.put().await {
@@ -781,6 +841,185 @@ impl Core {
                 }
             });
         }
+    }
+
+    // The hands.
+
+    fn place(self: &Rc<Self>, id: &str, side: Option<Side>) -> Result<()> {
+        {
+            let mut friends = self.friends.borrow_mut();
+            // There is room for one at every edge.
+            for friend in friends.iter_mut().filter(|f| f.id != id && side.is_some() && f.side == side) {
+                friend.side = None;
+            }
+            friends.iter_mut().find(|f| f.id == id).context("it is not paired")?.side = side;
+            book::save(&friends)?;
+        }
+        self.refused.take();
+        self.publish();
+        Ok(())
+    }
+
+    fn come_home(self: &Rc<Self>) {
+        if let Some(trip) = self.trip.take() {
+            trip.task.abort();
+            self.publish();
+        }
+    }
+
+    fn set_out(self: &Rc<Self>, id: &str, tablet: bool, part: Option<f32>) -> Result<()> {
+        ensure!(!self.locked.get(), "the screen is locked");
+        ensure!(self.guest.borrow().is_none(), "another computer works here now");
+        ensure!(self.lanes.borrow().get(id).is_some_and(|l| l.online), "{} is not there", self.name(id));
+        let view = Away { id: id.to_owned(), name: self.name(id), tablet, part: None };
+        let core = self.clone();
+        let (id, name) = (id.to_owned(), view.name.clone());
+        let task = self.spawn(async move {
+            let end = core.steer(&id, tablet, part).await;
+            core.trip.take();
+            core.publish();
+            match end {
+                Ok(Some(part)) => {
+                    if let Some(side) = core.friend(&id).and_then(|f| f.side) {
+                        core.send(LinkEvent::Enter { side, part });
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    core.refused.set(Some(Instant::now()));
+                    core.say(&format!("Not on {name}"), &format!("{error:#}"), true);
+                }
+            }
+        });
+        *self.trip.borrow_mut() = Some(Trip { view, task });
+        self.publish();
+        Ok(())
+    }
+
+    /// The hands are there until they come back, and at this part of the edge if over it.
+    async fn steer(self: &Rc<Self>, id: &str, tablet: bool, part: Option<f32>) -> Result<Option<f32>> {
+        let friend = self.friend(id).context("it is not paired any more")?;
+        let sources = steer::sources(tablet)?;
+        let shapes: Vec<Shape> = sources.iter().map(|s| s.shape.clone()).collect();
+        let mut stream = self.reach(id, &Hello::Hands { version: VERSION, token: friend.token, shapes, tablet, part }, false).await?;
+        let answer = timeout(GREET, wire::read(&mut stream, wire::SHORT)).await.context("it does not answer")?;
+        let aspect = match answer.context("it does not know how, update chili-shell there")? {
+            Answer::Ready { aspect } => aspect,
+            Answer::Refused { why } => bail!(why),
+            _ => bail!("it says something else"),
+        };
+        let glass = sources.iter().find_map(steer::Source::glass);
+        let fit = glass.filter(|_| tablet && aspect.is_finite() && aspect > 0.0).map(|glass| Fit::new(glass, aspect, self.hub.state().transform));
+        if let (Some(fit), Some(trip)) = (fit, self.trip.borrow_mut().as_mut()) {
+            trip.view.part = Some(fit.part);
+        }
+        self.publish();
+        let (told, mut tells) = unbounded_channel();
+        let _hold = steer::hold(sources, fit, move |out| {
+            let _ = told.send(out);
+        })?;
+        if part.is_none() {
+            self.say(&format!("On {}", friend.name), "Ctrl+Alt+Esc comes back", false);
+        }
+        let (mut reads, mut writes) = stream.split();
+        let sending = async {
+            loop {
+                let bytes = match timeout(BEAT, tells.recv()).await {
+                    Ok(Some(Out::Batch(bytes))) => bytes,
+                    Ok(Some(Out::Home) | None) => return anyhow::Ok(None),
+                    Err(_) => vec![0; steer::HEAD],
+                };
+                timeout(NO_BEAT, writes.write_all(&bytes)).await.context("the connection is stuck")??;
+            }
+        };
+        let hearing = async {
+            loop {
+                let part = timeout(NO_BEAT, reads.read_f32()).await.context("the connection is lost")?.map_err(|_| anyhow!("it has let the hands go"))?;
+                // A beat has no place.
+                if !part.is_nan() {
+                    return anyhow::Ok(Some(part.clamp(0.0, 1.0)));
+                }
+            }
+        };
+        tokio::select! {
+            end = sending => end,
+            end = hearing => end,
+        }
+    }
+
+    /// The hands of another computer come here.
+    async fn host(self: &Rc<Self>, node: &Node, mut stream: TcpStream, shapes: &[Shape], tablet: bool, part: Option<f32>) -> Result<()> {
+        if !self.may(&node.id, Right::Hands) {
+            return refuse(&mut stream, "Allow its mouse and keys there first, in the settings on the page Computers").await;
+        }
+        if self.guest.borrow().is_some() || self.trip.borrow().is_some() {
+            return refuse(&mut stream, "It is busy with another one").await;
+        }
+        let (back, mut backs) = unbounded_channel();
+        *self.guest.borrow_mut() = Some(Guest { id: node.id.clone(), back });
+        let key = (node.id.clone(), tablet);
+        let mut copies = self.copies.borrow_mut().remove(&key).filter(|c| c.are(shapes));
+        let result = async {
+            if copies.is_none() {
+                match Copies::new(shapes) {
+                    Ok(new) => copies = Some(new),
+                    Err(error) => {
+                        log::warn!("no devices for {}: {error:#}", node.name);
+                        return refuse(&mut stream, &format!("{error:#}")).await;
+                    }
+                }
+                sleep(NEW_DEVICE).await;
+            }
+            let copies = copies.as_mut().context("no devices")?;
+            let pens = copies.pens();
+            let aspect = if tablet { tokio::task::spawn_blocking(move || crate::hyprland::draw_on_focused(&pens)).await?? } else { 1.0 };
+            wire::write(&mut stream, &Answer::Ready { aspect }).await?;
+            self.publish();
+            if let (Some(part), Some(side)) = (part, self.friend(&node.id).and_then(|f| f.side)) {
+                self.send(LinkEvent::Enter { side, part: part.clamp(0.0, 1.0) });
+            } else {
+                self.say(&format!("From {}", node.name), if tablet { "Its pen draws here" } else { "Its mouse and keys work here" }, false);
+            }
+            let (mut reads, mut writes) = stream.split();
+            let playing = async {
+                let mut bytes = Vec::new();
+                loop {
+                    let mut head = [0; steer::HEAD];
+                    timeout(NO_BEAT, reads.read_exact(&mut head)).await.context("the connection is lost")??;
+                    bytes.resize(steer::rest_of(head), 0);
+                    timeout(NO_BEAT, reads.read_exact(&mut bytes)).await.context("the connection is lost")??;
+                    // It may have been forbidden in the meantime.
+                    ensure!(self.may(&node.id, Right::Hands), "it is not allowed any more");
+                    if !bytes.is_empty() {
+                        copies.play(head[0], &bytes)?;
+                    }
+                }
+            };
+            let beating = async {
+                loop {
+                    let part = match timeout(BEAT, backs.recv()).await {
+                        Ok(part) => part.context("the hands were sent back")?,
+                        Err(_) => f32::NAN,
+                    };
+                    timeout(NO_BEAT, writes.write_f32(part)).await??;
+                }
+            };
+            tokio::select! {
+                end = playing => end,
+                end = beating => end,
+            }
+        }
+        .await;
+        if let Some(mut copies) = copies {
+            copies.let_go();
+            // They stay for the next time, if there may be one.
+            if self.may(&node.id, Right::Hands) {
+                self.copies.borrow_mut().insert(key, copies);
+            }
+        }
+        self.guest.borrow_mut().take_if(|g| g.id == node.id);
+        self.publish();
+        result
     }
 
     // Files.
@@ -811,7 +1050,7 @@ impl Core {
     async fn give(self: &Rc<Self>, id: &str, offer: &Offer) -> Result<()> {
         let friend = self.friend(&offer.to).context("it is not paired any more")?;
         let mut file = tokio::fs::File::open(&offer.path).await?;
-        let mut stream = self.reach(&offer.to, &Hello::File { version: VERSION, token: friend.token, id: id.into() }).await?;
+        let mut stream = self.reach(&offer.to, &Hello::File { version: VERSION, token: friend.token, id: id.into() }, true).await?;
         welcomed(&mut stream).await?;
         tokio::io::copy(&mut file, &mut stream).await?;
         stream.shutdown().await?;
@@ -912,6 +1151,29 @@ impl Core {
                 });
             }
             LinkAsk::Tell { told } => self.tell(told),
+            LinkAsk::Place { id, side } => {
+                self.word(&id, Word::Place { side })?;
+                self.place(&id, side)?;
+            }
+            LinkAsk::Steer { id, tablet } => {
+                if self.trip.borrow().is_some() {
+                    self.come_home();
+                } else {
+                    let id = self.only(id)?;
+                    self.set_out(&id, tablet, None)?;
+                }
+            }
+            LinkAsk::Edge { id, part } => {
+                let part = if part.is_finite() { part.clamp(0.0, 1.0) } else { 0.5 };
+                let here = self.guest.borrow().as_ref().filter(|g| g.id == id).map(|g| g.back.clone());
+                let rests = self.refused.get().is_some_and(|at| at.elapsed() < EDGE_RESTS);
+                if let Some(back) = here {
+                    let _ = back.send(part);
+                } else if !rests && !self.locked.get() && self.trip.borrow().is_none() && self.guest.borrow().is_none() {
+                    self.set_out(&id, false, Some(part))?;
+                }
+            }
+            LinkAsk::Home => self.come_home(),
         }
         Ok(())
     }

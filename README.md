@@ -53,6 +53,7 @@ chili bar show|hide|toggle               # show pins the bar
 chili keyboard show|hide|toggle          # opens by itself when a text field is touched in tablet mode
 chili rotate auto|lock|normal|left|inverted|right
 chili send [LINK|FILE...] [--to NAME]
+chili control|tablet [--to NAME]         # the mouse and keys, or the pen, work on another computer; again to come back
 chili toggle launcher|search|clipboard|emoji|power|overview|pen|settings
 chili toggle control|dashboard           # groups of popups
 chili toggle sound|light|modes|news|wifi|bluetooth|models|wallpapers
@@ -171,7 +172,15 @@ Two computers with chili-shell can work as one. Both need [Tailscale](https://ta
 - `chili send` opens the link of the clipboard on the other computer, `chili send LINK` a link, and `chili send FILE` offers a file, which is saved once it is accepted there. With several computers name one with `--to`. A link typed into the launcher can be opened there too
 - The widget "Another computer" of the dashboard shows its load, its battery and what plays, and locks it or puts it to sleep
 
-Each computer decides on that page what the other may do on it. The shell listens only on the address of Tailscale, at port 47110, and answers only computers of your account that were paired. They can not run commands on each other. The secrets of the pairs are in `~/.local/state/chili-shell/links.json`, which only you can read.
+Each computer decides on that page what the other may do on it. The shell listens only on the address of Tailscale, at port 47110, and answers only computers of your account that were paired. The secrets of the pairs are in `~/.local/state/chili-shell/links.json`, which only you can read.
+
+The mouse and the keyboard of one computer can work on the other, once "Its mouse, keys and pen work here" is on there. It is off at first, as whoever types on a computer can do everything on it. Nothing of the other screen is shown here: you look at it itself.
+
+- Choose on that page at which edge the other computer stands, and the mouse goes there over that edge and comes back the same way. The keys go with it. A program in full screen covers the edge
+- "Mouse and keys" in the widget, or `chili control`, does it without an edge
+- "Pen tablet" in the widget, or `chili tablet`, makes a laptop with a pen a graphics tablet: the pen draws on the screen in focus of the other computer, with its pressure and tilt. The frame on the glass has the proportions of that screen. Fingers stay here, so the hand can lie on the glass; hold the button at the top to stop
+
+Ctrl+Alt+Esc always brings everything back. It also comes back by itself when the connection is lost, when this computer is locked and after five minutes without a touch. The devices are read with the group `input`, and the other computer makes its own copies of them, which the package allows with a rule for udev; without the package copy `contrib/udev/60-chili-shell.rules` to `/etc/udev/rules.d`.
 
 ### Touch
 

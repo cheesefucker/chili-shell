@@ -112,6 +112,7 @@ pub struct App {
     pub loop_handle: Option<calloop::LoopHandle<'static, App>>,
     pub locker: crate::lock::Locker,
     pub asker: crate::asker::Asker,
+    pub edges: crate::edges::Edges,
     pub board: crate::keyboard::Keyboard,
     pub idle_watch: crate::idle::Idle,
     /// When the clock of moving things last ticked, and the degauss last stepped.
@@ -282,6 +283,7 @@ impl App {
             loop_handle: None,
             qh: Some(qh.clone()),
             asker: crate::asker::Asker::new(),
+            edges: Default::default(),
             board: crate::keyboard::Keyboard::new(),
             idle_watch: crate::idle::Idle::new(globals.bind(qh, 1..=2, Ignore).ok()),
             locker: crate::lock::Locker::new(smithay_client_toolkit::session_lock::SessionLockState::new(globals, qh)),
@@ -315,6 +317,9 @@ impl App {
         }
         if self.trail.owns(wl) {
             return self.trail.surface_mut();
+        }
+        if self.edges.owns(wl) {
+            return self.edges.surface_mut(wl);
         }
         self.screens.iter_mut().find_map(|s| s.surface_mut(wl))
     }
@@ -382,6 +387,8 @@ impl App {
         crate::idle::Idle::sync(self, qh);
         crate::trail::Trail::sync(self, qh);
         self.trail.draw(&self.shell.theme, self.shell.config.pen.dot, &mut self.text, &mut self.renderer, self.display, qh);
+        crate::edges::Edges::sync(self, qh);
+        self.edges.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         self.point();
         self.board.draw(&self.shell, &mut self.text, &mut self.renderer, &self.compositor, self.display, qh);
         self.text.trim();
@@ -407,7 +414,8 @@ impl App {
 
     /// Keeps the computer awake through the first output while the shell wants it.
     fn inhibit(&mut self, qh: &QueueHandle<Self>) {
-        let want = self.shell.awake.get();
+        // Hands that work on another computer are not seen here.
+        let want = self.shell.awake.get() || self.shell.links.away.is_some();
         if want == self.inhibitor.is_some() {
             return;
         }
@@ -467,6 +475,7 @@ impl App {
             .chain(self.shell.panels.borrow().silent_at())
             .chain(self.dresser.due)
             .chain(self.trail.deadline())
+            .chain(self.edges.deadline())
             .chain(self.captures.deadline())
             .chain(look)
             .chain(degauss)
@@ -734,8 +743,13 @@ impl App {
     /// About the other computers.
     fn linked(&mut self, event: chili_ipc::link::LinkEvent) {
         use chili_ipc::link::{Act, LinkAsk, LinkEvent, Told};
+        if let LinkEvent::Enter { side, part } = event {
+            crate::edges::Edges::enter(self, side, part);
+            return;
+        }
         let shell = &mut self.shell;
         match event {
+            LinkEvent::Enter { .. } => {}
             LinkEvent::Links { links } => shell.links = links,
             LinkEvent::Asked => {
                 let battery = shell.system.battery.as_ref();
@@ -956,6 +970,7 @@ impl LayerShellHandler for App {
         if self.trail.owns(layer.wl_surface()) {
             self.trail.close(&mut self.renderer);
         }
+        self.edges.closed(layer.wl_surface(), &mut self.renderer);
     }
 
     fn configure(
@@ -972,6 +987,8 @@ impl LayerShellHandler for App {
             self.asker.configure(layer.wl_surface(), configure.new_size);
         } else if self.board.owns(layer.wl_surface()) {
             self.board.configure(layer.wl_surface(), configure.new_size);
+        } else if self.edges.owns(layer.wl_surface()) {
+            crate::edges::Edges::configure(self, layer.wl_surface(), configure.new_size);
         } else if self.trail.owns(layer.wl_surface()) {
             if let Some(surface) = self.trail.surface_mut() {
                 surface.configure(configure.new_size);
@@ -1195,6 +1212,10 @@ impl App {
             }
             if self.board.owns(&event.surface) {
                 self.board.pointer(&self.shell, event);
+                continue;
+            }
+            if self.edges.owns(&event.surface) {
+                self.edges.pointer(event, self.finger.is_some());
                 continue;
             }
             for screen in &mut self.screens {

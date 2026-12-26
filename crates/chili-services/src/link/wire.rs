@@ -1,14 +1,17 @@
 //! What two shells say to each other: the length in four bytes, and JSON.
 
 use anyhow::{Context, Result, ensure};
-use chili_ipc::link::{Act, Health};
+use chili_ipc::link::{Act, Health, Side};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use super::steer::Shape;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub const PORT: u16 = 47110;
 pub const VERSION: u32 = 1;
 /// A greeting is short; until it is over nobody is known.
 pub const SHORT: u32 = 4 * 1024;
+/// The devices of a computer with all their keys.
+pub const HELLO: u32 = 256 * 1024;
 /// A picture of the clipboard fits, also as letters.
 pub const LONG: u32 = 30 * 1024 * 1024;
 
@@ -21,9 +24,11 @@ pub enum Hello {
     Pair { version: u32, part: String },
     /// The bytes of a file that was taken come after the answer.
     File { version: u32, token: String, id: String },
+    /// Its devices are going to work here. What they do comes after the answer.
+    Hands { version: u32, token: String, shapes: Vec<Shape>, tablet: bool, part: Option<f32> },
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "answer", rename_all = "lowercase")]
 pub enum Answer {
     Welcome,
@@ -32,6 +37,8 @@ pub enum Answer {
     Agreed,
     /// The whole file is there.
     Got,
+    /// The devices are ready, and the screen is so much wider than tall.
+    Ready { aspect: f32 },
 }
 
 /// There is nothing here that runs a command of the other one.
@@ -47,8 +54,13 @@ pub enum Word {
     Offer { id: String, name: String, size: u64 },
     Take { id: String },
     Act { act: Act },
+    /// Where the one who says it stands.
+    Place { side: Option<Side> },
     /// The other one was forgotten.
     Bye,
+    /// Of a newer version.
+    #[serde(other)]
+    Unknown,
 }
 
 pub async fn read<T: DeserializeOwned>(from: &mut (impl AsyncRead + Unpin), most: u32) -> Result<T> {
@@ -80,6 +92,6 @@ mod tests {
         assert!(matches!(read(&mut &bytes[..], SHORT).await.unwrap(), Word::Open { url } if url == "https://a"));
         assert!(read::<Word>(&mut &bytes[..], 8).await.is_err());
         assert!(read::<Word>(&mut &bytes[..bytes.len() - 1], SHORT).await.is_err());
-        assert!(read::<Word>(&mut &b"\0\0\0\x0e{\"word\":\"run\"}"[..], SHORT).await.is_err());
+        assert!(matches!(read::<Word>(&mut &b"\0\0\0\x0e{\"word\":\"run\"}"[..], SHORT).await.unwrap(), Word::Unknown));
     }
 }

@@ -366,7 +366,7 @@ impl App {
         if self.locker.active {
             return self.locker.screens.iter().find(|s| s.name == screen).map(|s| (s.surface.wl().clone(), at));
         }
-        if let Some(surface) = self.asker.on(screen) {
+        if let Some(surface) = self.asker.on(screen).or(self.edges.on(screen)) {
             return Some((surface.wl().clone(), at));
         }
         let own = self.screens.iter().find(|s| s.name == screen)?;

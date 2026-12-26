@@ -3,7 +3,7 @@
 use std::{fs, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf};
 
 use anyhow::{Context, Result, anyhow};
-use chili_ipc::link::Rights;
+use chili_ipc::link::{Rights, Side};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -14,6 +14,9 @@ pub struct Friend {
     pub token: String,
     #[serde(default)]
     pub rights: Rights,
+    /// Where it stands.
+    #[serde(default)]
+    pub side: Option<Side>,
 }
 
 impl Friend {
@@ -84,7 +87,7 @@ mod tests {
         assert_eq!(meet(&a, &b), (code.clone(), token.clone()));
         assert_eq!(code.len(), 7);
         assert_ne!(meet(&b, &a).1, token);
-        let friend = Friend { id: "a".into(), name: "a".into(), token: token.clone(), rights: Rights::default() };
+        let friend = Friend { id: "a".into(), name: "a".into(), token: token.clone(), rights: Rights::default(), side: None };
         assert!(friend.knows(&token) && !friend.knows("") && !friend.knows(&token[1..]));
     }
 }

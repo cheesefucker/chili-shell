@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use chili_gfx::Pass;
 use chili_ipc::{
     Request,
-    link::{Act, LinkAsk, Links, Machine, Right, Rights},
+    link::{Act, LinkAsk, Links, Machine, Right, Rights, Side},
 };
 
 use super::{Part, host::pair, meter, rule, words, words_right, words_width};
@@ -32,8 +32,10 @@ const FIND: Duration = Duration::from_secs(10);
 const CARD: f32 = 158.0;
 const HEAD: f32 = 58.0;
 const RIGHT: f32 = 36.0;
+/// The line that says where a computer stands.
+const PLACE: f32 = 88.0;
 
-pub const SIZE: [f32; 2] = [375.0, 262.0];
+pub const SIZE: [f32; 2] = [375.0, 306.0];
 
 #[derive(Debug, Clone, PartialEq)]
 enum Hit {
@@ -43,6 +45,9 @@ enum Hit {
     Allow(String, Right, bool),
     Pick(String),
     Act(String, Act),
+    Place(String, Option<Side>),
+    /// The hands go there or come back; the pen, or the mouse and the keys.
+    Steer(String, bool),
     /// Another of the computers.
     Next,
 }
@@ -120,6 +125,12 @@ fn perform(shell: &Shell, hit: Hit) {
             ask(shell, LinkAsk::Pick { id });
         }
         Hit::Act(id, act) => ask(shell, LinkAsk::Act { id, act }),
+        Hit::Place(id, side) => ask(shell, LinkAsk::Place { id, side }),
+        Hit::Steer(id, tablet) => {
+            // The sheet of the pen takes the screen, and a panel would hold the keys.
+            shell.panels.borrow_mut().close();
+            ask(shell, LinkAsk::Steer { id: Some(id), tablet });
+        }
         Hit::Next => {}
     }
 }
@@ -131,12 +142,14 @@ fn about(right: Right) -> &'static str {
         Right::Files => "It can offer files",
         Right::Look => "It sees how this one is",
         Right::Control => "It locks this one, puts it to sleep",
+        Right::Hands => "Its mouse, keys and pen work here",
     }
 }
 
-fn state(machine: &Machine) -> &'static str {
+fn state(machine: &Machine) -> &str {
     match (machine.paired, machine.online, machine.near) {
         (true, true, _) => "Connected",
+        (true, false, true) if !machine.trouble.is_empty() => &machine.trouble,
         (true, false, true) => "Its shell does not answer",
         (false, _, true) => "In the network",
         _ => "Turned off",
@@ -145,7 +158,7 @@ fn state(machine: &Machine) -> &'static str {
 
 /// How tall the list is with all that is in it.
 pub fn height(links: &Links) -> f32 {
-    let machines: f32 = links.machines.iter().map(|m| HEAD + if m.paired { Rights::ALL.len() as f32 * RIGHT + 14.0 } else { 0.0 }).sum();
+    let machines: f32 = links.machines.iter().map(|m| HEAD + if m.paired { Rights::ALL.len() as f32 * RIGHT + PLACE } else { 0.0 }).sum();
     let card = if links.pairing.is_some() { CARD } else { 0.0 };
     16.0 + card + if links.machines.is_empty() { 60.0 } else { machines }
 }
@@ -268,7 +281,15 @@ impl Part for Machines {
                 hits.push((hit, rect));
                 y += RIGHT;
             }
-            y += 14.0;
+            words(paint, "The mouse goes there over this edge", LETTERS, 56.0, y + 8.0, theme.dull());
+            let sides = [(None, "NONE"), (Some(Side::Left), "LEFT"), (Some(Side::Right), "RIGHT"), (Some(Side::Above), "TOP"), (Some(Side::Below), "BOTTOM")];
+            let each = ((w - 70.0 + 8.0) / sides.len() as f32 - 8.0).min(110.0);
+            for (i, (side, title)) in sides.into_iter().enumerate() {
+                let rect = [56.0 + i as f32 * (each + 8.0), y + 36.0, each, 32.0];
+                let button = Button { active: machine.side == side, enabled: machine.online, ..Button::words(title) };
+                self.hand.button(shell, paint, &mut hits, Hit::Place(machine.id.clone(), side), button, rect);
+            }
+            y += PLACE;
         }
         self.hand.hits = hits;
     }
@@ -407,7 +428,7 @@ impl Part for Neighbour {
 }
 
 impl Neighbour {
-    /// The row of buttons at the bottom.
+    /// The rows of buttons at the bottom.
     fn keys(&self, shell: &Shell, paint: &mut Paint, machine: &Machine, hits: &mut Vec<(Hit, [f32; 4])>, w: f32, h: f32) {
         let id = || machine.id.clone();
         let sleep = Hit::Act(id(), Act::Sleep);
@@ -415,8 +436,19 @@ impl Neighbour {
         let keys = [(Hit::Act(id(), Act::Lock), "LOCK"), (sleep, sleepy), (Hit::Pick(id()), "SEND FILE")];
         let each = (w - 36.0 - 16.0) / 3.0;
         for (i, (hit, text)) in keys.into_iter().enumerate() {
-            let rect = [18.0 + i as f32 * (each + 8.0), h - 52.0, each, 36.0];
+            let rect = [18.0 + i as f32 * (each + 8.0), h - 96.0, each, 36.0];
             self.hand.button(shell, paint, hits, hit, Button::words(text), rect);
+        }
+        let away = shell.links.away.as_ref().filter(|a| a.id == machine.id);
+        let mut keys = vec![(false, "MOUSE AND KEYS")];
+        if !chili_services::hand::pens().is_empty() {
+            keys.push((true, "PEN TABLET"));
+        }
+        let each = (w - 36.0 - 8.0 * (keys.len() - 1) as f32) / keys.len() as f32;
+        for (i, (tablet, text)) in keys.into_iter().enumerate() {
+            let rect = [18.0 + i as f32 * (each + 8.0), h - 52.0, each, 36.0];
+            let button = Button { active: away.is_some_and(|a| a.tablet == tablet), ..Button::words(text) };
+            self.hand.button(shell, paint, hits, Hit::Steer(id(), tablet), button, rect);
         }
     }
 }

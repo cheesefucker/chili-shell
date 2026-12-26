@@ -2,6 +2,7 @@
 mod app;
 mod capture;
 mod dash;
+mod edges;
 mod asker;
 mod hands;
 mod idle;
