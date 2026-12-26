@@ -10,12 +10,12 @@ mod wire;
 
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     net::{IpAddr, SocketAddr},
     path::PathBuf,
     process::Stdio,
     rc::Rc,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -71,6 +71,13 @@ const STAND_BY: Duration = Duration::from_secs(10);
 /// In place of the part of an edge: the hands can not come now, and they have been let go.
 const BUSY: f32 = f32::INFINITY;
 const DONE: f32 = f32::NEG_INFINITY;
+/// The mouse of the other computer comes over here by itself, so the hands only go home.
+const OWN: f32 = -1.0;
+/// The own mouse is told of so often while it moves, and has moved the pointer if it was so lately.
+const TICK: Duration = Duration::from_millis(40);
+const LATELY: Duration = Duration::from_millis(200);
+/// The way to a computer is the shortest of so many: a radio that sleeps makes the others long.
+const PINGS: usize = 6;
 /// The compositor sees a new device a little later.
 const NEW_DEVICE: Duration = Duration::from_millis(350);
 /// After a failure the edge is only an edge for a while.
@@ -155,6 +162,8 @@ struct Lane {
     online: bool,
     health: Option<Health>,
     trouble: String,
+    /// The last ways to it and back, in milliseconds.
+    pings: VecDeque<u16>,
 }
 
 struct Talk {
@@ -184,6 +193,8 @@ struct Guest {
     back: UnboundedSender<f32>,
     /// The screen it draws on.
     screen: Option<String>,
+    /// When it has moved something here.
+    moved: Option<Instant>,
 }
 
 /// While the pen draws on another computer, the shell leaves the touchscreen alone.
@@ -261,6 +272,8 @@ struct Core {
     ready: RefCell<HashMap<String, Ready>>,
     /// Listens for the mouse while there are such lines.
     moved: RefCell<Option<std::os::unix::net::UnixStream>>,
+    /// When the own mouse was moved.
+    touched: Arc<Mutex<Option<Instant>>>,
     /// Something has changed for the open lines.
     stand: Notify,
     trips: Cell<u64>,
@@ -308,6 +321,7 @@ impl Core {
             copies: RefCell::default(),
             ready: RefCell::default(),
             moved: RefCell::default(),
+            touched: Arc::default(),
             stand: Notify::new(),
             trips: Cell::default(),
             closing: Cell::default(),
@@ -406,6 +420,8 @@ impl Core {
                     rights: f.rights,
                     health: lane.and_then(|l| l.health.clone()),
                     side: f.side,
+                    open: self.is_open(&f.id),
+                    ping: lane.filter(|l| l.online).and_then(|l| l.pings.iter().min().copied()),
                     trouble: lane.map(|l| l.trouble.clone()).unwrap_or_default(),
                 }
             })
@@ -423,6 +439,12 @@ impl Core {
             quiet: self.quiet.borrow().is_some(),
             drawn: self.guest.borrow().as_ref().and_then(|g| g.screen.clone()),
         }
+    }
+
+    /// The hands can go over to it or come from it, or are there.
+    fn is_open(&self, id: &str) -> bool {
+        let there = self.trip.borrow().as_ref().is_some_and(|t| t.view.id == id) || self.guest.borrow().as_ref().is_some_and(|g| g.id == id);
+        there || self.closing.get() || self.ready.borrow().contains_key(id)
     }
 
     fn friend(&self, id: &str) -> Option<Friend> {
@@ -669,7 +691,7 @@ impl Core {
             let (id, wake) = (id.to_owned(), wake.clone());
             async move { core.keep(&id, spoken, &wake).await }
         });
-        let lane = Lane { words, wake, task, online: false, health: None, trouble: String::new() };
+        let lane = Lane { words, wake, task, online: false, health: None, trouble: String::new(), pings: VecDeque::new() };
         if let Some(old) = self.lanes.borrow_mut().insert(id.to_owned(), lane) {
             old.task.abort();
         }
@@ -679,6 +701,7 @@ impl Core {
         if let Some(lane) = self.lanes.borrow_mut().get_mut(id) {
             lane.online = online;
             lane.health = None;
+            lane.pings.clear();
             if online {
                 lane.trouble.clear();
             }
@@ -741,10 +764,17 @@ impl Core {
         log::info!("{} is there", friend.name);
         let (mut reads, mut writes) = stream.split();
         let last = Cell::new(Instant::now());
+        let asked = RefCell::new(VecDeque::new());
         let pongs = async {
             loop {
                 let _: Word = wire::read(&mut reads, wire::SHORT).await?;
                 last.set(Instant::now());
+                let since: Option<Instant> = asked.borrow_mut().pop_front();
+                if let (Some(since), Some(lane)) = (since, self.lanes.borrow_mut().get_mut(&friend.id)) {
+                    lane.pings.push_back(since.elapsed().as_millis().clamp(1, 9999) as u16);
+                    lane.pings.drain(..lane.pings.len().saturating_sub(PINGS));
+                }
+                self.publish();
             }
             #[allow(unreachable_code)]
             anyhow::Ok(())
@@ -757,9 +787,15 @@ impl Core {
                 word = spoken.recv() => {
                     let word = word.context("it is over")?;
                     timeout(SILENCE, wire::write(&mut writes, &word)).await??;
+                    // Whoever looks at it wants to know how far it is as well.
+                    if matches!(word, Word::Look) {
+                        asked.borrow_mut().push_back(Instant::now());
+                        timeout(GREET, wire::write(&mut writes, &Word::Ping)).await??;
+                    }
                 }
                 _ = ping.tick() => {
                     ensure!(last.get().elapsed() < SILENCE, "it is silent");
+                    asked.borrow_mut().push_back(Instant::now());
                     timeout(GREET, wire::write(&mut writes, &Word::Ping)).await??;
                 }
             }
@@ -958,13 +994,26 @@ impl Core {
     }
 
     fn come_home(self: &Rc<Self>) {
-        if let Some(trip) = self.trip.take() {
-            // With the devices the rest ends by itself, and leaves the line open.
-            if trip.hold.is_none() {
-                trip.task.abort();
-            }
+        if self.end_trip() {
             self.publish();
         }
+    }
+
+    /// Whether there was one.
+    fn end_trip(&self) -> bool {
+        let Some(trip) = self.trip.take() else { return false };
+        // With the devices the rest ends by itself, and leaves the line open.
+        if trip.hold.is_none() {
+            trip.task.abort();
+        }
+        true
+    }
+
+    /// The pointer was last moved by the mouse of this computer, and not by the guest.
+    fn moved_by_own(&self) -> bool {
+        let own = self.touched.lock().ok().and_then(|at| *at).filter(|at| at.elapsed() < LATELY);
+        let guest = self.guest.borrow().as_ref().and_then(|g| g.moved);
+        own.is_some_and(|own| guest.is_none_or(|guest| own > guest))
     }
 
     fn set_out(self: &Rc<Self>, id: &str, tablet: bool, part: Option<f32>) -> Result<()> {
@@ -981,9 +1030,8 @@ impl Core {
                 core.refused.set(Some(Instant::now()));
                 core.say(&format!("Not on {name}"), &format!("{error:#}"), true);
             }
-            if core.trip.borrow_mut().take_if(|t| t.number == number).is_some() {
-                core.publish();
-            }
+            core.trip.borrow_mut().take_if(|t| t.number == number);
+            core.publish();
             core.stand.notify_one();
         });
         self.quiet.take();
@@ -1027,6 +1075,7 @@ impl Core {
             } else if self.moved.borrow().is_none() {
                 self.stay_awake();
             }
+            self.publish();
             let _ = timeout(STAND_BY, self.stand.notified()).await;
         }
     }
@@ -1034,7 +1083,11 @@ impl Core {
     /// Keeps the radios on the way awake while the mouse is moved.
     fn stay_awake(self: &Rc<Self>) {
         let (told, mut tells) = unbounded_channel();
-        match steer::while_touched(SOON / 4, move || {
+        let touched = self.touched.clone();
+        match steer::while_touched(TICK, move || {
+            if let Ok(mut touched) = touched.lock() {
+                *touched = Some(Instant::now());
+            }
             let _ = told.send(());
         }) {
             Ok(stop) => {
@@ -1153,6 +1206,9 @@ impl Core {
                     let part = timeout(patience, reads.read_f32()).await.context("the connection is lost")?.map_err(|_| anyhow!("it has let the hands go"))?;
                     patience = NO_BEAT;
                     ensure!(part != BUSY, "it is busy with another one, or does not allow it any more");
+                    if part == OWN {
+                        return anyhow::Ok(None);
+                    }
                     // A beat has no place.
                     if part.is_finite() {
                         return anyhow::Ok(Some(part.clamp(0.0, 1.0)));
@@ -1203,7 +1259,7 @@ impl Core {
         let busy = || self.guest.borrow().is_some() || self.trip.borrow().is_some();
         let take = || {
             self.quiet.take();
-            *self.guest.borrow_mut() = Some(Guest { id: node.id.clone(), back: tell.clone(), screen: None });
+            *self.guest.borrow_mut() = Some(Guest { id: node.id.clone(), back: tell.clone(), screen: None, moved: None });
         };
         let here = Cell::new(false);
         if !waits {
@@ -1271,8 +1327,12 @@ impl Core {
                     // It may have been forbidden in the meantime.
                     ensure!(self.may(&node.id, Right::Hands), "it is not allowed any more");
                     match head[0] {
-                        steer::GO if busy() => drop(tell.send(BUSY)),
+                        // Those who come over from where the own hands are bring them back.
+                        steer::GO if busy() && !self.trip.borrow().as_ref().is_some_and(|t| t.view.id == node.id && !t.view.tablet) => {
+                            let _ = tell.send(BUSY);
+                        }
                         steer::GO => {
+                            self.end_trip();
                             take();
                             here.set(true);
                             let _ = tell.send(f32::NAN);
@@ -1282,7 +1342,16 @@ impl Core {
                             leave(copies);
                             let _ = tell.send(DONE);
                         }
-                        device if here.get() && !bytes.is_empty() => copies.play(device, &bytes)?,
+                        device if here.get() && !bytes.is_empty() => {
+                            // They may be on their way home already, and the own mouse on its way there.
+                            let mut guest = self.guest.borrow_mut();
+                            if let Some(guest) = guest.as_mut().filter(|g| g.id == node.id) {
+                                if steer::moves(&bytes) {
+                                    guest.moved = Some(Instant::now());
+                                }
+                                copies.play(device, &bytes)?;
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -1482,7 +1551,16 @@ impl Core {
                 let here = self.guest.borrow().as_ref().filter(|g| g.id == id).map(|g| g.back.clone());
                 let rests = self.refused.get().is_some_and(|at| at.elapsed() < EDGE_RESTS);
                 if let Some(back) = here {
-                    let _ = back.send(part);
+                    let drawn = self.guest.borrow().as_ref().is_some_and(|g| g.screen.is_some());
+                    let goes = !drawn && !self.locked.get() && self.ready.borrow().contains_key(&id) && self.moved_by_own();
+                    if goes {
+                        // The hand is on this mouse: the others go home, and it goes over instead of them.
+                        self.guest.take();
+                        let _ = back.send(OWN);
+                        self.set_out(&id, false, Some(part))?;
+                    } else {
+                        let _ = back.send(part);
+                    }
                 } else if !rests && !self.locked.get() && self.trip.borrow().is_none() && self.guest.borrow().is_none() {
                     self.set_out(&id, false, Some(part))?;
                 }

@@ -9,7 +9,7 @@ use chili_ipc::{
     link::{Act, LinkAsk, Links, Machine, Right, Rights, Side},
 };
 
-use super::{Part, host::pair, meter, rule, words, words_right, words_width};
+use super::{Part, meter, rule, words, words_right, words_width};
 use crate::{
     shell::Shell,
     system::host,
@@ -18,7 +18,7 @@ use crate::{
         input::{Input, LEFT, Pointer, inside},
         paint::Paint,
         text::Font,
-        theme::LETTERS,
+        theme::{LETTERS, alpha, mix},
         toggle::{self, Toggle},
     },
 };
@@ -146,13 +146,64 @@ fn about(right: Right) -> &'static str {
     }
 }
 
-fn state(machine: &Machine) -> &str {
+fn state(machine: &Machine) -> String {
     match (machine.paired, machine.online, machine.near) {
-        (true, true, _) => "Connected",
-        (true, false, true) if !machine.trouble.is_empty() => &machine.trouble,
-        (true, false, true) => "Its shell does not answer",
-        (false, _, true) => "In the network",
-        _ => "Turned off",
+        (true, true, _) => machine.ping.map_or_else(|| "Connected".into(), |ping| format!("Connected, {ping} ms")),
+        (true, false, true) if !machine.trouble.is_empty() => machine.trouble.clone(),
+        (true, false, true) => "Its shell does not answer".into(),
+        (false, _, true) => "In the network".into(),
+        _ => "Turned off".into(),
+    }
+}
+
+/// The end of a long story of what went wrong, without its number.
+fn reason(trouble: &str) -> &str {
+    let last = trouble.rsplit(": ").next().unwrap_or(trouble);
+    last.split(" (os error").next().unwrap_or(last)
+}
+
+/// What the line between the two computers is now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wire {
+    /// It is turned off, or has no network.
+    Off,
+    /// The network sees it, but its shell does not answer.
+    Silent,
+    /// They speak to each other.
+    Joined,
+    /// The mouse can go over.
+    Open,
+    /// The hands of this one are there, or on the way.
+    Away { pen: bool, there: bool },
+    /// The hands of that one are here.
+    Guest { pen: bool },
+}
+
+impl Wire {
+    fn of(links: &Links, machine: &Machine) -> Self {
+        let away = links.away.as_ref().filter(|a| a.id == machine.id);
+        match (machine.online, machine.near) {
+            (false, false) => Self::Off,
+            (false, true) => Self::Silent,
+            _ if away.is_some() => Self::Away { pen: away.is_some_and(|a| a.tablet), there: away.is_some_and(|a| a.there) },
+            _ if links.guest.as_ref() == Some(&machine.id) => Self::Guest { pen: links.drawn.is_some() },
+            _ if machine.open && machine.side.is_some() => Self::Open,
+            _ => Self::Joined,
+        }
+    }
+
+    fn text(self) -> &'static str {
+        match self {
+            Self::Off => "Turned off",
+            Self::Silent => "No answer",
+            Self::Joined => "Connected",
+            Self::Open => "Ready to go over",
+            Self::Away { there: false, .. } => "On the way",
+            Self::Away { pen: true, .. } => "The pen is there",
+            Self::Away { .. } => "The mouse is there",
+            Self::Guest { pen: true } => "Its pen is here",
+            Self::Guest { .. } => "Its mouse is here",
+        }
     }
 }
 
@@ -245,7 +296,7 @@ impl Part for Machines {
             let here = if machine.online || !machine.paired && machine.near { theme.text } else { theme.dull() };
             paint.centered("computer", Font::icons(22.0), [14.0, y, 30.0, HEAD], here);
             words(paint, &machine.name, LETTERS, 56.0, y + HEAD / 2.0 - line, here);
-            words(paint, state(machine), LETTERS, 56.0, y + HEAD / 2.0, if machine.online { theme.accent } else { theme.dull() });
+            words(paint, &state(machine), LETTERS, 56.0, y + HEAD / 2.0, if machine.online { theme.accent } else { theme.dull() });
             let mut right = w - 14.0;
             let mut put = |hand: &Hand, paint: &mut Paint, hit: Hit, text: &str| {
                 let button = Button::words(text);
@@ -302,6 +353,10 @@ pub struct Neighbour {
     /// The one that was chosen by hand.
     picked: Option<String>,
     asked: Option<Instant>,
+    /// The name of this computer.
+    own: Option<String>,
+    /// Where the sparks on the wire are, in seconds.
+    time: f32,
 }
 
 impl Neighbour {
@@ -313,14 +368,19 @@ impl Neighbour {
 }
 
 impl Part for Neighbour {
-    fn update(&mut self, shell: &Shell, _dt: f32) -> bool {
+    fn update(&mut self, shell: &Shell, dt: f32) -> bool {
+        self.own.get_or_insert_with(host::name);
         if let Some(machine) = self.machine(shell).filter(|m| m.online)
             && (self.asked.is_none_or(|at| at.elapsed() >= LOOK) || machine.health.is_none() && self.asked.is_none_or(|at| at.elapsed() > LOOK / 3))
         {
             self.asked = Some(Instant::now());
             ask(shell, LinkAsk::Look { id: machine.id.clone() });
         }
-        false
+        let runs = shell.theme.motion() > 0.0 && self.machine(shell).is_some_and(|m| m.online);
+        if runs {
+            self.time = (self.time + dt) % 600.0;
+        }
+        runs
     }
 
     fn deadline(&self) -> Option<Instant> {
@@ -359,53 +419,53 @@ impl Part for Neighbour {
             self.hand.hits = hits;
             return;
         };
-        let ink = if machine.online { theme.text } else { theme.dull() };
+        let wire = Wire::of(&shell.links, machine);
         let some = shell.links.machines.iter().filter(|m| m.paired).count() > 1;
-        words(paint, &machine.name, 23.0, 18.0, 10.0, ink);
+        self.scheme(shell, paint, machine, wire, some, w);
         if some {
-            let name = words_width(paint, &machine.name, 23.0);
-            let rect = [22.0 + name, 9.0, 28.0, 28.0];
-            paint.centered("chevron_right", Font::icons(20.0), rect, theme.dull());
-            hits.push((Hit::Next, [18.0, 6.0, name + 32.0, 34.0]));
+            let x = if machine.side == Some(Side::Left) { 18.0 } else { w / 2.0 };
+            hits.push((Hit::Next, [x, 8.0, w / 2.0 - 18.0, 76.0]));
         }
-        let health = machine.health.as_ref().filter(|_| machine.online);
-        let status = match health {
-            Some(h) if h.locked => "Locked".to_owned(),
-            Some(h) => host::span(h.uptime as f64),
-            None if machine.online => "Connected".to_owned(),
-            None => "Not there".to_owned(),
-        };
-        words_right(paint, &status, LETTERS, w - 18.0, 16.0, w / 2.0, if machine.online { theme.accent } else { theme.dull() });
+        rule(paint, theme, 14.0, 92.0, w - 28.0, false);
 
-        let Some(health) = health else {
-            let text = if machine.online { "It does not show itself" } else { state(machine) };
-            paint.centered(&text.to_uppercase(), Font::mono(LETTERS), [0.0, 48.0, w, 130.0], theme.dull());
+        let Some(health) = machine.health.as_ref().filter(|_| machine.online) else {
+            let (title, detail) = match wire {
+                Wire::Off => ("It is turned off", "or has no network"),
+                Wire::Silent => ("Its shell does not answer", reason(&machine.trouble)),
+                _ if self.asked.is_none_or(|at| at.elapsed() < LOOK / 3) => ("", ""),
+                _ => ("It does not show how it is", "Allow it there in the settings"),
+            };
+            let top = if machine.online { 118.0 } else { 160.0 };
+            paint.centered(&title.to_uppercase(), Font::mono(LETTERS), [0.0, top, w, 24.0], theme.text);
+            let detail = paint.elided(&detail.to_uppercase(), Font::mono(LETTERS), width);
+            paint.centered(&detail, Font::mono(LETTERS), [0.0, top + 24.0, w, 24.0], theme.dull());
             if machine.online {
                 self.keys(shell, paint, machine, &mut hits, w, h);
             }
             self.hand.hits = hits;
             return;
         };
-        let warm = |percent: u8| if percent > 90 { theme.error } else { theme.text };
-        let half = (width - 18.0) / 2.0;
-        let heat = health.temperature.map_or_else(String::new, |t| format!(" {t}°"));
-        for (i, (title, percent, more)) in [("CPU", health.cpu, heat.as_str()), ("Memory", health.memory, "")].into_iter().enumerate() {
-            let x = 18.0 + i as f32 * (half + 18.0);
-            pair(paint, shell, title, &format!("{percent}%{more}"), warm(percent), x, 44.0, half);
-            meter(paint, theme, [x, 78.0, half, 12.0], shell.look.drift, f32::from(percent) / 100.0, warm(percent));
-        }
         let told = &health.told;
-        match (told.battery, health.gpu) {
-            (Some(percent), _) => {
-                let text = format!("{percent}%{}", if told.charging { " +" } else { "" });
-                pair(paint, shell, "Battery", &text, if percent < 15 && !told.charging { theme.error } else { theme.text }, 18.0, 98.0, width);
-            }
-            (None, Some(gpu)) => pair(paint, shell, "Graphics", &format!("{gpu}%"), warm(gpu), 18.0, 98.0, width),
-            (None, None) => pair(paint, shell, "Battery", "None", theme.dull(), 18.0, 98.0, width),
+        let warm = |percent: u8| if percent > 90 { theme.error } else { theme.text };
+        let heat = health.temperature.map_or_else(|| "CPU".to_owned(), |t| format!("CPU {t}°"));
+        let mut cells = vec![(heat, health.cpu, warm(health.cpu), ""), ("Memory".to_owned(), health.memory, warm(health.memory), "")];
+        cells.extend(health.gpu.map(|gpu| ("GPU".to_owned(), gpu, warm(gpu), "")));
+        cells.extend(told.battery.map(|percent| {
+            let tone = if percent < 15 && !told.charging { theme.error } else { theme.text };
+            ("Battery".to_owned(), percent, tone, if told.charging { "+" } else { "" })
+        }));
+        let each = (width + 14.0) / cells.len() as f32 - 14.0;
+        for (i, (title, percent, tone, more)) in cells.iter().enumerate() {
+            let x = 18.0 + i as f32 * (each + 14.0);
+            words(paint, title, LETTERS, x, 99.0, theme.dull());
+            words(paint, &format!("{percent}%{more}"), 19.0, x, 118.0, *tone);
+            meter(paint, theme, [x, 145.0, each, 9.0], shell.look.drift, f32::from(*percent) / 100.0, *tone);
         }
-        rule(paint, theme, 14.0, 132.0, w - 28.0, false);
+        rule(paint, theme, 14.0, 163.0, w - 28.0, false);
         if told.title.is_empty() {
-            words(paint, "Nothing plays", LETTERS, 18.0, 154.0, theme.dull());
+            let up = format!("Up {}", host::span(health.uptime as f64));
+            words(paint, "Nothing plays", LETTERS, 18.0, 178.0, theme.dull());
+            words_right(paint, &up, LETTERS, w - 18.0, 178.0, width / 2.0, theme.text);
         } else {
             let keys = [
                 (Act::Previous, "skip_previous"),
@@ -413,13 +473,13 @@ impl Part for Neighbour {
                 (Act::Next, "skip_next"),
             ];
             for (i, (act, icon)) in keys.into_iter().enumerate() {
-                let rect = [w - 18.0 - (3 - i) as f32 * 38.0 + 6.0, 146.0, 32.0, 32.0];
+                let rect = [w - 18.0 - (3 - i) as f32 * 38.0 + 6.0, 171.0, 32.0, 32.0];
                 self.hand.button(shell, paint, &mut hits, Hit::Act(machine.id.clone(), act), Button::icon(icon), rect);
             }
             let room = width - 126.0;
-            paint.with_clip([18.0, 138.0, room, 50.0], |paint| {
-                words(paint, &told.title, LETTERS, 18.0, 142.0, theme.text);
-                words(paint, &told.artist, LETTERS, 18.0, 163.0, theme.dull());
+            paint.with_clip([18.0, 166.0, room, 42.0], |paint| {
+                words(paint, &told.title, LETTERS, 18.0, 167.0, theme.text);
+                words(paint, &told.artist, LETTERS, 18.0, 187.0, theme.dull());
             });
         }
         self.keys(shell, paint, machine, &mut hits, w, h);
@@ -428,6 +488,94 @@ impl Part for Neighbour {
 }
 
 impl Neighbour {
+    /// This computer and the other one as they stand, and what goes between them.
+    fn scheme(&self, shell: &Shell, paint: &mut Paint, machine: &Machine, wire: Wire, some: bool, w: f32) {
+        const BOX: f32 = 46.0;
+        let theme = &shell.theme;
+        let left = machine.side == Some(Side::Left);
+        let held = matches!(wire, Wire::Away { .. } | Wire::Guest { .. });
+        let line = match wire {
+            Wire::Off | Wire::Silent => theme.dull(),
+            Wire::Joined => mix(theme.surface, theme.text, 0.6),
+            Wire::Open => theme.text,
+            _ => theme.accent,
+        };
+        // The computer that is worked on burns.
+        let there = matches!(wire, Wire::Away { there: true, .. });
+        let locked = machine.online && machine.health.as_ref().is_some_and(|h| h.locked);
+        let laptop = machine.health.as_ref().is_some_and(|h| h.told.battery.is_some());
+        let theirs = if locked { "lock" } else if laptop { "laptop_windows" } else { "computer" };
+        let own = if shell.system.battery.is_some() { "laptop_windows" } else { "computer" };
+        let name = self.own.as_deref().unwrap_or_default();
+        let ends = [(own, name, true, !there), (theirs, machine.name.as_str(), machine.online, there || !held)];
+        for (i, (icon, name, alive, worked)) in ends.into_iter().enumerate() {
+            let at_left = (i == 0) != left;
+            let x = if at_left { 18.0 } else { w - 18.0 - BOX };
+            let burns = held && worked;
+            let ink = if burns { theme.accent } else if alive { theme.text } else { theme.dull() };
+            if burns {
+                paint.shadow([x, 10.0, BOX, BOX], alpha(theme.accent, 0.35 * theme.glow().min(1.5)), 9.0, 12.0);
+            }
+            paint.outline([x, 10.0, BOX, BOX], mix(theme.surface, [0.0, 0.0, 0.0, 1.0], 0.45), if burns { theme.accent } else { theme.edge() }, 1.0, 9.0);
+            paint.centered(icon, Font::icons(26.0), [x, 10.0, BOX, BOX], ink);
+            let more = some && i == 1;
+            let room = w / 2.0 - 26.0 - if more { 22.0 } else { 0.0 };
+            let name = paint.elided(&name.to_uppercase(), Font::mono(LETTERS), room);
+            let ink = if i == 1 && alive { theme.text } else { theme.dull() };
+            let long = words_width(paint, &name, LETTERS);
+            let start = if at_left { 18.0 } else { w - 18.0 - long - if more { 22.0 } else { 0.0 } };
+            words(paint, &name, LETTERS, start, 64.0, ink);
+            if more {
+                paint.centered("chevron_right", Font::icons(20.0), [start + long + 2.0, 62.0, 22.0, 24.0], theme.dull());
+            }
+        }
+
+        let (from, to, y) = (18.0 + BOX + 10.0, w - 18.0 - BOX - 10.0, 33.0);
+        let long = to - from;
+        if machine.online {
+            if held {
+                paint.shadow([from, y - 1.0, long, 2.0], alpha(theme.accent, 0.5 * theme.glow().min(1.5)), 1.0, 7.0);
+            }
+            paint.rect([from, y - 1.0, long, 2.0], alpha(line, line[3] * if held { 0.7 } else { 0.4 }), 0.0);
+            // Sparks run to the computer that is worked on, and one goes there and back while nobody goes.
+            let goes = matches!(wire, Wire::Away { .. }) != left;
+            let count = if held { 4 } else { 1 };
+            for n in 0..count {
+                let part = if held {
+                    let part = (self.time * 0.55 + n as f32 / count as f32).fract();
+                    if goes { part } else { 1.0 - part }
+                } else {
+                    0.5 - 0.5 * (self.time * 1.3).cos()
+                };
+                let edge = (part.min(1.0 - part) * 8.0).min(1.0);
+                for k in 0..5 {
+                    let tail = if held { k as f32 * 4.0 * if goes { -1.0 } else { 1.0 } } else { 0.0 };
+                    let x = from + part * (long - 6.0) + tail;
+                    if x >= from && x + 6.0 <= to && (held || k == 0) {
+                        paint.rect([x, y - 1.5, 6.0, 3.0], alpha(line, edge * (1.0 - k as f32 * 0.2)), 1.5);
+                    }
+                }
+            }
+        } else {
+            // It is broken in the middle.
+            let mut x = 0.0;
+            while x + 5.0 <= long {
+                if (x + 2.5 - long / 2.0).abs() > 16.0 {
+                    paint.rect([from + x, y - 1.0, 5.0, 2.0], alpha(line, line[3] * 0.7), 0.0);
+                }
+                x += 11.0;
+            }
+            paint.centered("close", Font::icons(18.0), [from, y - 12.0, long, 24.0], if wire == Wire::Silent { theme.error } else { line });
+        }
+        for x in [from - 2.0, to - 3.0] {
+            paint.rect([x, y - 2.5, 5.0, 5.0], line, 0.0);
+        }
+        if let Some(ping) = machine.ping {
+            paint.centered(&format!("{ping} MS"), Font::mono(LETTERS), [from, 6.0, long, 20.0], theme.dull());
+        }
+        paint.centered(&wire.text().to_uppercase(), Font::mono(LETTERS), [from, 39.0, long, 22.0], if held { theme.accent } else if machine.online { theme.text } else { theme.dull() });
+    }
+
     /// The rows of buttons at the bottom.
     fn keys(&self, shell: &Shell, paint: &mut Paint, machine: &Machine, hits: &mut Vec<(Hit, [f32; 4])>, w: f32, h: f32) {
         let id = || machine.id.clone();
@@ -447,7 +595,8 @@ impl Neighbour {
         let each = (w - 36.0 - 8.0 * (keys.len() - 1) as f32) / keys.len() as f32;
         for (i, (tablet, text)) in keys.into_iter().enumerate() {
             let rect = [18.0 + i as f32 * (each + 8.0), h - 52.0, each, 36.0];
-            let button = Button { active: away.is_some_and(|a| a.tablet == tablet), ..Button::words(text) };
+            let gone = away.is_some_and(|a| a.tablet == tablet);
+            let button = Button { active: gone, ..Button::words(if gone { "BRING BACK" } else { text }) };
             self.hand.button(shell, paint, hits, Hit::Steer(id(), tablet), button, rect);
         }
     }
@@ -473,6 +622,34 @@ mod tests {
         // Another button in between, and it is to be asked again.
         assert_eq!(click(25.0), Some(lock));
         assert_eq!(click(5.0), None);
+    }
+
+    #[test]
+    fn a_reason_is_short() {
+        assert_eq!(reason("chili-shell does not answer there: Connection refused (os error 111)"), "Connection refused");
+        assert_eq!(reason("it is turned off"), "it is turned off");
+    }
+
+    #[test]
+    fn the_wire_tells_where_the_hands_are() {
+        use chili_ipc::link::Away;
+        let mut machine = Machine { id: "a".into(), paired: true, ..Machine::default() };
+        let mut links = Links::default();
+        assert_eq!(Wire::of(&links, &machine), Wire::Off);
+        machine.near = true;
+        assert_eq!(Wire::of(&links, &machine), Wire::Silent);
+        machine.online = true;
+        machine.open = true;
+        assert_eq!(Wire::of(&links, &machine), Wire::Joined);
+        machine.side = Some(Side::Left);
+        assert_eq!(Wire::of(&links, &machine), Wire::Open);
+        links.guest = Some("a".into());
+        assert_eq!(Wire::of(&links, &machine), Wire::Guest { pen: false });
+        links.away = Some(Away { id: "a".into(), there: true, ..Away::default() });
+        assert_eq!(Wire::of(&links, &machine), Wire::Away { pen: false, there: true });
+        links.away = Some(Away { id: "b".into(), ..Away::default() });
+        links.guest = None;
+        assert_eq!(Wire::of(&links, &machine), Wire::Open);
     }
 
     #[test]

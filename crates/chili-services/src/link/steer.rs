@@ -653,6 +653,11 @@ pub fn end() -> Vec<u8> {
     encode(END, &[])
 }
 
+/// Whether something is moved with these, and not only pressed.
+pub fn moves(bytes: &[u8]) -> bool {
+    decode(bytes).any(|(kind, ..)| matches!(EventType(kind), EventType::RELATIVE | EventType::ABSOLUTE))
+}
+
 /// What was told with `go`.
 pub fn part_of(bytes: &[u8]) -> Option<f32> {
     let (.., part) = decode(bytes).next()?;

@@ -65,6 +65,9 @@ struct Point {
     since: Instant,
 }
 
+/// A drop that has flown goes out in this time, and still follows the pointer while it does.
+const FADES: f32 = 0.5;
+
 /// The drop flies by itself from a point to another one, or to the pointer and on with it.
 #[derive(Debug, Clone, Copy)]
 struct Flight {
@@ -174,18 +177,22 @@ impl Trail {
     /// The next point of the flight.
     fn flown(&mut self, now: Instant) {
         let Some(flight) = self.flight else { return };
-        let part = now.saturating_duration_since(flight.since).as_secs_f32() / flight.lasts.as_secs_f32();
+        let took = now.saturating_duration_since(flight.since).as_secs_f32();
+        let part = took / flight.lasts.as_secs_f32();
         let pointer = || crate::system::hyprland::pointer().map(|at| [at[0] - self.origin[0] + 0.5, at[1] - self.origin[1] + 0.5]);
-        // With the pointer it goes on for a while, until it is seen where that is.
-        let over = part >= if flight.to.is_some() { 1.0 } else { 2.4 };
+        // It begins to go out a little before it is there, and is let go only when nothing is left.
+        let fades = ((took - flight.lasts.as_secs_f32() * 0.8) / FADES).clamp(0.0, 1.0);
+        self.shown = 1.0 - fades * fades * (3.0 - 2.0 * fades);
         if let Some(to) = flight.to.or_else(pointer) {
             let part = part.min(1.0);
             let eased = 1.0 - (1.0 - part).powi(3);
             self.heard = Some(now);
             self.add([0, 1].map(|i| flight.from[i] + (to[i] - flight.from[i]) * eased), now);
         }
-        if over {
+        if fades >= 1.0 {
             self.flight = None;
+            self.shown = 0.0;
+            self.points.clear();
             self.leave();
         }
     }
@@ -306,7 +313,9 @@ impl Trail {
             }
         }
         let long = curve[curve.len() - 1].1;
-        let thick = ROUND * (1.0 - DRAWN * (long / LONG).min(1.0)) * (0.35 + 0.65 * self.shown);
+        // One that has flown shrinks to nothing.
+        let least = if self.flight.is_some() { 0.0 } else { 0.35 };
+        let thick = ROUND * (1.0 - DRAWN * (long / LONG).min(1.0)) * (least + (1.0 - least) * self.shown);
         let mut index = 0;
         (0..NODES)
             .map(|n| {
@@ -338,7 +347,7 @@ impl Trail {
             self.add([at[0] - self.origin[0] + 0.5, at[1] - self.origin[1] + 0.5], now);
         }
         let wanted = if self.near && !self.down && self.head.is_some() && self.heard.is_some_and(|at| now.saturating_duration_since(at) < LIES) { 1.0 } else { 0.0 };
-        if shows {
+        if shows && self.flight.is_none() {
             let step = now.saturating_duration_since(self.at).as_secs_f32().min(0.034) / COMES;
             self.shown += (wanted - self.shown).clamp(-step, step);
             self.at = now;
@@ -353,7 +362,7 @@ impl Trail {
         }
         let drop = (nodes, self.shown);
         // Once the pen stays and the tail is gone, nothing is drawn again.
-        if drop != self.last || self.shown != wanted {
+        if drop != self.last || self.shown != wanted || self.flight.is_some() {
             surface.dirty = true;
         }
         if surface.ready() {

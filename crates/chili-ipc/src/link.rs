@@ -155,6 +155,12 @@ pub struct Machine {
     pub health: Option<Health>,
     /// The mouse goes there over this edge.
     pub side: Option<Side>,
+    /// The hands can go there or come from there right now, or are on it already.
+    #[serde(default)]
+    pub open: bool,
+    /// Milliseconds to it and back.
+    #[serde(default)]
+    pub ping: Option<u16>,
     /// Why it did not answer last time.
     pub trouble: String,
 }

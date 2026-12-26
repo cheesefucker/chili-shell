@@ -2,7 +2,7 @@
 
 // The edge behind which another computer stands, as the surface of the same phosphor the drop of
 // the pen is made of. The pointer melts into it where it leaves, and is let out where it comes: the
-// surface swells there, swings and grows calm. It stays as a thin line while the hands are away.
+// surface swells there, swings and grows calm. It stays as a thin line for as long as there is a way.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
@@ -16,13 +16,15 @@ layout(std140, binding = 0) uniform buf {
     float sinks;
     // Seconds in which it sinks.
     float took;
-    // 1 where the pointer comes, -1 where it leaves.
+    // 1 where the pointer comes, -1 where it leaves, and 0 while none has gone through.
     float way;
     // How much light the line has.
     float power;
     // The size, the place of the gate along the edge, and the edge: left, right, top, bottom.
     vec4 area;
     vec4 hue;
+    // The middle of the line, and since when it is there.
+    vec4 line;
 };
 
 float ease(float x) {
@@ -33,9 +35,10 @@ float ease(float x) {
 // How far the surface stands from the edge at this distance from the gate.
 float level(float u) {
     float a = abs(u);
-    // The line runs out from the gate and ends softly.
-    float reach = mix(0.0, 300.0, 1.0 - exp(-t * 7.0));
-    float line = 2.4 * smoothstep(reach, reach * 0.35, a);
+    // The line runs out from its middle and ends softly.
+    float along = abs(u + area.z - line.x);
+    float reach = 300.0 * (1.0 - exp(-line.y * 5.0)) + 0.01;
+    float thread = 2.4 * smoothstep(reach, reach * 0.35, along);
     // The swelling: it rises at once and swings out like a spring.
     float rise = way > 0.0 ? ease(t / 0.07) : ease(t / 0.11);
     float swing = rise * exp(-t * (way > 0.0 ? 6.5 : 8.0)) * (0.62 + 0.38 * cos(t * 17.0));
@@ -44,10 +47,10 @@ float level(float u) {
     // Rings go along the surface, each slower and lower than the one before.
     float front = t * 560.0;
     float ring = 4.2 * exp(-t * 3.4) * exp(-a / 210.0) * cos(a * 0.052 - t * 25.0) * smoothstep(front, front - 70.0, a) * smoothstep(8.0, 60.0, a);
-    float h = line + bump + ring;
+    float h = thread + (way == 0.0 ? 0.0 : bump + ring);
     if (sinks >= 0.0) {
         float gone = ease(sinks / took);
-        h = h * (1.0 - gone) * smoothstep(320.0 * (1.0 - gone) + 1.0, 200.0 * (1.0 - gone), a);
+        h = h * (1.0 - gone) * smoothstep(320.0 * (1.0 - gone) + 1.0, 200.0 * (1.0 - gone), along);
     }
     return h;
 }
@@ -72,16 +75,22 @@ void main() {
     // The pointer itself, on its way in or out.
     float gone = way > 0.0 ? 1.0 - ease(t / 0.16) : ease(t / 0.15);
     float round = 6.5 * (way > 0.0 ? 1.0 - ease((t - 0.10) / 0.16) : 1.0 - ease((t - 0.08) / 0.09));
+    if (way == 0.0) {
+        round = 0.0;
+    }
     if (round > 0.05) {
         float drop = length(vec2(d - mix(way > 0.0 ? 22.0 : 9.0, -7.0, gone), u)) - round;
         far = join(far, drop, 16.0);
     }
 
     float thick = side ? area.x : area.y;
-    float calm = exp(-abs(u) / 130.0);
+    float calm = exp(-abs(u + area.z - line.x) / 130.0);
     float fresh = clamp(exp(-t * 2.2) * exp(-abs(u) / 150.0) * 1.2, 0.0, 1.0);
     if (sinks >= 0.0) {
         fresh *= 1.0 - ease(sinks / took);
+    }
+    if (way == 0.0) {
+        fresh = 0.0;
     }
     float light = power * mix(0.55, 1.0, max(calm, fresh));
     // Nothing is where the surface is flat on the edge.
