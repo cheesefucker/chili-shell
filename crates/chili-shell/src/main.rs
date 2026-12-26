@@ -120,6 +120,7 @@ fn main() -> Result<()> {
             |_, _, app: &mut App| {
                 let now = system::time::now();
                 app.shell.now = now;
+                app.shell.memos.get_mut().tire();
                 for screen in &mut app.screens {
                     screen.changed(&app.shell);
                 }

@@ -35,8 +35,8 @@ const TOOL: f32 = 34.0;
 const TELLS: Duration = Duration::from_millis(1200);
 /// What was written goes to the disk this long after.
 const SAVES: Duration = Duration::from_secs(1);
-/// The secret notes are locked when nobody touches the page for so long.
-const RESTS: Duration = Duration::from_secs(120);
+/// The secret notes are locked when nobody touches the page for so long, also behind a closed dashboard.
+const RESTS: Duration = Duration::from_secs(10 * 60);
 /// The fewest letters of a master password.
 const FEWEST: usize = 12;
 /// The first line of a secret note that has no other.
@@ -93,6 +93,9 @@ pub struct Memos {
     /// The words of the secret note that is open.
     #[serde(skip)]
     bare: Option<Zeroizing<String>>,
+    /// The page is on the screen.
+    #[serde(skip)]
+    seen: bool,
     /// When a hand was last on the page.
     #[serde(skip)]
     used: Option<Instant>,
@@ -254,9 +257,13 @@ impl Memos {
     }
 
     /// Locks after a while without a hand.
-    fn tire(&mut self) {
+    pub fn tire(&mut self) {
         if self.used.is_some_and(|at| at.elapsed() >= RESTS) {
-            self.lock();
+            if self.seen {
+                self.lock();
+            } else {
+                self.leave();
+            }
         }
     }
 
@@ -843,6 +850,7 @@ impl Paper {
 impl Part for Paper {
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
         let mut memos = shell.memos.borrow_mut();
+        memos.seen = true;
         memos.tire();
         if self.turn != Some(memos.turn) {
             self.turn = Some(memos.turn);
@@ -970,8 +978,13 @@ impl Part for Paper {
         }
         if memos.secret() || memos.shut() {
             self.editor.wipe();
+            self.turn = None;
         }
-        memos.leave();
+        memos.seen = false;
+        // With the key they stay open for a while, see `RESTS`.
+        if memos.key.is_none() {
+            memos.leave();
+        }
     }
 
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, _passes: &mut Vec<Pass>, size: [f32; 2]) {
@@ -1137,9 +1150,20 @@ mod tests {
         let mut memos = unlocked(&["a"]);
         memos.tire();
         assert!(memos.key.is_some());
+        memos.show(Some(0));
+        memos.hide(2);
+        memos.seen = true;
         memos.used = Instant::now().checked_sub(RESTS);
         memos.tire();
-        assert!(memos.key.is_none());
+        assert!(memos.key.is_none() && memos.shut());
+
+        // Behind a closed dashboard the note is closed too.
+        let mut memos = unlocked(&["a"]);
+        memos.show(Some(0));
+        memos.hide(2);
+        memos.used = Instant::now().checked_sub(RESTS);
+        memos.tire();
+        assert_eq!((memos.key.is_none(), memos.open), (true, None));
     }
 
     #[test]
