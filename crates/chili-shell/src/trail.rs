@@ -65,7 +65,17 @@ struct Point {
     since: Instant,
 }
 
+/// The drop flies by itself from a point to another one, or to the pointer and on with it.
+#[derive(Debug, Clone, Copy)]
+struct Flight {
+    from: [f32; 2],
+    to: Option<[f32; 2]>,
+    since: Instant,
+    lasts: Duration,
+}
+
 pub struct Trail {
+    flight: Option<Flight>,
     points: VecDeque<Point>,
     /// The output the pen is over, and where it begins.
     output: String,
@@ -108,6 +118,7 @@ fn around(a: Option<[f32; 4]>, b: Option<[f32; 4]>) -> Option<[f32; 4]> {
 impl Trail {
     pub fn new() -> Self {
         Self {
+            flight: None,
             points: VecDeque::new(),
             output: String::new(),
             origin: [0.0; 2],
@@ -147,6 +158,35 @@ impl Trail {
         if let Some(at) = at {
             self.down = false;
             self.add(at, now);
+        }
+    }
+
+    /// Lets a drop fly over this output, from a point to another one or to the pointer.
+    pub fn fly(&mut self, output: &str, origin: [f32; 2], from: [f32; 2], to: Option<[f32; 2]>, lasts: Duration) {
+        self.points.clear();
+        self.head = None;
+        self.go(output, origin, Some(from));
+        // It is there at once: it has come out of something, or was the pointer.
+        self.shown = 1.0;
+        self.flight = Some(Flight { from, to, since: Instant::now(), lasts });
+    }
+
+    /// The next point of the flight.
+    fn flown(&mut self, now: Instant) {
+        let Some(flight) = self.flight else { return };
+        let part = now.saturating_duration_since(flight.since).as_secs_f32() / flight.lasts.as_secs_f32();
+        let pointer = || crate::system::hyprland::pointer().map(|at| [at[0] - self.origin[0] + 0.5, at[1] - self.origin[1] + 0.5]);
+        // With the pointer it goes on for a while, until it is seen where that is.
+        let over = part >= if flight.to.is_some() { 1.0 } else { 2.4 };
+        if let Some(to) = flight.to.or_else(pointer) {
+            let part = part.min(1.0);
+            let eased = 1.0 - (1.0 - part).powi(3);
+            self.heard = Some(now);
+            self.add([0, 1].map(|i| flight.from[i] + (to[i] - flight.from[i]) * eased), now);
+        }
+        if over {
+            self.flight = None;
+            self.leave();
         }
     }
 
@@ -291,7 +331,8 @@ impl Trail {
         }
         let Some(mut surface) = self.surface.take() else { return };
         // The dot has gone on since the pen was heard.
-        let goes = !self.points.is_empty() && self.heard.is_some_and(|at| now.saturating_duration_since(at) < GOES);
+        self.flown(now);
+        let goes = self.flight.is_none() && self.near && !self.points.is_empty() && self.heard.is_some_and(|at| now.saturating_duration_since(at) < GOES);
         let shows = surface.configured && !surface.waiting;
         if goes && shows && let Some(at) = crate::system::hyprland::pointer() {
             self.add([at[0] - self.origin[0] + 0.5, at[1] - self.origin[1] + 0.5], now);
@@ -302,7 +343,8 @@ impl Trail {
             self.shown += (wanted - self.shown).clamp(-step, step);
             self.at = now;
         }
-        let dot = dot && !far;
+        let far = far || self.flight.is_some();
+        let dot = dot && !far && self.near;
         let ahead = self.ahead(now).filter(|_| !far);
         self.points.extend(ahead);
         let nodes = self.nodes(now);

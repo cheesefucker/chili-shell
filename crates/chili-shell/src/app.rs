@@ -19,6 +19,10 @@ use smithay_client_toolkit::{
             protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface, wl_touch},
         },
         protocols::wp::{
+            cursor_shape::v1::client::{
+                wp_cursor_shape_device_v1::Shape,
+                wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
+            },
             fractional_scale::v1::client::{
                 wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
                 wp_fractional_scale_v1,
@@ -78,6 +82,9 @@ pub struct App {
     pub text: Text,
     pub screens: Vec<Screen>,
     pub pointer: Option<wl_pointer::WlPointer>,
+    shapes: Option<WpCursorShapeManagerV1>,
+    /// The pointer was last over the surface that hides it.
+    veiled: bool,
     pub keyboard: Option<wl_keyboard::WlKeyboard>,
     /// The surface the keys go to.
     pub keyboard_focus: Option<wl_surface::WlSurface>,
@@ -255,6 +262,8 @@ impl App {
             renderer,
             screens: Vec::new(),
             pointer: None,
+            shapes: globals.bind(qh, 1..=1, Ignore).ok(),
+            veiled: false,
             keyboard: None,
             keyboard_focus: None,
             modifiers: Modifiers::default(),
@@ -1197,9 +1206,24 @@ impl PointerHandler for App {
         &mut self,
         _: &Connection,
         qh: &QueueHandle<Self>,
-        _: &wl_pointer::WlPointer,
+        pointer: &wl_pointer::WlPointer,
         events: &[PointerEvent],
     ) {
+        for event in events {
+            if let PointerEventKind::Enter { serial } = event.kind {
+                if self.edges.crossing.veils(&event.surface) {
+                    pointer.set_cursor(serial, None, 0, 0);
+                    self.veiled = true;
+                } else if std::mem::take(&mut self.veiled)
+                    && let Some(shapes) = &self.shapes
+                {
+                    // Nobody else gives the pointer its look back over the surfaces of the shell.
+                    let shape = shapes.get_pointer(pointer, qh, Ignore);
+                    shape.set_shape(serial, Shape::Default);
+                    shape.destroy();
+                }
+            }
+        }
         self.route_pointer(events);
         self.draw(qh);
     }

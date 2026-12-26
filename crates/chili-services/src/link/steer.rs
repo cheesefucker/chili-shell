@@ -381,20 +381,38 @@ fn allowed(_: &str) -> bool {
 pub fn when_touched(tell: impl FnOnce() + Send + 'static) -> Result<UnixStream> {
     let (stop, stopped) = UnixStream::pair()?;
     std::thread::Builder::new().name("chili-touched".into()).spawn(move || {
-        if touched(&stopped) {
-            tell();
-        }
+        let mut tell = Some(tell);
+        touched(&stopped, || {
+            if let Some(tell) = tell.take() {
+                tell();
+            }
+            false
+        });
     })?;
     Ok(stop)
 }
 
-fn touched(stopped: &UnixStream) -> bool {
+/// The same again and again, but not more often than this.
+pub fn while_touched(rests: Duration, tell: impl Fn() + Send + 'static) -> Result<UnixStream> {
+    let (stop, stopped) = UnixStream::pair()?;
+    std::thread::Builder::new().name("chili-moved".into()).spawn(move || {
+        touched(&stopped, || {
+            tell();
+            std::thread::sleep(rests);
+            true
+        });
+    })?;
+    Ok(stop)
+}
+
+/// Tells of each touch for as long as the answer is yes.
+fn touched(stopped: &UnixStream, mut heard: impl FnMut() -> bool) {
     /// Devices that come later are looked for so often.
     const AGAIN: i32 = 2000;
     let changed = || std::fs::metadata("/dev/input").and_then(|m| m.modified()).ok();
     loop {
         let seen = changed();
-        let devices: Vec<Device> = evdev::enumerate()
+        let mut devices: Vec<Device> = evdev::enumerate()
             .map(|(_, device)| device)
             .filter(|device| {
                 let name = device.name().unwrap_or_default();
@@ -402,8 +420,11 @@ fn touched(stopped: &UnixStream) -> bool {
             })
             .collect();
         // Nobody could bring the pointer back.
-        if devices.is_empty() {
-            return true;
+        if devices.is_empty() && !heard() {
+            return;
+        }
+        for device in &devices {
+            let _ = device.set_nonblocking(true);
         }
         let mut files: Vec<libc::pollfd> = std::iter::once(stopped.as_raw_fd())
             .chain(devices.iter().map(|d| d.as_raw_fd()))
@@ -413,10 +434,18 @@ fn touched(stopped: &UnixStream) -> bool {
             // SAFETY: the array lives through the call, and the files are open.
             let ready = unsafe { libc::poll(files.as_mut_ptr(), files.len() as libc::nfds_t, AGAIN) };
             if ready > 0 {
-                return files[0].revents == 0;
+                if files[0].revents != 0 || !heard() {
+                    return;
+                }
+                // What has come in the meantime is the same touch. One that is gone is not heard any more.
+                let gone = devices.iter_mut().any(|d| d.fetch_events().is_err_and(|e| e.kind() != io::ErrorKind::WouldBlock));
+                if gone {
+                    break;
+                }
             }
             if ready < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-                return true;
+                heard();
+                return;
             }
             if changed() != seen {
                 break;
@@ -506,10 +535,15 @@ pub fn hold(mut sources: Vec<Source>, fit: Option<impl Fn() -> Fit + Send + 'sta
         if let Err(error) = follow(&mut sources, fit.as_ref(), &mut stopped, &tell) {
             log::warn!("the hands come back: {error:#}");
         }
-        for source in sources.iter_mut().filter(|s| !s.stays) {
-            source.let_go();
-            let _ = source.device.ungrab();
-        }
+        // The kernel takes some time for each, and the mouse is waited for.
+        std::thread::scope(|all| {
+            for source in sources.iter_mut().filter(|s| !s.stays) {
+                all.spawn(|| {
+                    source.let_go();
+                    let _ = source.device.ungrab();
+                });
+            }
+        });
         tell(Out::Home);
     })?;
     Ok(Hold { _stop: stop })
@@ -606,6 +640,24 @@ fn encode(device: u8, events: &[InputEvent]) -> Vec<u8> {
 }
 
 pub const HEAD: usize = 3;
+/// In place of the number of a device: the hands come, over this part of the edge if it is a number.
+pub const GO: u8 = 0xff;
+/// They have gone.
+pub const END: u8 = 0xfe;
+
+pub fn go(part: Option<f32>) -> Vec<u8> {
+    encode(GO, &[InputEvent::new(0, 0, part.unwrap_or(f32::NAN).to_bits() as i32)])
+}
+
+pub fn end() -> Vec<u8> {
+    encode(END, &[])
+}
+
+/// What was told with `go`.
+pub fn part_of(bytes: &[u8]) -> Option<f32> {
+    let (.., part) = decode(bytes).next()?;
+    Some(f32::from_bits(part as u32)).filter(|p| p.is_finite()).map(|p| p.clamp(0.0, 1.0))
+}
 
 /// How many bytes come after this head.
 pub fn rest_of(head: [u8; HEAD]) -> usize {
@@ -799,6 +851,16 @@ mod tests {
         assert_eq!(bytes[0], 3);
         assert_eq!(rest_of([bytes[0], bytes[1], bytes[2]]), bytes.len() - HEAD);
         assert_eq!(decode(&bytes[HEAD..]).collect::<Vec<_>>(), [(2, 0, -7), (1, 272, 1)]);
+    }
+
+    #[test]
+    fn the_edge_is_told_with_the_hands() {
+        for part in [Some(0.25), None] {
+            let bytes = go(part);
+            assert_eq!((bytes[0], rest_of([bytes[0], bytes[1], bytes[2]])), (GO, bytes.len() - HEAD));
+            assert_eq!(part_of(&bytes[HEAD..]), part);
+        }
+        assert_eq!(end().len(), HEAD);
     }
 
     #[test]

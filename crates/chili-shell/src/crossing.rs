@@ -1,6 +1,8 @@
-//! Shows where the hands are when they go to another computer: a wave falls in where the pointer
-//! leaves and spreads out where it comes, and a line stays at the edge meanwhile, bright on the
-//! computer that is worked on. The pointer that was left behind is hidden.
+//! Shows where the hands are when they go to another computer. The edge between the two is the surface
+//! of the phosphor the drop of the pen is made of: the pointer melts into it on one and comes out of
+//! it as a drop on the other. It stays as a line meanwhile, bright on the computer that is worked on.
+//! The pointer that was left behind is hidden: under it lies a small surface that has none. The option
+//! of Hyprland for that is looked at only twice a second, and the pointer is waited for.
 
 use std::{
     ffi::c_void,
@@ -22,7 +24,7 @@ use crate::{
     app::App,
     edges::{outer, places},
     surface::Surface,
-    system::hyprland,
+    system::hyprland::{self, Do},
     ui::{
         paint::{Paint, Uniforms},
         text::Text,
@@ -30,13 +32,16 @@ use crate::{
     },
 };
 
-/// How wide the wave is, and how thick the light of the line.
-const WIDE: u32 = 420;
-const THICK: u32 = 26;
-const COMES: Duration = Duration::from_millis(620);
-const GOES: Duration = Duration::from_millis(380);
-/// The line grows and shrinks in this time.
-const GROWS: Duration = Duration::from_millis(520);
+/// How far from the edge the light of the surface reaches.
+const THICK: u32 = 84;
+/// The surface is calm after this time, and nothing is drawn again.
+const CALM: Duration = Duration::from_millis(1700);
+/// It sinks in this time.
+const SINKS: Duration = Duration::from_millis(420);
+/// The drop flies between the pointer and the edge.
+const FLIES: Duration = Duration::from_millis(210);
+/// One that is nearer to the edge melts into it without a flight.
+const NEAR: f32 = 40.0;
 /// The place of the pointer that came is told a little after it.
 const TOLD: Duration = Duration::from_millis(40);
 /// The pointer is hidden before the other computer has answered, but not for longer than this.
@@ -64,38 +69,55 @@ impl Hands {
     }
 }
 
-struct Wave {
-    surface: Surface,
-    since: Instant,
-    /// It spreads, for a pointer that has come.
-    comes: bool,
-}
-
-struct Line {
+struct Shore {
     surface: Surface,
     side: Side,
     /// Where the pointer went through, along the edge.
     gate: f32,
     guest: bool,
+    /// The pointer comes out of it.
+    comes: bool,
     since: Instant,
-    /// It goes since then.
+    /// It sinks since then.
     ends: Option<Instant>,
 }
 
-impl Line {
-    /// How much of it is there, and whether it still moves.
-    fn grown(&self, still: bool) -> (f32, bool) {
-        let part = |since: Instant| (since.elapsed().as_secs_f32() / GROWS.as_secs_f32()).min(1.0);
-        match self.ends {
-            _ if still => (if self.ends.is_some() { 0.0 } else { 1.0 }, false),
-            Some(at) => ((1.0 - part(at)).powi(2), part(at) < 1.0),
-            None => (1.0 - (1.0 - part(self.since)).powi(3), part(self.since) < 1.0),
-        }
+impl Shore {
+    fn moves(&self) -> bool {
+        // It begins a little later when the drop has to fly there.
+        self.ends.is_some() || Instant::now() < self.since + CALM
     }
 
     fn gone(&self) -> bool {
-        self.ends.is_some_and(|at| at.elapsed() >= GROWS)
+        self.ends.is_some_and(|at| at.elapsed() >= SINKS)
     }
+}
+
+/// The pointer rests on this surface, and is not seen there.
+struct Veil {
+    surface: Surface,
+    at: [f32; 2],
+}
+
+/// How large it is, and so far from the edges the pointer is shown again: right at an edge it would
+/// go over at once.
+const VEIL: f32 = 8.0;
+const AWAY: f32 = 24.0;
+/// It may be at the edge for a moment until it has got to that place.
+const SETTLES: Duration = Duration::from_millis(250);
+
+/// The nearest place that is not at an edge of this screen.
+fn off_the_edge(at: [f32; 2], [x, y, w, h]: [f32; 4]) -> [f32; 2] {
+    let one = |v: f32, from: f32, long: f32| {
+        if v < from + 2.0 {
+            from + AWAY
+        } else if v >= from + long - 2.0 {
+            from + long - AWAY
+        } else {
+            v
+        }
+    };
+    [one(at[0], x, w), one(at[1], y, h)]
 }
 
 #[derive(Default)]
@@ -105,21 +127,22 @@ pub struct Crossing {
     left: Option<Instant>,
     /// A pointer has come, and its place is not told yet.
     comes: Option<Instant>,
-    wave: Option<Wave>,
-    line: Option<Line>,
-    hidden: bool,
+    shore: Option<Shore>,
+    veil: Option<Veil>,
+    /// Since when the pointer is seen again.
+    shown: Option<Instant>,
     scene: Scene,
 }
 
-/// Tells the next shell that this one fell with the pointer hidden.
+/// Up to 0.20.0 the pointer was hidden with an option, and this told the next shell about it.
 fn mark() -> Option<PathBuf> {
     std::env::var_os("XDG_RUNTIME_DIR").map(|dir| PathBuf::from(dir).join("chili-shell-hidden"))
 }
 
-/// Brings back the pointer that a fallen shell has left hidden.
+/// Brings back the pointer that such a shell has left hidden.
 pub fn restore() {
     if let Some(mark) = mark().filter(|m| m.exists()) {
-        hyprland::hide_cursor(false);
+        hyprland::show_cursor();
         let _ = std::fs::remove_file(mark);
     }
 }
@@ -132,35 +155,46 @@ fn side(links: &Links) -> Option<Side> {
 
 impl Crossing {
     pub fn surface_mut(&mut self, wl: &WlSurface) -> Option<&mut Surface> {
-        self.wave.as_mut().map(|w| &mut w.surface).into_iter().chain(self.line.as_mut().map(|l| &mut l.surface)).find(|s| s.is(wl))
+        self.shore.as_mut().map(|s| &mut s.surface).into_iter().chain(self.veil.as_mut().map(|v| &mut v.surface)).find(|s| s.is(wl))
     }
 
     pub fn owns(&self, wl: &WlSurface) -> bool {
-        self.wave.as_ref().is_some_and(|w| w.surface.is(wl)) || self.line.as_ref().is_some_and(|l| l.surface.is(wl))
+        self.shore.as_ref().is_some_and(|s| s.surface.is(wl)) || self.veils(wl)
+    }
+
+    /// The pointer has just come back, and is not on its way over an edge.
+    pub fn settles(&self) -> bool {
+        self.shown.is_some_and(|at| at.elapsed() < SETTLES)
+    }
+
+    /// Over this surface no pointer is seen.
+    pub fn veils(&self, wl: &WlSurface) -> bool {
+        self.veil.as_ref().is_some_and(|v| v.surface.is(wl))
     }
 
     pub fn closed(&mut self, wl: &WlSurface, renderer: &mut Renderer) {
-        if let Some(mut wave) = self.wave.take_if(|w| w.surface.is(wl)) {
-            wave.surface.destroy(renderer);
+        if let Some(mut shore) = self.shore.take_if(|s| s.surface.is(wl)) {
+            shore.surface.destroy(renderer);
         }
-        if let Some(mut line) = self.line.take_if(|l| l.surface.is(wl)) {
-            line.surface.destroy(renderer);
+        if let Some(mut veil) = self.veil.take_if(|v| v.surface.is(wl)) {
+            veil.surface.destroy(renderer);
         }
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        let wave = self.wave.as_ref().map(|w| w.since + if w.comes { COMES } else { GOES });
-        let line = self.line.as_ref().and_then(|l| l.ends).map(|at| at + GROWS);
+        let shore = self.shore.as_ref().and_then(|s| s.ends).map(|at| at + SINKS);
         let hopes = self.left.filter(|_| self.hands == Hands::Away { there: false }).map(|at| at + HOPES).filter(|at| *at > Instant::now());
-        [wave, line, hopes, self.comes.map(|at| at + TOLD)].into_iter().flatten().min()
+        [shore, hopes, self.comes.map(|at| at + TOLD)].into_iter().flatten().min()
     }
 
     /// The pointer comes in at this point of all the screens.
     pub fn enter(app: &mut App, qh: &QueueHandle<App>, at: [f32; 2]) {
-        if app.edges.crossing.comes.take().is_some() || app.edges.crossing.hands == Hands::Guest {
-            Self::spread(app, qh, at, true);
-            Self::draw_line(app, qh, at);
-        }
+        // It is on its way to its place already, and must not be put back.
+        Self::unveil(app, false);
+        // The end of the trip may be told right after this.
+        Self::sync(app, qh);
+        app.edges.crossing.comes = None;
+        Self::pass(app, qh, at, true);
     }
 
     /// Makes what is wanted now, and lets go what is over.
@@ -174,15 +208,14 @@ impl Crossing {
                 own.left = Some(Instant::now());
                 own.comes = None;
                 if let Some(at) = hyprland::pointer().filter(|_| free) {
-                    Self::spread(app, qh, at, false);
-                    Self::draw_line(app, qh, at);
+                    Self::pass(app, qh, at, false);
                 }
             }
             (Hands::Here, Hands::Guest) | (Hands::Away { there: true }, Hands::Here) => own.comes = Some(Instant::now()),
             (Hands::Guest, Hands::Here) => {
                 own.comes = None;
                 if let Some(at) = hyprland::pointer().filter(|_| free) {
-                    Self::spread(app, qh, at, false);
+                    Self::pass(app, qh, at, false);
                 }
             }
             _ => {}
@@ -190,20 +223,17 @@ impl Crossing {
         if app.edges.crossing.comes.take_if(|at| at.elapsed() >= TOLD).is_some()
             && let Some(at) = hyprland::pointer().filter(|_| free)
         {
-            Self::spread(app, qh, at, true);
-            Self::draw_line(app, qh, at);
+            Self::pass(app, qh, at, true);
         }
 
         let own = &mut app.edges.crossing;
-        if let Some(mut wave) = own.wave.take_if(|w| !free || w.since.elapsed() >= if w.comes { COMES } else { GOES }) {
-            wave.surface.destroy(&mut app.renderer);
+        // Once the pointer has gone through, nothing holds the surface here.
+        if let Some(shore) = own.shore.as_mut().filter(|s| now == Hands::Here && s.ends.is_none() && Instant::now() >= s.since + SINKS) {
+            shore.ends = Some(Instant::now());
+            shore.surface.damage_all();
         }
-        if let Some(line) = own.line.as_mut().filter(|l| now == Hands::Here && l.ends.is_none()) {
-            line.ends = Some(Instant::now());
-            line.surface.damage_all();
-        }
-        if let Some(mut line) = own.line.take_if(|l| !free || l.gone()) {
-            line.surface.destroy(&mut app.renderer);
+        if let Some(mut shore) = own.shore.take_if(|s| !free || s.gone()) {
+            shore.surface.destroy(&mut app.renderer);
         }
 
         let hidden = free
@@ -212,99 +242,123 @@ impl Crossing {
                 Hands::Guest => false,
                 Hands::Here => app.shell.links.quiet,
             };
-        if hidden != own.hidden {
-            own.hidden = hidden;
-            if let Some(mark) = mark() {
-                let _ = if hidden { std::fs::write(mark, "") } else { std::fs::remove_file(mark) };
+        if !hidden {
+            Self::unveil(app, true);
+        } else if own.veil.is_none()
+            && let Some(at) = hyprland::pointer()
+        {
+            Self::hide(app, qh, at);
+        }
+    }
+
+    fn hide(app: &mut App, qh: &QueueHandle<App>, at: [f32; 2]) {
+        let places = places(app);
+        let Some((name, rect)) = places.iter().find(|(_, r)| (0..2).all(|i| (r[i]..r[i] + r[i + 2]).contains(&at[i]))) else { return };
+        let Some(output) = app.screens.iter().find(|s| s.name == *name).map(|s| s.output.clone()) else { return };
+        let surface = app.layer_surface(qh, &output, Layer::Overlay, "chili-veil", Anchor::TOP | Anchor::LEFT);
+        let [left, top] = [0, 1].map(|i| (at[i] - rect[i] - VEIL / 2.0).clamp(0.0, rect[i + 2] - VEIL).round() as i32);
+        surface.layer().set_size(VEIL as u32, VEIL as u32);
+        surface.layer().set_margin(top, 0, 0, left);
+        surface.layer().set_exclusive_zone(-1);
+        surface.layer().set_keyboard_interactivity(KeyboardInteractivity::None);
+        surface.layer().commit();
+        app.edges.crossing.veil = Some(Veil { surface, at: off_the_edge(at, *rect) });
+    }
+
+    /// The pointer is seen again, and where it was if nobody has put it to another place.
+    fn unveil(app: &mut App, back: bool) {
+        if let Some(mut veil) = app.edges.crossing.veil.take() {
+            veil.surface.destroy(&mut app.renderer);
+            app.edges.crossing.shown = Some(Instant::now());
+            if back {
+                hyprland::run(Do::Point(veil.at.map(|v| v.round() as i32)));
             }
-            hyprland::hide_cursor(hidden);
         }
     }
 
-    /// Begins a wave around this point.
-    fn spread(app: &mut App, qh: &QueueHandle<App>, at: [f32; 2], comes: bool) {
-        if app.shell.theme.motion() <= 0.0 {
-            return;
-        }
-        let place = places(app).into_iter().find(|(_, r)| (0..2).all(|i| (r[i]..r[i] + r[i + 2]).contains(&at[i])));
-        let Some((name, rect)) = place else { return };
-        let Some(output) = app.screens.iter().find(|s| s.name == name).map(|s| s.output.clone()) else { return };
-        let surface = app.layer_surface(qh, &output, Layer::Overlay, "chili-crossing", Anchor::TOP | Anchor::LEFT);
-        let from = [0, 1].map(|i| (at[i] - rect[i]).round() as i32 - WIDE as i32 / 2);
-        surface.layer().set_size(WIDE, WIDE);
-        surface.layer().set_margin(from[1], 0, 0, from[0]);
-        Self::show(app, &surface);
-        let old = app.edges.crossing.wave.replace(Wave { surface, since: Instant::now(), comes });
-        if let Some(mut old) = old {
-            old.surface.destroy(&mut app.renderer);
-        }
-    }
-
-    /// Begins the line at the edge the other computer stands at, or at the top.
-    fn draw_line(app: &mut App, qh: &QueueHandle<App>, at: [f32; 2]) {
-        let guest = match app.edges.crossing.hands {
-            Hands::Here => return,
-            Hands::Away { .. } => false,
-            Hands::Guest => true,
-        };
-        let side = side(&app.shell.links).unwrap_or(Side::Above);
+    /// The pointer goes through the edge the other computer stands at, or through the top, from this
+    /// point or to it.
+    fn pass(app: &mut App, qh: &QueueHandle<App>, at: [f32; 2], comes: bool) {
+        let side = side(&app.shell.links).or(app.edges.crossing.shore.as_ref().map(|s| s.side)).unwrap_or(Side::Above);
         let Some((name, rect)) = outer(app, side) else { return };
         let Some(output) = app.screens.iter().find(|s| s.name == name).map(|s| s.output.clone()) else { return };
-        let upright = matches!(side, Side::Left | Side::Right);
         let (anchor, size) = match side {
             Side::Left => (Anchor::LEFT | Anchor::TOP | Anchor::BOTTOM, (THICK, 0)),
             Side::Right => (Anchor::RIGHT | Anchor::TOP | Anchor::BOTTOM, (THICK, 0)),
             Side::Above => (Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, (0, THICK)),
             Side::Below => (Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT, (0, THICK)),
         };
+        let upright = matches!(side, Side::Left | Side::Right);
         let i = usize::from(upright);
         let gate = (at[i] - rect[i]).clamp(0.0, rect[i + 2]);
-        let surface = app.layer_surface(qh, &output, Layer::Overlay, "chili-crossing", anchor);
+        let mut door = at;
+        door[1 - i] = match side {
+            Side::Left | Side::Above => rect[1 - i],
+            Side::Right | Side::Below => rect[1 - i] + rect[3 - i] - 1.0,
+        };
+        let far = (door[0] - at[0]).hypot(door[1] - at[1]);
+        let still = app.shell.theme.motion() <= 0.0;
+        let mut since = Instant::now();
+        if !still && (comes || far > NEAR) {
+            // One that leaves is at the edge when the drop has flown there.
+            if !comes {
+                since += FLIES * 3 / 4;
+            }
+            let places = places(app);
+            let place = places.iter().find(|(_, r)| (0..2).all(|i| (r[i]..r[i] + r[i + 2]).contains(&at[i]))).unwrap_or(&places[0]);
+            let local = |p: [f32; 2]| [p[0] - place.1[0], p[1] - place.1[1]];
+            let (from, to) = if comes { (door, None) } else { (at, Some(local(door))) };
+            app.trail.fly(&place.0, [place.1[0], place.1[1]], local(from), to, FLIES);
+        }
+        if still {
+            // It is there at once, and calm.
+            since -= CALM;
+        }
+        let guest = matches!(app.edges.crossing.hands, Hands::Guest);
+        if let Some(shore) = app.edges.crossing.shore.as_mut().filter(|s| s.side == side && s.surface.configured) {
+            // The same surface moves again.
+            (shore.gate, shore.guest, shore.comes, shore.since, shore.ends) = (gate, guest, comes, since, None);
+            shore.surface.damage_all();
+            return;
+        }
+        let surface = app.layer_surface(qh, &output, Layer::Overlay, "chili-shore", anchor);
         surface.layer().set_size(size.0, size.1);
-        Self::show(app, &surface);
-        let old = app.edges.crossing.line.replace(Line { surface, side, gate, guest, since: Instant::now(), ends: None });
+        surface.layer().set_exclusive_zone(-1);
+        surface.layer().set_keyboard_interactivity(KeyboardInteractivity::None);
+        surface.set_input(&app.compositor, Some(&[]));
+        surface.layer().commit();
+        let old = app.edges.crossing.shore.replace(Shore { surface, side, gate, guest, comes, since, ends: None });
         if let Some(mut old) = old {
             old.surface.destroy(&mut app.renderer);
         }
     }
 
-    fn show(app: &App, surface: &Surface) {
-        surface.layer().set_exclusive_zone(-1);
-        surface.layer().set_keyboard_interactivity(KeyboardInteractivity::None);
-        surface.set_input(&app.compositor, Some(&[]));
-        surface.layer().commit();
-    }
-
     pub fn draw(&mut self, theme: &Theme, text: &mut Text, renderer: &mut Renderer, display: *mut c_void, qh: &QueueHandle<App>) {
-        let mut paint = |surface: &mut Surface, scene: &mut Scene, t: f32, gate: [f32; 2], how: [f32; 4]| {
-            let size = [surface.width as f32, surface.height as f32];
-            scene.clear();
-            let mut paint = Paint { scene, text, renderer, scale: surface.scale as f32, clip: None, origin: [0.0; 2] };
-            let mut u = Uniforms::new(1.0);
-            u.float(theme.glow().min(1.5)).float(theme.crt()).float(t).vec4([size[0], size[1], gate[0], gate[1]]).vec4(theme.accent).vec4(how);
-            paint.effect("cross", shaders::CROSS_FRAG, [0.0, 0.0, size[0], size[1]], &mut u, [None; 4]);
-            let mut passes = vec![Pass { output: Output::Screen, size, origin: [0.0; 2], clear: Some([0.0; 4]), scene: std::mem::take(scene) }];
-            if let Err(error) = surface.present(renderer, display, qh, &mut passes) {
-                log::error!("cannot draw the crossing: {error:#}");
-            }
-            if let Some(last) = passes.last_mut() {
-                *scene = std::mem::take(&mut last.scene);
-            }
-        };
-        if let Some(wave) = self.wave.as_mut().filter(|w| w.surface.ready()) {
-            let long = if wave.comes { COMES } else { GOES };
-            let t = (wave.since.elapsed().as_secs_f32() / long.as_secs_f32()).min(1.0);
-            paint(&mut wave.surface, &mut self.scene, t, [0.0; 2], [0.0, if wave.comes { 1.0 } else { -1.0 }, 0.0, 1.0]);
-            wave.surface.damage_all();
+        let Some(shore) = self.shore.as_mut().filter(|s| s.surface.ready()) else { return };
+        let size = [shore.surface.width as f32, shore.surface.height as f32];
+        let side = Side::ALL.iter().position(|s| *s == shore.side).unwrap_or(0) as f32;
+        let t = Instant::now().saturating_duration_since(shore.since).as_secs_f32();
+        let sinks = shore.ends.map_or(-1.0, |at| at.elapsed().as_secs_f32());
+        self.scene.clear();
+        let mut paint = Paint { scene: &mut self.scene, text, renderer, scale: shore.surface.scale as f32, clip: None, origin: [0.0; 2] };
+        let mut u = Uniforms::new(1.0);
+        u.float(theme.glow().min(1.5)).float(theme.crt()).float(t).float(sinks).float(SINKS.as_secs_f32());
+        u.float(if shore.comes { 1.0 } else { -1.0 }).float(if shore.guest || shore.comes { 1.0 } else { 0.45 + 0.55 * (-t * 2.5).exp() });
+        u.vec4([size[0], size[1], shore.gate, side]).vec4(theme.accent);
+        if t > 0.0 {
+            paint.effect("shore", shaders::SHORE_FRAG, [0.0, 0.0, size[0], size[1]], &mut u, [None; 4]);
         }
-        if let Some(line) = self.line.as_mut().filter(|l| l.surface.ready()) {
-            let (grown, moves) = line.grown(theme.motion() <= 0.0);
-            let side = Side::ALL.iter().position(|s| *s == line.side).unwrap_or(0) as f32;
-            paint(&mut line.surface, &mut self.scene, 0.0, [line.gate, side], [1.0, 0.0, grown, if line.guest { 1.0 } else { 0.45 }]);
-            // Once it is there nothing is drawn again.
-            if moves {
-                line.surface.damage_all();
-            }
+        let mut passes = vec![Pass { output: Output::Screen, size, origin: [0.0; 2], clear: Some([0.0; 4]), scene: std::mem::take(&mut self.scene) }];
+        // Asked before drawing, so that the calm surface is drawn once more.
+        let moves = shore.moves();
+        if let Err(error) = shore.surface.present(renderer, display, qh, &mut passes) {
+            log::error!("cannot draw the edge: {error:#}");
+        }
+        if let Some(last) = passes.last_mut() {
+            self.scene = std::mem::take(&mut last.scene);
+        }
+        if moves {
+            shore.surface.damage_all();
         }
     }
 }
@@ -314,6 +368,14 @@ mod tests {
     use chili_ipc::link::Away;
 
     use super::*;
+
+    #[test]
+    fn the_pointer_is_not_shown_right_at_an_edge() {
+        let screen = [100.0, 0.0, 1000.0, 500.0];
+        assert_eq!(off_the_edge([1099.0, 200.0], screen), [1076.0, 200.0]);
+        assert_eq!(off_the_edge([100.0, 499.0], screen), [124.0, 476.0]);
+        assert_eq!(off_the_edge([600.0, 200.0], screen), [600.0, 200.0]);
+    }
 
     #[test]
     fn a_pen_is_no_mouse() {

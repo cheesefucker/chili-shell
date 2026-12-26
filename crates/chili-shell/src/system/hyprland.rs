@@ -302,10 +302,10 @@ fn later(work: impl FnOnce() + Send + 'static) {
     let _ = line.send(Box::new(work));
 }
 
-/// Hides the pointer, or shows it again.
-pub fn hide_cursor(hidden: bool) {
+/// Takes back the option that hides the pointer.
+pub fn show_cursor() {
     later(move || {
-        tell(&if lua() { format!("eval hl.config({{ cursor = {{ invisible = {hidden} }} }})") } else { format!("keyword cursor:invisible {hidden}") });
+        tell(if lua() { "eval hl.config({ cursor = { invisible = false } })" } else { "keyword cursor:invisible false" });
     });
 }
 

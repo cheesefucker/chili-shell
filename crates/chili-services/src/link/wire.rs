@@ -26,6 +26,8 @@ pub enum Hello {
     File { version: u32, token: String, id: String },
     /// Its devices are going to work here. What they do comes after the answer.
     Hands { version: u32, token: String, shapes: Vec<Shape>, tablet: bool, part: Option<f32> },
+    /// The same, but they are not here yet: the devices are made, and wait for them.
+    Wait { version: u32, token: String, shapes: Vec<Shape> },
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]

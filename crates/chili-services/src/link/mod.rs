@@ -59,6 +59,18 @@ const BEFORE: Duration = Duration::from_millis(700);
 const BEAT: Duration = Duration::from_secs(1);
 /// And without that for so long the hands come back.
 const NO_BEAT: Duration = Duration::from_secs(4);
+/// The radio of a computer falls asleep after a tenth of a second without a word, and then the next
+/// one waits for up to two tenths. While the hands are away, or may go soon, something is said so often.
+const AWAKE: Duration = Duration::from_millis(80);
+/// They may go so long after the mouse was moved.
+const SOON: Duration = Duration::from_secs(2);
+/// The first beat after the hands went over a line that was open already.
+const FIRST_BEAT: Duration = Duration::from_millis(900);
+/// The open lines are looked after so often.
+const STAND_BY: Duration = Duration::from_secs(10);
+/// In place of the part of an edge: the hands can not come now, and they have been let go.
+const BUSY: f32 = f32::INFINITY;
+const DONE: f32 = f32::NEG_INFINITY;
 /// The compositor sees a new device a little later.
 const NEW_DEVICE: Duration = Duration::from_millis(350);
 /// After a failure the edge is only an edge for a while.
@@ -152,8 +164,17 @@ struct Talk {
 
 /// The hands of this computer are on another one.
 struct Trip {
+    number: u64,
     view: Away,
     task: AbortHandle,
+    /// The devices, once they are taken. The trip ends by itself when they are let go.
+    hold: Option<steer::Hold>,
+}
+
+/// An open line to a computer that has made its devices already, so that the hands are there at once.
+struct Ready {
+    stream: TcpStream,
+    shapes: Vec<Shape>,
 }
 
 /// The hands of another computer are here.
@@ -197,6 +218,14 @@ impl Drop for Drawn {
     }
 }
 
+impl Ready {
+    /// The other end is still there, as far as it is known here. It is told the same.
+    fn lives(&self) -> bool {
+        let quiet = matches!(self.stream.try_read(&mut [0; 64]), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock);
+        quiet && self.stream.try_write(&[0; steer::HEAD]).is_ok_and(|n| n == steer::HEAD)
+    }
+}
+
 struct Offer {
     to: String,
     path: PathBuf,
@@ -229,6 +258,14 @@ struct Core {
     guest: RefCell<Option<Guest>>,
     /// The devices that were made for others, by the computer and whether for its pen.
     copies: RefCell<HashMap<(String, bool), Copies>>,
+    ready: RefCell<HashMap<String, Ready>>,
+    /// Listens for the mouse while there are such lines.
+    moved: RefCell<Option<std::os::unix::net::UnixStream>>,
+    /// Something has changed for the open lines.
+    stand: Notify,
+    trips: Cell<u64>,
+    /// The last trip is over, but the other computer has not said so yet.
+    closing: Cell<bool>,
     /// Listens for the mouse of this computer, after the hands of another one have gone.
     quiet: RefCell<Option<std::os::unix::net::UnixStream>>,
     /// No hands went over the edge.
@@ -269,6 +306,11 @@ impl Core {
             trip: RefCell::default(),
             guest: RefCell::default(),
             copies: RefCell::default(),
+            ready: RefCell::default(),
+            moved: RefCell::default(),
+            stand: Notify::new(),
+            trips: Cell::default(),
+            closing: Cell::default(),
             quiet: RefCell::default(),
             refused: Cell::default(),
             tasks: RefCell::default(),
@@ -297,6 +339,8 @@ impl Core {
                 sleep(Duration::from_secs(10)).await;
             }
         });
+        let core = self.clone();
+        self.spawn(async move { core.stand_by().await });
         let ids: Vec<String> = self.friends.borrow().iter().map(|f| f.id.clone()).collect();
         for id in ids {
             self.hold(&id);
@@ -316,6 +360,9 @@ impl Core {
         self.trip.take();
         self.guest.take();
         self.quiet.take();
+        self.closing.set(false);
+        self.moved.take();
+        self.ready.borrow_mut().clear();
         self.copies.borrow_mut().clear();
         self.later.take();
         self.trouble.borrow_mut().clear();
@@ -462,7 +509,7 @@ impl Core {
         stream.set_nodelay(true)?;
         let hello: Hello = timeout(GREET, wire::read(&mut stream, wire::HELLO)).await??;
         let (version, token) = match &hello {
-            Hello::Link { version, token } | Hello::File { version, token, .. } | Hello::Hands { version, token, .. } => (*version, Some(token)),
+            Hello::Link { version, token } | Hello::File { version, token, .. } | Hello::Hands { version, token, .. } | Hello::Wait { version, token, .. } => (*version, Some(token)),
             Hello::Pair { version, .. } => (*version, None),
         };
         if version != VERSION {
@@ -509,7 +556,11 @@ impl Core {
             }
             Hello::Hands { shapes, tablet, part, .. } => {
                 drop(stranger);
-                self.host(&node, stream, &shapes, tablet, part).await
+                self.host(&node, stream, &shapes, tablet, part, false).await
+            }
+            Hello::Wait { shapes, .. } => {
+                drop(stranger);
+                self.host(&node, stream, &shapes, false, None, true).await
             }
         }
     }
@@ -632,6 +683,10 @@ impl Core {
                 lane.trouble.clear();
             }
         }
+        if !online {
+            self.ready.borrow_mut().remove(id);
+        }
+        self.stand.notify_one();
         self.publish();
     }
 
@@ -821,6 +876,7 @@ impl Core {
             lane.task.abort();
         }
         self.trip.borrow_mut().take_if(|t| t.view.id == id).inspect(|t| t.task.abort());
+        self.ready.borrow_mut().remove(id);
         self.guest.borrow_mut().take_if(|g| g.id == id);
         self.copies.borrow_mut().retain(|(of, _), _| of != id);
         self.offers.borrow_mut().retain(|_, o| o.to != id);
@@ -896,13 +952,17 @@ impl Core {
             book::save(&friends)?;
         }
         self.refused.take();
+        self.stand.notify_one();
         self.publish();
         Ok(())
     }
 
     fn come_home(self: &Rc<Self>) {
         if let Some(trip) = self.trip.take() {
-            trip.task.abort();
+            // With the devices the rest ends by itself, and leaves the line open.
+            if trip.hold.is_none() {
+                trip.task.abort();
+            }
             self.publish();
         }
     }
@@ -912,115 +972,267 @@ impl Core {
         ensure!(self.guest.borrow().is_none(), "another computer works here now");
         ensure!(self.lanes.borrow().get(id).is_some_and(|l| l.online), "{} is not there", self.name(id));
         let view = Away { id: id.to_owned(), name: self.name(id), tablet, there: false, part: None, held: false };
+        let number = self.trips.get() + 1;
+        self.trips.set(number);
         let core = self.clone();
         let (id, name) = (id.to_owned(), view.name.clone());
         let task = self.spawn(async move {
-            let end = core.steer(&id, tablet, part).await;
-            core.trip.take();
-            core.publish();
-            match end {
-                Ok(Some(part)) => {
-                    if let Some(side) = core.friend(&id).and_then(|f| f.side) {
-                        core.send(LinkEvent::Enter { side, part });
-                    }
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    core.refused.set(Some(Instant::now()));
-                    core.say(&format!("Not on {name}"), &format!("{error:#}"), true);
-                }
+            if let Err(error) = core.steer(&id, number, tablet, part).await {
+                core.refused.set(Some(Instant::now()));
+                core.say(&format!("Not on {name}"), &format!("{error:#}"), true);
             }
+            if core.trip.borrow_mut().take_if(|t| t.number == number).is_some() {
+                core.publish();
+            }
+            core.stand.notify_one();
         });
         self.quiet.take();
-        *self.trip.borrow_mut() = Some(Trip { view, task });
+        *self.trip.borrow_mut() = Some(Trip { number, view, task, hold: None });
         self.publish();
         Ok(())
     }
 
-    /// The hands are there until they come back, and at this part of the edge if over it.
-    async fn steer(self: &Rc<Self>, id: &str, tablet: bool, part: Option<f32>) -> Result<Option<f32>> {
-        let friend = self.friend(id).context("it is not paired any more")?;
-        let _lent = tablet.then(Lent::new);
-        let since = Instant::now();
-        let sources = tokio::task::spawn_blocking(move || steer::sources(tablet)).await??;
-        let found = since.elapsed();
-        let shapes: Vec<Shape> = sources.iter().map(|s| s.shape.clone()).collect();
-        let mut stream = self.reach(id, &Hello::Hands { version: VERSION, token: friend.token, shapes, tablet, part }, false).await?;
-        let answer = timeout(GREET, wire::read(&mut stream, wire::SHORT)).await.context("it does not answer")?;
-        let aspect = match answer.context("it does not know how, update chili-shell there")? {
-            Answer::Ready { aspect } => aspect,
+    /// Keeps a line open to each computer that stands at an edge, with the devices made there.
+    async fn stand_by(self: &Rc<Self>) {
+        let mut seen = None;
+        let mut shapes: Vec<Shape> = Vec::new();
+        loop {
+            let wanted: Vec<Friend> = {
+                let lanes = self.lanes.borrow();
+                self.friends.borrow().iter().filter(|f| f.side.is_some() && lanes.get(&f.id).is_some_and(|l| l.online)).cloned().collect()
+            };
+            if !wanted.is_empty() {
+                let now = std::fs::metadata("/dev/input").and_then(|m| m.modified()).ok();
+                if now != seen || shapes.is_empty() {
+                    seen = now;
+                    shapes = steer::sources(false).map(|all| all.into_iter().map(|s| s.shape).collect()).unwrap_or_default();
+                }
+            }
+            self.ready.borrow_mut().retain(|id, ready| wanted.iter().any(|f| f.id == *id) && ready.shapes == shapes && ready.lives());
+            for friend in wanted {
+                let busy = self.closing.get() || self.trip.borrow().as_ref().is_some_and(|t| t.view.id == friend.id && !t.view.tablet);
+                if busy || shapes.is_empty() || self.ready.borrow().contains_key(&friend.id) {
+                    continue;
+                }
+                match self.prepare(&friend, &shapes).await {
+                    Ok(stream) => {
+                        log::debug!("{} waits for the hands", friend.name);
+                        self.ready.borrow_mut().insert(friend.id, Ready { stream, shapes: shapes.clone() });
+                    }
+                    Err(error) => log::debug!("{} does not wait for the hands: {error:#}", friend.name),
+                }
+            }
+            if self.ready.borrow().is_empty() {
+                self.moved.take();
+            } else if self.moved.borrow().is_none() {
+                self.stay_awake();
+            }
+            let _ = timeout(STAND_BY, self.stand.notified()).await;
+        }
+    }
+
+    /// Keeps the radios on the way awake while the mouse is moved.
+    fn stay_awake(self: &Rc<Self>) {
+        let (told, mut tells) = unbounded_channel();
+        match steer::while_touched(SOON / 4, move || {
+            let _ = told.send(());
+        }) {
+            Ok(stop) => {
+                *self.moved.borrow_mut() = Some(stop);
+                let core = self.clone();
+                self.spawn(async move {
+                    while tells.recv().await.is_some() {
+                        let mut since = Instant::now();
+                        while since.elapsed() < SOON {
+                            for ready in core.ready.borrow().values() {
+                                let _ = ready.stream.try_write(&[0; steer::HEAD]);
+                            }
+                            sleep(AWAKE).await;
+                            while tells.try_recv().is_ok() {
+                                since = Instant::now();
+                            }
+                        }
+                    }
+                });
+            }
+            Err(error) => log::warn!("the mouse is not heard: {error:#}"),
+        }
+    }
+
+    async fn prepare(self: &Rc<Self>, friend: &Friend, shapes: &[Shape]) -> Result<TcpStream> {
+        let hello = Hello::Wait { version: VERSION, token: friend.token.clone(), shapes: shapes.to_vec() };
+        let mut stream = self.reach(&friend.id, &hello, false).await?;
+        match timeout(GREET, wire::read(&mut stream, wire::SHORT)).await?? {
+            Answer::Ready { .. } => Ok(stream),
             Answer::Refused { why } => bail!(why),
             _ => bail!("it says something else"),
+        }
+    }
+
+    /// The hands are there until they come back, over the edge or because somebody wants so.
+    async fn steer(self: &Rc<Self>, id: &str, number: u64, tablet: bool, part: Option<f32>) -> Result<()> {
+        let since = Instant::now();
+        let friend = self.friend(id).context("it is not paired any more")?;
+        // The line of the last trip is free in a moment.
+        while self.closing.get() && since.elapsed() < FIRST_BEAT {
+            sleep(Duration::from_millis(3)).await;
+        }
+        let _lent = tablet.then(Lent::new);
+        let sources = steer::sources(tablet)?;
+        let shapes: Vec<Shape> = sources.iter().map(|s| s.shape.clone()).collect();
+        let ready = if tablet { None } else { self.ready.borrow_mut().remove(id) };
+        let ready = ready.filter(|r| r.shapes == shapes && r.lives());
+        let kept = ready.is_some();
+        let mut aspect = 1.0;
+        let mut stream = match ready {
+            Some(mut ready) => {
+                timeout(FIRST_BEAT, ready.stream.write_all(&steer::go(part))).await.context("the connection is stuck")??;
+                ready.stream
+            }
+            None => {
+                let hello = Hello::Hands { version: VERSION, token: friend.token, shapes: shapes.clone(), tablet, part };
+                let mut stream = self.reach(id, &hello, false).await?;
+                let answer = timeout(GREET, wire::read(&mut stream, wire::SHORT)).await.context("it does not answer")?;
+                aspect = match answer.context("it does not know how, update chili-shell there")? {
+                    Answer::Ready { aspect } => aspect,
+                    Answer::Refused { why } => bail!(why),
+                    _ => bail!("it says something else"),
+                };
+                stream
+            }
         };
         let glass = sources.iter().find_map(steer::Source::glass);
         let hub = self.hub.clone();
         // The screen may be turned on the way.
         let fit = glass.filter(|_| tablet && aspect.is_finite() && aspect > 0.0).map(|glass| move || Fit::new(glass, aspect, hub.state().transform));
         let view = |change: &dyn Fn(&mut Away)| {
-            if let Some(trip) = self.trip.borrow_mut().as_mut() {
+            if let Some(trip) = self.trip.borrow_mut().as_mut().filter(|t| t.number == number) {
                 change(&mut trip.view);
             }
             self.publish();
         };
         let first = fit.as_ref().map(|fit| fit().part);
-        view(&|away| away.part = first);
         let (told, mut tells) = unbounded_channel();
-        let _hold = steer::hold(sources, fit, move |out| {
+        let hold = steer::hold(sources, fit, move |out| {
             let _ = told.send(out);
         })?;
-        view(&|away| away.there = true);
-        log::debug!("the hands are on {} after {:?}, and their devices were found in {found:?}", friend.name, since.elapsed());
+        if let Some(trip) = self.trip.borrow_mut().as_mut().filter(|t| t.number == number) {
+            trip.hold = Some(hold);
+        }
+        view(&|away| {
+            away.part = first;
+            away.there = true;
+        });
+        log::debug!("the hands are on {} after {:?}, the line was {}", friend.name, since.elapsed(), if kept { "open" } else { "made" });
         if part.is_none() {
             self.say(&format!("On {}", friend.name), "Ctrl+Alt+Esc comes back", false);
         }
-        let (mut reads, mut writes) = stream.split();
-        let sending = async {
-            loop {
-                let bytes = match timeout(BEAT, tells.recv()).await {
-                    Ok(Some(Out::Batch(bytes))) => bytes,
-                    Ok(Some(Out::Part(part))) => {
-                        view(&|away| away.part = Some(part));
-                        continue;
-                    }
-                    Ok(Some(Out::Held(held))) => {
-                        view(&|away| away.held = held);
-                        continue;
-                    }
-                    Ok(Some(Out::Home) | None) => return anyhow::Ok(None),
-                    Err(_) => vec![0; steer::HEAD],
-                };
-                timeout(NO_BEAT, writes.write_all(&bytes)).await.context("the connection is stuck")??;
-            }
-        };
-        let hearing = async {
-            loop {
-                let part = timeout(NO_BEAT, reads.read_f32()).await.context("the connection is lost")?.map_err(|_| anyhow!("it has let the hands go"))?;
-                // A beat has no place.
-                if !part.is_nan() {
-                    return anyhow::Ok(Some(part.clamp(0.0, 1.0)));
+        let end = {
+            let (mut reads, mut writes) = stream.split();
+            let mut sending = std::pin::pin!(async {
+                loop {
+                    let bytes = match timeout(AWAKE, tells.recv()).await {
+                        Ok(Some(Out::Batch(bytes))) => bytes,
+                        Ok(Some(Out::Part(part))) => {
+                            view(&|away| away.part = Some(part));
+                            continue;
+                        }
+                        Ok(Some(Out::Held(held))) => {
+                            view(&|away| away.held = held);
+                            continue;
+                        }
+                        Ok(Some(Out::Home) | None) => return anyhow::Ok(None),
+                        Err(_) => vec![0; steer::HEAD],
+                    };
+                    timeout(NO_BEAT, writes.write_all(&bytes)).await.context("the connection is stuck")??;
                 }
+            });
+            let hearing = async {
+                let mut patience = if kept { FIRST_BEAT } else { NO_BEAT };
+                loop {
+                    let part = timeout(patience, reads.read_f32()).await.context("the connection is lost")?.map_err(|_| anyhow!("it has let the hands go"))?;
+                    patience = NO_BEAT;
+                    ensure!(part != BUSY, "it is busy with another one, or does not allow it any more");
+                    // A beat has no place.
+                    if part.is_finite() {
+                        return anyhow::Ok(Some(part.clamp(0.0, 1.0)));
+                    }
+                }
+            };
+            let end = tokio::select! {
+                end = &mut sending => end,
+                end = hearing => end,
+            };
+            // Here they are back, whatever the other one still has to say.
+            self.closing.set(kept && end.is_ok());
+            let trip = self.trip.borrow_mut().take_if(|t| t.number == number);
+            if trip.is_some() {
+                drop(trip);
+                self.publish();
             }
+            if let (Ok(Some(part)), Some(side)) = (&end, self.friend(id).and_then(|f| f.side)) {
+                self.send(LinkEvent::Enter { side, part: *part });
+                // What was being told is told to its end.
+                let _ = timeout(FIRST_BEAT, &mut sending).await;
+            }
+            end
         };
-        tokio::select! {
-            end = sending => end,
-            end = hearing => end,
+        let end = end.map(|_| ());
+        if self.closing.get() {
+            let closed = async {
+                stream.write_all(&steer::end()).await?;
+                while stream.read_f32().await? != DONE {}
+                anyhow::Ok(())
+            };
+            if let Ok(Ok(())) = timeout(FIRST_BEAT, closed).await
+                && self.friend(id).is_some_and(|f| f.side.is_some())
+            {
+                self.ready.borrow_mut().insert(id.to_owned(), Ready { stream, shapes });
+            }
+            self.closing.set(false);
         }
+        end
     }
 
-    /// The hands of another computer come here.
-    async fn host(self: &Rc<Self>, node: &Node, mut stream: TcpStream, shapes: &[Shape], tablet: bool, part: Option<f32>) -> Result<()> {
+    /// The hands of another computer come here, now or later.
+    async fn host(self: &Rc<Self>, node: &Node, mut stream: TcpStream, shapes: &[Shape], tablet: bool, part: Option<f32>, waits: bool) -> Result<()> {
         if !self.may(&node.id, Right::Hands) {
             return refuse(&mut stream, "Allow its mouse and keys there first, in the settings on the page Computers").await;
         }
-        if self.guest.borrow().is_some() || self.trip.borrow().is_some() {
-            return refuse(&mut stream, "It is busy with another one").await;
+        let (tell, mut told) = unbounded_channel();
+        let busy = || self.guest.borrow().is_some() || self.trip.borrow().is_some();
+        let take = || {
+            self.quiet.take();
+            *self.guest.borrow_mut() = Some(Guest { id: node.id.clone(), back: tell.clone(), screen: None });
+        };
+        let here = Cell::new(false);
+        if !waits {
+            if busy() {
+                return refuse(&mut stream, "It is busy with another one").await;
+            }
+            take();
+            here.set(true);
         }
-        let (back, mut backs) = unbounded_channel();
-        self.quiet.take();
-        *self.guest.borrow_mut() = Some(Guest { id: node.id.clone(), back, screen: None });
+        let worked = Cell::new(false);
+        // They are here from now on, for the shell as well.
+        let greet = |part: Option<f32>| {
+            worked.set(true);
+            self.publish();
+            if let (Some(part), Some(side)) = (part, self.friend(&node.id).and_then(|f| f.side)) {
+                self.send(LinkEvent::Enter { side, part: part.clamp(0.0, 1.0) });
+            } else {
+                self.say(&format!("From {}", node.name), if tablet { "Its pen draws here" } else { "Its mouse and keys work here" }, false);
+            }
+        };
+        let leave = |copies: &mut Copies| {
+            copies.let_go();
+            if here.replace(false) && self.guest.borrow_mut().take_if(|g| g.id == node.id).is_some() && worked.get() && !tablet {
+                self.rest();
+            }
+            self.publish();
+        };
         let key = (node.id.clone(), tablet);
         let mut copies = self.copies.borrow_mut().remove(&key).filter(|c| c.are(shapes));
-        let mut worked = false;
         let result = async {
             if copies.is_none() {
                 match Copies::new(shapes) {
@@ -1034,7 +1246,6 @@ impl Core {
             }
             let copies = copies.as_mut().context("no devices")?;
             let glasses = copies.glasses();
-            worked = true;
             let mut aspect = 1.0;
             if tablet {
                 let (wide, screen) = tokio::task::spawn_blocking(move || crate::hyprland::draw_on_focused(&glasses)).await??;
@@ -1045,55 +1256,63 @@ impl Core {
             }
             wire::write(&mut stream, &Answer::Ready { aspect }).await?;
             let _drawn = tablet.then(|| Drawn::new(&self.hub));
-            self.publish();
-            if let (Some(part), Some(side)) = (part, self.friend(&node.id).and_then(|f| f.side)) {
-                self.send(LinkEvent::Enter { side, part: part.clamp(0.0, 1.0) });
-            } else {
-                self.say(&format!("From {}", node.name), if tablet { "Its pen draws here" } else { "Its mouse and keys work here" }, false);
+            if !waits {
+                greet(part);
             }
             let (mut reads, mut writes) = stream.split();
             let playing = async {
                 let mut bytes = Vec::new();
                 loop {
                     let mut head = [0; steer::HEAD];
-                    timeout(NO_BEAT, reads.read_exact(&mut head)).await.context("the connection is lost")??;
+                    let patience = if here.get() { NO_BEAT } else { SILENCE };
+                    timeout(patience, reads.read_exact(&mut head)).await.context("the connection is lost")??;
                     bytes.resize(steer::rest_of(head), 0);
                     timeout(NO_BEAT, reads.read_exact(&mut bytes)).await.context("the connection is lost")??;
                     // It may have been forbidden in the meantime.
                     ensure!(self.may(&node.id, Right::Hands), "it is not allowed any more");
-                    if !bytes.is_empty() {
-                        copies.play(head[0], &bytes)?;
+                    match head[0] {
+                        steer::GO if busy() => drop(tell.send(BUSY)),
+                        steer::GO => {
+                            take();
+                            here.set(true);
+                            let _ = tell.send(f32::NAN);
+                            greet(steer::part_of(&bytes));
+                        }
+                        steer::END => {
+                            leave(copies);
+                            let _ = tell.send(DONE);
+                        }
+                        device if here.get() && !bytes.is_empty() => copies.play(device, &bytes)?,
+                        _ => {}
                     }
                 }
             };
-            let beating = async {
+            let telling = async {
                 loop {
-                    let part = match timeout(BEAT, backs.recv()).await {
+                    let part = match timeout(BEAT, told.recv()).await {
                         Ok(part) => part.context("the hands were sent back")?,
-                        Err(_) => f32::NAN,
+                        Err(_) if here.get() => f32::NAN,
+                        Err(_) => continue,
                     };
                     timeout(NO_BEAT, writes.write_f32(part)).await??;
                 }
             };
             tokio::select! {
                 end = playing => end,
-                end = beating => end,
+                end = telling => end,
             }
         }
         .await;
         if let Some(mut copies) = copies {
-            copies.let_go();
+            leave(&mut copies);
             // They stay for the next time, if there may be one.
             if self.may(&node.id, Right::Hands) {
                 self.copies.borrow_mut().insert(key, copies);
             }
+        } else if here.get() {
+            self.guest.borrow_mut().take_if(|g| g.id == node.id);
+            self.publish();
         }
-        // One that was refused at the last moment has left nothing here.
-        let gone = self.guest.borrow_mut().take_if(|g| g.id == node.id).is_some() && worked;
-        if gone && !tablet {
-            self.rest();
-        }
-        self.publish();
         result
     }
 

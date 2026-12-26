@@ -13,7 +13,7 @@ use chili_ipc::{
     link::{LinkAsk, Side},
 };
 use smithay_client_toolkit::{
-    reexports::client::{QueueHandle, protocol::wl_surface::WlSurface},
+    reexports::client::{Proxy, QueueHandle, protocol::wl_surface::WlSurface},
     seat::pointer::{PointerEvent, PointerEventKind},
     shell::{
         WaylandSurface,
@@ -38,7 +38,8 @@ use crate::{
 };
 
 /// The pointer rests at the edge for so long before it goes over.
-const DWELL: Duration = Duration::from_millis(80);
+/// The way back is as short, so nothing is lost when it was not meant.
+const DWELL: Duration = Duration::ZERO;
 /// So far from the edge it comes in.
 const INSIDE: f32 = 24.0;
 
@@ -147,6 +148,16 @@ impl Edges {
             wl.damage(0, 0, i32::MAX, i32::MAX);
             wl.commit();
         }
+        if app.edges.crossing.veils(wl) {
+            wl.attach(Some(&app.blank), 0, 0);
+            wl.damage(0, 0, i32::MAX, i32::MAX);
+            wl.commit();
+            // The compositor has to know of it before it looks what is under the pointer.
+            if let Some(backend) = wl.backend().upgrade() {
+                let _ = backend.flush();
+            }
+            hyprland::run(Do::Stir);
+        }
     }
 
     /// The compositor has taken a surface away.
@@ -239,7 +250,7 @@ impl Edges {
             let part = at[along(strip.side)] / long.max(1) as f32;
             match event.kind {
                 // A finger that rests at the edge is not on its way.
-                PointerEventKind::Enter { .. } if !finger => strip.here = Some((Instant::now(), part)),
+                PointerEventKind::Enter { .. } if !finger && !self.crossing.settles() => strip.here = Some((Instant::now(), part)),
                 PointerEventKind::Motion { .. } => {
                     if let Some(here) = &mut strip.here {
                         here.1 = part;
