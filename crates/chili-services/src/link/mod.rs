@@ -60,7 +60,7 @@ const BEAT: Duration = Duration::from_secs(1);
 /// And without that for so long the hands come back.
 const NO_BEAT: Duration = Duration::from_secs(4);
 /// The compositor sees a new device a little later.
-const NEW_DEVICE: Duration = Duration::from_millis(700);
+const NEW_DEVICE: Duration = Duration::from_millis(350);
 /// After a failure the edge is only an edge for a while.
 const EDGE_RESTS: Duration = Duration::from_secs(15);
 /// Connections of those who are not known yet.
@@ -229,6 +229,8 @@ struct Core {
     guest: RefCell<Option<Guest>>,
     /// The devices that were made for others, by the computer and whether for its pen.
     copies: RefCell<HashMap<(String, bool), Copies>>,
+    /// Listens for the mouse of this computer, after the hands of another one have gone.
+    quiet: RefCell<Option<std::os::unix::net::UnixStream>>,
     /// No hands went over the edge.
     refused: Cell<Option<Instant>>,
     tasks: RefCell<JoinSet<()>>,
@@ -267,6 +269,7 @@ impl Core {
             trip: RefCell::default(),
             guest: RefCell::default(),
             copies: RefCell::default(),
+            quiet: RefCell::default(),
             refused: Cell::default(),
             tasks: RefCell::default(),
             told: RefCell::default(),
@@ -312,6 +315,7 @@ impl Core {
         self.watchers.borrow_mut().clear();
         self.trip.take();
         self.guest.take();
+        self.quiet.take();
         self.copies.borrow_mut().clear();
         self.later.take();
         self.trouble.borrow_mut().clear();
@@ -369,6 +373,7 @@ impl Core {
             pairing: self.pairing.borrow().as_ref().map(|t| t.view.clone()),
             away: self.trip.borrow().as_ref().map(|t| t.view.clone()),
             guest: self.guest.borrow().as_ref().map(|g| g.id.clone()),
+            quiet: self.quiet.borrow().is_some(),
             drawn: self.guest.borrow().as_ref().and_then(|g| g.screen.clone()),
         }
     }
@@ -906,7 +911,7 @@ impl Core {
         ensure!(!self.locked.get(), "the screen is locked");
         ensure!(self.guest.borrow().is_none(), "another computer works here now");
         ensure!(self.lanes.borrow().get(id).is_some_and(|l| l.online), "{} is not there", self.name(id));
-        let view = Away { id: id.to_owned(), name: self.name(id), tablet, part: None, held: false };
+        let view = Away { id: id.to_owned(), name: self.name(id), tablet, there: false, part: None, held: false };
         let core = self.clone();
         let (id, name) = (id.to_owned(), view.name.clone());
         let task = self.spawn(async move {
@@ -926,6 +931,7 @@ impl Core {
                 }
             }
         });
+        self.quiet.take();
         *self.trip.borrow_mut() = Some(Trip { view, task });
         self.publish();
         Ok(())
@@ -935,7 +941,9 @@ impl Core {
     async fn steer(self: &Rc<Self>, id: &str, tablet: bool, part: Option<f32>) -> Result<Option<f32>> {
         let friend = self.friend(id).context("it is not paired any more")?;
         let _lent = tablet.then(Lent::new);
-        let sources = steer::sources(tablet)?;
+        let since = Instant::now();
+        let sources = tokio::task::spawn_blocking(move || steer::sources(tablet)).await??;
+        let found = since.elapsed();
         let shapes: Vec<Shape> = sources.iter().map(|s| s.shape.clone()).collect();
         let mut stream = self.reach(id, &Hello::Hands { version: VERSION, token: friend.token, shapes, tablet, part }, false).await?;
         let answer = timeout(GREET, wire::read(&mut stream, wire::SHORT)).await.context("it does not answer")?;
@@ -960,6 +968,8 @@ impl Core {
         let _hold = steer::hold(sources, fit, move |out| {
             let _ = told.send(out);
         })?;
+        view(&|away| away.there = true);
+        log::debug!("the hands are on {} after {:?}, and their devices were found in {found:?}", friend.name, since.elapsed());
         if part.is_none() {
             self.say(&format!("On {}", friend.name), "Ctrl+Alt+Esc comes back", false);
         }
@@ -1006,9 +1016,11 @@ impl Core {
             return refuse(&mut stream, "It is busy with another one").await;
         }
         let (back, mut backs) = unbounded_channel();
+        self.quiet.take();
         *self.guest.borrow_mut() = Some(Guest { id: node.id.clone(), back, screen: None });
         let key = (node.id.clone(), tablet);
         let mut copies = self.copies.borrow_mut().remove(&key).filter(|c| c.are(shapes));
+        let mut worked = false;
         let result = async {
             if copies.is_none() {
                 match Copies::new(shapes) {
@@ -1022,6 +1034,7 @@ impl Core {
             }
             let copies = copies.as_mut().context("no devices")?;
             let glasses = copies.glasses();
+            worked = true;
             let mut aspect = 1.0;
             if tablet {
                 let (wide, screen) = tokio::task::spawn_blocking(move || crate::hyprland::draw_on_focused(&glasses)).await??;
@@ -1075,9 +1088,33 @@ impl Core {
                 self.copies.borrow_mut().insert(key, copies);
             }
         }
-        self.guest.borrow_mut().take_if(|g| g.id == node.id);
+        // One that was refused at the last moment has left nothing here.
+        let gone = self.guest.borrow_mut().take_if(|g| g.id == node.id).is_some() && worked;
+        if gone && !tablet {
+            self.rest();
+        }
         self.publish();
         result
+    }
+
+    /// The pointer that the hands have left is of no use until somebody touches the mouse here.
+    fn rest(self: &Rc<Self>) {
+        let (told, mut tells) = unbounded_channel();
+        match steer::when_touched(move || {
+            let _ = told.send(());
+        }) {
+            Ok(stop) => {
+                *self.quiet.borrow_mut() = Some(stop);
+                let core = self.clone();
+                self.spawn(async move {
+                    // Another one may listen already, and then nobody tells.
+                    if tells.recv().await.is_some() && core.quiet.take().is_some() {
+                        core.publish();
+                    }
+                });
+            }
+            Err(error) => log::warn!("the mouse is not heard: {error:#}"),
+        }
     }
 
     // Files.

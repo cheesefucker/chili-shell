@@ -302,6 +302,13 @@ fn later(work: impl FnOnce() + Send + 'static) {
     let _ = line.send(Box::new(work));
 }
 
+/// Hides the pointer, or shows it again.
+pub fn hide_cursor(hidden: bool) {
+    later(move || {
+        tell(&if lua() { format!("eval hl.config({{ cursor = {{ invisible = {hidden} }} }})") } else { format!("keyword cursor:invisible {hidden}") });
+    });
+}
+
 /// Tells Hyprland to do something, without waiting for it.
 pub fn run(what: Do) {
     later(move || {

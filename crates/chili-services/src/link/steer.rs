@@ -376,12 +376,63 @@ fn allowed(_: &str) -> bool {
     true
 }
 
+/// Tells when somebody moves the mouse, the touchpad or the pen of this computer. It listens until the
+/// socket is dropped.
+pub fn when_touched(tell: impl FnOnce() + Send + 'static) -> Result<UnixStream> {
+    let (stop, stopped) = UnixStream::pair()?;
+    std::thread::Builder::new().name("chili-touched".into()).spawn(move || {
+        if touched(&stopped) {
+            tell();
+        }
+    })?;
+    Ok(stop)
+}
+
+fn touched(stopped: &UnixStream) -> bool {
+    /// Devices that come later are looked for so often.
+    const AGAIN: i32 = 2000;
+    let changed = || std::fs::metadata("/dev/input").and_then(|m| m.modified()).ok();
+    loop {
+        let seen = changed();
+        let devices: Vec<Device> = evdev::enumerate()
+            .map(|(_, device)| device)
+            .filter(|device| {
+                let name = device.name().unwrap_or_default();
+                !name.starts_with(NAME) && allowed(name) && Shape::of(device).is_ok_and(|s| s.is_mouse() || s.is_pen())
+            })
+            .collect();
+        // Nobody could bring the pointer back.
+        if devices.is_empty() {
+            return true;
+        }
+        let mut files: Vec<libc::pollfd> = std::iter::once(stopped.as_raw_fd())
+            .chain(devices.iter().map(|d| d.as_raw_fd()))
+            .map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 })
+            .collect();
+        loop {
+            // SAFETY: the array lives through the call, and the files are open.
+            let ready = unsafe { libc::poll(files.as_mut_ptr(), files.len() as libc::nfds_t, AGAIN) };
+            if ready > 0 {
+                return files[0].revents == 0;
+            }
+            if ready < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+                return true;
+            }
+            if changed() != seen {
+                break;
+            }
+        }
+    }
+}
+
 /// The devices for the hands, and for the pen the glass with it.
 pub fn sources(pen: bool) -> Result<Vec<Source>> {
     let mut found = Vec::new();
+    let mut others = Vec::new();
     for (path, device) in evdev::enumerate() {
         let name = device.name().unwrap_or_default().to_owned();
         if name.starts_with(NAME) || !allowed(&name) {
+            others.push(device);
             continue;
         }
         let source = match Source::new(device) {
@@ -395,8 +446,12 @@ pub fn sources(pen: bool) -> Result<Vec<Source>> {
         if shape.is_keyboard() || shape.is_mouse() || pen && (shape.is_pen() || shape.is_touch()) {
             source.device.set_nonblocking(true)?;
             found.push(source);
+        } else {
+            others.push(source.device);
         }
     }
+    // The kernel takes its time to close each of them, and nobody has to wait for that.
+    std::thread::spawn(move || drop(others));
     found.sort_by(|a, b| a.shape.name.cmp(&b.shape.name));
     found.truncate(MOST);
     ensure!(!pen || found.iter().any(|s| s.shape.is_pen()), "there is no pen here");
@@ -763,6 +818,23 @@ mod tests {
         let copies = Copies::new(&shapes).unwrap();
         assert!(copies.are(&shapes));
         std::thread::sleep(Duration::from_secs(4));
+    }
+
+    /// Opens the devices and takes nothing.
+    #[test]
+    #[ignore = "tells how long it takes to find the devices"]
+    fn the_devices_are_found() {
+        for _ in 0..4 {
+            let since = Instant::now();
+            let all: Vec<_> = evdev::enumerate().collect();
+            let opened = since.elapsed();
+            let count = all.len();
+            drop(all);
+            let closed = since.elapsed() - opened;
+            let since = Instant::now();
+            let found = sources(false).unwrap();
+            println!("{count} opened in {opened:?}, closed in {closed:?}; {} found in {:?}", found.len(), since.elapsed());
+        }
     }
 
     #[test]

@@ -1,6 +1,7 @@
 
 mod app;
 mod capture;
+mod crossing;
 mod dash;
 mod edges;
 mod asker;

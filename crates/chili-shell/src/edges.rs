@@ -38,7 +38,7 @@ use crate::{
 };
 
 /// The pointer rests at the edge for so long before it goes over.
-const DWELL: Duration = Duration::from_millis(120);
+const DWELL: Duration = Duration::from_millis(80);
 /// So far from the edge it comes in.
 const INSIDE: f32 = 24.0;
 
@@ -69,6 +69,7 @@ struct Sheet {
 pub struct Edges {
     strips: Vec<Strip>,
     sheet: Sheet,
+    pub crossing: crate::crossing::Crossing,
 }
 
 fn along(side: Side) -> usize {
@@ -99,7 +100,7 @@ fn entrance([x, y, w, h]: [f32; 4], side: Side, part: f32) -> [f32; 2] {
 }
 
 /// The screens as they lie beside each other.
-fn places(app: &App) -> Vec<(String, [f32; 4])> {
+pub fn places(app: &App) -> Vec<(String, [f32; 4])> {
     let monitors = &app.shell.hypr.monitors;
     let of = |m: &hyprland::Monitor| {
         let size = app.screens.iter().find(|s| s.name == m.name)?.size();
@@ -108,7 +109,7 @@ fn places(app: &App) -> Vec<(String, [f32; 4])> {
     monitors.iter().filter_map(of).collect()
 }
 
-fn outer(app: &App, side: Side) -> Option<(String, [f32; 4])> {
+pub fn outer(app: &App, side: Side) -> Option<(String, [f32; 4])> {
     let places = places(app);
     let rects: Vec<[f32; 4]> = places.iter().map(|p| p.1).collect();
     outermost(&rects, side).map(|i| places[i].clone())
@@ -116,14 +117,16 @@ fn outer(app: &App, side: Side) -> Option<(String, [f32; 4])> {
 
 impl Edges {
     /// The pointer of another computer comes in, or the own one comes back.
-    pub fn enter(app: &App, side: Side, part: f32) {
-        if let Some((_, rect)) = outer(app, side) {
-            hyprland::run(Do::Point(entrance(rect, side, part).map(|v| v.round() as i32)));
-        }
+    /// Returns where it is then.
+    pub fn enter(app: &App, side: Side, part: f32) -> Option<[f32; 2]> {
+        let (_, rect) = outer(app, side)?;
+        let at = entrance(rect, side, part);
+        hyprland::run(Do::Point(at.map(|v| v.round() as i32)));
+        Some(at)
     }
 
     pub fn owns(&self, wl: &WlSurface) -> bool {
-        self.sheet.surface.as_ref().is_some_and(|s| s.is(wl)) || self.strips.iter().any(|s| s.surface.is(wl))
+        self.sheet.surface.as_ref().is_some_and(|s| s.is(wl)) || self.strips.iter().any(|s| s.surface.is(wl)) || self.crossing.owns(wl)
     }
 
     /// The sheet, if it is on this screen.
@@ -132,7 +135,7 @@ impl Edges {
     }
 
     pub fn surface_mut(&mut self, wl: &WlSurface) -> Option<&mut Surface> {
-        self.strips.iter_mut().map(|s| &mut s.surface).chain(self.sheet.surface.as_mut()).find(|s| s.is(wl))
+        self.strips.iter_mut().map(|s| &mut s.surface).chain(self.sheet.surface.as_mut()).find(|s| s.is(wl)).or_else(|| self.crossing.surface_mut(wl))
     }
 
     pub fn configure(app: &mut App, wl: &WlSurface, size: (u32, u32)) {
@@ -148,6 +151,7 @@ impl Edges {
 
     /// The compositor has taken a surface away.
     pub fn closed(&mut self, wl: &WlSurface, renderer: &mut Renderer) {
+        self.crossing.closed(wl, renderer);
         self.strips.extract_if(.., |s| s.surface.is(wl)).for_each(|mut s| s.surface.destroy(renderer));
         if let Some(mut surface) = self.sheet.surface.take_if(|s| s.is(wl)) {
             surface.destroy(renderer);
@@ -156,6 +160,7 @@ impl Edges {
 
     /// Makes the surfaces that are wanted now, and goes over an edge when it is time.
     pub fn sync(app: &mut App, qh: &QueueHandle<App>) {
+        crate::crossing::Crossing::sync(app, qh);
         let free = !app.locker.active && app.shell.greeter.is_none();
         let links = &app.shell.links;
         let wanted: Vec<(String, Side, String)> = links
@@ -262,13 +267,14 @@ impl Edges {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        self.strips.iter().filter_map(|s| s.here.map(|(since, _)| since + DWELL)).chain(self.sheet.held.map(|since| since + HOLD)).min()
+        self.strips.iter().filter_map(|s| s.here.map(|(since, _)| since + DWELL)).chain(self.sheet.held.map(|since| since + HOLD)).chain(self.crossing.deadline()).min()
     }
 
     pub fn draw(&mut self, shell: &Shell, text: &mut Text, renderer: &mut Renderer, display: *mut c_void, qh: &QueueHandle<App>) {
         if let Err(error) = self.sheet.paint(shell, text, renderer, display, qh) {
             log::error!("cannot draw the sheet: {error:#}");
         }
+        self.crossing.draw(&shell.theme, text, renderer, display, qh);
     }
 }
 

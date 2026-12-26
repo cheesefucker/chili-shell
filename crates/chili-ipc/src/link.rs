@@ -132,6 +132,8 @@ pub struct Away {
     pub name: String,
     /// The pen draws there.
     pub tablet: bool,
+    /// They have arrived, and are no more only on the way.
+    pub there: bool,
     /// The part of the glass that stands for its screen, once it is known.
     pub part: Option<[f32; 2]>,
     /// The button that brings the pen back is held.
@@ -182,6 +184,8 @@ pub struct Links {
     pub guest: Option<String>,
     /// The screen that its pen and its fingers are on.
     pub drawn: Option<String>,
+    /// Its hands have gone, and nobody has touched the mouse of this one since then.
+    pub quiet: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

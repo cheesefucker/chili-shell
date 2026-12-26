@@ -262,7 +262,10 @@ impl App {
             tablets: globals.bind(qh, 1..=1, Ignore).ok(),
             pens: None,
             pointers: globals.bind(qh, 1..=2, Ignore).ok(),
-            dot: crate::system::dot::spawn(),
+            dot: {
+                crate::crossing::restore();
+                crate::system::dot::spawn()
+            },
             dotted: crate::system::dot::Under::Arrow,
             pen_near: false,
             trail: crate::trail::Trail::new(),
@@ -483,6 +486,10 @@ impl App {
             // What waits for a frame stays due as long as the output gives none, as when it is off.
             .map(|at| self.woke.map_or(at, |woke| at.max(woke + Duration::from_millis(8))));
         if self.wake.as_ref().map(|w| w.0) == next {
+            return;
+        }
+        // One that is due comes at once, and plans the next one itself.
+        if self.wake.as_ref().is_some_and(|w| w.0 <= Instant::now()) {
             return;
         }
         let Some(handle) = self.loop_handle.clone() else {
@@ -744,7 +751,10 @@ impl App {
     fn linked(&mut self, event: chili_ipc::link::LinkEvent) {
         use chili_ipc::link::{Act, LinkAsk, LinkEvent, Told};
         if let LinkEvent::Enter { side, part } = event {
-            crate::edges::Edges::enter(self, side, part);
+            let at = crate::edges::Edges::enter(self, side, part);
+            if let (Some(at), Some(qh)) = (at, self.qh.clone()) {
+                crate::crossing::Crossing::enter(self, &qh, at);
+            }
             return;
         }
         let shell = &mut self.shell;

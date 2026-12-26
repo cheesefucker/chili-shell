@@ -177,6 +177,7 @@ Each computer decides on that page what the other may do on it. The shell listen
 The mouse and the keyboard of one computer can work on the other, once "Its mouse, keys and pen work here" is on there. It is off at first, as whoever types on a computer can do everything on it. Nothing of the other screen is shown here: you look at it itself.
 
 - Choose on that page at which edge the other computer stands, and the mouse goes there over that edge and comes back the same way. The keys go with it. A program in full screen covers the edge
+- A wave falls in where the pointer leaves and spreads out where it comes. The computer that is worked on has a bright line at that edge, the other one a faint line and no pointer until its own mouse is touched
 - "Mouse and keys" in the widget, or `chili control`, does it without an edge
 - "Pen tablet" in the widget, or `chili tablet`, makes a laptop with a pen a graphics tablet: the pen draws on the screen in focus of the other computer, with its pressure and tilt. That computer is in tablet mode meanwhile, with the trail of the pen and the menu around it on the button of the pen; `chili mode laptop` there turns the mode off. The frame on the glass has the proportions of that screen. The touchscreen and the touchpad go there too, with the gestures that the other computer has; hold a finger on the button at the top to stop
 
