@@ -382,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "chili"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "chili-ipc",
@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "chili-gfx"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "ash",
@@ -402,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "chili-ipc"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -410,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "chili-services"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "chili-shell"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "chili-splash"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "image",
