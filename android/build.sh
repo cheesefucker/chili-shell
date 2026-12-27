@@ -9,6 +9,13 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
+[ -d "$sdk" ] || sdk=$HOME/.local/share/android-sdk
+if [ -z "${JAVA_HOME:-}" ] && [ -d /usr/lib/jvm/java-17-openjdk ]; then
+    JAVA_HOME=/usr/lib/jvm/java-17-openjdk
+fi
+if [ -n "${JAVA_HOME:-}" ]; then
+    export JAVA_HOME PATH="$JAVA_HOME/bin:$PATH"
+fi
 tools=$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)
 platform=$(ls -d "$sdk"/platforms/android-* | sort -V | tail -1)/android.jar
 key=${CHILI_LINK_KEY:-${XDG_DATA_HOME:-$HOME/.local/share}/chili-link/key.jks}
@@ -20,6 +27,8 @@ out=$root/dist/chili-link-$version.apk
 if [ "${1:-}" = --debug ]; then
     debug=--debug-mode
     out=$root/target/android/chili-link-debug.apk
+    # Not the key of the app: that one is on one computer only.
+    key=$root/target/android/debug.jks
 fi
 
 work=$root/target/android/build

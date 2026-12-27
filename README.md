@@ -166,7 +166,7 @@ The settings are in the environment: `CHILI_SETTING_CITY` for the key `city`, an
 
 ### Your other computers
 
-Two computers with chili-shell can work as one. Both need [Tailscale](https://tailscale.com) with the same account. Turn on "Link with my computers" on both, in the settings on the page "Computers", and press "Pair" on one of them. The same code comes up on both screens, and the link is there once you agree on each.
+Two computers with chili-shell can work as one. Both need [Tailscale](https://tailscale.com) with the same account. Turn on "Link with my computers" on both, in the settings on the page "Devices", and press "Pair" on one of them. The same code comes up on both screens, and the link is there once you agree on each.
 
 - What is copied on one can be pasted on the other: texts up to 1 MB and pictures up to 20 MB. What a program marks as a secret, like a password manager or the secret notes, stays where it is
 - `chili send` opens the link of the clipboard on the other computer, `chili send LINK` a link, and `chili send FILE` offers a file, which is saved once it is accepted there. With several computers name one with `--to`. A link typed into the launcher can be opened there too
@@ -187,6 +187,16 @@ The mouse and the keyboard of one computer can work on the other, once "Its mous
 - "Pen tablet" in the widget, or `chili tablet`, makes a laptop with a pen a graphics tablet: the pen draws on the screen in focus of the other computer, with its pressure and tilt. That computer is in tablet mode meanwhile, with the trail of the pen and the menu around it on the button of the pen; `chili mode laptop` there turns the mode off. The frame on the glass has the proportions of that screen. The touchscreen and the touchpad go there too, with the gestures that the other computer has; hold a finger on the button at the top to stop
 
 Ctrl+Alt+Esc always brings everything back. It also comes back by itself when the connection is lost, when this computer is locked and after five minutes without a touch. The devices are read with the group `input`, and the other computer makes its own copies of them, which the package allows with a rule for udev; without the package copy `contrib/udev/65-chili-shell.rules` to `/etc/udev/rules.d`.
+
+### Your phone
+
+The app Chili Link, for Android 12 and later, links a phone with the same computers. It needs Tailscale with the same account on the phone too. `android/build.sh` builds it with the Android SDK and a JDK 17 and puts it into `dist`. Press "Pair" at the phone on the page "Devices", or type the name of the computer in the app, and agree on the code on both.
+
+- What is copied on the computer can be pasted on the phone. Android lets no app read the clipboard in the background, so the other way it takes a press: "Clipboard" in the app, the tile "Clipboard to PC" in the quick settings, or "Send the clipboard" in the notification
+- Share files, links and texts from any app with "To the computer". A link is opened there, a text goes to the clipboard, and a file is saved once it is accepted. `chili send FILE --to PHONE` offers a file to the phone, which saves it in the downloads
+- The app shows the load of the computer, its battery and what plays, and locks it or puts it to sleep
+- "Touchpad" makes the phone a touchpad of the computer with its gestures, and a keyboard. It needs "Its mouse, keys and pen work here" on the computer
+- Let it work in the background when the app asks for it, or Android ends the link after a while
 
 ### Touch
 

@@ -12,6 +12,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.Arrays;
 import java.util.Locale;
 
 import org.json.JSONException;
@@ -39,9 +40,17 @@ final class Wire {
             throw new IOException("too much is said at once");
         }
         // Not all at once: the length is only what the other one says.
-        byte[] bytes = from.readNBytes(length);
-        if (bytes.length != length) {
-            throw new EOFException("it was cut off");
+        byte[] bytes = new byte[Math.min(length, SHORT)];
+        int got = 0;
+        while (got < length) {
+            if (got == bytes.length) {
+                bytes = Arrays.copyOf(bytes, (int) Math.min(length, bytes.length * 2L));
+            }
+            int count = from.read(bytes, got, bytes.length - got);
+            if (count < 0) {
+                throw new EOFException("it was cut off");
+            }
+            got += count;
         }
         try {
             return new JSONObject(new String(bytes, StandardCharsets.UTF_8));

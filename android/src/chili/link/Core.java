@@ -19,6 +19,7 @@ import android.net.NetworkRequest;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Environment;
+import android.os.FileUtils;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
@@ -638,7 +639,8 @@ final class Core {
             pairing = talk;
         }
         changed();
-        if (theirs) {
+        // The window shows it itself.
+        if (theirs && !seen) {
             notices.knock(name, code);
         }
         try {
@@ -709,7 +711,7 @@ final class Core {
             // It comes from the network and has no size yet.
             File copy = File.createTempFile("offer", null, context.getCacheDir());
             try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(file); OutputStream out = new FileOutputStream(copy)) {
-                in.transferTo(out);
+                FileUtils.copy(in, out);
             }
             file = ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY);
             // It is gone from the disk when it is closed.
@@ -728,7 +730,7 @@ final class Core {
         try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(file.file);
             Socket socket = Wire.reach(file.to.address, Wire.of("hello", "file", "version", Wire.VERSION, "token", file.to.token, "id", id))) {
             Wire.expect(socket, "welcome");
-            in.transferTo(socket.getOutputStream());
+            FileUtils.copy(in, socket.getOutputStream());
             socket.shutdownOutput();
             socket.setSoTimeout(Wire.SILENCE);
             Wire.expect(socket, "got");
