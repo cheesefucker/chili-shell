@@ -27,6 +27,8 @@ const HEAD: f32 = 46.0;
 const SIDE: f32 = 18.0;
 const CELL: f32 = 62.0;
 const LINE: f32 = 40.0;
+/// The name of a group in the list of widgets.
+const GROUP: f32 = 30.0;
 /// Cities that fit the text, under the line.
 const CITIES: usize = 5;
 /// The most cities in a list.
@@ -242,11 +244,18 @@ impl Workshop {
 
     fn catalog(&mut self, shell: &Shell, paint: &mut Paint, [w, h]: [f32; 2]) {
         let theme = &shell.theme;
-        let (kinds, told) = {
+        let (groups, told) = {
             let panels = shell.panels.borrow();
-            let own = KINDS.iter().filter(|k| panels.exists(k.id)).map(|k| [k.id, k.icon, k.title, k.about].map(str::to_owned));
-            let others = panels.dash.custom.iter().map(|c| [c.id.clone(), c.icon.clone(), c.name.clone(), c.about.clone()]);
-            (own.chain(others).collect::<Vec<_>>(), panels.told)
+            let own = KINDS.iter().filter(|k| panels.exists(k.id)).map(|k| (k.group, [k.id, k.icon, k.title, k.about].map(str::to_owned)));
+            let others = panels.dash.custom.iter().map(|c| ("Other programs", [c.id.clone(), c.icon.clone(), c.name.clone(), c.about.clone()]));
+            let mut groups: Vec<(&str, Vec<[String; 4]>)> = Vec::new();
+            for (group, kind) in own.chain(others) {
+                match groups.last_mut().filter(|(name, _)| *name == group) {
+                    Some((_, kinds)) => kinds.push(kind),
+                    None => groups.push((group, vec![kind])),
+                }
+            }
+            (groups, panels.told)
         };
         let small = Font::mono(13.0);
         let foot = told.unwrap_or("Widgets of your own: ~/.local/share/chili-shell/widgets, see the README");
@@ -254,26 +263,33 @@ impl Workshop {
         paint.with_clip(line, |paint| paint.label(foot, small, line[0], line[1] + 4.0, if told.is_some() { theme.error } else { theme.dull() }));
         let area = [10.0, HEAD + 8.0, w - 20.0, h - HEAD - 50.0];
         let wide = (area[2] - 8.0) / 2.0;
-        self.more = kinds.len().div_ceil(2) as f32 * CELL - area[3];
+        self.more = groups.iter().map(|(_, kinds)| GROUP + kinds.len().div_ceil(2) as f32 * CELL).sum::<f32>() - area[3];
         self.scroll = self.scroll.clamp(0.0, self.more.max(0.0));
         let at = self.pointer.at.filter(|p| inside(area, *p));
         paint.with_clip(area, |paint| {
-            for (i, [id, icon, title, about]) in kinds.into_iter().enumerate() {
-                let y = area[1] + (i / 2) as f32 * CELL - self.scroll.round();
-                let cell = [area[0] + (i % 2) as f32 * (wide + 8.0), y, wide, CELL - 6.0];
-                let seen = y.max(area[1]);
-                let tall = (y + cell[3]).min(area[1] + area[3]) - seen;
-                if tall <= 0.0 {
-                    continue;
+            let mut top = area[1] - self.scroll.round();
+            for (group, kinds) in groups {
+                paint.label(group, small, area[0] + 8.0, top + 6.0, theme.accent);
+                top += GROUP;
+                let rows = kinds.len().div_ceil(2);
+                for (i, [id, icon, title, about]) in kinds.into_iter().enumerate() {
+                    let y = top + (i / 2) as f32 * CELL;
+                    let cell = [area[0] + (i % 2) as f32 * (wide + 8.0), y, wide, CELL - 6.0];
+                    let seen = y.max(area[1]);
+                    let tall = (y + cell[3]).min(area[1] + area[3]) - seen;
+                    if tall <= 0.0 {
+                        continue;
+                    }
+                    let lit = at.is_some_and(|p| inside(cell, p));
+                    paint.outline(cell, if lit { theme.hover() } else { [0.0; 4] }, theme.edge(), 1.0, RADIUS);
+                    paint.centered(&icon, Font::icons(24.0), [cell[0] + 8.0, y, 36.0, cell[3]], if lit { theme.accent } else { theme.text });
+                    paint.with_clip([cell[0] + 52.0, seen, wide - 60.0, tall], |paint| {
+                        paint.label(&title, Font::mono(LETTERS), cell[0] + 52.0, y + 8.0, theme.text);
+                        paint.label(&about, small, cell[0] + 52.0, y + 31.0, theme.dull());
+                    });
+                    self.hits.push((Hit::Spawn(id), [cell[0], seen, wide, tall]));
                 }
-                let lit = at.is_some_and(|p| inside(cell, p));
-                paint.outline(cell, if lit { theme.hover() } else { [0.0; 4] }, theme.edge(), 1.0, RADIUS);
-                paint.centered(&icon, Font::icons(24.0), [cell[0] + 8.0, y, 36.0, cell[3]], if lit { theme.accent } else { theme.text });
-                paint.with_clip([cell[0] + 52.0, seen, wide - 60.0, tall], |paint| {
-                    paint.label(&title, Font::mono(LETTERS), cell[0] + 52.0, y + 8.0, theme.text);
-                    paint.label(&about, small, cell[0] + 52.0, y + 31.0, theme.dull());
-                });
-                self.hits.push((Hit::Spawn(id), [cell[0], seen, wide, tall]));
+                top += rows as f32 * CELL;
             }
         });
     }

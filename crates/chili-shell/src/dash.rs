@@ -45,6 +45,8 @@ pub struct Setting {
 
 /// A kind of widgets of the shell itself.
 pub struct Kind {
+    /// Its heading in the list of widgets. Those of one group stand together.
+    pub group: &'static str,
     pub id: &'static str,
     pub title: &'static str,
     pub icon: &'static str,
@@ -59,35 +61,35 @@ pub enum Column {
     Wide,
 }
 
-const fn kind(id: &'static str, title: &'static str, icon: &'static str, about: &'static str, column: Column) -> Kind {
-    Kind { id, title, icon, about, column }
+const fn kind(group: &'static str, id: &'static str, title: &'static str, icon: &'static str, about: &'static str, column: Column) -> Kind {
+    Kind { group, id, title, icon, about, column }
 }
 
 pub const KINDS: &[Kind] = &[
-    kind("clock", "Clock", "schedule", "The time and the light of the day", Column::Left),
-    kind("world", "World clock", "public", "The time in a city you choose", Column::Right),
-    kind("town", "Small clock", "schedule", "A city in a small block", Column::Right),
-    kind("weather", "Weather", "partly_cloudy_day", "Now and the next hours", Column::Right),
-    kind("forecast", "Forecast", "thunderstorm", "The weather of a week", Column::Right),
-    kind("globe", "Globe", "language", "Day and night, and your cities", Column::Right),
-    kind("rates", "Rates", "currency_bitcoin", "Currencies and coins", Column::Right),
-    kind("calendar", "Calendar", "calendar_month", "A month, turned by the wheel", Column::Right),
-    kind("passed", "Time passed", "hourglass_bottom", "Day, week, month and year", Column::Left),
-    kind("battery", "Battery", "battery_full", "Charge, flow and health", Column::Wide),
-    kind("host", "Computer", "computer", "Its name, kernel and uptime", Column::Right),
-    kind("neighbour", "Another computer", "computer", "How it is, its player and its lock", Column::Right),
-    kind("slips", "List of notes", "list_alt", "All that you wrote down", Column::Right),
-    kind("paper", "Note", "edit_note", "The page to write a note", Column::Left),
-    kind("player", "Player", "music_note", "What plays now", Column::Left),
-    kind("sound", "Volume", "volume_up", "The output and its picture", Column::Right),
-    kind("mixer", "Mixer", "tune", "The volume of each program", Column::Right),
-    kind("devices", "Sound devices", "speaker", "Outputs and inputs", Column::Wide),
-    kind("processor", "Processor", "memory", "Load of its cores", Column::Left),
-    kind("memory", "Memory", "memory_alt", "What is taken, and the swap", Column::Right),
-    kind("network", "Network", "network_check", "What comes and goes", Column::Left),
-    kind("graphics", "Graphics card", "developer_board", "Its load and memory", Column::Right),
-    kind("storage", "Disks", "hard_drive", "How full they are", Column::Right),
-    kind("processes", "Programs", "monitoring", "Those that take the most", Column::Wide),
+    kind("Time", "clock", "Clock", "schedule", "The time and the light of the day", Column::Left),
+    kind("Time", "world", "World clock", "public", "The time in a city you choose", Column::Right),
+    kind("Time", "town", "Small clock", "schedule", "A city in a small block", Column::Right),
+    kind("Time", "calendar", "Calendar", "calendar_month", "A month, turned by the wheel", Column::Right),
+    kind("Time", "passed", "Time passed", "hourglass_bottom", "Day, week, month and year", Column::Left),
+    kind("The world", "weather", "Weather", "partly_cloudy_day", "Now and the next hours", Column::Right),
+    kind("The world", "forecast", "Forecast", "thunderstorm", "The weather of a week", Column::Right),
+    kind("The world", "globe", "Globe", "language", "Day and night, and your cities", Column::Right),
+    kind("The world", "rates", "Rates", "currency_bitcoin", "Currencies and coins", Column::Right),
+    kind("Notes", "slips", "List of notes", "list_alt", "All that you wrote down", Column::Right),
+    kind("Notes", "paper", "Note", "edit_note", "The page to write a note", Column::Left),
+    kind("Sound", "player", "Player", "music_note", "What plays now", Column::Left),
+    kind("Sound", "sound", "Volume", "volume_up", "The output and its picture", Column::Right),
+    kind("Sound", "mixer", "Mixer", "tune", "The volume of each program", Column::Right),
+    kind("Sound", "devices", "Sound devices", "speaker", "Outputs and inputs", Column::Wide),
+    kind("Computer", "host", "Computer", "computer", "Its name, kernel and uptime", Column::Right),
+    kind("Computer", "neighbour", "Another computer", "computer", "How it is, its player and its lock", Column::Right),
+    kind("Computer", "battery", "Battery", "battery_full", "Charge, flow and health", Column::Wide),
+    kind("Computer", "processor", "Processor", "memory", "Load of its cores", Column::Left),
+    kind("Computer", "memory", "Memory", "memory_alt", "What is taken, and the swap", Column::Right),
+    kind("Computer", "graphics", "Graphics card", "developer_board", "Its load and memory", Column::Right),
+    kind("Computer", "network", "Network", "network_check", "What comes and goes", Column::Left),
+    kind("Computer", "storage", "Disks", "hard_drive", "How full they are", Column::Right),
+    kind("Computer", "processes", "Programs", "monitoring", "Those that take the most", Column::Wide),
 ];
 
 /// Pictures for a page.

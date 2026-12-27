@@ -107,7 +107,7 @@ The pencil at the right of the tabs begins the edit mode, and the check mark or 
 
 - drag a widget and it stays where it was dropped; on a tablet its arrows move it along the column;
 - the bin on a widget takes it away, and the gear opens its settings, if it has any: the city of a clock or of the weather, the cities of the globe, the pairs of the rates, the seconds of the clock;
-- `+ Widget` shows all the widgets. The same one can be there many times, each with settings of its own;
+- `+ Widget` shows all the widgets by their groups: time, the world, notes, sound, the computer and those of other programs. The same one can be there many times, each with settings of its own;
 - `+ Page` adds a page, up to ten. A click on the tab that is open renames the page, gives it another icon, moves or removes it. "Standard dashboard" there brings back the pages as they were at first;
 - the button left of `+ Page` shows the layouts, up to seven whole dashboards with names, such as one for work and one for home. A click on one switches to it. What you change is kept in the layout that is seen, and the others stay as they are.
 
