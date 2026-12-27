@@ -6,19 +6,21 @@ use std::time::{Duration, Instant};
 use chili_gfx::Pass;
 use chili_ipc::{
     Request,
-    link::{Act, LinkAsk, Links, Machine, Quality, Right, Rights, Screen, Side, Sound, Stream},
+    link::{Act, Health, LinkAsk, Links, Machine, Quality, Right, Rights, Screen, Side, Sound, Stream},
 };
 
-use super::{Part, meter, rule, words, words_right, words_width};
+use super::{self as parts, Part, rule, words, words_right, words_width};
 use crate::{
     shell::Shell,
     system::host,
     ui::{
         button::Button,
         input::{Input, LEFT, Pointer, inside},
+        marks::charge_with,
+        motion::Spring,
         paint::Paint,
         text::Font,
-        theme::{LETTERS, alpha, mix},
+        theme::{Color, LETTERS, RADIUS, Theme, alpha, mix},
         toggle::{self, Toggle},
     },
 };
@@ -37,9 +39,10 @@ const RIGHT: f32 = 36.0;
 /// The line that says where a computer stands.
 const PLACE: f32 = 88.0;
 
-pub const SIZE: [f32; 2] = [375.0, 306.0];
-/// The button beside the screen, that opens its choices.
-const CHOICES: f32 = 40.0;
+pub const SIZE: [f32; 2] = [375.0, 428.0];
+/// The tiles of the widget, and what is between them.
+const TILE: f32 = 60.0;
+const GAP: f32 = 8.0;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Hit {
@@ -56,6 +59,8 @@ enum Hit {
     Hide,
     /// How its screen is seen.
     Stream(Option<u32>, Option<Quality>, Option<Sound>, Option<Screen>),
+    /// Its notifications come here, or do not.
+    Hear(String, bool),
     /// Opens these choices, or closes them.
     Choices,
     /// Another of the computers.
@@ -145,6 +150,13 @@ fn perform(shell: &Shell, hit: Hit) {
             // The window opens under a panel.
             shell.panels.borrow_mut().close();
             ask(shell, LinkAsk::View { id: Some(id) });
+        }
+        Hit::Hear(id, on) => {
+            let closed = shell.links.machines.iter().any(|m| m.id == id && !m.rights.notices);
+            if on && closed {
+                ask(shell, LinkAsk::Allow { id: id.clone(), right: Right::Notices, on });
+            }
+            ask(shell, LinkAsk::Mute { id, on: !on });
         }
         Hit::Hide => ask(shell, LinkAsk::Hide),
         Hit::Stream(frames, quality, sound, screen) => ask(shell, LinkAsk::Stream { frames, quality, sound, screen }),
@@ -416,6 +428,10 @@ pub struct Neighbour {
     own: Option<String>,
     /// Where the sparks on the wire are, in seconds.
     time: f32,
+    /// What the pointer has lit, and how much.
+    lights: Vec<(Hit, f32)>,
+    /// The dials run to their numbers.
+    dials: Vec<Spring>,
 }
 
 impl Neighbour {
@@ -439,7 +455,15 @@ impl Part for Neighbour {
         if runs {
             self.time = (self.time + dt) % 600.0;
         }
-        runs
+        let parts: Vec<f32> = self.machine(shell).filter(|m| m.online).and_then(|m| m.health.as_ref()).map(dials).unwrap_or_default().iter().map(|d| f32::from(d.percent) / 100.0).collect();
+        self.dials.resize_with(parts.len(), || Spring::new(0.0, 90.0, 17.0));
+        let mut turning = false;
+        for (dial, part) in self.dials.iter_mut().zip(parts) {
+            dial.set(part);
+            turning |= dial.step(dt);
+        }
+        let lights = self.light(dt);
+        runs || turning || lights
     }
 
     fn deadline(&self) -> Option<Instant> {
@@ -484,7 +508,7 @@ impl Part for Neighbour {
         self.scheme(shell, paint, machine, wire, some, w);
         if some {
             let x = if machine.side == Some(Side::Left) { 18.0 } else { w / 2.0 };
-            hits.push((Hit::Next, [x, 8.0, w / 2.0 - 18.0, 76.0]));
+            hits.push((Hit::Next, [x, 8.0, w / 2.0 - 18.0, 80.0]));
         }
         rule(paint, theme, 14.0, 92.0, w - 28.0, false);
 
@@ -501,7 +525,10 @@ impl Part for Neighbour {
                 _ if self.asked.is_none_or(|at| at.elapsed() < LOOK / 3) => ("", ""),
                 _ => ("It does not show how it is", "Allow it there in the settings"),
             };
-            let top = if machine.online { 118.0 } else { 160.0 };
+            let top = if machine.online { 160.0 } else { 230.0 };
+            if !machine.online {
+                paint.centered(if wire == Wire::Off { "power_off" } else { "signal_wifi_off" }, Font::icons(56.0), [0.0, top - 76.0, w, 60.0], theme.dull());
+            }
             paint.centered(&title.to_uppercase(), Font::mono(LETTERS), [0.0, top, w, 24.0], theme.text);
             let detail = paint.elided(&detail.to_uppercase(), Font::mono(LETTERS), width);
             paint.centered(&detail, Font::mono(LETTERS), [0.0, top + 24.0, w, 24.0], theme.dull());
@@ -512,41 +539,40 @@ impl Part for Neighbour {
             return;
         };
         let told = &health.told;
-        let warm = |percent: u8| if percent > 90 { theme.error } else { theme.text };
-        let heat = health.temperature.map_or_else(|| "CPU".to_owned(), |t| format!("CPU {t}°"));
-        let mut cells = vec![(heat, health.cpu, warm(health.cpu), ""), ("Memory".to_owned(), health.memory, warm(health.memory), "")];
-        cells.extend(health.gpu.map(|gpu| ("GPU".to_owned(), gpu, warm(gpu), "")));
-        cells.extend(told.battery.map(|percent| {
-            let tone = if percent < 15 && !told.charging { theme.error } else { theme.text };
-            ("Battery".to_owned(), percent, tone, if told.charging { "+" } else { "" })
-        }));
-        let each = (width + 14.0) / cells.len() as f32 - 14.0;
-        for (i, (title, percent, tone, more)) in cells.iter().enumerate() {
-            let x = 18.0 + i as f32 * (each + 14.0);
-            words(paint, title, LETTERS, x, 99.0, theme.dull());
-            words(paint, &format!("{percent}%{more}"), 19.0, x, 118.0, *tone);
-            meter(paint, theme, [x, 145.0, each, 9.0], shell.look.drift, f32::from(*percent) / 100.0, *tone);
+        for (i, dial) in dials(health).iter().enumerate() {
+            let each = width / dials(health).len() as f32;
+            let part = self.dials.get(i).map_or(0.0, |d| d.value);
+            dial.draw(paint, theme, [18.0 + i as f32 * each, 104.0, each, 100.0], part);
         }
-        rule(paint, theme, 14.0, 163.0, w - 28.0, false);
+
+        // What plays there.
+        let strip = [18.0, 212.0, width, 56.0];
+        parts::screen(paint, theme, strip);
         if told.title.is_empty() {
+            paint.centered("music_note", Font::icons(20.0), [strip[0] + 10.0, strip[1], 28.0, strip[3]], theme.dull());
+            words(paint, "Nothing plays", LETTERS, strip[0] + 46.0, strip[1] + 18.0, theme.dull());
             let up = format!("Up {}", host::span(health.uptime as f64));
-            words(paint, "Nothing plays", LETTERS, 18.0, 178.0, theme.dull());
-            words_right(paint, &up, LETTERS, w - 18.0, 178.0, width / 2.0, theme.text);
+            words_right(paint, &up, LETTERS, strip[0] + width - 14.0, strip[1] + 18.0, width - 200.0, theme.text);
         } else {
-            let keys = [
-                (Act::Previous, "skip_previous"),
-                (Act::Play, if told.playing { "pause" } else { "play_arrow" }),
-                (Act::Next, "skip_next"),
-            ];
-            for (i, (act, icon)) in keys.into_iter().enumerate() {
-                let rect = [w - 18.0 - (3 - i) as f32 * 38.0 + 6.0, 171.0, 32.0, 32.0];
-                self.hand.button(shell, paint, &mut hits, Hit::Act(machine.id.clone(), act), Button::icon(icon), rect);
+            for i in 0..5 {
+                let high = if told.playing { 0.3 + 0.7 * (self.time * (3.1 + i as f32 * 0.83) + i as f32 * 1.7).sin().abs() } else { 0.18 };
+                let tall = (24.0 * high).round();
+                let tone = if told.playing { mix(theme.text, theme.accent, high) } else { theme.dull() };
+                paint.rect([strip[0] + 14.0 + i as f32 * 5.0, strip[1] + 40.0 - tall, 3.0, tall], tone, 1.0);
             }
-            let room = width - 126.0;
-            paint.with_clip([18.0, 166.0, room, 42.0], |paint| {
-                words(paint, &told.title, LETTERS, 18.0, 167.0, theme.text);
-                words(paint, &told.artist, LETTERS, 18.0, 187.0, theme.dull());
-            });
+            let keys = [(Act::Previous, "skip_previous"), (Act::Play, if told.playing { "pause" } else { "play" }), (Act::Next, "skip_next")];
+            let mut x = strip[0] + width - 10.0 - 118.0;
+            for (act, icon) in keys {
+                let side = if act == Act::Play { 38.0 } else { 34.0 };
+                let rect = [x, strip[1] + (strip[3] - side) / 2.0, side, side];
+                self.round(paint, theme, &mut hits, Hit::Act(machine.id.clone(), act), icon, rect);
+                x += side + 6.0;
+            }
+            let room = width - 46.0 - 138.0;
+            for (text, y, ink) in [(&told.title, 8.0, theme.text), (&told.artist, 28.0, theme.dull())] {
+                let text = paint.elided(text, Font::mono(LETTERS), room);
+                paint.label(&text, Font::mono(LETTERS), strip[0] + 46.0, strip[1] + y, ink);
+            }
         }
         self.keys(shell, paint, machine, &mut hits, w, h);
         self.hand.hits = hits;
@@ -639,12 +665,30 @@ impl Neighbour {
         if let Some(ping) = machine.ping {
             paint.centered(&format!("{ping} MS"), Font::mono(LETTERS), [from, 6.0, long, 20.0], theme.dull());
         }
-        paint.centered(&wire.text().to_uppercase(), Font::mono(LETTERS), [from, 39.0, long, 22.0], if held { theme.accent } else if machine.online { theme.text } else { theme.dull() });
+        // The state in a plate of its own, with a lamp.
+        let text = wire.text().to_uppercase();
+        let font = Font::mono(LETTERS - 3.0);
+        let wide = paint.measure(&text, font)[0] + 34.0;
+        let plate = [from + (long - wide) / 2.0, 43.0, wide, 22.0];
+        let ink = if held { theme.surface } else if machine.online { theme.text } else { theme.dull() };
+        if held {
+            paint.shadow(plate, alpha(theme.accent, 0.4 * theme.glow().min(1.5)), 11.0, 10.0);
+            paint.rect(plate, theme.accent, 11.0);
+        } else {
+            paint.outline(plate, mix(theme.surface, [0.0, 0.0, 0.0, 1.0], 0.45), theme.edge(), 1.0, 11.0);
+        }
+        let lamp = [plate[0] + 10.0, plate[1] + 8.0, 6.0, 6.0];
+        let light = if held { theme.surface } else if machine.online { theme.accent } else if wire == Wire::Silent { theme.error } else { theme.dull() };
+        if machine.online && !held {
+            paint.shadow(lamp, alpha(theme.accent, 0.8 * theme.glow().min(1.5)), 3.0, 6.0);
+        }
+        paint.rect(lamp, light, 3.0);
+        paint.centered(&text, font, [plate[0] + 14.0, plate[1], wide - 14.0, 22.0], ink);
     }
 
     /// How the screens of other computers are seen here.
     fn stream(&self, shell: &Shell, paint: &mut Paint, hits: &mut Vec<(Hit, [f32; 4])>, w: f32) {
-        const TITLE: f32 = 82.0;
+        const TITLE: f32 = 100.0;
         let now = shell.links.stream;
         let frames = Stream::FRAMES.map(|n| (Hit::Stream(Some(n), None, None, None), n.to_string(), now.frames == n));
         let quality = [(Quality::Low, "LOW"), (Quality::Medium, "MEDIUM"), (Quality::High, "HIGH")];
@@ -653,50 +697,206 @@ impl Neighbour {
         let sound = sound.map(|(s, text)| (Hit::Stream(None, None, Some(s), None), text.to_owned(), now.sound == s));
         let screen = [(Screen::Same, "SAME"), (Screen::Second, "SECOND"), (Screen::Only, "ONLY")];
         let screen = screen.map(|(s, text)| (Hit::Stream(None, None, None, Some(s)), text.to_owned(), now.screen == s));
-        let each = (w - 36.0 - TITLE - 12.0) / 3.0;
-        for (row, (title, choices)) in [("Frames", frames), ("Quality", quality), ("Sound", sound), ("Screen", screen)].into_iter().enumerate() {
-            let y = 97.0 + row as f32 * 28.0;
-            words(paint, title, LETTERS, 18.0, y + 3.0, shell.theme.dull());
+        let theme = &shell.theme;
+        for (row, (icon, title, choices)) in [("speed", "Frames", frames), ("image", "Quality", quality), ("volume_up", "Sound", sound), ("tv", "Screen", screen)].into_iter().enumerate() {
+            let y = 106.0 + row as f32 * 41.0;
+            paint.centered(icon, Font::icons(18.0), [18.0, y, 20.0, 34.0], theme.dull());
+            words(paint, title, LETTERS, 44.0, y + 7.0, theme.dull());
+            // One groove, and what is chosen lies in it.
+            let groove = [18.0 + TITLE, y, w - 36.0 - TITLE, 34.0];
+            paint.outline(groove, mix(theme.surface, [0.0, 0.0, 0.0, 1.0], 0.45), theme.edge(), 1.0, RADIUS);
+            let each = (groove[2] - 6.0) / 3.0;
             for (i, (hit, text, active)) in choices.into_iter().enumerate() {
-                let rect = [18.0 + TITLE + i as f32 * (each + 6.0), y, each, 25.0];
-                self.hand.button(shell, paint, hits, hit, Button { active, ..Button::words(&text) }, rect);
+                let rect = [groove[0] + 3.0 + i as f32 * each, y + 3.0, each, 28.0];
+                let lit = self.lit(&hit);
+                if active {
+                    paint.rect(rect, theme.text, RADIUS - 3.0);
+                } else if lit > 0.01 {
+                    paint.rect(rect, alpha(theme.text, 0.14 * lit), RADIUS - 3.0);
+                }
+                paint.centered(&text, Font::mono(LETTERS - 2.0), rect, if active { theme.surface } else { mix(theme.dull(), theme.text, lit) });
+                hits.push((hit, rect));
             }
         }
     }
 
-    /// The rows of buttons at the bottom.
+    /// The tiles at the bottom: what goes there and back, and what is done with it.
     fn keys(&self, shell: &Shell, paint: &mut Paint, machine: &Machine, hits: &mut Vec<(Hit, [f32; 4])>, w: f32, h: f32) {
         let id = || machine.id.clone();
-        let sleep = Hit::Act(id(), Act::Sleep);
-        let sleepy = if self.hand.is_sure(&sleep) { "SURE?" } else { "SLEEP" };
-        let keys = [(Hit::Act(id(), Act::Lock), "LOCK"), (sleep, sleepy), (Hit::Pick(id()), "SEND FILE")];
-        let each = (w - 36.0 - 16.0) / 3.0;
-        for (i, (hit, text)) in keys.into_iter().enumerate() {
-            let rect = [18.0 + i as f32 * (each + 8.0), h - 96.0, each, 36.0];
-            self.hand.button(shell, paint, hits, hit, Button::words(text), rect);
-        }
-        let away = shell.links.away.as_ref().filter(|a| a.id == machine.id);
-        let mut keys = vec![(false, "MOUSE")];
-        if !chili_services::hand::pens().is_empty() {
-            keys.push((true, "PEN"));
-        }
-        let each = (w - 36.0 - CHOICES - 8.0 * (keys.len() + 1) as f32) / (keys.len() + 1) as f32;
-        let button = Button { active: self.choices, ..Button::icon("tune") };
-        self.hand.button(shell, paint, hits, Hit::Choices, button, [18.0 + each + 8.0, h - 52.0, CHOICES, 36.0]);
-        let seen = shell.links.view.as_ref().is_some_and(|v| v.id == machine.id);
-        let (hit, text) = match shell.links.watcher.as_ref().is_some_and(|w| w.id == machine.id) {
-            // It is this screen that is seen there.
-            true => (Hit::Hide, "HIDE"),
-            false => (Hit::View(id()), if seen { "CLOSE" } else { "SCREEN" }),
+        let theme = &shell.theme;
+        let each = (w - 36.0 - 3.0 * GAP) / 4.0;
+        let place = |column: usize, row: usize, wide: usize| {
+            let y = h - 18.0 - (2 - row) as f32 * TILE - (1 - row) as f32 * GAP;
+            [18.0 + column as f32 * (each + GAP), y, wide as f32 * (each + GAP) - GAP, TILE]
         };
-        let button = Button { active: seen || hit == Hit::Hide, ..Button::words(text) };
-        self.hand.button(shell, paint, hits, hit, button, [18.0, h - 52.0, each, 36.0]);
-        for (i, (tablet, text)) in keys.into_iter().enumerate() {
-            let rect = [18.0 + CHOICES + 8.0 + (i + 1) as f32 * (each + 8.0), h - 52.0, each, 36.0];
+
+        let seen = shell.links.view.as_ref().is_some_and(|v| v.id == machine.id);
+        let (hit, icon, text, detail) = match shell.links.watcher.as_ref().is_some_and(|w| w.id == machine.id) {
+            // It is this screen that is seen there.
+            true => (Hit::Hide, "visibility", "HIDE", "IT IS SEEN"),
+            false if seen => (Hit::View(id()), "close", "CLOSE", "IT IS HERE"),
+            false => (Hit::View(id()), "tv", "SCREEN", "SEE IT"),
+        };
+        let rect = place(0, 0, 2);
+        let on = seen || hit == Hit::Hide;
+        // The choices are a part of the same tile.
+        let choices = [rect[0] + rect[2] - 38.0, rect[1], 38.0, TILE];
+        let lit = self.lit(&hit);
+        let ink = plane(paint, theme, shell.look.drift, rect, lit.max(self.lit(&Hit::Choices) * 0.6), if on { Some(theme.pick_color()) } else { None });
+        paint.centered(icon, Font::icons(28.0), [rect[0] + 8.0, rect[1], 34.0, TILE], if on { theme.text } else { mix(theme.text, theme.accent, lit) });
+        paint.label(text, Font::mono(LETTERS), rect[0] + 48.0, rect[1] + 12.0, theme.text);
+        let small = paint.elided(detail, Font::mono(12.0), rect[2] - 48.0 - 42.0);
+        paint.label(&small, Font::mono(12.0), rect[0] + 48.0, rect[1] + 34.0, ink);
+        paint.rect([choices[0], rect[1] + 12.0, 1.0, TILE - 24.0], theme.edge(), 0.0);
+        let tune = if self.choices { theme.accent } else { mix(theme.dull(), theme.text, self.lit(&Hit::Choices)) };
+        paint.centered("tune", Font::icons(20.0), choices, tune);
+        hits.push((Hit::Choices, choices));
+        hits.push((hit, rect));
+
+        let away = shell.links.away.as_ref().filter(|a| a.id == machine.id);
+        let pen = !chili_services::hand::pens().is_empty();
+        let hands: &[(bool, &str, &str)] = if pen { &[(false, "mouse", "MOUSE"), (true, "stylus", "PEN")] } else { &[(false, "mouse", "MOUSE")] };
+        for (i, (tablet, icon, text)) in hands.iter().copied().enumerate() {
             let gone = away.is_some_and(|a| a.tablet == tablet);
-            let button = Button { active: gone, ..Button::words(if gone { "BACK" } else { text }) };
-            self.hand.button(shell, paint, hits, Hit::Steer(id(), tablet), button, rect);
+            let look = if gone { ("undo", "BACK") } else { (icon, text) };
+            self.tile(shell, paint, hits, Hit::Steer(id(), tablet), look, gone, place(2 + i, 0, if pen { 1 } else { 2 }));
         }
+
+        self.tile(shell, paint, hits, Hit::Pick(id()), ("send", "FILE"), false, place(0, 1, 1));
+        let hears = machine.rights.notices && !machine.muted;
+        let look = if hears { ("notifications", "ALERTS") } else { ("notifications_off", "MUTED") };
+        self.tile(shell, paint, hits, Hit::Hear(id(), !hears), look, hears, place(1, 1, 1));
+        self.tile(shell, paint, hits, Hit::Act(id(), Act::Lock), ("lock", "LOCK"), false, place(2, 1, 1));
+        let sleep = Hit::Act(id(), Act::Sleep);
+        let word = if self.hand.is_sure(&sleep) { "SURE?" } else { "SLEEP" };
+        self.tile(shell, paint, hits, sleep, ("bedtime", word), false, place(3, 1, 1));
+    }
+
+    /// How much the pointer has lit it.
+    fn lit(&self, hit: &Hit) -> f32 {
+        self.lights.iter().find(|(h, _)| h == hit).map_or(0.0, |(_, lit)| *lit)
+    }
+
+    /// Lights what the pointer is over, and lets the others go out.
+    fn light(&mut self, dt: f32) -> bool {
+        let over = self.hand.over();
+        if let Some(hit) = over.as_ref().filter(|hit| !self.lights.iter().any(|(h, _)| h == *hit)) {
+            self.lights.push((hit.clone(), 0.0));
+        }
+        let mut moving = false;
+        for (hit, lit) in &mut self.lights {
+            let goal = if over.as_ref() == Some(hit) { 1.0 } else { 0.0 };
+            moving |= *lit != goal;
+            *lit = if goal > *lit { (*lit + dt * 9.0).min(goal) } else { (*lit - dt * 5.0).max(goal) };
+        }
+        self.lights.retain(|(hit, lit)| *lit > 0.0 || over.as_ref() == Some(hit));
+        moving
+    }
+
+    /// An icon over a word.
+    #[allow(clippy::too_many_arguments)]
+    fn tile(&self, shell: &Shell, paint: &mut Paint, hits: &mut Vec<(Hit, [f32; 4])>, hit: Hit, (icon, text): (&str, &str), on: bool, rect: [f32; 4]) {
+        let theme = &shell.theme;
+        let lit = self.lit(&hit);
+        let tone = if self.hand.is_sure(&hit) { Some(theme.error) } else { on.then(|| theme.pick_color()) };
+        let sure = self.hand.is_sure(&hit);
+        let ink = plane(paint, theme, shell.look.drift, rect, lit, tone);
+        // Red is too light for light letters.
+        let ink = if sure { theme.surface } else { ink };
+        // It gives way under the finger.
+        let down = if self.hand.pressed.as_ref() == Some(&hit) { 1.5 } else { 0.0 };
+        let [x, y, w, _] = rect;
+        paint.centered(icon, Font::icons(24.0), [x, y + 9.0 + down, w, 24.0], if sure { theme.surface } else if tone.is_some() { theme.text } else { mix(theme.text, theme.accent, lit) });
+        paint.centered(text, Font::mono(LETTERS - 2.0), [x, y + 36.0 + down, w, 16.0], ink);
+        hits.push((hit, rect));
+    }
+
+    /// A round key of the player.
+    fn round(&self, paint: &mut Paint, theme: &Theme, hits: &mut Vec<(Hit, [f32; 4])>, hit: Hit, icon: &str, rect: [f32; 4]) {
+        let lit = self.lit(&hit);
+        let main = matches!(hit, Hit::Act(_, Act::Play));
+        let half = rect[3] / 2.0;
+        if main {
+            paint.shadow(rect, alpha(theme.accent, (0.2 + 0.3 * lit) * theme.glow().min(1.5)), half, 9.0);
+            paint.rect(rect, mix(theme.text, theme.accent, lit), half);
+        } else if lit > 0.01 {
+            paint.rect(rect, alpha(theme.text, 0.16 * lit), half);
+        }
+        paint.centered(icon, Font::icons(if main { 24.0 } else { 22.0 }), rect, if main { theme.surface } else { mix(theme.dull(), theme.text, lit) });
+        hits.push((hit, rect));
+    }
+}
+
+/// The ground of a tile: dark glass that takes light, or a charge of this colour. Returns the ink for its small words.
+fn plane(paint: &mut Paint, theme: &Theme, drift: f32, rect: [f32; 4], lit: f32, tone: Option<Color>) -> Color {
+    if let Some(tone) = tone {
+        paint.shadow(rect, alpha(tone, 0.35 * theme.glow().min(1.5)), RADIUS, 10.0);
+        charge_with(paint, theme, mix(tone, theme.text, 0.18 * lit), drift, rect, RADIUS);
+        return theme.text;
+    }
+    if lit > 0.01 {
+        paint.shadow(rect, alpha(theme.accent, 0.22 * lit * theme.glow().min(1.5)), RADIUS, 10.0);
+    }
+    let ground = mix(theme.surface, theme.low, 0.55 + 0.45 * lit);
+    paint.outline(rect, ground, mix(theme.edge(), theme.accent, lit), 1.0, RADIUS);
+    // The light falls on it from above.
+    paint.rect([rect[0] + RADIUS, rect[1] + 1.0, rect[2] - 2.0 * RADIUS, 1.0], alpha(theme.text, 0.16 + 0.2 * lit), 0.0);
+    mix(theme.dull(), theme.text, lit)
+}
+
+/// One number of the other computer, as an arc of dots.
+struct Dial {
+    title: String,
+    percent: u8,
+    /// Something is wrong with so much, or so little.
+    bad: bool,
+    charging: bool,
+}
+
+fn dials(health: &Health) -> Vec<Dial> {
+    let load = |title: String, percent: u8| Dial { title, percent, bad: percent > 90, charging: false };
+    let heat = health.temperature.map_or_else(|| "CPU".to_owned(), |t| format!("CPU {t}°"));
+    let mut all = vec![load(heat, health.cpu), load("MEMORY".into(), health.memory)];
+    all.extend(health.gpu.map(|gpu| load("GPU".into(), gpu)));
+    let charging = health.told.charging;
+    all.extend(health.told.battery.map(|percent| Dial { title: "BATTERY".into(), percent, bad: percent < 15 && !charging, charging }));
+    all
+}
+
+impl Dial {
+    const DOTS: usize = 27;
+
+    /// How many dots burn.
+    fn burns(part: f32) -> usize {
+        ((part.clamp(0.0, 1.0) * Self::DOTS as f32).round() as usize).max(usize::from(part > 0.004))
+    }
+
+    fn draw(&self, paint: &mut Paint, theme: &Theme, [x, y, w, _]: [f32; 4], part: f32) {
+        const FAR: f32 = 33.0;
+        const DOT: f32 = 4.0;
+        let middle = [x + w / 2.0, y + FAR + DOT];
+        let tone = if self.bad { theme.error } else { theme.text };
+        let burns = Self::burns(part);
+        for i in 0..Self::DOTS {
+            // Three quarters of a turn, open at the bottom.
+            let turn = (135.0 + 270.0 * i as f32 / (Self::DOTS - 1) as f32).to_radians();
+            let at = [middle[0] + FAR * turn.cos() - DOT / 2.0, middle[1] + FAR * turn.sin() - DOT / 2.0, DOT, DOT];
+            let last = i + 1 == burns;
+            if last {
+                paint.shadow(at, alpha(if self.bad { theme.error } else { theme.accent }, 0.8 * theme.glow().min(1.5)), DOT / 2.0, 6.0);
+            }
+            let ink = match i < burns {
+                true if last && !self.bad => theme.accent,
+                true => mix(theme.dull(), tone, 0.45 + 0.55 * i as f32 / burns as f32),
+                false => theme.edge(),
+            };
+            paint.rect(at, ink, DOT / 2.0);
+        }
+        paint.centered(&format!("{}%", self.percent), Font::mono(19.0), [x, middle[1] - 14.0, w, 26.0], tone);
+        if self.charging {
+            paint.centered("bolt", Font::icons(15.0), [x, middle[1] + 13.0, w, 15.0], theme.accent);
+        }
+        paint.centered(&self.title, Font::mono(LETTERS - 2.0), [x, y + 74.0, w, 18.0], theme.dull());
     }
 }
 
@@ -720,6 +920,22 @@ mod tests {
         // Another button in between, and it is to be asked again.
         assert_eq!(click(25.0), Some(lock));
         assert_eq!(click(5.0), None);
+    }
+
+    #[test]
+    fn a_dial_is_dark_only_at_nothing() {
+        assert_eq!(Dial::burns(0.0), 0);
+        assert_eq!(Dial::burns(0.01), 1);
+        assert_eq!(Dial::burns(0.5), 14);
+        assert_eq!(Dial::burns(1.0), Dial::DOTS);
+    }
+
+    #[test]
+    fn a_battery_is_bad_when_little_is_left_and_nothing_comes() {
+        let health = |battery, charging| Health { told: chili_ipc::link::Told { battery: Some(battery), charging, ..Default::default() }, ..Health::default() };
+        let bad = |health: Health| dials(&health).last().is_some_and(|d| d.bad);
+        assert!(bad(health(9, false)));
+        assert!(!bad(health(9, true)) && !bad(health(90, false)));
     }
 
     #[test]

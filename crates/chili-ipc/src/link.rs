@@ -339,6 +339,9 @@ pub struct Machine {
     /// Its shell answers.
     pub online: bool,
     pub rights: Rights,
+    /// Its notifications do not come here, though those of this one may go there.
+    #[serde(default)]
+    pub muted: bool,
     pub health: Option<Health>,
     /// The mouse goes there over this edge.
     pub side: Option<Side>,
@@ -405,6 +408,8 @@ pub enum LinkAsk {
     Agree { yes: bool },
     Forget { id: String },
     Allow { id: String, right: Right, on: bool },
+    /// Its notifications do not come here any more, or come again.
+    Mute { id: String, on: bool },
     /// How is it? The answer comes with the links.
     Look { id: String },
     Act { id: String, act: Act },

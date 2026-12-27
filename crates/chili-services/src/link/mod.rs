@@ -568,6 +568,7 @@ impl Core {
                     paired: true,
                     online: lane.is_some_and(|l| l.online),
                     rights: f.rights,
+                    muted: f.muted,
                     health: lane.and_then(|l| l.health.clone()),
                     side: f.side,
                     open: self.is_open(&f.id),
@@ -804,6 +805,7 @@ impl Core {
                 }
             }
             Word::Notes { notes } => self.send(LinkEvent::Notes { notes }),
+            Word::Notice { .. } if self.friend(id).is_some_and(|f| f.muted) => {}
             Word::Notice { notice } => self.send(LinkEvent::Notice { id: id.to_owned(), name: self.name(id), notice }),
             Word::Living { living } => self.send(LinkEvent::Living { id: id.to_owned(), living }),
             Word::Deed { mark, done } => self.send(LinkEvent::Deed { mark, done }),
@@ -1067,9 +1069,9 @@ impl Core {
         {
             let mut friends = self.friends.borrow_mut();
             let old = friends.iter().find(|f| f.id == node.id);
-            let (rights, side) = old.map_or_else(|| (Rights { notes: !node.phone, ..Rights::default() }, None), |f| (f.rights, f.side));
+            let (rights, muted, side) = old.map_or_else(|| (Rights { notes: !node.phone, ..Rights::default() }, false, None), |f| (f.rights, f.muted, f.side));
             friends.retain(|f| f.id != node.id);
-            friends.push(Friend { id: node.id.clone(), name: node.name.clone(), phone: node.phone, token, rights, side });
+            friends.push(Friend { id: node.id.clone(), name: node.name.clone(), phone: node.phone, token, rights, muted, side });
             book::save(&friends)?;
         }
         self.hold(&node.id);
@@ -2300,6 +2302,18 @@ impl Core {
                 }
                 if right == Right::Screen && !on {
                     self.watcher.borrow().iter().filter(|w| w.id == id).for_each(Sight::end);
+                }
+                self.publish();
+            }
+            LinkAsk::Mute { id, on } => {
+                {
+                    let mut friends = self.friends.borrow_mut();
+                    friends.iter_mut().find(|f| f.id == id).context("it is not paired")?.muted = on;
+                    book::save(&friends)?;
+                }
+                if on {
+                    // Those that are here already go too. They stay there.
+                    self.send(LinkEvent::Living { id, living: Vec::new() });
                 }
                 self.publish();
             }
