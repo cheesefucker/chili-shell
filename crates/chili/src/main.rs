@@ -113,6 +113,18 @@ enum Command {
         #[arg(long)]
         to: Option<String>,
     },
+    /// Hear the sound of another computer here and not there, or stop
+    Listen {
+        /// Its name, if there are some
+        #[arg(long)]
+        to: Option<String>,
+    },
+    /// Let another computer play the sound of this one, or stop
+    Cast {
+        /// Its name, if there are some
+        #[arg(long)]
+        to: Option<String>,
+    },
     /// Show the screen of another computer here and work on it, or close it. With a choice of
     /// frames, quality or sound only that is changed, also while it is seen
     View {
@@ -369,6 +381,8 @@ fn main() -> Result<()> {
                 }),
             },
         },
+        Command::Listen { to } => Request::Link { link: LinkAsk::Listen { id: to } },
+        Command::Cast { to } => Request::Link { link: LinkAsk::Cast { id: to } },
         Command::Tablet { to } => Request::Link { link: LinkAsk::Steer { id: to, tablet: true } },
         Command::Reload => Request::Reload,
     };

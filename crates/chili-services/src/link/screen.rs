@@ -160,14 +160,25 @@ pub struct Elsewhere(#[allow(dead_code, reason = "it is only held")] Back);
 impl Elsewhere {
     pub const SINK: &str = "chili-elsewhere";
 
-    pub fn new() -> Result<Self> {
-        let old = pactl(&["get-default-sink"]).filter(|s| !s.is_empty()).context("there is no sound")?;
+    /// Begins as loud as the output here, or as loud as it can be, when there it is only a source like any other.
+    pub fn new(full: bool) -> Result<Self> {
+        let default = || pactl(&["get-default-sink"]).filter(|s| !s.is_empty()).context("there is no sound");
+        let mut old = default()?;
+        // The last one may be on its way out.
+        for _ in 0..20 {
+            if old != Self::SINK {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            old = default()?;
+        }
+        ensure!(old != Self::SINK, "the sound is on another computer already");
         let plain: String = old.chars().filter(|c| c.is_ascii_alphanumeric() || "._-:@+".contains(*c)).collect();
         let loud = pactl(&["get-sink-volume", &old]).and_then(|v| v.split_whitespace().find(|w| w.ends_with('%')).map(str::to_owned));
         let module = pactl(&["load-module", "module-null-sink", &format!("sink_name={}", Self::SINK), "sink_properties=device.description=Another_computer"]).context("no other output for the sound")?;
         let module: u32 = module.parse().context("no other output for the sound")?;
         let back = Back::new(&format!("pactl set-default-sink {plain}; pactl unload-module {module}"))?;
-        if let Some(loud) = loud {
+        if let Some(loud) = loud.filter(|_| !full) {
             pactl(&["set-sink-volume", Self::SINK, &loud]);
         }
         pactl(&["set-default-sink", Self::SINK]).context("no other output for the sound")?;

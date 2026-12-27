@@ -389,6 +389,12 @@ pub struct Links {
     pub watcher: Option<Watcher>,
     #[serde(default)]
     pub stream: Stream,
+    /// The computer whose sound is heard here, without its screen.
+    #[serde(default)]
+    pub hears: Option<View>,
+    /// The computer where the sound of this one is heard.
+    #[serde(default)]
+    pub casts: Option<View>,
 }
 
 impl Links {
@@ -448,6 +454,16 @@ pub enum LinkAsk {
     },
     /// Nobody sees the screen of this computer any more.
     Hide,
+    /// The sound of another computer is heard here and not there, or no more.
+    Listen {
+        #[serde(default)]
+        id: Option<String>,
+    },
+    /// The sound of this computer is heard there and not here, or no more.
+    Cast {
+        #[serde(default)]
+        id: Option<String>,
+    },
     /// The mouse has come over the edge to it, at this part of the edge, and carries something.
     Edge {
         id: String,

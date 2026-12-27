@@ -37,6 +37,8 @@ pub enum Hello {
     Screen { version: u32, token: String, size: [u32; 2], rate: u32, #[serde(default)] stream: Stream, #[serde(default)] pointer: bool, #[serde(default)] own: bool },
     /// It draws the pointer of that screen itself. What it does comes after the answer.
     Pointer { version: u32, token: String },
+    /// Its sound is wanted, and comes in pieces after the answer. An empty one says that it is still there.
+    Hear { version: u32, token: String },
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -83,6 +85,8 @@ pub enum Word {
     Living { living: Vec<Mark> },
     /// What was done with one that was told of.
     Deed { mark: Mark, done: Deed },
+    /// The sound of the one who says it is to be heard here.
+    Play,
     /// The other one was forgotten.
     Bye,
     /// Of a newer version.

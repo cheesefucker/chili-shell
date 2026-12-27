@@ -39,7 +39,7 @@ const RIGHT: f32 = 36.0;
 /// The line that says where a computer stands.
 const PLACE: f32 = 88.0;
 
-pub const SIZE: [f32; 2] = [375.0, 428.0];
+pub const SIZE: [f32; 2] = [375.0, 496.0];
 /// The tiles of the widget, and what is between them.
 const TILE: f32 = 60.0;
 const GAP: f32 = 8.0;
@@ -61,10 +61,26 @@ enum Hit {
     Stream(Option<u32>, Option<Quality>, Option<Sound>, Option<Screen>),
     /// Its notifications come here, or do not.
     Hear(String, bool),
+    /// Its sound is heard here.
+    Listen(String),
+    /// The sound of this one is heard there.
+    Cast(String),
     /// Opens these choices, or closes them.
-    Choices,
+    Choices(Middle),
     /// Another of the computers.
     Next,
+}
+
+/// What is in the middle of the widget.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Middle {
+    /// How the computer is, and what plays there.
+    #[default]
+    Health,
+    /// How its screen is seen.
+    Stream,
+    /// The edge that leads to it.
+    Edge,
 }
 
 /// What both of them have: buttons, some of which want a second click.
@@ -160,7 +176,9 @@ fn perform(shell: &Shell, hit: Hit) {
         }
         Hit::Hide => ask(shell, LinkAsk::Hide),
         Hit::Stream(frames, quality, sound, screen) => ask(shell, LinkAsk::Stream { frames, quality, sound, screen }),
-        Hit::Next | Hit::Choices => {}
+        Hit::Listen(id) => ask(shell, LinkAsk::Listen { id: Some(id) }),
+        Hit::Cast(id) => ask(shell, LinkAsk::Cast { id: Some(id) }),
+        Hit::Next | Hit::Choices(_) => {}
     }
 }
 
@@ -422,8 +440,7 @@ pub struct Neighbour {
     /// The one that was chosen by hand.
     picked: Option<String>,
     asked: Option<Instant>,
-    /// It shows how the screen is seen, instead of how the computer is.
-    choices: bool,
+    middle: Middle,
     /// The name of this computer.
     own: Option<String>,
     /// Where the sparks on the wire are, in seconds.
@@ -478,7 +495,7 @@ impl Part for Neighbour {
                 self.picked = ids.get((now + 1) % ids.len().max(1)).map(|id| (*id).clone());
                 self.asked = None;
             }
-            Some(Hit::Choices) => self.choices = !self.choices,
+            Some(Hit::Choices(middle)) => self.middle = if self.middle == middle { Middle::Health } else { middle },
             Some(hit) => {
                 if matches!(hit, Hit::Act(..)) {
                     // What it did is seen sooner.
@@ -512,8 +529,12 @@ impl Part for Neighbour {
         }
         rule(paint, theme, 14.0, 92.0, w - 28.0, false);
 
-        if self.choices && machine.online {
-            self.stream(shell, paint, &mut hits, w);
+        if self.middle != Middle::Health && machine.online {
+            if self.middle == Middle::Edge {
+                self.edge(shell, paint, machine, &mut hits, w);
+            } else {
+                self.stream(shell, paint, &mut hits, w);
+            }
             self.keys(shell, paint, machine, &mut hits, w, h);
             self.hand.hits = hits;
             return;
@@ -720,56 +741,131 @@ impl Neighbour {
         }
     }
 
+    /// This screen, and the other computer at the edge the mouse goes over.
+    fn edge(&self, shell: &Shell, paint: &mut Paint, machine: &Machine, hits: &mut Vec<(Hit, [f32; 4])>, w: f32) {
+        const OWN: [f32; 2] = [96.0, 60.0];
+        const THEIRS: [f32; 2] = [84.0, 44.0];
+        let theme = &shell.theme;
+        let middle = [w / 2.0, 186.0];
+        let own = [middle[0] - OWN[0] / 2.0, middle[1] - OWN[1] / 2.0, OWN[0], OWN[1]];
+        paint.outline(own, mix(theme.surface, [0.0, 0.0, 0.0, 1.0], 0.45), theme.text, 1.0, RADIUS);
+        paint.centered("mouse", Font::icons(24.0), own, theme.text);
+        for side in [Side::Left, Side::Right, Side::Above, Side::Below] {
+            // From the middle to the edge, and on to the other screen.
+            let to: [f32; 2] = match side {
+                Side::Left => [-1.0, 0.0],
+                Side::Right => [1.0, 0.0],
+                Side::Above => [0.0, -1.0],
+                Side::Below => [0.0, 1.0],
+            };
+            let away = |i: usize| middle[i] + to[i] * (OWN[i] / 2.0 + 10.0 + THEIRS[i] / 2.0) - THEIRS[i] / 2.0;
+            let rect = [away(0), away(1), THEIRS[0], THEIRS[1]];
+            let chosen = machine.side == Some(side);
+            let hit = Hit::Place(machine.id.clone(), Some(side));
+            let lit = self.lit(&hit);
+            if chosen {
+                plane(paint, theme, shell.look.drift, rect, lit, Some(theme.pick_color()));
+                paint.centered("computer", Font::icons(24.0), rect, theme.text);
+            } else {
+                paint.outline(rect, alpha(theme.text, 0.12 * lit), mix(theme.edge(), theme.accent, lit), 1.0, RADIUS);
+                paint.centered("add", Font::icons(20.0), rect, mix(theme.dull(), theme.accent, lit));
+            }
+            // The edge itself burns.
+            let long = if to[0] == 0.0 { [OWN[0] - 24.0, 4.0] } else { [4.0, OWN[1] - 24.0] };
+            let bar = [middle[0] + to[0] * (OWN[0] / 2.0) - long[0] / 2.0, middle[1] + to[1] * (OWN[1] / 2.0) - long[1] / 2.0, long[0], long[1]];
+            let light = if chosen { 1.0 } else { lit * 0.7 };
+            if light > 0.01 {
+                paint.shadow(bar, alpha(theme.accent, 0.8 * light * theme.glow().min(1.5)), 2.0, 8.0);
+                paint.rect(bar, alpha(theme.accent, light), 2.0);
+            }
+            hits.push((hit, rect));
+        }
+        paint.label("The mouse", Font::mono(LETTERS - 3.0), 18.0, 106.0, theme.dull());
+        paint.label("goes over", Font::mono(LETTERS - 3.0), 18.0, 124.0, theme.dull());
+        let none = [w - 18.0 - THEIRS[0], 234.0, THEIRS[0], 32.0];
+        let hit = Hit::Place(machine.id.clone(), None);
+        let on = machine.side.is_none();
+        let ink = plane(paint, theme, shell.look.drift, none, self.lit(&hit), on.then(|| theme.pick_color()));
+        paint.centered("NOWHERE", Font::mono(LETTERS - 2.0), none, ink);
+        hits.push((hit, none));
+    }
+
     /// The tiles at the bottom: what goes there and back, and what is done with it.
     fn keys(&self, shell: &Shell, paint: &mut Paint, machine: &Machine, hits: &mut Vec<(Hit, [f32; 4])>, w: f32, h: f32) {
         let id = || machine.id.clone();
-        let theme = &shell.theme;
         let each = (w - 36.0 - 3.0 * GAP) / 4.0;
         let place = |column: usize, row: usize, wide: usize| {
-            let y = h - 18.0 - (2 - row) as f32 * TILE - (1 - row) as f32 * GAP;
+            let y = h - 18.0 - (3 - row) as f32 * TILE - (2 - row) as f32 * GAP;
             [18.0 + column as f32 * (each + GAP), y, wide as f32 * (each + GAP) - GAP, TILE]
         };
+        let links = &shell.links;
 
-        let seen = shell.links.view.as_ref().is_some_and(|v| v.id == machine.id);
-        let (hit, icon, text, detail) = match shell.links.watcher.as_ref().is_some_and(|w| w.id == machine.id) {
+        let seen = links.view.as_ref().is_some_and(|v| v.id == machine.id);
+        let (hit, look, detail) = match links.watcher.as_ref().is_some_and(|w| w.id == machine.id) {
             // It is this screen that is seen there.
-            true => (Hit::Hide, "visibility", "HIDE", "IT IS SEEN"),
-            false if seen => (Hit::View(id()), "close", "CLOSE", "IT IS HERE"),
-            false => (Hit::View(id()), "tv", "SCREEN", "SEE IT"),
+            true => (Hit::Hide, ("visibility", "HIDE"), "IT IS SEEN"),
+            false if seen => (Hit::View(id()), ("close", "CLOSE"), "IT IS HERE"),
+            false => (Hit::View(id()), ("tv", "SCREEN"), "SEE IT"),
         };
-        let rect = place(0, 0, 2);
         let on = seen || hit == Hit::Hide;
-        // The choices are a part of the same tile.
-        let choices = [rect[0] + rect[2] - 38.0, rect[1], 38.0, TILE];
-        let lit = self.lit(&hit);
-        let ink = plane(paint, theme, shell.look.drift, rect, lit.max(self.lit(&Hit::Choices) * 0.6), if on { Some(theme.pick_color()) } else { None });
-        paint.centered(icon, Font::icons(28.0), [rect[0] + 8.0, rect[1], 34.0, TILE], if on { theme.text } else { mix(theme.text, theme.accent, lit) });
-        paint.label(text, Font::mono(LETTERS), rect[0] + 48.0, rect[1] + 12.0, theme.text);
-        let small = paint.elided(detail, Font::mono(12.0), rect[2] - 48.0 - 42.0);
-        paint.label(&small, Font::mono(12.0), rect[0] + 48.0, rect[1] + 34.0, ink);
-        paint.rect([choices[0], rect[1] + 12.0, 1.0, TILE - 24.0], theme.edge(), 0.0);
-        let tune = if self.choices { theme.accent } else { mix(theme.dull(), theme.text, self.lit(&Hit::Choices)) };
-        paint.centered("tune", Font::icons(20.0), choices, tune);
-        hits.push((Hit::Choices, choices));
-        hits.push((hit, rect));
+        self.broad(shell, paint, hits, hit, look, detail, on, Some(Middle::Stream), place(0, 0, 2));
+        let hears = links.hears.as_ref().is_some_and(|e| e.id == machine.id);
+        let look = if hears { ("stop_circle", "STOP") } else { ("headphones", "LISTEN") };
+        self.tile(shell, paint, hits, Hit::Listen(id()), look, hears, place(2, 0, 1));
+        let casts = links.casts.as_ref().is_some_and(|e| e.id == machine.id);
+        let look = if casts { ("stop_circle", "STOP") } else { ("speaker", "CAST") };
+        self.tile(shell, paint, hits, Hit::Cast(id()), look, casts, place(3, 0, 1));
 
-        let away = shell.links.away.as_ref().filter(|a| a.id == machine.id);
-        let pen = !chili_services::hand::pens().is_empty();
-        let hands: &[(bool, &str, &str)] = if pen { &[(false, "mouse", "MOUSE"), (true, "stylus", "PEN")] } else { &[(false, "mouse", "MOUSE")] };
-        for (i, (tablet, icon, text)) in hands.iter().copied().enumerate() {
-            let gone = away.is_some_and(|a| a.tablet == tablet);
-            let look = if gone { ("undo", "BACK") } else { (icon, text) };
-            self.tile(shell, paint, hits, Hit::Steer(id(), tablet), look, gone, place(2 + i, 0, if pen { 1 } else { 2 }));
+        let away = links.away.as_ref().filter(|a| a.id == machine.id);
+        let gone = |tablet: bool| away.is_some_and(|a| a.tablet == tablet);
+        let look = if gone(false) { ("undo", "BACK") } else { ("mouse", "MOUSE") };
+        let detail = match machine.side {
+            None => "NO EDGE",
+            Some(Side::Left) => "LEFT EDGE",
+            Some(Side::Right) => "RIGHT EDGE",
+            Some(Side::Above) => "TOP EDGE",
+            Some(Side::Below) => "LOWER EDGE",
+        };
+        self.broad(shell, paint, hits, Hit::Steer(id(), false), look, detail, gone(false), Some(Middle::Edge), place(0, 1, 2));
+        if chili_services::hand::pens().is_empty() {
+            self.broad(shell, paint, hits, Hit::Pick(id()), ("send", "FILE"), "SEND IT", false, None, place(2, 1, 2));
+        } else {
+            let look = if gone(true) { ("undo", "BACK") } else { ("stylus", "PEN") };
+            self.tile(shell, paint, hits, Hit::Steer(id(), true), look, gone(true), place(2, 1, 1));
+            self.tile(shell, paint, hits, Hit::Pick(id()), ("send", "FILE"), false, place(3, 1, 1));
         }
 
-        self.tile(shell, paint, hits, Hit::Pick(id()), ("send", "FILE"), false, place(0, 1, 1));
-        let hears = machine.rights.notices && !machine.muted;
-        let look = if hears { ("notifications", "ALERTS") } else { ("notifications_off", "MUTED") };
-        self.tile(shell, paint, hits, Hit::Hear(id(), !hears), look, hears, place(1, 1, 1));
-        self.tile(shell, paint, hits, Hit::Act(id(), Act::Lock), ("lock", "LOCK"), false, place(2, 1, 1));
+        let comes = machine.rights.notices && !machine.muted;
+        let (look, detail) = if comes { (("notifications", "ALERTS"), "THEY COME HERE") } else { (("notifications_off", "MUTED"), "THEY STAY THERE") };
+        self.broad(shell, paint, hits, Hit::Hear(id(), !comes), look, detail, comes, None, place(0, 2, 2));
+        self.tile(shell, paint, hits, Hit::Act(id(), Act::Lock), ("lock", "LOCK"), false, place(2, 2, 1));
         let sleep = Hit::Act(id(), Act::Sleep);
         let word = if self.hand.is_sure(&sleep) { "SURE?" } else { "SLEEP" };
-        self.tile(shell, paint, hits, sleep, ("bedtime", word), false, place(3, 1, 1));
+        self.tile(shell, paint, hits, sleep, ("bedtime", word), false, place(3, 2, 1));
+    }
+
+    /// A wide tile: an icon beside two lines. A part of it may open its choices.
+    #[allow(clippy::too_many_arguments)]
+    fn broad(&self, shell: &Shell, paint: &mut Paint, hits: &mut Vec<(Hit, [f32; 4])>, hit: Hit, (icon, text): (&str, &str), detail: &str, on: bool, choices: Option<Middle>, rect: [f32; 4]) {
+        let theme = &shell.theme;
+        let [x, y, w, h] = rect;
+        let own = self.lit(&hit);
+        let more = choices.map_or(0.0, |middle| self.lit(&Hit::Choices(middle)));
+        let ink = plane(paint, theme, shell.look.drift, rect, own.max(more * 0.6), on.then(|| theme.pick_color()));
+        let down = if self.hand.pressed.as_ref() == Some(&hit) { 1.5 } else { 0.0 };
+        paint.centered(icon, Font::icons(28.0), [x + 8.0, y + down, 34.0, h], if on { theme.text } else { mix(theme.text, theme.accent, own) });
+        paint.label(text, Font::mono(LETTERS), x + 48.0, y + 12.0 + down, theme.text);
+        let room = w - 48.0 - if choices.is_some() { 42.0 } else { 8.0 };
+        let small = paint.elided(detail, Font::mono(12.0), room);
+        paint.label(&small, Font::mono(12.0), x + 48.0, y + 34.0 + down, ink);
+        if let Some(middle) = choices {
+            let part = [x + w - 38.0, y, 38.0, h];
+            paint.rect([part[0], y + 12.0, 1.0, h - 24.0], theme.edge(), 0.0);
+            let tune = if self.middle == middle { theme.accent } else { mix(theme.dull(), theme.text, more) };
+            paint.centered(if middle == Middle::Edge { "drag_pan" } else { "tune" }, Font::icons(20.0), part, tune);
+            hits.push((Hit::Choices(middle), part));
+        }
+        hits.push((hit, rect));
     }
 
     /// How much the pointer has lit it.

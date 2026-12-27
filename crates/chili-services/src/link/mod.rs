@@ -92,6 +92,13 @@ const ANEW: Duration = Duration::from_secs(3);
 const PIECE: usize = 32 * 1024 * 1024;
 /// The first byte of a piece of the sound. Those of the video have a zero.
 const SOUND: u8 = 1;
+/// A sound says so often that it is still there, and without that for so long it is asked for again.
+const HUM: Duration = Duration::from_secs(1);
+const NO_HUM: Duration = Duration::from_secs(4);
+/// So often in a row.
+const AGAIN: u32 = 5;
+/// Who was asked to play the sound of this computer may take it within this time.
+const GRANT: Duration = Duration::from_secs(20);
 const OCCUPIED: &str = "It is busy with another one";
 /// The own mouse is told of so often while it moves, and has moved the pointer if it was so lately.
 const TICK: Duration = Duration::from_millis(40);
@@ -236,6 +243,28 @@ struct Sight {
     stop: Rc<Notify>,
     /// Begins it anew, in another way.
     again: Rc<Notify>,
+}
+
+/// The sound of another computer is heard here, or that of this one there.
+struct Ear {
+    number: u64,
+    id: String,
+    there: bool,
+    task: Option<AbortHandle>,
+    stop: Rc<Notify>,
+}
+
+impl Ear {
+    fn end(&self) {
+        self.stop.notify_one();
+        if let Some(task) = &self.task {
+            task.abort();
+        }
+    }
+
+    fn view(&self) -> View {
+        View { id: self.id.clone(), there: self.there }
+    }
 }
 
 /// How another computer wants to see a screen of this one.
@@ -402,6 +431,11 @@ struct Core {
     view: RefCell<Option<Sight>>,
     watcher: RefCell<Option<Sight>>,
     sights: Cell<u64>,
+    /// Whose sound is heard here, and who hears that of this one.
+    hears: RefCell<Option<Ear>>,
+    casts: RefCell<Option<Ear>>,
+    /// It was asked to play the sound of this one, and may have it even if it may not ask by itself.
+    granted: RefCell<Option<(String, Instant)>>,
     stream: Cell<Stream>,
     /// The screen without a monitor. It stays for a moment, as the video may only begin anew.
     extra: RefCell<Option<screen::Virtual>>,
@@ -458,6 +492,9 @@ impl Core {
             view: RefCell::default(),
             watcher: RefCell::default(),
             sights: Cell::default(),
+            hears: RefCell::default(),
+            casts: RefCell::default(),
+            granted: RefCell::default(),
             stream: Cell::new(book::stream()),
             extra: RefCell::default(),
             unseen: Cell::default(),
@@ -521,6 +558,9 @@ impl Core {
         self.trip.take();
         self.view.take();
         self.watcher.take();
+        self.hears.take();
+        self.casts.take();
+        self.granted.take();
         self.guest.take();
         self.quiet.take();
         self.closing.set(false);
@@ -591,6 +631,8 @@ impl Core {
             view: self.view.borrow().as_ref().map(|v| View { id: v.id.clone(), there: v.there }),
             watcher: self.watcher.borrow().as_ref().filter(|w| w.there).map(|w| Watcher { id: w.id.clone(), screen: w.screen.clone() }),
             stream: self.stream.get(),
+            hears: self.hears.borrow().as_ref().map(Ear::view),
+            casts: self.casts.borrow().as_ref().map(Ear::view),
             drawn: self.guest.borrow().as_ref().and_then(|g| g.screen.clone()),
         }
     }
@@ -699,7 +741,7 @@ impl Core {
         stream.set_nodelay(true)?;
         let hello: Hello = timeout(GREET, wire::read(&mut stream, wire::HELLO)).await??;
         let (version, token) = match &hello {
-            Hello::Link { version, token } | Hello::File { version, token, .. } | Hello::Load { version, token, .. } | Hello::Hands { version, token, .. } | Hello::Wait { version, token, .. } | Hello::Screen { version, token, .. } | Hello::Pointer { version, token } => (*version, Some(token)),
+            Hello::Link { version, token } | Hello::File { version, token, .. } | Hello::Load { version, token, .. } | Hello::Hands { version, token, .. } | Hello::Wait { version, token, .. } | Hello::Screen { version, token, .. } | Hello::Pointer { version, token } | Hello::Hear { version, token } => (*version, Some(token)),
             Hello::Pair { version, .. } => (*version, None),
         };
         if version != VERSION {
@@ -756,6 +798,10 @@ impl Core {
                 drop(stranger);
                 self.host(&node, stream, &shapes, false, None, true).await
             }
+            Hello::Hear { .. } => {
+                drop(stranger);
+                self.sound(&node, stream).await
+            }
             Hello::Pointer { .. } => {
                 drop(stranger);
                 self.point(&node, stream).await
@@ -774,7 +820,7 @@ impl Core {
             Word::Notes { .. } => Some(Right::Notes),
             Word::Open { .. } => Some(Right::Links),
             Word::Offer { .. } => Some(Right::Files),
-            Word::Act { .. } => Some(Right::Control),
+            Word::Act { .. } | Word::Play => Some(Right::Control),
             Word::Notice { .. } | Word::Living { .. } | Word::Deed { .. } => Some(Right::Notices),
             Word::Keys { .. } => Some(Right::Hands),
             _ => None,
@@ -807,6 +853,11 @@ impl Core {
             Word::Notes { notes } => self.send(LinkEvent::Notes { notes }),
             Word::Notice { .. } if self.friend(id).is_some_and(|f| f.muted) => {}
             Word::Notice { notice } => self.send(LinkEvent::Notice { id: id.to_owned(), name: self.name(id), notice }),
+            Word::Play => {
+                if self.hears.borrow().as_ref().is_none_or(|e| e.id != id) {
+                    self.listen_to(id)?;
+                }
+            }
             Word::Living { living } => self.send(LinkEvent::Living { id: id.to_owned(), living }),
             Word::Deed { mark, done } => self.send(LinkEvent::Deed { mark, done }),
             Word::Open { url } => {
@@ -1122,6 +1173,8 @@ impl Core {
         self.ready.borrow_mut().remove(id);
         self.view.borrow_mut().take_if(|v| v.id == id).inspect(Sight::end);
         self.watcher.borrow_mut().take_if(|w| w.id == id).inspect(Sight::end);
+        self.hears.borrow_mut().take_if(|e| e.id == id).inspect(Ear::end);
+        self.casts.borrow().iter().filter(|c| c.id == id).for_each(Ear::end);
         self.guest.borrow_mut().take_if(|g| g.id == id);
         self.copies.borrow_mut().retain(|(of, _), _| of != id);
         self.offers.borrow_mut().retain(|_, o| o.to != id);
@@ -1693,6 +1746,8 @@ impl Core {
         ensure!(!self.friend(id).is_some_and(|f| f.phone), "a phone does not show its screen");
         ensure!(self.watcher.borrow().as_ref().is_none_or(|w| w.id != id), "it sees this one now, and would see itself");
         screen::can_view()?;
+        // It comes with the screen.
+        self.hears.borrow_mut().take_if(|e| e.id == id).iter().for_each(Ear::end);
         let number = self.sights.get() + 1;
         self.sights.set(number);
         let core = self.clone();
@@ -1718,6 +1773,178 @@ impl Core {
         });
         *self.view.borrow_mut() = Some(Sight { number, id: id.to_owned(), there: false, screen: String::new(), filmed: None, task: Some(task), stop: Rc::default(), again: Rc::default() });
         self.publish();
+        Ok(())
+    }
+
+    /// The sound of another computer is heard here from now on.
+    fn listen_to(self: &Rc<Self>, id: &str) -> Result<()> {
+        ensure!(self.lanes.borrow().get(id).is_some_and(|l| l.online), "{} is not there", self.name(id));
+        ensure!(!self.friend(id).is_some_and(|f| f.phone), "a phone does not give its sound");
+        ensure!(self.view.borrow().as_ref().is_none_or(|v| v.id != id), "its sound comes with its screen");
+        ensure!(self.casts.borrow().as_ref().is_none_or(|c| c.id != id), "it hears this one now, and would hear itself");
+        let number = self.sights.get() + 1;
+        self.sights.set(number);
+        let core = self.clone();
+        let (to, name) = (id.to_owned(), self.name(id));
+        let task = self.spawn(async move {
+            let mut left = AGAIN;
+            loop {
+                let there = Cell::new(false);
+                match core.hear(&to, number, &there).await {
+                    Ok(()) => break,
+                    // The network has gone for a moment.
+                    Err(error) if there.get() || left < AGAIN && left > 0 && !error.is::<Unwanted>() => {
+                        log::info!("the sound of {name} is asked for again: {error:#}");
+                        left = if there.get() { AGAIN - 1 } else { left - 1 };
+                        sleep(HUM).await;
+                    }
+                    Err(error) => {
+                        core.say(&format!("No sound of {name}"), &format!("{error:#}"), true);
+                        break;
+                    }
+                }
+            }
+            core.hears.borrow_mut().take_if(|e| e.number == number);
+            core.publish();
+        });
+        let old = self.hears.borrow_mut().replace(Ear { number, id: id.to_owned(), there: false, task: Some(task), stop: Rc::default() });
+        old.iter().for_each(Ear::end);
+        self.publish();
+        Ok(())
+    }
+
+    /// Plays it until the other computer has enough.
+    async fn hear(self: &Rc<Self>, id: &str, number: u64, there: &Cell<bool>) -> Result<()> {
+        ensure!(tokio::task::spawn_blocking(screen::own).await?, Unwanted("chili-view does not run here: is ffmpeg there?".into()));
+        let friend = self.friend(id).context("it is not paired any more")?;
+        let mut stream = self.reach(id, &Hello::Hear { version: VERSION, token: friend.token }, false).await?;
+        let answer = timeout(screen::BEGINS, wire::read(&mut stream, wire::SHORT)).await.context("it does not answer")?;
+        match answer.map_err(|_| Unwanted("it does not know how, update chili-shell there".into()))? {
+            Answer::Welcome => {}
+            Answer::Refused { why } => bail!(Unwanted(why)),
+            _ => bail!("it says something else"),
+        }
+        let mut player = screen::play().spawn()?;
+        let mut input = player.stdin.take().context("the player does not listen")?;
+        there.set(true);
+        if let Some(ear) = self.hears.borrow_mut().as_mut().filter(|e| e.number == number) {
+            ear.there = true;
+        }
+        self.publish();
+        loop {
+            let piece = match timeout(NO_HUM, piece(&mut stream)).await.context("nothing comes")? {
+                Ok(piece) => piece,
+                // It has hung up.
+                Err(error) if error.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::UnexpectedEof) => return Ok(()),
+                Err(error) => return Err(error),
+            };
+            if piece[0] == SOUND {
+                input.write_all(&piece[1..]).await.context("the sound is not played")?;
+            }
+        }
+    }
+
+    /// Another computer plays the sound of this one, which is silent meanwhile.
+    async fn sound(self: &Rc<Self>, node: &Node, mut stream: TcpStream) -> Result<()> {
+        let asked = self.granted.borrow().as_ref().is_some_and(|(id, at)| *id == node.id && at.elapsed() < GRANT);
+        // The last line may be dead, and nobody has seen it here.
+        let granted = asked || self.casts.borrow().as_ref().is_some_and(|c| c.id == node.id);
+        if !granted && !self.may(&node.id, Right::Screen) {
+            return refuse(&mut stream, "Allow it to see and hear the screen there first, in the settings on the page Devices").await;
+        }
+        if self.hears.borrow().as_ref().is_some_and(|e| e.id == node.id) || self.watcher.borrow().as_ref().is_some_and(|w| w.id == node.id) {
+            return refuse(&mut stream, "It would hear itself, or hears it with the screen").await;
+        }
+        // It asks again after the network was gone.
+        self.silence(&node.id).await;
+        if self.casts.borrow().is_some() {
+            return refuse(&mut stream, "Another one hears it now").await;
+        }
+        let number = self.sights.get() + 1;
+        self.sights.set(number);
+        let stop = Rc::new(Notify::new());
+        *self.casts.borrow_mut() = Some(Ear { number, id: node.id.clone(), there: false, task: None, stop: stop.clone() });
+        let end = tokio::select! {
+            end = self.pour(node, &mut stream, number) => end,
+            () = stop.notified() => {
+                self.granted.take();
+                Ok(())
+            }
+        };
+        if end.is_err() && granted {
+            // It may come back.
+            *self.granted.borrow_mut() = Some((node.id.clone(), Instant::now()));
+        }
+        self.casts.borrow_mut().take_if(|e| e.number == number);
+        self.publish();
+        end
+    }
+
+    async fn pour(self: &Rc<Self>, node: &Node, stream: &mut TcpStream, number: u64) -> Result<()> {
+        let elsewhere = match tokio::task::spawn_blocking(|| screen::Elsewhere::new(true)).await? {
+            Ok(elsewhere) => elsewhere,
+            Err(error) => return refuse(stream, &format!("{error:#}")).await,
+        };
+        let mut ear = screen::listen(Some(screen::Elsewhere::SINK)).spawn()?;
+        let mut sound = ear.stdout.take().context("nothing is heard")?;
+        wire::write(stream, &Answer::Welcome).await?;
+        screen::hurry(stream);
+        if let Some(ear) = self.casts.borrow_mut().as_mut().filter(|e| e.number == number) {
+            ear.there = true;
+        }
+        self.publish();
+        self.say(&node.name, "It plays the sound of this computer", false);
+        let (mut reads, mut writes) = stream.split();
+        let pouring = async {
+            let mut bytes = vec![0; 1920];
+            loop {
+                let got = match timeout(HUM, sound.read(&mut bytes)).await {
+                    Ok(Ok(0)) => bail!("nothing is heard any more"),
+                    Ok(got) => got?,
+                    Err(_) => 0,
+                };
+                let whole = [&(got as u32 + 1).to_be_bytes()[..], &[SOUND], &bytes[..got]].concat();
+                timeout(screen::STUCK, writes.write_all(&whole)).await.context("the connection is stuck")??;
+            }
+        };
+        let mut nothing = [0; 1];
+        let end = tokio::select! {
+            end = pouring => end,
+            // It says nothing more, and only goes.
+            end = reads.read(&mut nothing) => end.map(|_| ()).map_err(Into::into),
+        };
+        drop(elsewhere);
+        end
+    }
+
+    /// This computer hears nothing of that one any more, and waits until it is so.
+    async fn silence(&self, id: &str) {
+        let is = || self.casts.borrow().as_ref().is_some_and(|c| c.id == id);
+        if is() {
+            self.casts.borrow().iter().for_each(Ear::end);
+            let since = Instant::now();
+            while is() && since.elapsed() < GREET {
+                sleep(Duration::from_millis(10)).await;
+            }
+        }
+    }
+
+    /// Asks another computer to play the sound of this one.
+    fn cast(self: &Rc<Self>, id: &str) -> Result<()> {
+        ensure!(self.hears.borrow().as_ref().is_none_or(|e| e.id != id), "its sound is heard here now");
+        ensure!(self.watcher.borrow().as_ref().is_none_or(|w| w.id != id), "it hears this one with the screen");
+        ensure!(!self.friend(id).is_some_and(|f| f.phone), "a phone does not play it");
+        self.word(id, Word::Play)?;
+        *self.granted.borrow_mut() = Some((id.to_owned(), Instant::now()));
+        let (core, id) = (self.clone(), id.to_owned());
+        self.spawn(async move {
+            sleep(REACH).await;
+            // It only hears the word, and does not answer it.
+            if core.granted.borrow().as_ref().is_some_and(|(to, at)| *to == id && at.elapsed() >= REACH) && core.casts.borrow().is_none() {
+                core.granted.take();
+                core.say(&format!("{} does not play it", core.name(&id)), "Allow this one to control it there, and see that both have this version", true);
+            }
+        });
         Ok(())
     }
 
@@ -1880,6 +2107,7 @@ impl Core {
         if let Err(error) = screen::can_show() {
             return refuse(&mut stream, &format!("{error:#}")).await;
         }
+        self.silence(&node.id).await;
         let number = self.sights.get() + 1;
         self.sights.set(number);
         let stop = Rc::new(Notify::new());
@@ -1953,7 +2181,7 @@ impl Core {
         screen::hurry(stream);
         self.seen_by(node);
         let elsewhere = if how.sound == Sound::Here {
-            tokio::task::spawn_blocking(screen::Elsewhere::new).await?.inspect_err(|error| log::warn!("{error:#}")).ok()
+            tokio::task::spawn_blocking(|| screen::Elsewhere::new(false)).await?.inspect_err(|error| log::warn!("{error:#}")).ok()
         } else {
             None
         };
@@ -2302,6 +2530,7 @@ impl Core {
                 }
                 if right == Right::Screen && !on {
                     self.watcher.borrow().iter().filter(|w| w.id == id).for_each(Sight::end);
+                    self.casts.borrow().iter().filter(|c| c.id == id).for_each(Ear::end);
                 }
                 self.publish();
             }
@@ -2399,6 +2628,21 @@ impl Core {
                     }
                     self.publish();
                     book::save_stream(new)?;
+                }
+            }
+            LinkAsk::Listen { id } => {
+                if let Some(ear) = self.hears.take() {
+                    ear.end();
+                    self.publish();
+                } else {
+                    self.listen_to(&self.only(id, true)?)?;
+                }
+            }
+            LinkAsk::Cast { id } => {
+                if self.casts.borrow().is_some() {
+                    self.casts.borrow().iter().for_each(Ear::end);
+                } else {
+                    self.cast(&self.only(id, true)?)?;
                 }
             }
             LinkAsk::Hide => self.watcher.borrow().iter().for_each(Sight::end),
