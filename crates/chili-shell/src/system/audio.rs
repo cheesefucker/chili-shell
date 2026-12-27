@@ -225,17 +225,20 @@ fn run(publish: &Arc<dyn Fn(Audio) + Send + Sync>, asks: &mpsc::Receiver<Ask>) -
     ));
     let shared = Arc::new(Shared { context });
     let loop_ptr = &mut *mainloop as *mut Mainloop as usize;
-    unsafe {
+    let connected = unsafe {
         (*context).set_state_callback(Some(Box::new(move || {
             // Wakes the thread that waits for the connection.
             (*(loop_ptr as *mut Mainloop)).signal(false);
         })));
-        (*context)
-            .connect(None, FlagSet::NOFLAGS, None)
-            .map_err(|e| format!("cannot connect: {e}"))?;
-    }
+        (*context).connect(None, FlagSet::NOFLAGS, None).map_err(|e| format!("cannot connect: {e}"))
+    };
     mainloop.lock();
-    mainloop.start().map_err(|e| format!("cannot start: {e}"))?;
+    if let Err(error) = connected.and_then(|()| mainloop.start().map_err(|e| format!("cannot start: {e}"))) {
+        mainloop.unlock();
+        // It holds memory and files, and this is tried again every two seconds.
+        unsafe { drop(Box::from_raw(context)) };
+        return Err(error);
+    }
     loop {
         match unsafe { (*context).get_state() } {
             State::Ready => break,
@@ -480,6 +483,22 @@ fn listen(context: &mut Context) -> Option<Box<Stream>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_stays_open_when_there_is_no_server() {
+        let held = || {
+            let files = std::fs::read_dir("/proc/self/fd").unwrap().flatten();
+            files.filter(|f| std::fs::read_link(f.path()).is_ok_and(|to| to.to_string_lossy().contains("pulseaudio"))).count()
+        };
+        // Nobody else in the tests asks for the sound.
+        unsafe { std::env::set_var("PULSE_SERVER", "unix:/nonexistent/chili") };
+        let publish: Arc<dyn Fn(Audio) + Send + Sync> = Arc::new(|_| {});
+        let (_send, asks) = mpsc::channel();
+        for _ in 0..5 {
+            assert!(run(&publish, &asks).is_err());
+        }
+        assert_eq!(held(), 0);
+    }
 
     #[test]
     fn a_click_begins_and_ends_in_silence() {
