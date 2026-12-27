@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// These share a place.
-pub const LISTS: &[&str] = &["wifi", "bluetooth", "models", "wallpapers"];
+pub const LISTS: &[&str] = &["wifi", "bluetooth", "models", "wallpapers", "rotation"];
 
 #[allow(dead_code)] // for dragging the blocks of the dashboard, still to come
 /// Panels that take the screen, as opposed to popups.

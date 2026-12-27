@@ -125,7 +125,10 @@ pub fn tile(shell: &Shell, name: &'static str) -> Tile {
             let silent = shell.notes.borrow().silent;
             t(if silent { "notifications_off" } else { "notifications" }, "Silent", silent)
         }
-        "rotation" => t("screen_rotation", "Rotate", !state.rotation_locked),
+        "rotation" => Tile {
+            page: Some("rotation"),
+            ..t("screen_rotation", "Rotate", !state.rotation_locked)
+        },
         "tablet" => t(
             "tablet",
             if state.forced.is_some() { "Tablet!" } else { "Tablet" },

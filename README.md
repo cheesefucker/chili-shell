@@ -99,7 +99,7 @@ A click on a notification goes to the window of its program, on whatever workspa
 
 `bar.autohide = false` keeps the bar pinned from the start. The bar has a button for the overview, the workspaces, the tray, the state of the system and the clock. The tray unfolds while the pointer is over its arrow, and the pointer on a tray icon opens its menu. The icons have their own colours; a program that gives only an outline gets the icon it has in the launcher, with a dot while it calls. A click on the layout switches it.
 
-The buttons of the bar open popups beside themselves, one at a time, and the right button on the clock returns the widgets of the dashboard to their places. The right button on a mode with a list, such as Wi-Fi, opens the list.
+The buttons of the bar open popups beside themselves, one at a time, and the right button on the clock returns the widgets of the dashboard to their places. The right button on a mode with a list, such as Wi-Fi, opens the list. On Rotate it is how the screen stands in laptop mode.
 
 ### Your own dashboard
 
