@@ -18,6 +18,7 @@ pub mod globe;
 pub mod graphics;
 pub mod custom;
 pub mod memo;
+pub mod shared;
 pub mod memory;
 pub mod mixer;
 pub mod network;

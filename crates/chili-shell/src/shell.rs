@@ -381,6 +381,14 @@ impl Shell {
         }
     }
 
+    /// The other computers hear what is new in the notes.
+    pub fn tell_notes(&mut self) {
+        let notes = self.memos.get_mut().news();
+        if !notes.is_empty() {
+            self.ask(Request::Link { link: chili_ipc::link::LinkAsk::Notes { id: None, notes } });
+        }
+    }
+
     pub fn ask(&self, request: Request) {
         let sender = self.sender.clone();
         self.services.ask(request, move |event| {

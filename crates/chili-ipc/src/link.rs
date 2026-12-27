@@ -1,5 +1,7 @@
 //! The other computers of the same person.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// What another computer may do here.
@@ -8,6 +10,8 @@ use serde::{Deserialize, Serialize};
 pub enum Right {
     /// The clipboard goes both ways.
     Clipboard,
+    /// The notes are the same on both, but for the secret ones.
+    Notes,
     /// Its links open here.
     Links,
     /// It offers files.
@@ -24,6 +28,7 @@ pub enum Right {
 #[serde(default)]
 pub struct Rights {
     pub clipboard: bool,
+    pub notes: bool,
     pub links: bool,
     pub files: bool,
     pub look: bool,
@@ -33,16 +38,17 @@ pub struct Rights {
 
 impl Default for Rights {
     fn default() -> Self {
-        Self { clipboard: true, links: true, files: true, look: true, control: true, hands: false }
+        Self { clipboard: true, notes: true, links: true, files: true, look: true, control: true, hands: false }
     }
 }
 
 impl Rights {
-    pub const ALL: [Right; 6] = [Right::Clipboard, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands];
+    pub const ALL: [Right; 7] = [Right::Clipboard, Right::Notes, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands];
 
     pub fn has(&self, right: Right) -> bool {
         match right {
             Right::Clipboard => self.clipboard,
+            Right::Notes => self.notes,
             Right::Links => self.links,
             Right::Files => self.files,
             Right::Look => self.look,
@@ -54,6 +60,7 @@ impl Rights {
     pub fn set(&mut self, right: Right, on: bool) {
         *match right {
             Right::Clipboard => &mut self.clipboard,
+            Right::Notes => &mut self.notes,
             Right::Links => &mut self.links,
             Right::Files => &mut self.files,
             Right::Look => &mut self.look,
@@ -83,6 +90,23 @@ pub struct Told {
     pub title: String,
     pub artist: String,
     pub playing: bool,
+}
+
+/// A note as the computers tell it to each other. A secret one is never told.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Note {
+    pub id: String,
+    pub text: String,
+    /// When it was begun and changed, in seconds since 1970.
+    pub at: i64,
+    pub edited: i64,
+    /// How often each computer has changed it.
+    pub clock: BTreeMap<String, u64>,
+    /// It was thrown away, and has no words any more.
+    pub gone: bool,
+    /// Another one was written to at the same time, and this is what was there instead.
+    pub twin: bool,
 }
 
 /// How another computer is.
@@ -228,6 +252,12 @@ pub enum LinkAsk {
     Edge { id: String, part: f32 },
     /// The hands come back.
     Home,
+    /// These notes have changed. Without an id they go to all who share them.
+    Notes {
+        #[serde(default)]
+        id: Option<String>,
+        notes: Vec<Note>,
+    },
     /// The shell tells how its computer is.
     Tell { told: Told },
 }
@@ -242,6 +272,8 @@ pub enum LinkEvent {
     /// Another computer wants to pair, so its code has to be seen.
     Knock,
     Player { act: Act },
+    /// Another computer has these.
+    Notes { notes: Vec<Note> },
     /// The pointer comes in over this edge.
     Enter { side: Side, part: f32 },
     /// Something to say for a moment.

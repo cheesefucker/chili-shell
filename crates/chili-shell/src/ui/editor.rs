@@ -135,6 +135,22 @@ impl Editor {
         *self = Self { caret: text.len(), text, ..Self::default() };
     }
 
+    /// The same note after somebody else has changed it. The caret stays about where it was.
+    pub fn renew(&mut self, text: &str) {
+        let (caret, scroll) = (self.caret, self.scroll);
+        let same = self.text.bytes().zip(text.bytes()).take_while(|(a, b)| a == b).count();
+        // Behind the change it is as far from the end as before.
+        let behind = caret > same && text.ends_with(&self.text[caret..]);
+        let rest = self.text.len() - caret;
+        self.load(text);
+        let mut caret = if behind { self.text.len() - rest } else { caret.min(self.text.len()) };
+        while !self.text.is_char_boundary(caret) {
+            caret -= 1;
+        }
+        self.caret = caret;
+        self.scroll = scroll;
+    }
+
     /// Leaves nothing of the text in memory, nor of what it was before.
     pub fn wipe(&mut self) {
         self.text.zeroize();
@@ -562,6 +578,19 @@ mod tests {
             }
             from += words.len() + 1;
         }
+    }
+
+    #[test]
+    fn the_caret_stays_when_another_one_writes() {
+        let mut editor = Editor::default();
+        editor.load("ab cd");
+        editor.caret = 4;
+        editor.renew("ab new cd");
+        assert_eq!(editor.caret, 8);
+        editor.renew("ab new cd more");
+        assert_eq!(editor.caret, 8);
+        editor.renew("я");
+        assert_eq!(editor.caret, 2);
     }
 
     #[test]

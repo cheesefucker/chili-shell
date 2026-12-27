@@ -22,7 +22,7 @@ use std::{
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use chili_ipc::{
     Event,
-    link::{Act, Away, Health, LinkAsk, LinkEvent, Links, Machine, Pairing, Right, Rights, Side, Told},
+    link::{Act, Away, Health, LinkAsk, LinkEvent, Links, Machine, Note, Pairing, Right, Rights, Side, Told},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -591,6 +591,7 @@ impl Core {
         let needs = match &word {
             Word::Look => Some(Right::Look),
             Word::Clip { .. } => Some(Right::Clipboard),
+            Word::Notes { .. } => Some(Right::Notes),
             Word::Open { .. } => Some(Right::Links),
             Word::Offer { .. } => Some(Right::Files),
             Word::Act { .. } => Some(Right::Control),
@@ -621,6 +622,7 @@ impl Core {
                     clip.put().await?;
                 }
             }
+            Word::Notes { notes } => self.send(LinkEvent::Notes { notes }),
             Word::Open { url } => {
                 ensure!(is_link(&url), "it is not a link");
                 ensure!(!self.locked.get(), "a link came while the screen is locked");
@@ -1534,6 +1536,16 @@ impl Core {
                 });
             }
             LinkAsk::Tell { told } => self.tell(told),
+            LinkAsk::Notes { id, notes } => {
+                let lanes = self.lanes.borrow();
+                let to: Vec<String> = lanes.iter().filter(|(to, l)| l.online && id.as_ref().is_none_or(|id| id == *to)).map(|(to, _)| to.clone()).collect();
+                drop(lanes);
+                for to in to.iter().filter(|to| self.may(to, Right::Notes)) {
+                    for notes in handfuls(&notes) {
+                        self.word(to, Word::Notes { notes })?;
+                    }
+                }
+            }
             LinkAsk::Place { id, side } => {
                 self.word(&id, Word::Place { side })?;
                 self.place(&id, side)?;
@@ -1607,6 +1619,29 @@ impl Core {
     }
 }
 
+/// As many notes at once as fit in one word. One that is too long for that stays here. No notes at
+/// all are a word too: it asks for the notes of the other one.
+fn handfuls(notes: &[Note]) -> Vec<Vec<Note>> {
+    const MOST: usize = 4 * 1024 * 1024;
+    if notes.is_empty() {
+        return vec![Vec::new()];
+    }
+    let mut all: Vec<Vec<Note>> = Vec::new();
+    let mut room = 0;
+    for note in notes.iter().filter(|n| n.text.len() <= MOST) {
+        let size = note.text.len() + 256;
+        match all.last_mut() {
+            Some(last) if size <= room => last.push(note.clone()),
+            _ => {
+                all.push(vec![note.clone()]);
+                room = MOST + 256;
+            }
+        }
+        room -= size;
+    }
+    all
+}
+
 fn socket(address: IpAddr) -> Result<TcpSocket> {
     Ok(if address.is_ipv4() { TcpSocket::new_v4()? } else { TcpSocket::new_v6()? })
 }
@@ -1634,6 +1669,16 @@ fn is_link(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_notes_go_in_some_handfuls() {
+        let note = |size: usize| Note { text: "a".repeat(size), ..Note::default() };
+        let mega = 1024 * 1024;
+        let sizes = |notes: &[Note]| handfuls(notes).iter().map(Vec::len).collect::<Vec<_>>();
+        assert_eq!(sizes(&[]), [0]);
+        assert_eq!(sizes(&[note(5), note(6)]), [2]);
+        assert_eq!(sizes(&[note(3 * mega), note(3 * mega), note(9 * mega), note(5)]), [1, 2]);
+    }
 
     #[test]
     fn only_pages_are_links() {

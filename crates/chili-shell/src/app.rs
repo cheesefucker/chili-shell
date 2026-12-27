@@ -407,6 +407,7 @@ impl App {
         if self.shell.memos.get_mut().forgets() {
             self.text.forget();
         }
+        self.shell.tell_notes();
         self.inhibit(qh);
         crate::capture::Captures::start(self, qh);
         // They are needed until the overview is gone, and not only until it is told to go.
@@ -769,7 +770,27 @@ impl App {
         let shell = &mut self.shell;
         match event {
             LinkEvent::Enter { .. } => {}
-            LinkEvent::Links { links } => shell.links = links,
+            LinkEvent::Links { links } => {
+                let shares = |m: &chili_ipc::link::Machine| m.paired && m.online && m.rights.notes;
+                let old = std::mem::replace(&mut shell.links, links);
+                // Whoever has just come hears of everything.
+                for machine in shell.links.machines.iter().filter(|m| shares(m)) {
+                    if !old.machines.iter().any(|o| o.id == machine.id && shares(o)) {
+                        let notes = shell.memos.borrow().all();
+                        // It may have been here all the time, and only its notes were not wanted.
+                        for notes in [notes, Vec::new()] {
+                            shell.ask(chili_ipc::Request::Link { link: LinkAsk::Notes { id: Some(machine.id.clone()), notes } });
+                        }
+                    }
+                }
+            }
+            LinkEvent::Notes { notes } => {
+                shell.memos.get_mut().receive(notes);
+                shell.tell_notes();
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
             LinkEvent::Asked => {
                 let battery = shell.system.battery.as_ref();
                 let players = shell.players.borrow();

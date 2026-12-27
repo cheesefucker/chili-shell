@@ -170,6 +170,8 @@ Two computers with chili-shell can work as one. Both need [Tailscale](https://ta
 
 - What is copied on one can be pasted on the other: texts up to 1 MB and pictures up to 20 MB. What a program marks as a secret, like a password manager or the secret notes, stays where it is
 - `chili send` opens the link of the clipboard on the other computer, `chili send LINK` a link, and `chili send FILE` offers a file, which is saved once it is accepted there. With several computers name one with `--to`. A link typed into the launcher can be opened there too
+- The notes are the same on both, about a second after the last key. What was written while the other one was off comes when both are there again. If both have changed the same note meanwhile, none is lost: one of the two becomes a note of its own, with "Another version" under it
+- Secret notes stay on their computer, and the other one does not hear that there are any. A note that is made secret goes from the other computer, but its words have been there, so lock an empty page and write the secret then
 - The widget "Another computer" of the dashboard shows its load, its battery and what plays, and locks it or puts it to sleep
 
 Each computer decides on that page what the other may do on it. The shell listens only on the address of Tailscale, at port 47110, and answers only computers of your account that were paired. The secrets of the pairs are in `~/.local/state/chili-shell/links.json`, which only you can read.

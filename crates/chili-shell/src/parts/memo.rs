@@ -1,13 +1,20 @@
 //! Notes: a list of them, and a page to write the one that is open.
 
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::{
+    collections::BTreeSet,
+    path::PathBuf,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
 use chili_gfx::Pass;
-use chili_ipc::{Request, Visibility};
+use chili_ipc::{Request, Visibility, link::Note};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
-use super::{Part, rule};
+use super::{
+    Part, rule,
+    shared::{self, Clock},
+};
 use crate::{
     shell::{Message, Shell},
     system::{
@@ -21,7 +28,7 @@ use crate::{
         input::{Input, Key, Keysym, LEFT, Pointer, inside, scrolled},
         paint::Paint,
         text::Font,
-        theme::{LETTERS, RADIUS, read_state, write_state},
+        theme::{LETTERS, RADIUS, read_state, state_dir, write_state},
     },
     views::gate::{Face, Gate, TALL, Touch, WIDE},
 };
@@ -53,7 +60,26 @@ pub struct Memo {
     /// All the words of a secret note. Its `text` is only the first line of them.
     #[serde(skip_serializing_if = "Option::is_none")]
     sealed: Option<String>,
+    /// The other computers know it by this. A secret one has none, for nobody is told of it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    id: String,
+    edited: i64,
+    #[serde(skip_serializing_if = "Clock::is_empty")]
+    clock: Clock,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    twin: bool,
 }
+
+/// What is left of a note that was thrown away, so that no other computer brings it back.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+struct Grave {
+    id: String,
+    clock: Clock,
+    at: i64,
+}
+
+/// After this time every computer has heard of it.
+const FORGOTTEN: i64 = 400 * 24 * 60 * 60;
 
 /// What came of a master password.
 pub struct Unlocked {
@@ -69,6 +95,19 @@ pub struct Memos {
     list: Vec<Memo>,
     #[serde(skip_serializing_if = "Option::is_none")]
     vault: Option<Vault>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    graves: Vec<Grave>,
+    /// The number of this computer.
+    #[serde(skip)]
+    me: String,
+    /// What has changed, and what of it is on the disk and can be told.
+    #[serde(skip)]
+    fresh: BTreeSet<String>,
+    #[serde(skip)]
+    told: BTreeSet<String>,
+    /// The turn that another computer has made.
+    #[serde(skip)]
+    theirs: Option<u64>,
     /// An unfinished line of an older version; it becomes a note.
     #[serde(skip_serializing_if = "String::is_empty")]
     draft: String,
@@ -122,12 +161,154 @@ impl Memos {
         if !draft.trim().is_empty() {
             memos.list.insert(0, Memo { text: draft, at: now(), ..Memo::default() });
         }
+        memos.me = me();
+        memos.begin();
         memos
     }
 
+    /// Gives the notes of an older version their numbers.
+    fn begin(&mut self) {
+        let old: Vec<usize> = (0..self.list.len()).filter(|i| self.list[*i].sealed.is_none() && self.list[*i].id.is_empty()).collect();
+        if old.is_empty() {
+            return;
+        }
+        // Their only copy is not to depend on what is new here.
+        if let Err(error) = std::fs::copy(state_dir().join(FILE), spare_file()) {
+            log::warn!("no copy of the notes: {error}");
+        }
+        for index in old {
+            let at = self.list[index].at;
+            self.stamp(index, at);
+        }
+        self.save();
+    }
+
     fn save(&mut self) {
-        write_state(FILE, self);
+        let old = now() - FORGOTTEN;
+        self.graves.retain(|g| g.at > old);
+        // The tests are not to touch the notes of whoever runs them.
+        if !cfg!(test) {
+            write_state(FILE, self);
+        }
         self.changed = None;
+        self.told.append(&mut self.fresh);
+    }
+
+    /// This computer has changed the note.
+    fn stamp(&mut self, index: usize, at: i64) {
+        let Some(memo) = self.list.get_mut(index).filter(|m| m.sealed.is_none()) else { return };
+        if memo.id.is_empty() {
+            memo.id = new_number();
+        }
+        *memo.clock.entry(self.me.clone()).or_default() += 1;
+        memo.edited = at;
+        memo.twin = false;
+        self.fresh.insert(memo.id.clone());
+    }
+
+    /// This computer has thrown it away.
+    fn bury(&mut self, id: &str, mut clock: Clock) {
+        if id.is_empty() {
+            return;
+        }
+        *clock.entry(self.me.clone()).or_default() += 1;
+        self.graves.retain(|g| g.id != id);
+        self.graves.push(Grave { id: id.to_owned(), clock, at: now() });
+        self.fresh.insert(id.to_owned());
+    }
+
+    /// The note with this number as it is told to others, also one that is gone.
+    fn note(&self, id: &str) -> Option<Note> {
+        let live = self.list.iter().find(|m| m.id == id && m.sealed.is_none());
+        let live = live.map(|m| Note { id: id.into(), text: m.text.clone(), at: m.at, edited: m.edited, clock: m.clock.clone(), gone: false, twin: m.twin });
+        live.or_else(|| self.graves.iter().find(|g| g.id == id).map(|g| Note { id: id.into(), at: g.at, edited: g.at, clock: g.clock.clone(), gone: true, ..Note::default() }))
+    }
+
+    /// All that the other computers may know.
+    pub fn all(&self) -> Vec<Note> {
+        let ids = self.list.iter().map(|m| &m.id).chain(self.graves.iter().map(|g| &g.id));
+        ids.filter(|id| !id.is_empty()).filter_map(|id| self.note(id)).filter(shared::fits).collect()
+    }
+
+    /// What is to be told now; it is told once.
+    pub fn news(&mut self) -> Vec<Note> {
+        std::mem::take(&mut self.told).iter().filter_map(|id| self.note(id)).filter(shared::fits).collect()
+    }
+
+    /// The notes of another computer. When there are none, it wants to hear all of these.
+    pub fn receive(&mut self, notes: Vec<Note>) {
+        if notes.is_empty() {
+            let ids: Vec<String> = self.all().into_iter().map(|n| n.id).collect();
+            self.told.extend(ids);
+            return;
+        }
+        let mut changed = false;
+        for theirs in notes.into_iter().filter(shared::fits) {
+            // Nobody else knows the number of a secret note.
+            let mine = self.note(&theirs.id);
+            let (kept, spare) = shared::meet(mine.as_ref(), &theirs);
+            if kept != theirs {
+                // It does not know this yet.
+                self.told.insert(kept.id.clone());
+            }
+            if Some(&kept) != mine.as_ref() {
+                changed = true;
+                self.put(kept);
+            }
+            if let Some(spare) = spare {
+                let mine = self.note(&spare.id);
+                let (kept, _) = shared::meet(mine.as_ref(), &spare);
+                if Some(&kept) != mine.as_ref() {
+                    changed = true;
+                    self.put(kept);
+                }
+            }
+        }
+        if changed {
+            self.save();
+        }
+    }
+
+    fn put(&mut self, note: Note) {
+        self.told.insert(note.id.clone());
+        self.graves.retain(|g| g.id != note.id);
+        let index = self.list.iter().position(|m| m.id == note.id);
+        if note.gone {
+            if let Some(index) = index {
+                self.list.remove(index);
+                self.closed_up(index);
+            }
+            self.graves.push(Grave { id: note.id, clock: note.clock, at: note.at });
+            return;
+        }
+        let memo = Memo { text: note.text, at: note.at, sealed: None, id: note.id, edited: note.edited, clock: note.clock, twin: note.twin };
+        if let Some(index) = index {
+            let other = self.list[index].text != memo.text;
+            self.list[index] = memo;
+            if other && self.open == Some(index) {
+                self.turn += 1;
+                self.theirs = Some(self.turn);
+            }
+        } else {
+            // The newest is the first.
+            let index = self.list.iter().position(|m| m.at < memo.at).unwrap_or(self.list.len());
+            self.list.insert(index, memo);
+            self.open = self.open.map(|open| if open >= index { open + 1 } else { open });
+        }
+    }
+
+    /// The note at this place is not there any more.
+    fn closed_up(&mut self, index: usize) {
+        match self.open {
+            Some(open) if open == index => {
+                self.open = None;
+                self.bare = None;
+                self.wish = false;
+                self.turn += 1;
+            }
+            Some(open) if open > index => self.open = Some(open - 1),
+            _ => {}
+        }
     }
 
     /// Nothing is left of the notes without a word.
@@ -135,9 +316,11 @@ impl Memos {
         let before = self.list.len();
         let mut at = 0;
         let open = self.open;
-        self.list.retain(|memo| {
+        let mut lost = Vec::new();
+        self.list.retain_mut(|memo| {
             let kept = memo.sealed.is_some() || !memo.text.trim().is_empty();
             if !kept {
+                lost.push((std::mem::take(&mut memo.id), std::mem::take(&mut memo.clock)));
                 self.open = match (self.open, open) {
                     (_, Some(o)) if o == at => None,
                     (Some(now), Some(o)) if o > at => Some(now - 1),
@@ -147,6 +330,9 @@ impl Memos {
             at += 1;
             kept
         });
+        for (id, clock) in lost {
+            self.bury(&id, clock);
+        }
         if self.list.len() != before {
             self.turn += 1;
             self.changed.get_or_insert_with(Instant::now);
@@ -226,6 +412,14 @@ impl Memos {
         memo.text.zeroize();
         memo.text = name(&words);
         memo.sealed = Some(sealed);
+        memo.twin = false;
+        // What was told to the others goes there, and nobody hears of it as a secret.
+        let (id, clock) = (std::mem::take(&mut memo.id), std::mem::take(&mut memo.clock));
+        self.bury(&id, clock);
+        // The copy from before the sharing has these words in the open.
+        if !cfg!(test) {
+            let _ = std::fs::remove_file(spare_file());
+        }
         self.bare = Some(words);
         self.trouble = "";
         self.stale = true;
@@ -348,8 +542,12 @@ impl Memos {
             self.open = Some(0);
             self.gone = None;
         }
-        if let Some(memo) = self.open.and_then(|i| self.list.get_mut(i)) {
+        // The same words again are no change, or two pages would tell them to each other.
+        if let Some(index) = self.open
+            && let Some(memo) = self.list.get_mut(index).filter(|m| m.text != text)
+        {
             text.clone_into(&mut memo.text);
+            self.stamp(index, at);
             self.changed = Some(Instant::now());
         }
     }
@@ -371,23 +569,26 @@ impl Memos {
         if index >= self.list.len() {
             return;
         }
-        self.gone = Some((index, self.list.remove(index)));
-        match self.open {
-            Some(open) if open == index => {
-                self.open = None;
-                self.bare = None;
-                self.turn += 1;
-            }
-            Some(open) if open > index => self.open = Some(open - 1),
-            _ => {}
-        }
+        let memo = self.list.remove(index);
+        self.bury(&memo.id, memo.clock.clone());
+        self.gone = Some((index, memo));
+        self.closed_up(index);
     }
 
     fn bring_back(&mut self) {
         if let Some((index, memo)) = self.gone.take() {
             self.tidy();
             let index = index.min(self.list.len());
+            // It is newer than its grave, and another computer may have it again already.
+            let mut memo = memo;
+            if let Some(at) = self.graves.iter().position(|g| g.id == memo.id) {
+                memo.clock = self.graves.remove(at).clock;
+            } else if self.list.iter().any(|m| m.id == memo.id && !m.id.is_empty()) {
+                memo.id = String::new();
+                memo.clock = Clock::new();
+            }
             self.list.insert(index, memo);
+            self.stamp(index, now());
             self.open = Some(index);
             self.wish = false;
             self.enter();
@@ -406,6 +607,27 @@ impl Memos {
 fn name(words: &str) -> String {
     let first = words.lines().next().unwrap_or_default().trim();
     if first.is_empty() { NAME.to_owned() } else { first.chars().take(80).collect() }
+}
+
+/// The notes as they were before they were shared.
+fn spare_file() -> PathBuf {
+    state_dir().join(format!("{FILE}.before-sharing"))
+}
+
+/// A number that no other note has.
+fn new_number() -> String {
+    let mut bytes = [0; 12];
+    if getrandom::fill(&mut bytes).is_err() {
+        let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        return shared::number(&[&me(), &since.as_nanos().to_string()]);
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The number of this computer. It is not in the file, which may be copied to another one.
+fn me() -> String {
+    let machine = std::fs::read_to_string("/etc/machine-id").unwrap_or_default();
+    shared::number(&["chili-shell notes", machine.trim(), &state_dir().to_string_lossy()])
 }
 
 fn now() -> i64 {
@@ -605,7 +827,7 @@ impl Part for Slips {
                 let [title, more] = heads(&memo.text);
                 let copied = self.copied.is_some_and(|(i, _)| i == index);
                 let told = if copied { "Copied".to_owned() } else { date(memo.at) };
-                let more = if memo.sealed.is_some() { "Secret".to_owned() } else { more };
+                let more = if memo.sealed.is_some() { "Secret".to_owned() } else if memo.twin { "Another version".to_owned() } else { more };
                 let below = if more.is_empty() || copied { told } else { format!("{told}  {more}") };
                 paint.with_clip([SIDE, seen, icons - SIDE - 6.0, tall], |paint| {
                     let title = if title.is_empty() { "Empty" } else { &title };
@@ -854,7 +1076,11 @@ impl Part for Paper {
         memos.tire();
         if self.turn != Some(memos.turn) {
             self.turn = Some(memos.turn);
-            self.editor.load(memos.written());
+            if memos.theirs == self.turn && !memos.secret() {
+                self.editor.renew(memos.written());
+            } else {
+                self.editor.load(memos.written());
+            }
             self.bare = false;
         }
         self.secret = memos.secret();
@@ -1066,6 +1292,105 @@ mod tests {
         assert_eq!((texts(&memos), memos.written()), (vec!["three", "two", "one"], "two"));
         memos.remove(1);
         assert_eq!(memos.written(), "");
+    }
+
+    /// A computer with these notes, as it is after some time.
+    fn computer(me: &str, texts: &[&str]) -> Memos {
+        let mut memos = Memos { me: me.into(), ..notes(texts) };
+        for index in 0..memos.list.len() {
+            memos.stamp(index, 1);
+        }
+        memos
+    }
+
+    /// Everything goes to and fro until nobody has news. The disk is left out of it.
+    fn talk(a: &mut Memos, b: &mut Memos) {
+        b.receive(a.all());
+        a.receive(b.all());
+        b.receive(a.all());
+        a.receive(b.all());
+    }
+
+    #[test]
+    fn notes_are_the_same_on_two_computers() {
+        let (mut a, mut b) = (computer("a", &["one"]), computer("b", &["two"]));
+        talk(&mut a, &mut b);
+        assert_eq!((texts(&a).len(), a.all().len()), (2, 2));
+        assert_eq!({ let mut t = texts(&a); t.sort(); t }, { let mut t = texts(&b); t.sort(); t });
+
+        // An open one follows, and the place of the open one is kept.
+        let index = b.list.iter().position(|m| m.text == "one").unwrap();
+        b.show(Some(index));
+        a.show(a.list.iter().position(|m| m.text == "one"));
+        a.write("one more", 5);
+        a.write("one more", 6);
+        talk(&mut a, &mut b);
+        assert_eq!((b.written(), b.theirs == Some(b.turn)), ("one more", true));
+        a.show(None);
+        a.write("newest", now() + 5);
+        talk(&mut a, &mut b);
+        assert_eq!((b.written(), texts(&b)[0]), ("one more", "newest"));
+
+        // Thrown away on one, and brought back on the other one's side of it.
+        a.remove(0);
+        talk(&mut a, &mut b);
+        assert_eq!((texts(&b).len(), b.written()), (2, "one more"));
+        a.bring_back();
+        talk(&mut a, &mut b);
+        assert_eq!((texts(&a).len(), texts(&b).len()), (3, 3));
+    }
+
+    #[test]
+    fn who_brings_no_notes_hears_all() {
+        let mut memos = computer("a", &["one", "two"]);
+        memos.save();
+        assert_eq!((memos.news().len(), memos.news().len()), (2, 0));
+        memos.receive(Vec::new());
+        assert_eq!((memos.news().len(), memos.news().len()), (2, 0));
+    }
+
+    #[test]
+    fn both_versions_stay_when_two_have_written() {
+        let mut a = computer("a", &["base"]);
+        let mut b = computer("b", &[]);
+        talk(&mut a, &mut b);
+        a.show(Some(0));
+        b.show(Some(0));
+        a.write("here", 5);
+        b.write("there", 6);
+        talk(&mut a, &mut b);
+        assert_eq!(a.all().len(), 2);
+        let sorted = |m: &Memos| {
+            let mut all = m.all();
+            all.sort_by(|a, b| a.id.cmp(&b.id));
+            all
+        };
+        assert_eq!(sorted(&a), sorted(&b));
+        assert_eq!(a.list.iter().filter(|m| m.twin).count(), 1);
+    }
+
+    #[test]
+    fn a_secret_note_is_told_to_nobody() {
+        let mut a = Memos { me: "a".into(), ..unlocked(&["bank\nhunter2", "old"]) };
+        a.stamp(0, 1);
+        a.stamp(1, 1);
+        let mut b = computer("b", &[]);
+        talk(&mut a, &mut b);
+        assert_eq!(texts(&b).len(), 2);
+        a.show(Some(0));
+        a.hide(2);
+        a.write("bank\nhunter3", 3);
+        let told = serde_json::to_string(&a.all()).unwrap();
+        assert!(!told.contains("hunter") && !told.contains("bank"), "{told}");
+        // It goes from the other one, and stays here.
+        talk(&mut a, &mut b);
+        assert_eq!((texts(&b), texts(&a)), (vec!["old"], vec!["bank", "old"]));
+        assert_eq!(a.written(), "bank\nhunter3");
+        // Thrown away and back it is still nobody's.
+        a.remove(0);
+        a.bring_back();
+        talk(&mut a, &mut b);
+        assert_eq!((texts(&b), texts(&a).len()), (vec!["old"], 2));
     }
 
     #[test]

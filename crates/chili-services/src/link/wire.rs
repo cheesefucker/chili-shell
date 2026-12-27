@@ -1,7 +1,7 @@
 //! What two shells say to each other: the length in four bytes, and JSON.
 
 use anyhow::{Context, Result, ensure};
-use chili_ipc::link::{Act, Health, Side};
+use chili_ipc::link::{Act, Health, Note, Side};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use super::steer::Shape;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -52,6 +52,7 @@ pub enum Word {
     Look,
     Health { health: Health },
     Clip { picture: bool, data: String },
+    Notes { notes: Vec<Note> },
     Open { url: String },
     Offer { id: String, name: String, size: u64 },
     Take { id: String },

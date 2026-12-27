@@ -138,6 +138,7 @@ fn perform(shell: &Shell, hit: Hit) {
 fn about(right: Right) -> &'static str {
     match right {
         Right::Clipboard => "Share the clipboard",
+        Right::Notes => "Share the notes, not the secret ones",
         Right::Links => "Its links open here",
         Right::Files => "It can offer files",
         Right::Look => "It sees how this one is",
