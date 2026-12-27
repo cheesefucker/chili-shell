@@ -51,7 +51,7 @@ chili status                             # add --json for scripts
 chili mode auto|laptop|tablet|toggle     # auto follows the tablet switch
 chili bar show|hide|toggle               # show pins the bar
 chili keyboard show|hide|toggle          # opens by itself when a text field is touched in tablet mode
-chili rotate auto|lock|normal|left|inverted|right
+chili rotate auto|lock|normal|left|inverted|right   # for now; the setting rotation.laptop stays
 chili send [LINK|FILE...] [--to NAME]
 chili control|tablet [--to NAME]         # the mouse and keys, or the pen, work on another computer; again to come back
 chili toggle launcher|search|clipboard|emoji|power|overview|pen|settings

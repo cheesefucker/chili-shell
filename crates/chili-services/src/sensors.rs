@@ -102,9 +102,9 @@ fn transform(orientation: &str) -> Option<u8> {
 
 /// Applies the rotation from the state to the display.
 pub async fn apply_rotation(hub: Arc<Hub>, mut state: Receiver<State>) -> Result<()> {
-    let mut applied = state.borrow_and_update().transform;
+    // Hyprland puts the display as its own config says.
+    let mut applied = 0;
     loop {
-        state.changed().await?;
         let wanted = state.borrow_and_update().transform;
         if wanted != applied {
             applied = wanted;
@@ -113,6 +113,7 @@ pub async fn apply_rotation(hub: Arc<Hub>, mut state: Receiver<State>) -> Result
                 log::error!("{error:#}");
             }
         }
+        state.changed().await?;
     }
 }
 

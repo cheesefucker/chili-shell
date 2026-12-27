@@ -47,7 +47,7 @@ struct Inner {
     lost: Option<Instant>,
     rotation_locked: bool,
     /// Last reading of the accelerometer.
-    orientation: u8,
+    orientation: Option<u8>,
     transform: u8,
     brightness: Option<u8>,
     locked: bool,
@@ -82,8 +82,8 @@ impl Hub {
             touched: None,
             lost: None,
             rotation_locked: !config.rotation.auto,
-            orientation: 0,
-            transform: 0,
+            orientation: None,
+            transform: config.rotation.laptop as u8,
             brightness: None,
             locked: false,
             pen: false,
@@ -239,7 +239,7 @@ impl Hub {
 
     pub fn set_orientation(&self, transform: u8) {
         self.update(|inner| {
-            inner.orientation = transform;
+            inner.orientation = Some(transform);
             if !inner.rotation_locked {
                 inner.transform = inner.sensed_transform();
             }
@@ -313,7 +313,12 @@ impl Hub {
             if inner.config.rotation.auto != config.rotation.auto {
                 inner.rotation_locked = !config.rotation.auto;
             }
+            let turned = inner.config.rotation.laptop != config.rotation.laptop;
             inner.config = config;
+            // It is chosen for this mode, also when the screen does not rotate by itself.
+            if turned && (inner.state().mode == Mode::Laptop || !inner.rotation_locked) {
+                inner.transform = inner.sensed_transform();
+            }
         })
     }
 
@@ -398,7 +403,7 @@ impl Inner {
         }
         self.keyboard_visible = self.follows() && !self.touch && self.text_field.is_some();
         if mode == Mode::Laptop {
-            self.orientation = 0;
+            self.orientation = None;
         }
         if !self.rotation_locked {
             self.transform = self.sensed_transform();
@@ -410,11 +415,13 @@ impl Inner {
         self.config.keyboard.auto && self.state().mode == Mode::Tablet
     }
 
-    /// A laptop stands on its base, whatever the accelerometer says.
+    /// A laptop stands on its base, whatever the accelerometer says. A computer without one stays
+    /// as it is in tablet mode too.
     fn sensed_transform(&self) -> u8 {
+        let laptop = self.config.rotation.laptop as u8;
         match self.state().mode {
-            Mode::Laptop => 0,
-            Mode::Tablet => self.orientation,
+            Mode::Laptop => laptop,
+            Mode::Tablet => self.orientation.unwrap_or(laptop),
         }
     }
 
@@ -617,6 +624,29 @@ mod tests {
 
         hub.set_orientation(1);
         hub.set_switch(Mode::Laptop);
+        assert_eq!(hub.state().transform, 0);
+    }
+
+    #[test]
+    fn a_laptop_stands_as_it_is_set() {
+        let mut config = Config::default();
+        config.rotation.laptop = crate::config::Turn::Left;
+        let hub = Hub::new(config.clone());
+        assert_eq!(hub.state().transform, 1);
+
+        hub.set_switch(Mode::Tablet);
+        assert_eq!(hub.state().transform, 1);
+        hub.set_orientation(2);
+        assert_eq!(hub.state().transform, 2);
+        config.rotation.laptop = crate::config::Turn::Right;
+        hub.set_config(config.clone());
+        assert_eq!(hub.state().transform, 2);
+        hub.set_switch(Mode::Laptop);
+        assert_eq!(hub.state().transform, 3);
+
+        hub.request_rotation(RotationRequest::Lock);
+        config.rotation.laptop = crate::config::Turn::Normal;
+        hub.set_config(config);
         assert_eq!(hub.state().transform, 0);
     }
 

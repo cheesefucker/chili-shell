@@ -426,7 +426,11 @@ pub fn pages() -> Vec<Page> {
             ]),
             section("Rotation", vec![
                 switch("rotation.auto", "Rotate by itself", "In tablet mode. Needs iio-sensor-proxy"),
-                text("rotation.output", "Screen to rotate", "", "The built-in one"),
+                Row::new(Kind::Choice(&[("normal", "0°"), ("left", "90°"), ("inverted", "180°"), ("right", "270°")]), "In laptop mode")
+                    .key("rotation.laptop")
+                    .detail("How the screen stands then")
+                    .words("rotate turn orientation portrait vertical upside down"),
+                text("rotation.output", "Screen to rotate", "", "The built-in one, or the first"),
             ]),
         ]),
         page("input", "Keys and tablet", "keyboard", vec![

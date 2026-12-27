@@ -28,7 +28,7 @@ struct Status {
 }
 
 /// Rotates an output together with the touchscreen and the pen on it.
-/// An empty name stands for the built-in display.
+/// An empty name stands for the built-in display, or the first one where there is none.
 pub fn rotate(output: &str, transform: u8) -> Result<()> {
     let monitors: Vec<Monitor> = serde_json::from_str(&request("j/monitors")?)?;
     let monitor = monitors
@@ -40,6 +40,7 @@ pub fn rotate(output: &str, transform: u8) -> Result<()> {
                 monitor.name == output
             }
         })
+        .or(monitors.first().filter(|_| output.is_empty()))
         .context("no display to rotate")?;
 
     // Hyprland before 0.55 has neither this request nor Lua configs.

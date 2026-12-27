@@ -85,7 +85,9 @@ hold = ["org.telegram.desktop"]
 [rotation]
 # Follow the accelerometer in tablet mode. Needs iio-sensor-proxy.
 auto = true
-# Output to rotate; empty for the built-in display.
+# How the screen stands in laptop mode: normal, left, inverted or right, as in "chili rotate".
+laptop = "normal"
+# Output to rotate; empty for the built-in display, or the first one where there is none.
 output = ""
 
 [projects]

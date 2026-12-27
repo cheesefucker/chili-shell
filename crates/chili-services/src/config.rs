@@ -173,10 +173,23 @@ pub enum Side {
     Right,
 }
 
+/// The quarter turns of a display, as in `wl_output.transform`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Turn {
+    #[default]
+    Normal,
+    Left,
+    Inverted,
+    Right,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Rotation {
     pub auto: bool,
+    /// How the display stands in laptop mode, and in tablet mode until a sensor tells more.
+    pub laptop: Turn,
     /// Output to rotate; empty for the built-in display.
     pub output: String,
 }
@@ -454,6 +467,7 @@ impl Default for Rotation {
     fn default() -> Self {
         Self {
             auto: true,
+            laptop: Turn::Normal,
             output: String::new(),
         }
     }
