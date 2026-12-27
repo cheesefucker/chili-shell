@@ -141,6 +141,7 @@ else
     say drawing missing
 fi
 tools recorder gpu-screen-recorder
+tools viewer mpv
 tools night hyprsunset
 tools terminal xdg-terminal-exec
 tools open xdg-open

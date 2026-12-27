@@ -176,17 +176,24 @@ Two computers with chili-shell can work as one. Both need [Tailscale](https://ta
 
 Each computer decides on that page what the other may do on it. The shell listens only on the address of Tailscale, at port 47110, and answers only computers of your account that were paired. The secrets of the pairs are in `~/.local/state/chili-shell/links.json`, which only you can read.
 
-The mouse and the keyboard of one computer can work on the other, once "Its mouse, keys and pen work here" is on there. It is off at first, as whoever types on a computer can do everything on it. Nothing of the other screen is shown here: you look at it itself.
+The mouse and the keyboard of one computer can work on the other, once "Its mouse, keys and pen work here" is on there. It is off at first, as whoever types on a computer can do everything on it. Nothing of the other screen is shown here: you look at it itself, or open it in a window as told below.
 
 - Choose on that page at which edge the other computer stands, and the mouse goes there over that edge and comes back the same way. The keys go with it. A program in full screen covers the edge, but a mouse that is away always finds its way home, also from there and from the lock
 - The pointer melts into the edge where it leaves, and comes out of it as a drop on the other one. A white line at an edge says that the mouse can go over. While it is away the line has the colour of the theme, bright on the computer that is worked on, and the other one has no pointer until its own mouse is touched
 - Whichever mouse comes to the edge goes over it, also while the mouse of the other computer works here
 - Drag files, folders, pictures, links, tabs of Firefox or marked words to that edge and over it, with the button held, and drop them into a program on the other computer, or bring them back. A plate at the pointer tells what it is. Files need the right for files there, and fall when all of them have come. What no program takes is not lost: files go to the downloads, a link is opened, and words go to the clipboard. The files that came lie in `~/.cache/chili-shell/carried` for a week
 - It is always a copy, and the original stays. A tab goes as its address. Hyprland does not tell Firefox that the tab was taken, so Firefox also moves its own one into a new window; `browser.tabs.allowTabDetach` set to `false` in `about:config` stops that, together with tearing off tabs at all. Tabs of Chrome do not go over, but its links do, and neither does a window
-- "Mouse and keys" in the widget, or `chili control`, does it without an edge
-- "Pen tablet" in the widget, or `chili tablet`, makes a laptop with a pen a graphics tablet: the pen draws on the screen in focus of the other computer, with its pressure and tilt. That computer is in tablet mode meanwhile, with the trail of the pen and the menu around it on the button of the pen; `chili mode laptop` there turns the mode off. The frame on the glass has the proportions of that screen. The touchscreen and the touchpad go there too, with the gestures that the other computer has; hold a finger on the button at the top to stop
+- "Mouse" in the widget, or `chili control`, does it without an edge
+- "Pen" in the widget, or `chili tablet`, makes a laptop with a pen a graphics tablet: the pen draws on the screen in focus of the other computer, with its pressure and tilt. That computer is in tablet mode meanwhile, with the trail of the pen and the menu around it on the button of the pen; `chili mode laptop` there turns the mode off. The frame on the glass has the proportions of that screen. The touchscreen and the touchpad go there too, with the gestures that the other computer has; hold a finger on the button at the top to stop
 
 Ctrl+Alt+Esc always brings everything back. It also comes back by itself when the connection is lost, when this computer is locked and after five minutes without a touch. The devices are read with the group `input`, and the other computer makes its own copies of them, which the package allows with a rule for udev; without the package copy `contrib/udev/65-chili-shell.rules` to `/etc/udev/rules.d`.
+
+To see the other computer too, turn on "It sees this screen and hears it" for this one there; it is off at first. Then "Screen" in the widget, or `chili view`, opens the screen in focus of the other computer here, with its sound, and the mouse and the keys go there with it, if they are allowed.
+
+- Ctrl+Alt+Esc brings the mouse and the keys back, and the screen stays seen. A click on it goes there again, `F` makes it a window or the whole screen, and `Q` or Esc closes it
+- The other computer says when somebody begins to see it, and does not fall asleep meanwhile. "Hide" in its widget ends it
+- The video is made and read by the graphics cards, at 60 frames a second and no larger than your own screen. It takes about 12 Mbit/s for 1920x1080, and a third of that where the way to the computer is long
+- The computer that is seen needs `gpu-screen-recorder`, and the one that looks needs `mpv`
 
 ### Your phone
 

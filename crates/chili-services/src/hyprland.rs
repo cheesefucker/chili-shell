@@ -141,6 +141,22 @@ pub fn draw_on_focused(pens: &[String]) -> Result<(f32, String)> {
     Ok((aspect as f32, name))
 }
 
+/// The name of the screen in focus and its size as it is seen, in its own pixels.
+pub fn focused() -> Result<(String, [u32; 2])> {
+    seen(&request("j/monitors")?)
+}
+
+fn seen(monitors: &str) -> Result<(String, [u32; 2])> {
+    let monitors: serde_json::Value = serde_json::from_str(monitors)?;
+    let all = monitors.as_array().context("no screens")?;
+    let monitor = all.iter().find(|m| m["focused"] == true).or(all.first()).context("no screens")?;
+    let name = monitor["name"].as_str().context("a screen without a name")?.to_owned();
+    let side = |key: &str| monitor[key].as_u64().and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0).context("a screen without a size");
+    let (width, height) = (side("width")?, side("height")?);
+    let turned = monitor["transform"].as_i64().unwrap_or(0) % 2 == 1;
+    Ok((name, if turned { [height, width] } else { [width, height] }))
+}
+
 /// The words of an option, as `input:kb_layout`.
 pub fn option(name: &str) -> Result<String> {
     let reply: serde_json::Value = serde_json::from_str(&request(&format!("j/getoption {name}"))?)?;
@@ -161,6 +177,13 @@ fn socket(name: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_screen_in_focus_is_taken_as_it_stands() {
+        let all = r#"[{"name":"A","width":10,"height":20,"focused":false},{"name":"B","width":1920,"height":1080,"transform":1,"focused":true}]"#;
+        assert_eq!(seen(all).unwrap(), ("B".to_owned(), [1080, 1920]));
+        assert!(seen("[]").is_err());
+    }
 
     #[test]
     fn rotation_keeps_the_mode_and_scale() {

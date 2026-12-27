@@ -442,7 +442,7 @@ impl App {
     /// Keeps the computer awake through the first output while the shell wants it.
     fn inhibit(&mut self, qh: &QueueHandle<Self>) {
         // Hands that work on another computer are not seen here.
-        let want = self.shell.awake.get() || self.shell.links.away.is_some();
+        let want = self.shell.awake.get() || self.shell.links.away.is_some() || self.shell.links.watcher.is_some();
         if want == self.inhibitor.is_some() {
             return;
         }

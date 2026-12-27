@@ -50,6 +50,8 @@ enum Hit {
     Place(String, Option<Side>),
     /// The hands go there or come back; the pen, or the mouse and the keys.
     Steer(String, bool),
+    View(String),
+    Hide,
     /// Another of the computers.
     Next,
 }
@@ -133,6 +135,12 @@ fn perform(shell: &Shell, hit: Hit) {
             shell.panels.borrow_mut().close();
             ask(shell, LinkAsk::Steer { id: Some(id), tablet });
         }
+        Hit::View(id) => {
+            // The window opens under a panel.
+            shell.panels.borrow_mut().close();
+            ask(shell, LinkAsk::View { id: Some(id) });
+        }
+        Hit::Hide => ask(shell, LinkAsk::Hide),
         Hit::Next => {}
     }
 }
@@ -146,6 +154,7 @@ fn about(right: Right) -> &'static str {
         Right::Look => "It sees how this one is",
         Right::Control => "It locks this one, puts it to sleep",
         Right::Hands => "Its mouse, keys and pen work here",
+        Right::Screen => "It sees this screen and hears it",
     }
 }
 
@@ -628,15 +637,23 @@ impl Neighbour {
             self.hand.button(shell, paint, hits, hit, Button::words(text), rect);
         }
         let away = shell.links.away.as_ref().filter(|a| a.id == machine.id);
-        let mut keys = vec![(false, "MOUSE AND KEYS")];
+        let mut keys = vec![(false, "MOUSE")];
         if !chili_services::hand::pens().is_empty() {
-            keys.push((true, "PEN TABLET"));
+            keys.push((true, "PEN"));
         }
-        let each = (w - 36.0 - 8.0 * (keys.len() - 1) as f32) / keys.len() as f32;
+        let each = (w - 36.0 - 8.0 * keys.len() as f32) / (keys.len() + 1) as f32;
+        let seen = shell.links.view.as_ref().is_some_and(|v| v.id == machine.id);
+        let (hit, text) = match shell.links.watcher.as_ref() == Some(&machine.id) {
+            // It is this screen that is seen there.
+            true => (Hit::Hide, "HIDE"),
+            false => (Hit::View(id()), if seen { "CLOSE" } else { "SCREEN" }),
+        };
+        let button = Button { active: seen || hit == Hit::Hide, ..Button::words(text) };
+        self.hand.button(shell, paint, hits, hit, button, [18.0, h - 52.0, each, 36.0]);
         for (i, (tablet, text)) in keys.into_iter().enumerate() {
-            let rect = [18.0 + i as f32 * (each + 8.0), h - 52.0, each, 36.0];
+            let rect = [18.0 + (i + 1) as f32 * (each + 8.0), h - 52.0, each, 36.0];
             let gone = away.is_some_and(|a| a.tablet == tablet);
-            let button = Button { active: gone, ..Button::words(if gone { "BRING BACK" } else { text }) };
+            let button = Button { active: gone, ..Button::words(if gone { "BACK" } else { text }) };
             self.hand.button(shell, paint, hits, Hit::Steer(id(), tablet), button, rect);
         }
     }

@@ -24,6 +24,8 @@ pub enum Right {
     Control,
     /// Its mouse, keys and pen work here. Whoever types here can do everything.
     Hands,
+    /// It sees the screen of this computer and hears it.
+    Screen,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,16 +38,17 @@ pub struct Rights {
     pub look: bool,
     pub control: bool,
     pub hands: bool,
+    pub screen: bool,
 }
 
 impl Default for Rights {
     fn default() -> Self {
-        Self { clipboard: true, notes: true, links: true, files: true, look: true, control: true, hands: false }
+        Self { clipboard: true, notes: true, links: true, files: true, look: true, control: true, hands: false, screen: false }
     }
 }
 
 impl Rights {
-    pub const ALL: [Right; 7] = [Right::Clipboard, Right::Notes, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands];
+    pub const ALL: [Right; 8] = [Right::Clipboard, Right::Notes, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands, Right::Screen];
     /// A phone has no notes.
     pub const PHONE: [Right; 6] = [Right::Clipboard, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands];
 
@@ -63,6 +66,7 @@ impl Rights {
             Right::Look => self.look,
             Right::Control => self.control,
             Right::Hands => self.hands,
+            Right::Screen => self.screen,
         }
     }
 
@@ -75,6 +79,7 @@ impl Rights {
             Right::Look => &mut self.look,
             Right::Control => &mut self.control,
             Right::Hands => &mut self.hands,
+            Right::Screen => &mut self.screen,
         } = on;
     }
 }
@@ -200,6 +205,14 @@ pub struct Away {
     pub held: bool,
 }
 
+/// The screen of another computer is seen here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct View {
+    pub id: String,
+    /// It has come, and is no more only asked for.
+    pub there: bool,
+}
+
 /// A computer in the network.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Machine {
@@ -255,6 +268,11 @@ pub struct Links {
     pub drawn: Option<String>,
     /// Its hands have gone, and nobody has touched the mouse of this one since then.
     pub quiet: bool,
+    #[serde(default)]
+    pub view: Option<View>,
+    /// The computer that sees the screen of this one.
+    #[serde(default)]
+    pub watcher: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -287,6 +305,13 @@ pub enum LinkAsk {
         #[serde(default)]
         tablet: bool,
     },
+    /// Shows the screen of another computer here, or closes it.
+    View {
+        #[serde(default)]
+        id: Option<String>,
+    },
+    /// Nobody sees the screen of this computer any more.
+    Hide,
     /// The mouse has come over the edge to it, at this part of the edge, and carries something.
     Edge {
         id: String,

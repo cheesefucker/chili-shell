@@ -90,7 +90,8 @@ pub fn about(name: &str) -> About {
         "clipboard" => About { title: "Clipboard history", detail: "In the launcher", packages: &["wl-clipboard", "cliphist"], ..NONE },
         "screenshots" => About { title: "Screenshots", detail: "Of the screen or a part of it", packages: &["grim", "slurp"], ..NONE },
         "drawing" => About { title: "Drawing on screenshots", detail: "Without it they are only saved and copied", packages: &["satty"], ..NONE },
-        "recorder" => About { title: "Screen recording", detail: "A tile in the modes", packages: &["gpu-screen-recorder"], ..NONE },
+        "recorder" => About { title: "Screen recording", detail: "A tile in the modes, and this screen on another computer", packages: &["gpu-screen-recorder"], ..NONE },
+        "viewer" => About { title: "Screens of other computers", detail: "Seen here in a window", packages: &["mpv"], ..NONE },
         "night" => About { title: "Night light", detail: "Warm colours for the evening", packages: &["hyprsunset"], ..NONE },
         "terminal" => About { title: "Programs in a terminal", detail: "The launcher opens them", packages: &["xdg-terminal-exec"], ..NONE },
         "open" => About { title: "Files and folders", detail: "The launcher opens them", packages: &["xdg-utils"], ..NONE },
@@ -149,7 +150,7 @@ pub fn sections() -> Vec<Section> {
         now,
         group("Shell", &["notifications", "polkit", "input"]),
         group("Devices", &["network", "bluetooth", "sound", "brightness", "battery", "power", "rotation", "finger", "names"]),
-        group("Tools", &["clipboard", "screenshots", "drawing", "recorder", "night", "terminal", "open", "types", "variables", "git", "notes"]),
+        group("Tools", &["clipboard", "screenshots", "drawing", "recorder", "viewer", "night", "terminal", "open", "types", "variables", "git", "notes"]),
         group("Colours", &["gtk", "qt", "firefox", "kitty", "neovim", "btop", "cava", "hyprfm", "kamina"]),
     ]
 }
@@ -179,7 +180,7 @@ pub struct Health {
 
 const ALL: &[&str] = &[
     "notifications", "polkit", "input", "network", "bluetooth", "sound", "brightness", "battery", "power", "rotation", "finger",
-    "names", "clipboard", "screenshots", "drawing", "recorder", "night", "terminal", "open", "types", "variables", "git", "notes",
+    "names", "clipboard", "screenshots", "drawing", "recorder", "viewer", "night", "terminal", "open", "types", "variables", "git", "notes",
     "gtk", "qt", "firefox", "kitty", "neovim", "btop", "cava", "hyprfm", "kamina",
 ];
 

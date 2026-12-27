@@ -113,6 +113,12 @@ enum Command {
         #[arg(long)]
         to: Option<String>,
     },
+    /// Show the screen of another computer here and work on it, or close it
+    View {
+        /// Its name, if there are some
+        #[arg(long)]
+        to: Option<String>,
+    },
     /// Draw on another computer with the pen of this one, or stop
     Tablet {
         /// Its name, if there are some
@@ -304,6 +310,7 @@ fn main() -> Result<()> {
         } => return default_programs(kind, program, reset),
         Command::Send { what, to } => return send_there(what, to),
         Command::Control { to } => Request::Link { link: LinkAsk::Steer { id: to, tablet: false } },
+        Command::View { to } => Request::Link { link: LinkAsk::View { id: to } },
         Command::Tablet { to } => Request::Link { link: LinkAsk::Steer { id: to, tablet: true } },
         Command::Reload => Request::Reload,
     };
