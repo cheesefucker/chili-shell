@@ -1667,7 +1667,8 @@ impl Core {
             Answer::Refused { why } => bail!(why),
             _ => bail!("it says something else"),
         }
-        let mut window = screen::play(name, &screen::script()?).spawn().context("mpv")?;
+        let script = screen::script()?;
+        let mut window = screen::picture(name, &script).spawn().context("mpv")?;
         let mut input = window.stdin.take().context("mpv does not listen")?;
         if let Some(view) = self.view.borrow_mut().as_mut().filter(|v| v.number == number) {
             view.there = true;
@@ -1681,7 +1682,7 @@ impl Core {
         tokio::select! {
             _ = window.wait() => Ok(()),
             // When the window is closed first, it is no trouble that nobody reads.
-            end = tokio::io::copy(&mut stream, &mut input) => match timeout(Duration::from_millis(500), window.wait()).await {
+            end = split(&mut stream, &mut input, &script) => match timeout(Duration::from_millis(500), window.wait()).await {
                 Ok(_) => Ok(()),
                 Err(_) => {
                     end?;
@@ -2207,6 +2208,38 @@ async fn refuse(stream: &mut TcpStream, why: &str) -> Result<()> {
     timeout(GREET, wire::write(stream, &Answer::Refused { why: why.into() })).await??;
     let _ = stream.shutdown().await;
     Ok(())
+}
+
+/// Gives the video to the window and to the player of the sound. The one never waits for the other.
+async fn split(stream: &mut TcpStream, window: &mut (impl AsyncWriteExt + Unpin), script: &std::path::Path) -> Result<()> {
+    let mut player = screen::sound(script).spawn().context("mpv")?;
+    let mut input = player.stdin.take().context("mpv does not listen")?;
+    let (gives, mut given) = unbounded_channel::<Rc<[u8]>>();
+    let sounding = async {
+        while let Some(bytes) = given.recv().await {
+            // Without it there is still the picture.
+            if input.write_all(&bytes).await.is_err() {
+                break;
+            }
+        }
+        drop(given);
+        std::future::pending::<()>().await;
+    };
+    let seeing = async {
+        let mut bytes = vec![0; 64 * 1024];
+        loop {
+            let got = stream.read(&mut bytes).await?;
+            if got == 0 {
+                return anyhow::Ok(());
+            }
+            let _ = gives.send(bytes[..got].into());
+            window.write_all(&bytes[..got]).await?;
+        }
+    };
+    tokio::select! {
+        end = seeing => end,
+        () = sounding => Ok(()),
+    }
 }
 
 async fn welcomed(stream: &mut TcpStream) -> Result<()> {

@@ -192,7 +192,7 @@ To see the other computer too, turn on "It sees this screen and hears it" for th
 
 - Ctrl+Alt+Esc brings the mouse and the keys back, and the screen stays seen. A click on it goes there again, `F` makes it a window or the whole screen, and `Q` or Esc closes it
 - The other computer says when somebody begins to see it, and does not fall asleep meanwhile. "Hide" in its widget ends it
-- The video is made and read by the graphics cards, at 60 frames a second and no larger than your own screen. It takes about 12 Mbit/s for 1920x1080, and a third of that where the way to the computer is long
+- The video is made and read by the graphics cards, at up to 120 frames a second and no larger than your own screen. A frame is seen about a tenth of a second later. The sound comes a little after the picture, which does not wait for it. It takes about 12 Mbit/s for 1920x1080, and a third of that where the way to the computer is long
 - The computer that is seen needs `gpu-screen-recorder`, and the one that looks needs `mpv`
 
 ### Your phone
