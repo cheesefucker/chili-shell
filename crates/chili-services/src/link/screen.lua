@@ -1,8 +1,15 @@
 -- The window with the screen of another computer. It plays what has just come, and is never late for long.
 local late = 0
+local rests = 0
 mp.add_periodic_timer(0.2, function()
     local waits = mp.get_property_number("demuxer-cache-duration", 0)
     late = waits > 0.12 and late + 1 or 0
+    -- So much is not caught up with: what waits is left out.
+    if waits > 1.5 and mp.get_time() > rests then
+        rests = mp.get_time() + 4
+        mp.command("drop-buffers")
+        return
+    end
     local speed = 1
     if waits > 0.6 then
         speed = 1.5

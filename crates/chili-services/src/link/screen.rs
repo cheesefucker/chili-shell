@@ -67,6 +67,8 @@ pub fn play(name: &str, script: &Path) -> Command {
     command
         .args(["--no-config", "--load-scripts=no", "--ytdl=no", "--profile=low-latency", "--hwdec=vulkan,auto-safe"])
         // The profile looks only at the beginning, and of this kind of video it would show one frame.
+        // Without a buffer the sound stumbles all the time, and the picture waits for it, later and later.
+        .arg("--audio-buffer=0.1")
         .args(["--demuxer-lavf-probe-info=yes", "--demuxer-lavf-analyzeduration=0.3"])
         .args(["--demuxer=lavf", "--demuxer-lavf-format=mpegts", "--no-terminal", "--no-osc", "--osd-level=0"])
         .args(["--no-input-default-bindings", "--force-window=immediate", "--fullscreen", "--wayland-app-id=chili-view"])
