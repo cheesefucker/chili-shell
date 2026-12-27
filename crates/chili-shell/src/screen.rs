@@ -723,6 +723,14 @@ impl Screen {
         self.overlay.surface.damage_all();
     }
 
+    /// Whether the pointer goes over the right edge to another computer.
+    pub fn passes(&mut self, shell: &Shell, passes: bool) {
+        if self.levels.passes != passes {
+            self.levels.passes = passes;
+            self.changed(shell);
+        }
+    }
+
     /// Keeps the windows off what stands at the edges.
     fn reserve(&mut self, shell: &Shell) {
         let keyboard_open = shell.state.keyboard_visible && shell.focused_screen() == self.name;

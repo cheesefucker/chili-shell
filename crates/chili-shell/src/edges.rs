@@ -186,6 +186,13 @@ pub fn outer(app: &App, side: Side) -> Option<(String, [f32; 4])> {
     outermost(&rects, side).map(|i| places[i].clone())
 }
 
+/// The screen from which the pointer goes over this side to another computer.
+pub fn passes(app: &App, side: Side) -> Option<String> {
+    let free = !app.locker.active && app.shell.greeter.is_none();
+    let there = app.shell.links.machines.iter().any(|m| m.paired && m.online && m.open && m.side == Some(side));
+    if free && there { outer(app, side).map(|(output, _)| output) } else { None }
+}
+
 impl Edges {
     /// The pointer of another computer comes in, or the own one comes back.
     /// Returns where it is then.

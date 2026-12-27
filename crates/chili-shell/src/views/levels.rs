@@ -24,6 +24,9 @@ use crate::{
 const HANDLE: f32 = 26.0;
 const COLUMN: f32 = 46.0;
 const SPACING: f32 = 8.0;
+/// So much farther from the edge the pointer opens them where it would go over the edge to another
+/// computer: the space beside the windows, and nothing of the windows.
+const BEFORE: f32 = 10.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Kind {
@@ -103,6 +106,8 @@ pub struct Levels {
     field_height: f32,
     area: [f32; 2],
     margin: f32,
+    /// Another computer stands behind this edge.
+    pub passes: bool,
 }
 
 pub fn volume_icon(volume: f32, muted: bool) -> &'static str {
@@ -142,6 +147,7 @@ impl Levels {
             field_height: 0.0,
             area: [0.0; 2],
             margin: 0.0,
+            passes: false,
         }
     }
 
@@ -378,7 +384,13 @@ impl Levels {
     }
 
     fn edge(&self, shell: &Shell, p: [f32; 2]) -> bool {
-        p[0] >= self.area[0] - shell.thickness().max(2.0)
+        p[0] >= self.area[0] - self.hot(shell)
+    }
+
+    /// How wide the edge is that opens them.
+    fn hot(&self, shell: &Shell) -> f32 {
+        let before = if self.passes && !shell.tablet() { BEFORE } else { 0.0 };
+        shell.thickness().max(2.0) + before
     }
 
     /// The pointer belongs to the levels.
@@ -597,6 +609,10 @@ impl Levels {
 
     pub fn input_region(&self, shell: &Shell, screen: &str) -> Vec<[i32; 4]> {
         let mut region = Vec::new();
+        if self.passes && !Self::drawn(shell, screen) {
+            let hot = self.hot(shell).ceil();
+            region.push([(self.area[0] - hot) as i32, 0, hot as i32, self.area[1] as i32]);
+        }
         let open = self.open(shell, screen);
         if open && self.out.value > 0.01 {
             let [x, y, w, h] = self.island;

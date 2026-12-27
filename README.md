@@ -79,7 +79,7 @@ In laptop mode popups open when the pointer stays at an edge of the screen, and 
 |---|---|
 | left | bar; drag it to the right to pin it, to the left to hide it again |
 | top, in the middle | dashboard with pages: the day, notes, media, the computer, language models; the wheel over their names, Tab and the arrows go through them |
-| right | sound and brightness; pull them to the left, or click the arrow, for notifications and modes |
+| right | sound and brightness; pull them to the left, or click the arrow, for notifications and modes. Where the mouse goes over this edge to another computer, they open already in the space beside the windows |
 | bottom, in the middle | launcher; it stays once something is typed |
 
 The overview takes the desktop apart: the camera goes back, the windows rise over their workspace by how lately they were used, and the other workspaces stand at the sides. The room turns to the pointer. The wheel, Tab and the arrows go to the next workspace, and a drag takes the workspaces along whatever way it goes, also aslant and over a window. The desktop goes there at once: however the overview is closed, you are where it looked. A click or Enter flies in. Hold a window for a moment to take it into the hand, then drag it to another workspace, to the edge or to a number below. Over another window it finds a place among the tiles: near an edge it goes to that side of it, and in the middle the two change places. What it would take is lit. A floating window stays where you let it go. Only the cross of a window closes it; one that asks something first comes back. Special workspaces stand to the left of the first one while they have windows, and those named in `overview.special` always.

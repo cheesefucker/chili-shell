@@ -387,6 +387,10 @@ impl App {
             }
         }
         crate::capture::Captures::sift(self);
+        let passes = crate::edges::passes(self, chili_ipc::link::Side::Right);
+        for screen in &mut self.screens {
+            screen.passes(&self.shell, passes.as_ref() == Some(&screen.name));
+        }
         for screen in &mut self.screens {
             if let Err(error) = screen.draw(
                 &self.shell,
