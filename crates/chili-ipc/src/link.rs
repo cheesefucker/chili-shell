@@ -205,6 +205,57 @@ pub struct Away {
     pub held: bool,
 }
 
+/// A screen that is seen on another computer has a rim of its own so wide. The video leaves it out.
+pub const RIM: u32 = 5;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Quality {
+    Low,
+    #[default]
+    Medium,
+    High,
+}
+
+/// Where the sound of a computer is heard whose screen is seen on another one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sound {
+    /// Only where it is seen.
+    Here,
+    /// Only where it comes from.
+    There,
+    #[default]
+    Both,
+}
+
+/// How the screens of other computers are seen here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Stream {
+    /// In a second.
+    pub frames: u32,
+    pub quality: Quality,
+    pub sound: Sound,
+}
+
+impl Stream {
+    pub const FRAMES: [u32; 3] = [30, 60, 120];
+}
+
+impl Default for Stream {
+    fn default() -> Self {
+        Self { frames: 120, quality: Quality::default(), sound: Sound::default() }
+    }
+}
+
+/// Another computer sees a screen of this one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Watcher {
+    pub id: String,
+    pub screen: String,
+}
+
 /// The screen of another computer is seen here.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct View {
@@ -272,7 +323,16 @@ pub struct Links {
     pub view: Option<View>,
     /// The computer that sees the screen of this one.
     #[serde(default)]
-    pub watcher: Option<String>,
+    pub watcher: Option<Watcher>,
+    #[serde(default)]
+    pub stream: Stream,
+}
+
+impl Links {
+    /// A screen is seen on another computer. Then no edge leads there: it would be left by accident.
+    pub fn streams(&self) -> bool {
+        self.view.is_some() || self.watcher.is_some()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -309,6 +369,15 @@ pub enum LinkAsk {
     View {
         #[serde(default)]
         id: Option<String>,
+    },
+    /// How the screens of other computers are seen here. What is not named stays as it is.
+    Stream {
+        #[serde(default)]
+        frames: Option<u32>,
+        #[serde(default)]
+        quality: Option<Quality>,
+        #[serde(default)]
+        sound: Option<Sound>,
     },
     /// Nobody sees the screen of this computer any more.
     Hide,

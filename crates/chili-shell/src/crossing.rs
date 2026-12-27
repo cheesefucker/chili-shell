@@ -287,7 +287,7 @@ impl Crossing {
         }
 
         let own = &app.edges.crossing;
-        let active = (now != Hands::Here).then(|| side(&app.shell.links).unwrap_or(Side::Above));
+        let active = (now != Hands::Here && !app.shell.links.streams()).then(|| side(&app.shell.links).unwrap_or(Side::Above));
         let machines = app.shell.links.machines.iter().filter(|m| m.paired && m.online && m.open);
         let open: Vec<Side> = machines.filter_map(|m| m.side).collect();
         let places: Vec<Option<(String, [f32; 4])>> = own.shores.iter().map(|s| outer(app, s.side)).collect();
@@ -393,6 +393,10 @@ impl Crossing {
     /// The pointer goes through the edge the other computer stands at, or through the top, from this
     /// point or to it.
     fn pass(app: &mut App, qh: &QueueHandle<App>, at: [f32; 2], comes: bool) {
+        // To a screen that is seen here nobody goes over an edge.
+        if app.shell.links.streams() {
+            return;
+        }
         let side = side(&app.shell.links).or(app.edges.crossing.last).unwrap_or(Side::Above);
         let Some((_, rect)) = outer(app, side) else { return };
         let upright = matches!(side, Side::Left | Side::Right);

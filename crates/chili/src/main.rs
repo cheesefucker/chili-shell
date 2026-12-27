@@ -9,7 +9,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use chili_ipc::{
     Area, Choice, Event, Mode, ModeRequest, Opener, Panel, Request, RotationRequest, State,
-    Visibility, link::LinkAsk, socket_path,
+    Visibility, link::{LinkAsk, Quality, Sound}, socket_path,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -113,11 +113,20 @@ enum Command {
         #[arg(long)]
         to: Option<String>,
     },
-    /// Show the screen of another computer here and work on it, or close it
+    /// Show the screen of another computer here and work on it, or close it. With a choice of
+    /// frames, quality or sound only that is changed, also while it is seen
     View {
         /// Its name, if there are some
-        #[arg(long)]
+        #[arg(long, conflicts_with_all = ["frames", "quality", "sound"])]
         to: Option<String>,
+        /// Frames in a second, such as 30, 60 or 120
+        #[arg(long, value_parser = clap::value_parser!(u32).range(10..=240))]
+        frames: Option<u32>,
+        #[arg(long)]
+        quality: Option<QualityArg>,
+        /// Where its sound is heard
+        #[arg(long)]
+        sound: Option<SoundArg>,
     },
     /// Draw on another computer with the pen of this one, or stop
     Tablet {
@@ -127,6 +136,22 @@ enum Command {
     },
     /// Read the config file again
     Reload,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum QualityArg {
+    Low,
+    Medium,
+    High,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum SoundArg {
+    /// Only on this computer
+    Here,
+    /// Only on the one that is seen
+    There,
+    Both,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -310,7 +335,22 @@ fn main() -> Result<()> {
         } => return default_programs(kind, program, reset),
         Command::Send { what, to } => return send_there(what, to),
         Command::Control { to } => Request::Link { link: LinkAsk::Steer { id: to, tablet: false } },
-        Command::View { to } => Request::Link { link: LinkAsk::View { id: to } },
+        Command::View { to, frames: None, quality: None, sound: None } => Request::Link { link: LinkAsk::View { id: to } },
+        Command::View { frames, quality, sound, .. } => Request::Link {
+            link: LinkAsk::Stream {
+                frames,
+                quality: quality.map(|q| match q {
+                    QualityArg::Low => Quality::Low,
+                    QualityArg::Medium => Quality::Medium,
+                    QualityArg::High => Quality::High,
+                }),
+                sound: sound.map(|s| match s {
+                    SoundArg::Here => Sound::Here,
+                    SoundArg::There => Sound::There,
+                    SoundArg::Both => Sound::Both,
+                }),
+            },
+        },
         Command::Tablet { to } => Request::Link { link: LinkAsk::Steer { id: to, tablet: true } },
         Command::Reload => Request::Reload,
     };

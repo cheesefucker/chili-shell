@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use chili_ipc::{
     Key,
-    link::{Act, Health, Load, Note, Side},
+    link::{Act, Health, Load, Note, Side, Stream},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use super::steer::Shape;
@@ -34,7 +34,7 @@ pub enum Hello {
     /// The same, but they are not here yet: the devices are made, and wait for them.
     Wait { version: u32, token: String, shapes: Vec<Shape> },
     /// It wants to see the screen, on one of this size. The video comes after the answer.
-    Screen { version: u32, token: String, size: [u32; 2], rate: u32 },
+    Screen { version: u32, token: String, size: [u32; 2], rate: u32, #[serde(default)] stream: Stream },
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]

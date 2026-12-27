@@ -3,7 +3,7 @@
 use std::{fs, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf};
 
 use anyhow::{Context, Result, anyhow};
-use chili_ipc::link::{Rights, Side};
+use chili_ipc::link::{Rights, Side, Stream};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -30,11 +30,28 @@ impl Friend {
 }
 
 fn path() -> Result<PathBuf> {
+    file("links.json")
+}
+
+fn file(name: &str) -> Result<PathBuf> {
     let state = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
         .context("HOME is not set")?;
-    Ok(state.join("chili-shell/links.json"))
+    Ok(state.join("chili-shell").join(name))
+}
+
+/// How the screens of others are seen here.
+pub fn stream() -> Stream {
+    let read = file("stream.json").and_then(|path| Ok(serde_json::from_slice(&fs::read(path)?)?));
+    read.unwrap_or_default()
+}
+
+pub fn save_stream(stream: Stream) -> Result<()> {
+    let path = file("stream.json")?;
+    fs::create_dir_all(path.parent().context("no folder")?)?;
+    fs::write(path, serde_json::to_vec(&stream)?)?;
+    Ok(())
 }
 
 pub fn load() -> Result<Vec<Friend>> {

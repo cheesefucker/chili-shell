@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use chili_gfx::Pass;
 use chili_ipc::{
     Request,
-    link::{Act, LinkAsk, Links, Machine, Right, Rights, Side},
+    link::{Act, LinkAsk, Links, Machine, Quality, Right, Rights, Side, Sound, Stream},
 };
 
 use super::{Part, meter, rule, words, words_right, words_width};
@@ -38,6 +38,8 @@ const RIGHT: f32 = 36.0;
 const PLACE: f32 = 88.0;
 
 pub const SIZE: [f32; 2] = [375.0, 306.0];
+/// The button beside the screen, that opens its choices.
+const CHOICES: f32 = 40.0;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Hit {
@@ -52,6 +54,10 @@ enum Hit {
     Steer(String, bool),
     View(String),
     Hide,
+    /// How its screen is seen.
+    Stream(Option<u32>, Option<Quality>, Option<Sound>),
+    /// Opens these choices, or closes them.
+    Choices,
     /// Another of the computers.
     Next,
 }
@@ -141,7 +147,8 @@ fn perform(shell: &Shell, hit: Hit) {
             ask(shell, LinkAsk::View { id: Some(id) });
         }
         Hit::Hide => ask(shell, LinkAsk::Hide),
-        Hit::Next => {}
+        Hit::Stream(frames, quality, sound) => ask(shell, LinkAsk::Stream { frames, quality, sound }),
+        Hit::Next | Hit::Choices => {}
     }
 }
 
@@ -402,6 +409,8 @@ pub struct Neighbour {
     /// The one that was chosen by hand.
     picked: Option<String>,
     asked: Option<Instant>,
+    /// It shows how the screen is seen, instead of how the computer is.
+    choices: bool,
     /// The name of this computer.
     own: Option<String>,
     /// Where the sparks on the wire are, in seconds.
@@ -444,6 +453,7 @@ impl Part for Neighbour {
                 self.picked = ids.get((now + 1) % ids.len().max(1)).map(|id| (*id).clone());
                 self.asked = None;
             }
+            Some(Hit::Choices) => self.choices = !self.choices,
             Some(hit) => {
                 if matches!(hit, Hit::Act(..)) {
                     // What it did is seen sooner.
@@ -477,6 +487,12 @@ impl Part for Neighbour {
         }
         rule(paint, theme, 14.0, 92.0, w - 28.0, false);
 
+        if self.choices && machine.online {
+            self.stream(shell, paint, &mut hits, w);
+            self.keys(shell, paint, machine, &mut hits, w, h);
+            self.hand.hits = hits;
+            return;
+        }
         let Some(health) = machine.health.as_ref().filter(|_| machine.online) else {
             let (title, detail) = match wire {
                 Wire::Off => ("It is turned off", "or has no network"),
@@ -625,6 +641,26 @@ impl Neighbour {
         paint.centered(&wire.text().to_uppercase(), Font::mono(LETTERS), [from, 39.0, long, 22.0], if held { theme.accent } else if machine.online { theme.text } else { theme.dull() });
     }
 
+    /// How the screens of other computers are seen here.
+    fn stream(&self, shell: &Shell, paint: &mut Paint, hits: &mut Vec<(Hit, [f32; 4])>, w: f32) {
+        const TITLE: f32 = 82.0;
+        let now = shell.links.stream;
+        let frames = Stream::FRAMES.map(|n| (Hit::Stream(Some(n), None, None), n.to_string(), now.frames == n));
+        let quality = [(Quality::Low, "LOW"), (Quality::Medium, "MEDIUM"), (Quality::High, "HIGH")];
+        let quality = quality.map(|(q, text)| (Hit::Stream(None, Some(q), None), text.to_owned(), now.quality == q));
+        let sound = [(Sound::Here, "HERE"), (Sound::There, "THERE"), (Sound::Both, "BOTH")];
+        let sound = sound.map(|(s, text)| (Hit::Stream(None, None, Some(s)), text.to_owned(), now.sound == s));
+        let each = (w - 36.0 - TITLE - 12.0) / 3.0;
+        for (row, (title, choices)) in [("Frames", frames), ("Quality", quality), ("Sound", sound)].into_iter().enumerate() {
+            let y = 99.0 + row as f32 * 37.0;
+            words(paint, title, LETTERS, 18.0, y + 7.0, shell.theme.dull());
+            for (i, (hit, text, active)) in choices.into_iter().enumerate() {
+                let rect = [18.0 + TITLE + i as f32 * (each + 6.0), y, each, 32.0];
+                self.hand.button(shell, paint, hits, hit, Button { active, ..Button::words(&text) }, rect);
+            }
+        }
+    }
+
     /// The rows of buttons at the bottom.
     fn keys(&self, shell: &Shell, paint: &mut Paint, machine: &Machine, hits: &mut Vec<(Hit, [f32; 4])>, w: f32, h: f32) {
         let id = || machine.id.clone();
@@ -641,9 +677,11 @@ impl Neighbour {
         if !chili_services::hand::pens().is_empty() {
             keys.push((true, "PEN"));
         }
-        let each = (w - 36.0 - 8.0 * keys.len() as f32) / (keys.len() + 1) as f32;
+        let each = (w - 36.0 - CHOICES - 8.0 * (keys.len() + 1) as f32) / (keys.len() + 1) as f32;
+        let button = Button { active: self.choices, ..Button::icon("tune") };
+        self.hand.button(shell, paint, hits, Hit::Choices, button, [18.0 + each + 8.0, h - 52.0, CHOICES, 36.0]);
         let seen = shell.links.view.as_ref().is_some_and(|v| v.id == machine.id);
-        let (hit, text) = match shell.links.watcher.as_ref() == Some(&machine.id) {
+        let (hit, text) = match shell.links.watcher.as_ref().is_some_and(|w| w.id == machine.id) {
             // It is this screen that is seen there.
             true => (Hit::Hide, "HIDE"),
             false => (Hit::View(id()), if seen { "CLOSE" } else { "SCREEN" }),
@@ -651,7 +689,7 @@ impl Neighbour {
         let button = Button { active: seen || hit == Hit::Hide, ..Button::words(text) };
         self.hand.button(shell, paint, hits, hit, button, [18.0, h - 52.0, each, 36.0]);
         for (i, (tablet, text)) in keys.into_iter().enumerate() {
-            let rect = [18.0 + (i + 1) as f32 * (each + 8.0), h - 52.0, each, 36.0];
+            let rect = [18.0 + CHOICES + 8.0 + (i + 1) as f32 * (each + 8.0), h - 52.0, each, 36.0];
             let gone = away.is_some_and(|a| a.tablet == tablet);
             let button = Button { active: gone, ..Button::words(if gone { "BACK" } else { text }) };
             self.hand.button(shell, paint, hits, Hit::Steer(id(), tablet), button, rect);

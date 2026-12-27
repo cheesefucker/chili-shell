@@ -24,7 +24,7 @@ use std::{
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use chili_ipc::{
     Event,
-    link::{Act, Away, Health, LinkAsk, LinkEvent, Links, Load, Machine, Note, Pairing, Right, Rights, Side, Thing, Told, View},
+    link::{Act, Away, Health, LinkAsk, LinkEvent, Links, Load, Machine, Note, Pairing, Right, Rights, Side, Sound, Stream, Thing, Told, View, Watcher},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -83,6 +83,10 @@ const BUSY: f32 = f32::INFINITY;
 const DONE: f32 = f32::NEG_INFINITY;
 /// The mouse of the other computer comes over here by itself, so the hands only go home.
 const OWN: f32 = -1.0;
+/// The old window of a screen is still there while the new one opens.
+const OVERLAP: Duration = Duration::from_millis(700);
+/// Who sees this screen again so soon has only changed how.
+const ANEW: Duration = Duration::from_secs(3);
 const OCCUPIED: &str = "It is busy with another one";
 /// The own mouse is told of so often while it moves, and has moved the pointer if it was so lately.
 const TICK: Duration = Duration::from_millis(40);
@@ -218,10 +222,17 @@ struct Sight {
     number: u64,
     id: String,
     there: bool,
+    /// That of this computer that is seen.
+    screen: String,
     task: Option<AbortHandle>,
     /// Ends it from here.
     stop: Rc<Notify>,
+    /// Begins it anew, in another way.
+    again: Rc<Notify>,
 }
+
+/// The window of the last video. It stays until that of the next one is there.
+type Window = (tokio::process::Child, tokio::process::ChildStdin);
 
 /// An open line to a computer that has made its devices already, so that the hands are there at once.
 struct Ready {
@@ -372,6 +383,9 @@ struct Core {
     view: RefCell<Option<Sight>>,
     watcher: RefCell<Option<Sight>>,
     sights: Cell<u64>,
+    stream: Cell<Stream>,
+    /// When this one was seen last.
+    unseen: Cell<Option<Instant>>,
     /// The last trip is over, but the other computer has not said so yet.
     closing: Cell<bool>,
     /// Listens for the mouse of this computer, after the hands of another one have gone.
@@ -423,6 +437,8 @@ impl Core {
             view: RefCell::default(),
             watcher: RefCell::default(),
             sights: Cell::default(),
+            stream: Cell::new(book::stream()),
+            unseen: Cell::default(),
             closing: Cell::default(),
             quiet: RefCell::default(),
             refused: Cell::default(),
@@ -459,6 +475,7 @@ impl Core {
         let core = self.clone();
         self.spawn(async move { core.stand_by().await });
         std::thread::spawn(loads::sweep);
+        screen::unhush();
         let ids: Vec<String> = self.friends.borrow().iter().map(|f| f.id.clone()).collect();
         for id in ids {
             self.hold(&id);
@@ -549,15 +566,24 @@ impl Core {
             guest: self.guest.borrow().as_ref().map(|g| g.id.clone()),
             quiet: self.quiet.borrow().is_some(),
             view: self.view.borrow().as_ref().map(|v| View { id: v.id.clone(), there: v.there }),
-            watcher: self.watcher.borrow().as_ref().map(|w| w.id.clone()),
+            watcher: self.watcher.borrow().as_ref().filter(|w| w.there).map(|w| Watcher { id: w.id.clone(), screen: w.screen.clone() }),
+            stream: self.stream.get(),
             drawn: self.guest.borrow().as_ref().and_then(|g| g.screen.clone()),
         }
     }
 
     /// The hands can go over to it or come from it, or are there.
     fn is_open(&self, id: &str) -> bool {
+        if self.streams() {
+            return false;
+        }
         let there = self.trip.borrow().as_ref().is_some_and(|t| t.view.id == id) || self.guest.borrow().as_ref().is_some_and(|g| g.id == id);
         there || self.closing.get() || self.ready.borrow().contains_key(id)
+    }
+
+    /// A screen is seen on another computer, and the hands go there and back only by the keys.
+    fn streams(&self) -> bool {
+        self.view.borrow().is_some() || self.watcher.borrow().is_some()
     }
 
     fn friend(&self, id: &str) -> Option<Friend> {
@@ -701,9 +727,9 @@ impl Core {
                 drop(stranger);
                 self.host(&node, stream, &shapes, false, None, true).await
             }
-            Hello::Screen { size, rate, .. } => {
+            Hello::Screen { size, rate, stream: how, .. } => {
                 drop(stranger);
-                self.show(&node, stream, size, rate).await
+                self.show(&node, stream, size, rate, how).await
             }
         }
     }
@@ -1634,14 +1660,23 @@ impl Core {
         let core = self.clone();
         let (to, name) = (id.to_owned(), self.name(id));
         let task = self.spawn(async move {
-            if let Err(error) = core.watch(&to, number, &name).await {
-                core.say(&format!("No screen of {name}"), &format!("{error:#}"), true);
+            let mut last = None;
+            let mut first = true;
+            loop {
+                match core.watch(&to, number, &name, first, &mut last).await {
+                    Ok(true) => first = false,
+                    Ok(false) => break,
+                    Err(error) => {
+                        core.say(&format!("No screen of {name}"), &format!("{error:#}"), true);
+                        break;
+                    }
+                }
             }
             if core.view.borrow_mut().take_if(|v| v.number == number).is_some() {
                 core.leave_view(&to);
             }
         });
-        *self.view.borrow_mut() = Some(Sight { number, id: id.to_owned(), there: false, task: Some(task), stop: Rc::default() });
+        *self.view.borrow_mut() = Some(Sight { number, id: id.to_owned(), there: false, screen: String::new(), task: Some(task), stop: Rc::default(), again: Rc::default() });
         self.publish();
         Ok(())
     }
@@ -1654,12 +1689,15 @@ impl Core {
         self.publish();
     }
 
-    /// Shows the screen of another computer until its window is closed.
-    async fn watch(self: &Rc<Self>, id: &str, number: u64, name: &str) -> Result<()> {
+    /// Shows the screen of another computer until its window is closed, or until it is wanted in
+    /// another way: then the answer is yes.
+    async fn watch(self: &Rc<Self>, id: &str, number: u64, name: &str, first: bool, last: &mut Option<Window>) -> Result<bool> {
         let friend = self.friend(id).context("it is not paired any more")?;
-        let (_, size) = tokio::task::spawn_blocking(crate::hyprland::focused).await??;
+        let again = self.view.borrow().as_ref().filter(|v| v.number == number).map(|v| v.again.clone()).context("it is closed")?;
+        let size = tokio::task::spawn_blocking(crate::hyprland::focused).await??.size;
+        let how = self.stream.get();
         let ping = self.lanes.borrow().get(id).and_then(|l| l.pings.iter().min().copied());
-        let hello = Hello::Screen { version: VERSION, token: friend.token, size, rate: screen::rate(size, ping) };
+        let hello = Hello::Screen { version: VERSION, token: friend.token, size, rate: screen::rate(size, ping, how.quality), stream: how };
         let mut stream = self.reach(id, &hello, false).await?;
         let answer = timeout(screen::BEGINS, wire::read(&mut stream, wire::SHORT)).await.context("it does not answer")?;
         match answer.context("it does not know how, update chili-shell there")? {
@@ -1668,34 +1706,54 @@ impl Core {
             _ => bail!("it says something else"),
         }
         let script = screen::script()?;
-        let mut window = screen::picture(name, &script).spawn().context("mpv")?;
+        let mut window = screen::picture(name, &script, how).spawn().context("mpv")?;
         let mut input = window.stdin.take().context("mpv does not listen")?;
+        if let Some(old) = last.take() {
+            self.spawn(async move {
+                sleep(OVERLAP).await;
+                drop(old);
+            });
+        }
         if let Some(view) = self.view.borrow_mut().as_mut().filter(|v| v.number == number) {
             view.there = true;
         }
         self.publish();
-        if self.trip.borrow().is_none()
+        if first
+            && self.trip.borrow().is_none()
             && let Err(error) = self.set_out(id, false, None, None)
         {
             log::info!("the screen of {name} is only seen: {error:#}");
         }
+        let sound = how.sound != Sound::There;
         tokio::select! {
-            _ = window.wait() => Ok(()),
+            _ = window.wait() => return Ok(false),
+            () = again.notified() => {}
             // When the window is closed first, it is no trouble that nobody reads.
-            end = split(&mut stream, &mut input, &script) => match timeout(Duration::from_millis(500), window.wait()).await {
-                Ok(_) => Ok(()),
+            end = split(&mut stream, &mut input, sound.then_some(&*script)) => match timeout(Duration::from_millis(500), window.wait()).await {
+                Ok(_) => return Ok(false),
                 Err(_) => {
                     end?;
                     bail!("it does not show it any more")
                 }
             },
         }
+        *last = Some((window, input));
+        Ok(true)
     }
 
     /// Another computer sees the screen of this one until one of them has enough.
-    async fn show(self: &Rc<Self>, node: &Node, mut stream: TcpStream, size: [u32; 2], rate: u32) -> Result<()> {
+    async fn show(self: &Rc<Self>, node: &Node, mut stream: TcpStream, size: [u32; 2], rate: u32, how: Stream) -> Result<()> {
         if !self.may(&node.id, Right::Screen) {
             return refuse(&mut stream, "Allow it to see the screen there first, in the settings on the page Devices").await;
+        }
+        // It wants to see it in another way, and the last video may not have ended yet.
+        let old = self.watcher.borrow().as_ref().filter(|w| w.id == node.id).map(|w| w.stop.clone());
+        if let Some(old) = old {
+            old.notify_one();
+            let since = Instant::now();
+            while self.watcher.borrow().is_some() && since.elapsed() < GREET {
+                sleep(Duration::from_millis(10)).await;
+            }
         }
         if self.watcher.borrow().is_some() {
             return refuse(&mut stream, "Another one sees it now").await;
@@ -1709,21 +1767,29 @@ impl Core {
         let number = self.sights.get() + 1;
         self.sights.set(number);
         let stop = Rc::new(Notify::new());
-        *self.watcher.borrow_mut() = Some(Sight { number, id: node.id.clone(), there: false, task: None, stop: stop.clone() });
+        *self.watcher.borrow_mut() = Some(Sight { number, id: node.id.clone(), there: false, screen: String::new(), task: None, stop: stop.clone(), again: Rc::default() });
         let result = tokio::select! {
-            end = self.film(node, stream, size, rate) => end,
+            end = self.film(node, stream, size, rate, how) => end,
             () = stop.notified() => Ok(()),
         };
         if self.watcher.borrow_mut().take_if(|w| w.number == number).is_some_and(|w| w.there) {
-            self.say(&node.name, "It does not see this screen any more", false);
+            self.unseen.set(Some(Instant::now()));
+            let (core, name) = (self.clone(), node.name.clone());
+            self.spawn(async move {
+                // It may only begin anew.
+                sleep(ANEW).await;
+                if core.watcher.borrow().is_none() && core.unseen.get().is_some_and(|at| at.elapsed() >= ANEW) {
+                    core.say(&name, "It does not see this screen any more", false);
+                }
+            });
         }
         self.publish();
         result
     }
 
-    async fn film(self: &Rc<Self>, node: &Node, mut stream: TcpStream, size: [u32; 2], rate: u32) -> Result<()> {
-        let (screen, _) = tokio::task::spawn_blocking(crate::hyprland::focused).await??;
-        let mut recorder = screen::record(&screen, size, rate).spawn()?;
+    async fn film(self: &Rc<Self>, node: &Node, mut stream: TcpStream, size: [u32; 2], rate: u32, how: Stream) -> Result<()> {
+        let shown = tokio::task::spawn_blocking(crate::hyprland::focused).await??;
+        let mut recorder = screen::record(shown.place, size, rate, how).spawn()?;
         let mut video = recorder.stdout.take().context("the recorder says nothing")?;
         let mut bytes = vec![0; 64 * 1024];
         // Whether the card can do it is known only now.
@@ -1736,9 +1802,13 @@ impl Core {
         screen::hurry(&stream);
         if let Some(watcher) = self.watcher.borrow_mut().as_mut() {
             watcher.there = true;
+            watcher.screen = shown.name;
         }
         self.publish();
-        self.say(&node.name, "It sees this screen and hears its sound", false);
+        if self.unseen.take().is_none_or(|at| at.elapsed() >= ANEW) {
+            self.say(&node.name, "It sees this screen", false);
+        }
+        let _hush = if how.sound == Sound::Here { tokio::task::spawn_blocking(screen::Hush::new).await? } else { None };
         let (mut reads, mut writes) = stream.split();
         let sending = async {
             while got > 0 {
@@ -2063,6 +2133,18 @@ impl Core {
                     self.view(&id)?;
                 }
             }
+            LinkAsk::Stream { frames, quality, sound } => {
+                let old = self.stream.get();
+                let new = Stream { frames: frames.unwrap_or(old.frames).clamp(10, 240), quality: quality.unwrap_or(old.quality), sound: sound.unwrap_or(old.sound) };
+                if new != old {
+                    self.stream.set(new);
+                    if let Some(view) = self.view.borrow().as_ref() {
+                        view.again.notify_one();
+                    }
+                    self.publish();
+                    book::save_stream(new)?;
+                }
+            }
             LinkAsk::Hide => self.watcher.borrow().iter().for_each(Sight::end),
             LinkAsk::Edge { id, part, load } => {
                 let part = if part.is_finite() { part.clamp(0.0, 1.0) } else { 0.5 };
@@ -2108,6 +2190,9 @@ impl Core {
 
     /// The pointer goes over the edge to this computer, or back to it. Returns whether it does.
     fn go_over(self: &Rc<Self>, id: &str, part: f32, load: Option<String>) -> Result<bool> {
+        if self.streams() {
+            return Ok(false);
+        }
         let here = self.guest.borrow().as_ref().filter(|g| g.id == id).map(|g| g.back.clone());
         let rests = self.refused.get().is_some_and(|until| Instant::now() < until);
         if let Some(back) = here {
@@ -2211,7 +2296,11 @@ async fn refuse(stream: &mut TcpStream, why: &str) -> Result<()> {
 }
 
 /// Gives the video to the window and to the player of the sound. The one never waits for the other.
-async fn split(stream: &mut TcpStream, window: &mut (impl AsyncWriteExt + Unpin), script: &std::path::Path) -> Result<()> {
+async fn split(stream: &mut TcpStream, window: &mut (impl AsyncWriteExt + Unpin), script: Option<&std::path::Path>) -> Result<()> {
+    let Some(script) = script else {
+        tokio::io::copy(stream, window).await?;
+        return Ok(());
+    };
     let mut player = screen::sound(script).spawn().context("mpv")?;
     let mut input = player.stdin.take().context("mpv does not listen")?;
     let (gives, mut given) = unbounded_channel::<Rc<[u8]>>();

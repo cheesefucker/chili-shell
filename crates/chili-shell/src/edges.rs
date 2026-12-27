@@ -131,6 +131,7 @@ pub struct Edges {
     /// When a guest was last at the edge of the lock.
     knocked: Option<Instant>,
     pub crossing: crate::crossing::Crossing,
+    pub rim: crate::rim::Rim,
 }
 
 fn along(side: Side) -> usize {
@@ -204,7 +205,7 @@ impl Edges {
     }
 
     pub fn owns(&self, wl: &WlSurface) -> bool {
-        self.sheet.surface.as_ref().is_some_and(|s| s.is(wl)) || self.strips.iter().any(|s| s.surface.is(wl)) || self.crossing.owns(wl)
+        self.sheet.surface.as_ref().is_some_and(|s| s.is(wl)) || self.strips.iter().any(|s| s.surface.is(wl)) || self.crossing.owns(wl) || self.rim.owns(wl)
     }
 
     /// The sheet, if it is on this screen.
@@ -213,7 +214,7 @@ impl Edges {
     }
 
     pub fn surface_mut(&mut self, wl: &WlSurface) -> Option<&mut Surface> {
-        self.strips.iter_mut().map(|s| &mut s.surface).chain(self.sheet.surface.as_mut()).find(|s| s.is(wl)).or_else(|| self.crossing.surface_mut(wl))
+        self.strips.iter_mut().map(|s| &mut s.surface).chain(self.sheet.surface.as_mut()).find(|s| s.is(wl)).or_else(|| self.crossing.surface_mut(wl)).or_else(|| self.rim.surface_mut(wl))
     }
 
     pub fn configure(app: &mut App, wl: &WlSurface, size: (u32, u32)) {
@@ -240,6 +241,7 @@ impl Edges {
     /// The compositor has taken a surface away.
     pub fn closed(&mut self, wl: &WlSurface, renderer: &mut Renderer) {
         self.crossing.closed(wl, renderer);
+        self.rim.closed(wl, renderer);
         self.strips.extract_if(.., |s| s.surface.is(wl)).for_each(|mut s| s.surface.destroy(renderer));
         if let Some(mut surface) = self.sheet.surface.take_if(|s| s.is(wl)) {
             surface.destroy(renderer);
@@ -249,12 +251,13 @@ impl Edges {
     /// Makes the surfaces that are wanted now, and goes over an edge when it is time.
     pub fn sync(app: &mut App, qh: &QueueHandle<App>) {
         crate::crossing::Crossing::sync(app, qh);
+        crate::rim::Rim::sync(app, qh);
         let free = !app.locker.active && app.shell.greeter.is_none();
         let links = &app.shell.links;
         let wanted: Vec<(String, Side, String)> = links
             .machines
             .iter()
-            .filter(|m| free && m.paired && m.online)
+            .filter(|m| free && m.paired && m.online && !links.streams())
             .filter_map(|m| {
                 let side = m.side?;
                 Some((m.id.clone(), side, outer(app, side)?.0))
@@ -415,6 +418,7 @@ impl Edges {
             log::error!("cannot draw the sheet: {error:#}");
         }
         self.crossing.draw(&shell.theme, text, renderer, display, qh);
+        self.rim.draw(&shell.theme, text, renderer, display, qh);
     }
 }
 

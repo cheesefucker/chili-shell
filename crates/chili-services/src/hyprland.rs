@@ -141,12 +141,22 @@ pub fn draw_on_focused(pens: &[String]) -> Result<(f32, String)> {
     Ok((aspect as f32, name))
 }
 
-/// The name of the screen in focus and its size as it is seen, in its own pixels.
-pub fn focused() -> Result<(String, [u32; 2])> {
+/// A screen as it is seen.
+#[derive(Debug, PartialEq)]
+pub struct Shown {
+    pub name: String,
+    /// In its own pixels.
+    pub size: [u32; 2],
+    /// Where it lies among the others and how large it is there.
+    pub place: [i32; 4],
+}
+
+/// The screen in focus.
+pub fn focused() -> Result<Shown> {
     seen(&request("j/monitors")?)
 }
 
-fn seen(monitors: &str) -> Result<(String, [u32; 2])> {
+fn seen(monitors: &str) -> Result<Shown> {
     let monitors: serde_json::Value = serde_json::from_str(monitors)?;
     let all = monitors.as_array().context("no screens")?;
     let monitor = all.iter().find(|m| m["focused"] == true).or(all.first()).context("no screens")?;
@@ -154,7 +164,11 @@ fn seen(monitors: &str) -> Result<(String, [u32; 2])> {
     let side = |key: &str| monitor[key].as_u64().and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0).context("a screen without a size");
     let (width, height) = (side("width")?, side("height")?);
     let turned = monitor["transform"].as_i64().unwrap_or(0) % 2 == 1;
-    Ok((name, if turned { [height, width] } else { [width, height] }))
+    let size = if turned { [height, width] } else { [width, height] };
+    let scale = monitor["scale"].as_f64().filter(|s| *s > 0.0).unwrap_or(1.0);
+    let [x, y] = ["x", "y"].map(|key| monitor[key].as_i64().and_then(|v| i32::try_from(v).ok()).unwrap_or(0));
+    let [w, h] = size.map(|v| (f64::from(v) / scale).round() as i32);
+    Ok(Shown { name, size, place: [x, y, w, h] })
 }
 
 /// The words of an option, as `input:kb_layout`.
@@ -180,8 +194,8 @@ mod tests {
 
     #[test]
     fn the_screen_in_focus_is_taken_as_it_stands() {
-        let all = r#"[{"name":"A","width":10,"height":20,"focused":false},{"name":"B","width":1920,"height":1080,"transform":1,"focused":true}]"#;
-        assert_eq!(seen(all).unwrap(), ("B".to_owned(), [1080, 1920]));
+        let all = r#"[{"name":"A","width":10,"height":20,"focused":false},{"name":"B","width":1920,"height":1080,"transform":1,"scale":1.5,"x":10,"y":-5,"focused":true}]"#;
+        assert_eq!(seen(all).unwrap(), Shown { name: "B".into(), size: [1080, 1920], place: [10, -5, 720, 1280] });
         assert!(seen("[]").is_err());
     }
 

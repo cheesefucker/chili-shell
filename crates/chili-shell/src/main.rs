@@ -14,6 +14,7 @@ mod panels;
 mod parts;
 mod pen;
 mod protocols;
+mod rim;
 mod screen;
 mod settings;
 mod shell;
