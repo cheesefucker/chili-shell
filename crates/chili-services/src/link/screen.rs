@@ -7,8 +7,12 @@ use anyhow::{Context, Result, ensure};
 use chili_ipc::link::{Quality, RIM, Sound, Stream};
 use tokio::{net::TcpStream, process::Command};
 
+use crate::hyprland::Shown;
+
 const RECORDER: &str = "gpu-screen-recorder";
 const PLAYER: &str = "mpv";
+/// Both ends of it, made for this. The two above are for a computer where it does not run.
+const OWN: &str = "chili-view";
 /// Pixels of a second that take a kilobit, at 60 frames.
 const PIXELS: u64 = 10_000 / 60;
 /// Kilobits in a second.
@@ -30,13 +34,154 @@ fn found(tool: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(tool).is_file()))
 }
 
+/// Whether the program of the shell for screens runs. It does not when ffmpeg is missing, or is of
+/// another version than it was made for.
+pub fn own() -> bool {
+    std::process::Command::new(OWN).arg("check").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
+/// Films this screen, without a rim of so many pixels. Its pieces come out of its output.
+pub fn film(shown: &Shown, rim: i32, size: [u32; 2], rate: u32, stream: Stream) -> Command {
+    let mut command = Command::new(OWN);
+    let rim = (f64::from(rim) * f64::from(shown.size[0]) / f64::from(shown.place[2].max(1))).round();
+    command
+        .args(["film", "--output", &shown.name, "--size", &format!("{}x{}", size[0], size[1]), "--rim", &rim.to_string()])
+        .args(["--frames", &stream.frames.clamp(10, 240).to_string(), "--rate", &rate.clamp(RATES[0], RATES[1]).to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true);
+    command
+}
+
+/// What is played here, as it is: two channels of 48000 numbers in a second.
+pub fn listen(sink: Option<&str>) -> Command {
+    let mut command = Command::new("parec");
+    command
+        .arg(format!("--device={}", sink.map_or("@DEFAULT_MONITOR@".to_owned(), |sink| format!("{sink}.monitor"))))
+        .args(["--raw", "--format=s16le", "--rate=48000", "--channels=2", "--latency-msec=20", "--client-name=chili-shell"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    command
+}
+
+/// The window for these pieces.
+pub fn show(name: &str, stream: Stream) -> Command {
+    let mut command = Command::new(OWN);
+    command.args(["show", "--name", name]).env("CHILI_STREAM", chosen(stream)).stdin(Stdio::piped()).stdout(Stdio::null()).kill_on_drop(true);
+    command
+}
+
+/// And their sound.
+pub fn play() -> Command {
+    let mut command = Command::new(OWN);
+    command.arg("sound").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
+    command
+}
+
+/// What the menu shows as chosen.
+fn chosen(stream: Stream) -> String {
+    format!("{} {:?} {:?} {:?}", stream.frames, stream.quality, stream.sound, stream.screen).to_lowercase()
+}
+
+/// Does something once this is dropped, and also when the shell falls: it is done by another program,
+/// which only waits for that.
+struct Back(Option<std::process::Child>);
+
+impl Back {
+    fn new(words: &str) -> Result<Self> {
+        use std::os::unix::process::CommandExt;
+        let mut command = std::process::Command::new("sh");
+        // What ends the shell does not end this one.
+        command.args(["-c", &format!("trap '' TERM INT HUP; cat; {words}")]).process_group(0).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+        Ok(Self(Some(command.spawn()?)))
+    }
+
+    /// The same, and waits until it is done.
+    fn now(mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.wait();
+        }
+    }
+}
+
+impl Drop for Back {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            drop(child.stdin.take());
+            std::thread::spawn(move || child.wait());
+        }
+    }
+}
+
+/// A screen that has no monitor: it is only seen on another computer.
+pub struct Virtual {
+    pub shown: Shown,
+    size: [u32; 2],
+    alone: bool,
+    frames: u32,
+    back: Back,
+}
+
+/// How the compositor calls it.
+const EXTRA: &str = "chili";
+
+/// The focused screen among those with a monitor.
+pub fn monitor() -> Result<Shown> {
+    crate::hyprland::focused_but(EXTRA)
+}
+
+impl Virtual {
+    pub fn new(size: [u32; 2], frames: u32, alone: bool) -> Result<Self> {
+        // The card films only even sides.
+        let size = size.map(|side| side.clamp(320, 7680) / 2 * 2);
+        let extra = crate::hyprland::extra(EXTRA)?;
+        // Before anything is changed.
+        let back = Back::new(&extra.back)?;
+        let frames = frames.clamp(30, 240);
+        let shown = extra.make(EXTRA, size, frames, alone)?;
+        Ok(Self { shown, size, alone, frames, back })
+    }
+
+    pub fn is(&self, size: [u32; 2], frames: u32, alone: bool) -> bool {
+        (self.size, self.frames, self.alone) == (size.map(|side| side.clamp(320, 7680) / 2 * 2), frames.clamp(30, 240), alone)
+    }
+
+    /// Everything is as it was once this returns.
+    pub fn end(self) {
+        self.back.now();
+    }
+}
+
+/// The programs play to nobody here until this is dropped, and it is heard only there.
+pub struct Elsewhere(#[allow(dead_code, reason = "it is only held")] Back);
+
+impl Elsewhere {
+    pub const SINK: &str = "chili-elsewhere";
+
+    pub fn new() -> Result<Self> {
+        let old = pactl(&["get-default-sink"]).filter(|s| !s.is_empty()).context("there is no sound")?;
+        let plain: String = old.chars().filter(|c| c.is_ascii_alphanumeric() || "._-:@+".contains(*c)).collect();
+        let loud = pactl(&["get-sink-volume", &old]).and_then(|v| v.split_whitespace().find(|w| w.ends_with('%')).map(str::to_owned));
+        let module = pactl(&["load-module", "module-null-sink", &format!("sink_name={}", Self::SINK), "sink_properties=device.description=Another_computer"]).context("no other output for the sound")?;
+        let module: u32 = module.parse().context("no other output for the sound")?;
+        let back = Back::new(&format!("pactl set-default-sink {plain}; pactl unload-module {module}"))?;
+        if let Some(loud) = loud {
+            pactl(&["set-sink-volume", Self::SINK, &loud]);
+        }
+        pactl(&["set-default-sink", Self::SINK]).context("no other output for the sound")?;
+        Ok(Self(back))
+    }
+}
+
 pub fn can_show() -> Result<()> {
-    ensure!(found(RECORDER), "{RECORDER} is not installed there");
+    ensure!(own() || found(RECORDER), "{RECORDER} is not installed there");
     Ok(())
 }
 
 pub fn can_view() -> Result<()> {
-    ensure!(found(PLAYER), "{PLAYER} is not installed");
+    ensure!(own() || found(PLAYER), "{PLAYER} is not installed");
     Ok(())
 }
 
@@ -191,8 +336,7 @@ pub fn picture(name: &str, script: &Path, stream: Stream) -> Command {
         .arg(format!("--title={}", name.replace('$', "")))
         .arg("-")
         .env("CHILI_VIEW", name)
-        // What the menu shows as chosen.
-        .env("CHILI_STREAM", format!("{} {:?} {:?}", stream.frames, stream.quality, stream.sound).to_lowercase());
+        .env("CHILI_STREAM", chosen(stream));
     command
 }
 

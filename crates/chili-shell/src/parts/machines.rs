@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use chili_gfx::Pass;
 use chili_ipc::{
     Request,
-    link::{Act, LinkAsk, Links, Machine, Quality, Right, Rights, Side, Sound, Stream},
+    link::{Act, LinkAsk, Links, Machine, Quality, Right, Rights, Screen, Side, Sound, Stream},
 };
 
 use super::{Part, meter, rule, words, words_right, words_width};
@@ -55,7 +55,7 @@ enum Hit {
     View(String),
     Hide,
     /// How its screen is seen.
-    Stream(Option<u32>, Option<Quality>, Option<Sound>),
+    Stream(Option<u32>, Option<Quality>, Option<Sound>, Option<Screen>),
     /// Opens these choices, or closes them.
     Choices,
     /// Another of the computers.
@@ -147,7 +147,7 @@ fn perform(shell: &Shell, hit: Hit) {
             ask(shell, LinkAsk::View { id: Some(id) });
         }
         Hit::Hide => ask(shell, LinkAsk::Hide),
-        Hit::Stream(frames, quality, sound) => ask(shell, LinkAsk::Stream { frames, quality, sound }),
+        Hit::Stream(frames, quality, sound, screen) => ask(shell, LinkAsk::Stream { frames, quality, sound, screen }),
         Hit::Next | Hit::Choices => {}
     }
 }
@@ -645,17 +645,19 @@ impl Neighbour {
     fn stream(&self, shell: &Shell, paint: &mut Paint, hits: &mut Vec<(Hit, [f32; 4])>, w: f32) {
         const TITLE: f32 = 82.0;
         let now = shell.links.stream;
-        let frames = Stream::FRAMES.map(|n| (Hit::Stream(Some(n), None, None), n.to_string(), now.frames == n));
+        let frames = Stream::FRAMES.map(|n| (Hit::Stream(Some(n), None, None, None), n.to_string(), now.frames == n));
         let quality = [(Quality::Low, "LOW"), (Quality::Medium, "MEDIUM"), (Quality::High, "HIGH")];
-        let quality = quality.map(|(q, text)| (Hit::Stream(None, Some(q), None), text.to_owned(), now.quality == q));
+        let quality = quality.map(|(q, text)| (Hit::Stream(None, Some(q), None, None), text.to_owned(), now.quality == q));
         let sound = [(Sound::Here, "HERE"), (Sound::There, "THERE"), (Sound::Both, "BOTH")];
-        let sound = sound.map(|(s, text)| (Hit::Stream(None, None, Some(s)), text.to_owned(), now.sound == s));
+        let sound = sound.map(|(s, text)| (Hit::Stream(None, None, Some(s), None), text.to_owned(), now.sound == s));
+        let screen = [(Screen::Same, "SAME"), (Screen::Second, "SECOND"), (Screen::Only, "ONLY")];
+        let screen = screen.map(|(s, text)| (Hit::Stream(None, None, None, Some(s)), text.to_owned(), now.screen == s));
         let each = (w - 36.0 - TITLE - 12.0) / 3.0;
-        for (row, (title, choices)) in [("Frames", frames), ("Quality", quality), ("Sound", sound)].into_iter().enumerate() {
-            let y = 99.0 + row as f32 * 37.0;
-            words(paint, title, LETTERS, 18.0, y + 7.0, shell.theme.dull());
+        for (row, (title, choices)) in [("Frames", frames), ("Quality", quality), ("Sound", sound), ("Screen", screen)].into_iter().enumerate() {
+            let y = 97.0 + row as f32 * 28.0;
+            words(paint, title, LETTERS, 18.0, y + 3.0, shell.theme.dull());
             for (i, (hit, text, active)) in choices.into_iter().enumerate() {
-                let rect = [18.0 + TITLE + i as f32 * (each + 6.0), y, each, 32.0];
+                let rect = [18.0 + TITLE + i as f32 * (each + 6.0), y, each, 25.0];
                 self.hand.button(shell, paint, hits, hit, Button { active, ..Button::words(&text) }, rect);
             }
         }

@@ -46,6 +46,7 @@ local rows = {
     { title = "Frames", key = "--frames", { "30", "30" }, { "60", "60" }, { "120", "120" } },
     { title = "Quality", key = "--quality", { "low", "Low" }, { "medium", "Medium" }, { "high", "High" } },
     { title = "Sound", key = "--sound", { "here", "Here" }, { "there", "There" }, { "both", "Both" } },
+    { title = "Screen", key = "--screen", { "same", "Same" }, { "second", "Second" }, { "only", "Only" } },
 }
 local overlay = mp.create_osd_overlay("ass-events")
 local open = false
@@ -63,7 +64,7 @@ for i, one in ipairs(rows) do
 end
 
 -- Lengths are parts of a screen that is 720 tall.
-local WIDE, TALL, LINE, FIRST, CELL = 620, 286, 54, 170, 140
+local WIDE, TALL, LINE, FIRST, CELL = 620, 340, 54, 170, 140
 
 local function box(x, y, w, h, fill, alpha)
     return string.format("{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p1}m 0 0 l %d 0 %d %d 0 %d{\\p0}", x, y, fill, alpha, w, w, h, h)

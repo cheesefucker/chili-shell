@@ -18,7 +18,7 @@ depends=(
     vulkan-icd-loader
     wayland
 )
-makedepends=(cargo git shaderc)
+makedepends=(cargo clang ffmpeg git shaderc)
 optdepends=(
     'adw-gtk-theme: colours of the shell in GTK'
     'bluez: Bluetooth'
@@ -26,6 +26,7 @@ optdepends=(
     'ddcutil: brightness of external monitors'
     'desktop-file-utils: types of files for the default programs'
     'efibootmgr: start without a boot loader'
+    'ffmpeg: screens of your other computers'
     'fprintd: unlock with a finger'
     'gpu-screen-recorder: screen recording, and this screen on another computer'
     'greetd: the login screen'
@@ -35,7 +36,7 @@ optdepends=(
     'hyprsunset: night light'
     'iio-sensor-proxy: automatic rotation'
     'librsvg: the logo of the start without a boot loader'
-    'mpv: screens of your other computers'
+    'mpv: screens of your other computers, when chili-view does not fit the version of ffmpeg'
     'networkmanager: Wi-Fi'
     'pipewire-pulse: sound'
     'power-profiles-daemon: power profiles'
@@ -79,7 +80,7 @@ check() {
 package() {
     install -Dm644 chili-depth.onnx "$pkgdir/usr/share/chili-shell/models/depth.onnx"
     cd chili-shell
-    install -Dm755 target/release/chili bin/chili-shell bin/chili-greeter bin/chili-greeter-setup bin/chili-boot-setup -t "$pkgdir/usr/bin"
+    install -Dm755 target/release/chili target/release/chili-view bin/chili-shell bin/chili-greeter bin/chili-greeter-setup bin/chili-boot-setup -t "$pkgdir/usr/bin"
     # The script of the same name starts it and brings it back.
     install -Dm755 target/release/chili-shell target/release/chili-splash -t "$pkgdir/usr/lib/chili-shell"
     install -Dm644 crates/chili-shell/pam/* -t "$pkgdir/usr/share/chili-shell/lock/pam"

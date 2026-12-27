@@ -229,6 +229,19 @@ pub enum Sound {
     Both,
 }
 
+/// Which screen of the other computer is seen.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Screen {
+    /// The one on its monitor.
+    #[default]
+    Same,
+    /// One more, that only is here.
+    Second,
+    /// The only one: its monitors are off meanwhile.
+    Only,
+}
+
 /// How the screens of other computers are seen here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -237,6 +250,7 @@ pub struct Stream {
     pub frames: u32,
     pub quality: Quality,
     pub sound: Sound,
+    pub screen: Screen,
 }
 
 impl Stream {
@@ -245,7 +259,7 @@ impl Stream {
 
 impl Default for Stream {
     fn default() -> Self {
-        Self { frames: 120, quality: Quality::default(), sound: Sound::default() }
+        Self { frames: 120, quality: Quality::default(), sound: Sound::default(), screen: Screen::default() }
     }
 }
 
@@ -253,6 +267,7 @@ impl Default for Stream {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Watcher {
     pub id: String,
+    /// The one that has the rim, if there is one.
     pub screen: String,
 }
 
@@ -378,6 +393,8 @@ pub enum LinkAsk {
         quality: Option<Quality>,
         #[serde(default)]
         sound: Option<Sound>,
+        #[serde(default)]
+        screen: Option<Screen>,
     },
     /// Nobody sees the screen of this computer any more.
     Hide,

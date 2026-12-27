@@ -25,7 +25,7 @@ use std::{
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use chili_ipc::{
     Event,
-    link::{Act, Away, Health, LinkAsk, LinkEvent, Links, Load, Machine, Note, Pairing, Right, Rights, Side, Sound, Stream, Thing, Told, View, Watcher},
+    link::{Act, Away, Health, LinkAsk, LinkEvent, Links, Load, Machine, Note, Pairing, RIM, Right, Rights, Screen, Side, Sound, Stream, Thing, Told, View, Watcher},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -47,7 +47,7 @@ use self::{
     steer::{Copies, Fit, Out, Shape},
     wire::{Answer, Hello, PORT, VERSION, Word},
 };
-use crate::{hub::Hub, stats::Monitor};
+use crate::{hub::Hub, hyprland::Shown, stats::Monitor};
 
 pub use self::{
     files::{decode, measure},
@@ -88,6 +88,10 @@ const OWN: f32 = -1.0;
 const OVERLAP: Duration = Duration::from_millis(700);
 /// Who sees this screen again so soon has only changed how.
 const ANEW: Duration = Duration::from_secs(3);
+/// No piece of a video is so large.
+const PIECE: usize = 32 * 1024 * 1024;
+/// The first byte of a piece of the sound. Those of the video have a zero.
+const SOUND: u8 = 1;
 const OCCUPIED: &str = "It is busy with another one";
 /// The own mouse is told of so often while it moves, and has moved the pointer if it was so lately.
 const TICK: Duration = Duration::from_millis(40);
@@ -223,13 +227,27 @@ struct Sight {
     number: u64,
     id: String,
     there: bool,
-    /// That of this computer that is seen.
+    /// That of this computer that has the rim.
     screen: String,
+    /// The one that is filmed, and how much is left out of it.
+    filmed: Option<(Shown, i32)>,
     task: Option<AbortHandle>,
     /// Ends it from here.
     stop: Rc<Notify>,
     /// Begins it anew, in another way.
     again: Rc<Notify>,
+}
+
+/// How another computer wants to see a screen of this one.
+#[derive(Clone, Copy)]
+struct Asked {
+    size: [u32; 2],
+    rate: u32,
+    how: Stream,
+    /// It draws the pointer itself.
+    pointer: bool,
+    /// It can show the video of the own program.
+    own: bool,
 }
 
 /// The window of the last video. It stays until that of the next one is there.
@@ -385,6 +403,8 @@ struct Core {
     watcher: RefCell<Option<Sight>>,
     sights: Cell<u64>,
     stream: Cell<Stream>,
+    /// The screen without a monitor. It stays for a moment, as the video may only begin anew.
+    extra: RefCell<Option<screen::Virtual>>,
     /// When this one was seen last.
     unseen: Cell<Option<Instant>>,
     /// The last trip is over, but the other computer has not said so yet.
@@ -439,6 +459,7 @@ impl Core {
             watcher: RefCell::default(),
             sights: Cell::default(),
             stream: Cell::new(book::stream()),
+            extra: RefCell::default(),
             unseen: Cell::default(),
             closing: Cell::default(),
             quiet: RefCell::default(),
@@ -732,9 +753,9 @@ impl Core {
                 drop(stranger);
                 self.point(&node, stream).await
             }
-            Hello::Screen { size, rate, stream: how, pointer, .. } => {
+            Hello::Screen { size, rate, stream: how, pointer, own, .. } => {
                 drop(stranger);
-                self.show(&node, stream, size, rate, how, pointer).await
+                self.show(&node, stream, Asked { size, rate, how, pointer, own }).await
             }
         }
     }
@@ -1683,7 +1704,7 @@ impl Core {
                 core.leave_view(&to);
             }
         });
-        *self.view.borrow_mut() = Some(Sight { number, id: id.to_owned(), there: false, screen: String::new(), task: Some(task), stop: Rc::default(), again: Rc::default() });
+        *self.view.borrow_mut() = Some(Sight { number, id: id.to_owned(), there: false, screen: String::new(), filmed: None, task: Some(task), stop: Rc::default(), again: Rc::default() });
         self.publish();
         Ok(())
     }
@@ -1705,22 +1726,35 @@ impl Core {
         let how = self.stream.get();
         let ping = self.lanes.borrow().get(id).and_then(|l| l.pings.iter().min().copied());
         // Without it the pointer is a part of the video, as it is with an older one.
-        let point = if plain.get() {
+        let own = !plain.get() && tokio::task::spawn_blocking(screen::own).await?;
+        let mut point = if own || plain.get() {
             None
         } else {
             self.pointer_of(id, friend.token.clone()).await.inspect_err(|error| log::info!("the pointer comes with the video: {error:#}")).ok()
         };
-        let hello = Hello::Screen { version: VERSION, token: friend.token, size, rate: screen::rate(size, ping, how.quality), stream: how, pointer: point.is_some() };
+        let hello = Hello::Screen { version: VERSION, token: friend.token.clone(), size, rate: screen::rate(size, ping, how.quality), stream: how, pointer: point.is_some(), own };
         let mut stream = self.reach(id, &hello, false).await?;
         let answer = timeout(screen::BEGINS, wire::read(&mut stream, wire::SHORT)).await.context("it does not answer")?;
-        match answer.context("it does not know how, update chili-shell there")? {
-            Answer::Welcome => {}
+        let pieces = match answer.context("it does not know how, update chili-shell there")? {
+            Answer::Welcome => false,
+            Answer::Pieces => true,
             Answer::Refused { why } => bail!(why),
             _ => bail!("it says something else"),
+        };
+        if pieces {
+            match self.pointer_of(id, friend.token).await {
+                Ok(told) => point = Some(told),
+                Err(error) => {
+                    // This video has no pointer in it, and the other one has.
+                    log::info!("the pointer comes with the video: {error:#}");
+                    plain.set(true);
+                    return Ok(true);
+                }
+            }
         }
         let script = screen::script()?;
-        let mut window = screen::picture(name, &script, how).spawn().context("mpv")?;
-        let mut input = window.stdin.take().context("mpv does not listen")?;
+        let mut window = if pieces { screen::show(name, how).spawn()? } else { screen::picture(name, &script, how).spawn().context("mpv")? };
+        let mut input = window.stdin.take().context("the window does not listen")?;
         if let Some(old) = last.take() {
             self.spawn(async move {
                 sleep(OVERLAP).await;
@@ -1752,7 +1786,7 @@ impl Core {
             () = again.notified() => {}
             () = pointing => plain.set(true),
             // When the window is closed first, it is no trouble that nobody reads.
-            end = split(&mut stream, &mut input, sound.then_some(&*script)) => match timeout(Duration::from_millis(500), window.wait()).await {
+            end = async { if pieces { share(&mut stream, &mut input, sound).await } else { split(&mut stream, &mut input, sound.then_some(&*script)).await } } => match timeout(Duration::from_millis(500), window.wait()).await {
                 Ok(_) => return Ok(false),
                 Err(_) => {
                     end?;
@@ -1770,12 +1804,16 @@ impl Core {
         if !self.may(&node.id, Right::Screen) {
             return refuse(&mut stream, "It may not see the screen").await;
         }
-        let shown = tokio::task::spawn_blocking(crate::hyprland::focused).await??;
+        let filmed = self.watcher.borrow().as_ref().filter(|w| w.id == node.id).and_then(|w| w.filmed.clone());
+        let (shown, rim) = match filmed {
+            Some(filmed) => filmed,
+            None => (tokio::task::spawn_blocking(crate::hyprland::focused).await??, RIM as i32),
+        };
         let (mut hears, tells) = tokio::net::UnixStream::pair()?;
         let tells = tells.into_std()?;
         tells.set_nonblocking(false)?;
         std::thread::Builder::new().name("chili-pointer".into()).spawn(move || {
-            if let Err(error) = pointer::tell(&shown, tells) {
+            if let Err(error) = pointer::tell(&shown, rim, tells) {
                 log::info!("the pointer is not told any more: {error:#}");
             }
         })?;
@@ -1808,7 +1846,7 @@ impl Core {
         Ok(stream)
     }
 
-    async fn show(self: &Rc<Self>, node: &Node, mut stream: TcpStream, size: [u32; 2], rate: u32, how: Stream, apart: bool) -> Result<()> {
+    async fn show(self: &Rc<Self>, node: &Node, mut stream: TcpStream, asked: Asked) -> Result<()> {
         if !self.may(&node.id, Right::Screen) {
             return refuse(&mut stream, "Allow it to see the screen there first, in the settings on the page Devices").await;
         }
@@ -1833,9 +1871,9 @@ impl Core {
         let number = self.sights.get() + 1;
         self.sights.set(number);
         let stop = Rc::new(Notify::new());
-        *self.watcher.borrow_mut() = Some(Sight { number, id: node.id.clone(), there: false, screen: String::new(), task: None, stop: stop.clone(), again: Rc::default() });
+        *self.watcher.borrow_mut() = Some(Sight { number, id: node.id.clone(), there: false, screen: String::new(), filmed: None, task: None, stop: stop.clone(), again: Rc::default() });
         let result = tokio::select! {
-            end = self.film(node, stream, size, rate, how, apart) => end,
+            end = self.film(node, stream, asked) => end,
             () = stop.notified() => Ok(()),
         };
         if self.watcher.borrow_mut().take_if(|w| w.number == number).is_some_and(|w| w.there) {
@@ -1850,10 +1888,125 @@ impl Core {
             });
         }
         self.publish();
+        let core = self.clone();
+        self.spawn(async move {
+            sleep(ANEW).await;
+            if core.watcher.borrow().is_none() {
+                core.extra.take();
+            }
+        });
         result
     }
 
-    async fn film(self: &Rc<Self>, node: &Node, mut stream: TcpStream, size: [u32; 2], rate: u32, how: Stream, apart: bool) -> Result<()> {
+    /// The screen without a monitor: the one that is there, or a new one.
+    async fn extra(&self, size: [u32; 2], frames: u32, alone: bool) -> Result<Shown> {
+        if let Some(old) = self.extra.borrow().as_ref() {
+            return Ok(old.shown.clone());
+        }
+        let new = tokio::task::spawn_blocking(move || screen::Virtual::new(size, frames, alone)).await??;
+        let shown = new.shown.clone();
+        *self.extra.borrow_mut() = Some(new);
+        Ok(shown)
+    }
+
+    /// Sends the pieces of a video that this program makes, and of the sound.
+    async fn film_own(self: &Rc<Self>, node: &Node, stream: &mut TcpStream, asked: &Asked) -> Result<()> {
+        let Asked { size, rate, how, .. } = *asked;
+        // One that is not wanted any more goes first: the monitors may be off because of it.
+        let old = self.extra.borrow_mut().take_if(|old| how.screen == Screen::Same || !old.is(size, how.frames, how.screen == Screen::Only));
+        if let Some(old) = old {
+            tokio::task::spawn_blocking(|| old.end()).await?;
+        }
+        let monitor = async || tokio::task::spawn_blocking(screen::monitor).await?;
+        let (filmed, rim, rimmed) = match how.screen {
+            Screen::Same => {
+                let here = monitor().await?;
+                (here.clone(), RIM as i32, here.name)
+            }
+            Screen::Second => {
+                // The monitor may be unplugged.
+                let here = monitor().await.map(|here| here.name).unwrap_or_default();
+                (self.extra(size, how.frames, false).await?, 0, here)
+            }
+            Screen::Only => (self.extra(size, how.frames, true).await?, 0, String::new()),
+        };
+        let mut camera = screen::film(&filmed, rim, size, rate, how).spawn()?;
+        let mut video = camera.stdout.take().context("the camera says nothing")?;
+        // Whether the card can do it is known only now.
+        let first = timeout(screen::BEGINS / 2, piece(&mut video)).await.context("the screen can not be filmed")??;
+        if let Some(watcher) = self.watcher.borrow_mut().as_mut() {
+            (watcher.there, watcher.screen, watcher.filmed) = (true, rimmed, Some((filmed, rim)));
+        }
+        wire::write(stream, &Answer::Pieces).await?;
+        screen::hurry(stream);
+        self.seen_by(node);
+        let elsewhere = if how.sound == Sound::Here {
+            tokio::task::spawn_blocking(screen::Elsewhere::new).await?.inspect_err(|error| log::warn!("{error:#}")).ok()
+        } else {
+            None
+        };
+        let mut ear = (how.sound != Sound::There).then(|| screen::listen(elsewhere.as_ref().map(|_| screen::Elsewhere::SINK)).spawn()).transpose().unwrap_or_default();
+        let sound = ear.as_mut().and_then(|e| e.stdout.take());
+        // Not more than one of each waits here.
+        let (gives, mut given) = tokio::sync::mpsc::channel::<Vec<u8>>(1);
+        let _ = gives.try_send(first);
+        let filming = async {
+            loop {
+                gives.send(piece(&mut video).await.context("the screen is not filmed any more")?).await?;
+            }
+            #[allow(unreachable_code)]
+            anyhow::Ok(())
+        };
+        let hearing = async {
+            if let Some(mut sound) = sound {
+                let mut bytes = vec![0; 1920];
+                while let Ok(got @ 1..) = sound.read(&mut bytes).await {
+                    if gives.send([&[SOUND], &bytes[..got]].concat()).await.is_err() {
+                        break;
+                    }
+                }
+            }
+            std::future::pending::<()>().await;
+        };
+        let (mut reads, mut writes) = stream.split();
+        let sending = async {
+            while let Some(piece) = given.recv().await {
+                let whole = [&(piece.len() as u32).to_be_bytes()[..], &piece].concat();
+                timeout(screen::STUCK, writes.write_all(&whole)).await.context("the connection is stuck")??;
+            }
+            anyhow::Ok(())
+        };
+        let mut nothing = [0; 1];
+        tokio::select! {
+            end = filming => end,
+            end = sending => end,
+            () = hearing => Ok(()),
+            // It says nothing more, and only goes.
+            _ = reads.read(&mut nothing) => Ok(()),
+        }
+    }
+
+    fn seen_by(self: &Rc<Self>, node: &Node) {
+        self.publish();
+        if self.unseen.take().is_none_or(|at| at.elapsed() >= ANEW) {
+            self.say(&node.name, "It sees this screen", false);
+        }
+    }
+
+    async fn film(self: &Rc<Self>, node: &Node, mut stream: TcpStream, asked: Asked) -> Result<()> {
+        if asked.own && tokio::task::spawn_blocking(screen::own).await? {
+            let end = self.film_own(node, &mut stream, &asked).await;
+            let began = self.watcher.borrow().as_ref().is_some_and(|w| w.there);
+            match end {
+                Err(error) if !began && asked.how.screen == Screen::Same => log::warn!("it is filmed in the old way: {error:#}"),
+                Err(error) if !began => return refuse(&mut stream, &format!("No other screen can be made there: {error:#}")).await,
+                end => return end,
+            }
+        }
+        if asked.how.screen != Screen::Same {
+            return refuse(&mut stream, "Only chili-view shows another screen, and it does not run on both: is ffmpeg there?").await;
+        }
+        let Asked { size, rate, how, pointer: apart, .. } = asked;
         let shown = tokio::task::spawn_blocking(crate::hyprland::focused).await??;
         let _apart = if apart { tokio::task::spawn_blocking(screen::Apart::new).await?? } else { None };
         let mut recorder = screen::record(shown.place, size, rate, how, !apart).spawn()?;
@@ -1871,10 +2024,7 @@ impl Core {
             watcher.there = true;
             watcher.screen = shown.name;
         }
-        self.publish();
-        if self.unseen.take().is_none_or(|at| at.elapsed() >= ANEW) {
-            self.say(&node.name, "It sees this screen", false);
-        }
+        self.seen_by(node);
         let _hush = if how.sound == Sound::Here { tokio::task::spawn_blocking(screen::Hush::new).await? } else { None };
         let (mut reads, mut writes) = stream.split();
         let sending = async {
@@ -2200,9 +2350,9 @@ impl Core {
                     self.view(&id)?;
                 }
             }
-            LinkAsk::Stream { frames, quality, sound } => {
+            LinkAsk::Stream { frames, quality, sound, screen } => {
                 let old = self.stream.get();
-                let new = Stream { frames: frames.unwrap_or(old.frames).clamp(10, 240), quality: quality.unwrap_or(old.quality), sound: sound.unwrap_or(old.sound) };
+                let new = Stream { frames: frames.unwrap_or(old.frames).clamp(10, 240), quality: quality.unwrap_or(old.quality), sound: sound.unwrap_or(old.sound), screen: screen.unwrap_or(old.screen) };
                 if new != old {
                     self.stream.set(new);
                     if let Some(view) = self.view.borrow().as_ref() {
@@ -2376,6 +2526,49 @@ async fn pointed(mut stream: TcpStream) -> Result<()> {
             bail!("nothing more is told")
         }
         end = over => end?,
+    }
+}
+
+/// The next piece of a video or of the sound, without its length.
+async fn piece(from: &mut (impl AsyncReadExt + Unpin)) -> Result<Vec<u8>> {
+    let long = from.read_u32().await? as usize;
+    ensure!((1..=PIECE).contains(&long), "a piece of {long} bytes");
+    let mut bytes = vec![0; long];
+    from.read_exact(&mut bytes).await?;
+    Ok(bytes)
+}
+
+/// Gives the pieces of the video to the window, and those of the sound to where it is heard.
+async fn share(stream: &mut TcpStream, window: &mut (impl AsyncWriteExt + Unpin), heard: bool) -> Result<()> {
+    let mut player = heard.then(|| screen::play().spawn()).transpose()?;
+    let mut input = player.as_mut().and_then(|p| p.stdin.take());
+    let (gives, mut given) = unbounded_channel::<Vec<u8>>();
+    let sounding = async {
+        while let Some(bytes) = given.recv().await {
+            // Without it there is still the picture.
+            if let Some(to) = &mut input
+                && to.write_all(&bytes[1..]).await.is_err()
+            {
+                input = None;
+            }
+        }
+        std::future::pending::<()>().await;
+    };
+    let seeing = async {
+        loop {
+            let piece = piece(stream).await?;
+            if piece[0] == SOUND {
+                let _ = gives.send(piece);
+            } else {
+                window.write_all(&[&(piece.len() as u32 - 1).to_be_bytes()[..], &piece[1..]].concat()).await?;
+            }
+        }
+        #[allow(unreachable_code)]
+        anyhow::Ok(())
+    };
+    tokio::select! {
+        end = seeing => end,
+        () = sounding => Ok(()),
     }
 }
 

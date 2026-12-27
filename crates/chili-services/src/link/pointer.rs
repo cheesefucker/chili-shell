@@ -17,7 +17,6 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, prelude::BASE64_STANDARD};
-use chili_ipc::link::RIM;
 use serde::{Deserialize, Serialize};
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop,
@@ -398,16 +397,17 @@ fn wait<T>(queue: &mut EventQueue<T>, state: &mut T, other: &UnixStream, long: D
 }
 
 /// Where a point of all the screens is in the picture, which has no rim.
-fn part([x, y, w, h]: [i32; 4], at: [i32; 2]) -> Option<[f32; 2]> {
+fn part([x, y, w, h]: [i32; 4], rim: i32, at: [i32; 2]) -> Option<[f32; 2]> {
     if !(x..x + w).contains(&at[0]) || !(y..y + h).contains(&at[1]) {
         return None;
     }
-    let one = |at: i32, from: i32, long: i32| ((at - from - RIM as i32) as f32 / (long - 2 * RIM as i32).max(1) as f32).clamp(0.0, 1.0);
+    let one = |at: i32, from: i32, long: i32| ((at - from - rim) as f32 / (long - 2 * rim).max(1) as f32).clamp(0.0, 1.0);
     Some([one(at[0], x, w), one(at[1], y, h)])
 }
 
-/// Tells of the pointer of this screen until nobody listens any more.
-pub fn tell(shown: &Shown, mut to: UnixStream) -> Result<()> {
+/// Tells of the pointer of this screen until nobody listens any more. The picture has so much less at
+/// every side.
+pub fn tell(shown: &Shown, rim: i32, mut to: UnixStream) -> Result<()> {
     let (looks, arrow) = themes();
     let arrow = arrow.context("no theme of pointers")?;
     let connection = Connection::connect_to_env()?;
@@ -429,8 +429,7 @@ pub fn tell(shown: &Shown, mut to: UnixStream) -> Result<()> {
     queue.roundtrip(&mut host)?;
 
     let [x, y, w, h] = shown.place;
-    let rim = 2 * RIM as i32;
-    say(&mut to, &Point::Screen { aspect: (w - rim).max(1) as f32 / (h - rim).max(1) as f32 })?;
+    say(&mut to, &Point::Screen { aspect: (w - 2 * rim).max(1) as f32 / (h - 2 * rim).max(1) as f32 })?;
     let scale = shown.size[0] as f32 / w.max(1) as f32;
     let mut trying: Option<Trying> = None;
     let mut tries = 0;
@@ -452,7 +451,7 @@ pub fn tell(shown: &Shown, mut to: UnixStream) -> Result<()> {
             return Ok(());
         }
         let at = hyprland::pointer()?;
-        let place = part(shown.place, at);
+        let place = part(shown.place, rim, at);
 
         if host.changed {
             // What is under way is of the last one.
@@ -758,10 +757,10 @@ mod tests {
     #[test]
     fn the_place_is_told_without_the_rim() {
         let screen = [100, 0, 1010, 510];
-        assert_eq!(part(screen, [105, 5]), Some([0.0, 0.0]));
-        assert_eq!(part(screen, [605, 255]), Some([0.5, 0.5]));
-        assert_eq!(part(screen, [1109, 509]), Some([1.0, 1.0]));
-        assert_eq!(part(screen, [99, 5]), None);
+        assert_eq!(part(screen, 5, [105, 5]), Some([0.0, 0.0]));
+        assert_eq!(part(screen, 5, [605, 255]), Some([0.5, 0.5]));
+        assert_eq!(part(screen, 5, [1109, 509]), Some([1.0, 1.0]));
+        assert_eq!(part(screen, 5, [99, 5]), None);
     }
 
     #[test]

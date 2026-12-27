@@ -34,7 +34,7 @@ pub enum Hello {
     /// The same, but they are not here yet: the devices are made, and wait for them.
     Wait { version: u32, token: String, shapes: Vec<Shape> },
     /// It wants to see the screen, on one of this size. The video comes after the answer.
-    Screen { version: u32, token: String, size: [u32; 2], rate: u32, #[serde(default)] stream: Stream, #[serde(default)] pointer: bool },
+    Screen { version: u32, token: String, size: [u32; 2], rate: u32, #[serde(default)] stream: Stream, #[serde(default)] pointer: bool, #[serde(default)] own: bool },
     /// It draws the pointer of that screen itself. What it does comes after the answer.
     Pointer { version: u32, token: String },
 }
@@ -43,6 +43,8 @@ pub enum Hello {
 #[serde(tag = "answer", rename_all = "lowercase")]
 pub enum Answer {
     Welcome,
+    /// The same, and what comes is in pieces: the length, what it is of, and the bytes.
+    Pieces,
     Refused { why: String },
     Part { part: String },
     Agreed,

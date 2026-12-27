@@ -9,7 +9,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use chili_ipc::{
     Area, Choice, Event, Mode, ModeRequest, Opener, Panel, Request, RotationRequest, State,
-    Visibility, link::{LinkAsk, Quality, Sound}, socket_path,
+    Visibility, link::{LinkAsk, Quality, Screen, Sound}, socket_path,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -117,7 +117,7 @@ enum Command {
     /// frames, quality or sound only that is changed, also while it is seen
     View {
         /// Its name, if there are some
-        #[arg(long, conflicts_with_all = ["frames", "quality", "sound"])]
+        #[arg(long, conflicts_with_all = ["frames", "quality", "sound", "screen"])]
         to: Option<String>,
         /// Frames in a second, such as 30, 60 or 120
         #[arg(long, value_parser = clap::value_parser!(u32).range(10..=240))]
@@ -127,6 +127,9 @@ enum Command {
         /// Where its sound is heard
         #[arg(long)]
         sound: Option<SoundArg>,
+        /// Which of its screens is seen
+        #[arg(long)]
+        screen: Option<ScreenArg>,
     },
     /// Draw on another computer with the pen of this one, or stop
     Tablet {
@@ -143,6 +146,16 @@ enum QualityArg {
     Low,
     Medium,
     High,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ScreenArg {
+    /// The one on its monitor
+    Same,
+    /// One more, that is only here
+    Second,
+    /// The only one, while its monitors are off
+    Only,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -335,8 +348,8 @@ fn main() -> Result<()> {
         } => return default_programs(kind, program, reset),
         Command::Send { what, to } => return send_there(what, to),
         Command::Control { to } => Request::Link { link: LinkAsk::Steer { id: to, tablet: false } },
-        Command::View { to, frames: None, quality: None, sound: None } => Request::Link { link: LinkAsk::View { id: to } },
-        Command::View { frames, quality, sound, .. } => Request::Link {
+        Command::View { to, frames: None, quality: None, sound: None, screen: None } => Request::Link { link: LinkAsk::View { id: to } },
+        Command::View { frames, quality, sound, screen, .. } => Request::Link {
             link: LinkAsk::Stream {
                 frames,
                 quality: quality.map(|q| match q {
@@ -348,6 +361,11 @@ fn main() -> Result<()> {
                     SoundArg::Here => Sound::Here,
                     SoundArg::There => Sound::There,
                     SoundArg::Both => Sound::Both,
+                }),
+                screen: screen.map(|s| match s {
+                    ScreenArg::Same => Screen::Same,
+                    ScreenArg::Second => Screen::Second,
+                    ScreenArg::Only => Screen::Only,
                 }),
             },
         },

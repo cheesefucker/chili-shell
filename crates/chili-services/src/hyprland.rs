@@ -142,7 +142,7 @@ pub fn draw_on_focused(pens: &[String]) -> Result<(f32, String)> {
 }
 
 /// A screen as it is seen.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Shown {
     pub name: String,
     /// In its own pixels.
@@ -153,13 +153,26 @@ pub struct Shown {
 
 /// The screen in focus.
 pub fn focused() -> Result<Shown> {
-    seen(&request("j/monitors")?)
+    focused_but("")
 }
 
-fn seen(monitors: &str) -> Result<Shown> {
-    let monitors: serde_json::Value = serde_json::from_str(monitors)?;
-    let all = monitors.as_array().context("no screens")?;
-    let monitor = all.iter().find(|m| m["focused"] == true).or(all.first()).context("no screens")?;
+/// The same, but never the one of this name.
+pub fn focused_but(name: &str) -> Result<Shown> {
+    seen(&request("j/monitors")?, name)
+}
+
+fn seen(monitors: &str, but: &str) -> Result<Shown> {
+    let mut all: Vec<serde_json::Value> = serde_json::from_str(monitors)?;
+    all.retain(|m| m["name"] != but);
+    shown(all.iter().find(|m| m["focused"] == true).or(all.first()).context("no screens")?)
+}
+
+fn named(monitors: &str, name: &str) -> Result<Shown> {
+    let all: Vec<serde_json::Value> = serde_json::from_str(monitors)?;
+    shown(all.iter().find(|m| m["name"] == name).context("there is no such screen")?)
+}
+
+fn shown(monitor: &serde_json::Value) -> Result<Shown> {
     let name = monitor["name"].as_str().context("a screen without a name")?.to_owned();
     let side = |key: &str| monitor[key].as_u64().and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0).context("a screen without a size");
     let (width, height) = (side("width")?, side("height")?);
@@ -169,6 +182,121 @@ fn seen(monitors: &str) -> Result<Shown> {
     let [x, y] = ["x", "y"].map(|key| monitor[key].as_i64().and_then(|v| i32::try_from(v).ok()).unwrap_or(0));
     let [w, h] = size.map(|v| (f64::from(v) / scale).round() as i32);
     Ok(Shown { name, size, place: [x, y, w, h] })
+}
+
+fn lua() -> bool {
+    let status: Option<Status> = request("j/status").ok().and_then(|reply| serde_json::from_str(&reply).ok());
+    status.is_some_and(|s| s.config_provider == "lua")
+}
+
+/// How a screen has to be: its mode, its place, how large things are on it and how it is turned.
+struct Rule {
+    name: String,
+    mode: String,
+    place: [i64; 2],
+    scale: f64,
+    turn: i64,
+}
+
+impl Rule {
+    fn words(&self, lua: bool, on: bool) -> String {
+        let Self { name, mode, place: [x, y], scale, turn } = self;
+        match (lua, on) {
+            (true, true) => format!("hl.monitor({{ output = \"{name}\", mode = \"{mode}\", position = \"{x}x{y}\", scale = {scale}, transform = {turn}, disabled = false }})"),
+            (true, false) => format!("hl.monitor({{ output = \"{name}\", disabled = true }})"),
+            (false, true) => format!("keyword monitor {name},{mode},{x}x{y},{scale},transform,{turn}"),
+            (false, false) => format!("keyword monitor {name},disable"),
+        }
+    }
+}
+
+fn rules(monitors: &str, but: &str) -> Result<(Vec<Rule>, i64)> {
+    let all: Vec<serde_json::Value> = serde_json::from_str(monitors)?;
+    let mut right = 0;
+    let mut rules = Vec::new();
+    for monitor in all.iter().filter(|m| m["name"] != but && m["disabled"] != true) {
+        let number = |key: &str| monitor[key].as_i64().unwrap_or(0);
+        // It is written into a command.
+        let name: String = monitor["name"].as_str().unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect();
+        let scale = monitor["scale"].as_f64().filter(|s| *s > 0.0).unwrap_or(1.0);
+        let turn = number("transform");
+        let wide = if turn % 2 == 1 { number("height") } else { number("width") };
+        right = right.max(number("x") + (wide as f64 / scale).ceil() as i64);
+        let mode = format!("{}x{}@{}", number("width"), number("height"), monitor["refreshRate"].as_f64().unwrap_or(60.0));
+        rules.push(Rule { name, mode, place: [number("x"), number("y")], scale, turn });
+    }
+    Ok((rules, right))
+}
+
+/// The words for a shell that put everything back.
+fn back(rules: &[Rule], name: &str, lua: bool) -> String {
+    let ask = |words: String| format!("hyprctl {}; ", if lua { format!("eval '{words}'") } else { words });
+    let on: String = rules.iter().map(|rule| ask(rule.words(lua, true))).collect();
+    // The windows go back to their screens before this one is gone.
+    format!("{on}sleep 0.7; hyprctl output remove {name}")
+}
+
+/// A screen that has no monitor, and what there was before.
+pub struct Extra {
+    rules: Vec<Rule>,
+    lua: bool,
+    /// For a shell: takes the screen away, and turns the others on.
+    pub back: String,
+}
+
+/// What is needed to make one of this name. Nothing is changed yet.
+pub fn extra(name: &str) -> Result<Extra> {
+    let lua = lua();
+    let (rules, _) = rules(&request("j/monitors")?, name)?;
+    Ok(Extra { back: back(&rules, name, lua), rules, lua })
+}
+
+impl Extra {
+    fn ask(&self, words: &str) -> Result<()> {
+        let reply = request(&if self.lua { format!("eval {words}") } else { words.to_owned() })?;
+        if reply.split_whitespace().any(|word| word != "ok") {
+            bail!("Hyprland refused: {reply}");
+        }
+        Ok(())
+    }
+
+    /// Makes it, to the right of the others, and turns these off if it is to be the only one.
+    pub fn make(&self, name: &str, [w, h]: [u32; 2], frames: u32, alone: bool) -> Result<Shown> {
+        let (_, right) = rules(&request("j/monitors")?, name)?;
+        if named(&request("j/monitors")?, name).is_err() {
+            let reply = request(&format!("output create headless {name}"))?;
+            if reply.trim() != "ok" {
+                bail!("Hyprland makes no other screen: {reply}");
+            }
+        }
+        let rule = Rule { name: name.into(), mode: format!("{w}x{h}@{frames}"), place: [right, 0], scale: 1.0, turn: 0 };
+        self.ask(&rule.words(self.lua, true))?;
+        let wait = |done: &dyn Fn(&str) -> bool| -> Result<()> {
+            for _ in 0..100 {
+                if done(&request("j/monitors")?) {
+                    return Ok(());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            bail!("the screen does not get ready")
+        };
+        wait(&|all| named(all, name).is_ok_and(|shown| shown.size == [w, h]))?;
+        if alone {
+            for other in &self.rules {
+                self.ask(&other.words(self.lua, false))?;
+            }
+            wait(&|all| rules(all, name).is_ok_and(|(others, _)| others.is_empty()))?;
+        }
+        let shown = named(&request("j/monitors")?, name)?;
+        let [x, y, w, h] = shown.place;
+        let middle = [x + w / 2, y + h / 2];
+        request(&if self.lua {
+            format!("dispatch hl.dsp.cursor.move({{ x = {}, y = {} }})", middle[0], middle[1])
+        } else {
+            format!("dispatch movecursor {} {}", middle[0], middle[1])
+        })?;
+        Ok(shown)
+    }
 }
 
 /// Where the pointer is among all the screens.
@@ -207,8 +335,7 @@ pub fn pointer_apart() -> Result<i64> {
 }
 
 pub fn set_pointer_apart(how: i64) -> Result<()> {
-    let status: Option<Status> = request("j/status").ok().and_then(|reply| serde_json::from_str(&reply).ok());
-    let reply = request(&if status.is_some_and(|s| s.config_provider == "lua") {
+    let reply = request(&if lua() {
         format!("eval hl.config({{ cursor = {{ no_hardware_cursors = {how} }} }})")
     } else {
         format!("keyword cursor:no_hardware_cursors {how}")
@@ -241,6 +368,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_screens_are_put_back_as_they_were() {
+        let all = r#"[{"name":"A;x","width":2560,"height":1440,"refreshRate":119.998,"x":0,"y":0,"scale":1.0,"transform":0},
+            {"name":"B","width":1920,"height":1080,"refreshRate":60.0,"x":2560,"y":10,"scale":1.5,"transform":1},{"name":"chili","width":100,"height":100,"x":9000,"y":0}]"#;
+        let (rules, right) = rules(all, "chili").unwrap();
+        assert_eq!(right, 2560 + 720);
+        let words = back(&rules, "chili", false);
+        assert_eq!(words, "hyprctl keyword monitor Ax,2560x1440@119.998,0x0,1,transform,0; hyprctl keyword monitor B,1920x1080@60,2560x10,1.5,transform,1; sleep 0.7; hyprctl output remove chili");
+        assert!(back(&rules, "chili", true).contains("hyprctl eval 'hl.monitor({ output = \"B\", mode = \"1920x1080@60\", position = \"2560x10\", scale = 1.5, transform = 1, disabled = false })'"));
+        assert_eq!(rules[1].words(true, false), "hl.monitor({ output = \"B\", disabled = true })");
+    }
+
+    #[test]
     fn only_a_window_that_is_seen_counts() {
         let screens = r#"[{"id":0,"name":"A","x":0,"y":0,"activeWorkspace":{"id":1},"specialWorkspace":{"id":0}},{"id":1,"name":"B","x":1000,"y":0,"activeWorkspace":{"id":2},"specialWorkspace":{"id":0}}]"#;
         let window = |space: i32, full: i32, recent: i32| format!(r#"[{{"class":"v","mapped":true,"monitor":1,"workspace":{{"id":{space}}},"at":[1010,20],"size":[300,200],"fullscreen":{full},"focusHistoryID":{recent}}}]"#);
@@ -255,8 +394,9 @@ mod tests {
     #[test]
     fn the_screen_in_focus_is_taken_as_it_stands() {
         let all = r#"[{"name":"A","width":10,"height":20,"focused":false},{"name":"B","width":1920,"height":1080,"transform":1,"scale":1.5,"x":10,"y":-5,"focused":true}]"#;
-        assert_eq!(seen(all).unwrap(), Shown { name: "B".into(), size: [1080, 1920], place: [10, -5, 720, 1280] });
-        assert!(seen("[]").is_err());
+        assert_eq!(seen(all, "").unwrap(), Shown { name: "B".into(), size: [1080, 1920], place: [10, -5, 720, 1280] });
+        assert_ne!(seen(all, "B").unwrap().name, "B");
+        assert!(seen("[]", "").is_err());
     }
 
     #[test]

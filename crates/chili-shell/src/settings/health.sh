@@ -141,7 +141,11 @@ else
     say drawing missing
 fi
 tools recorder gpu-screen-recorder
-tools viewer mpv
+if chili-view check 2>/dev/null; then
+    say viewer ok
+else
+    tools viewer mpv
+fi
 tools night hyprsunset
 tools terminal xdg-terminal-exec
 tools open xdg-open

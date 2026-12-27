@@ -1,0 +1,16 @@
+[package]
+name = "chili-view"
+description = "Films a screen for another computer, and shows the one of another computer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+cosmic-text = "0.19"
+libc = "0.2"
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
+
+[build-dependencies]
+bindgen = "0.72"

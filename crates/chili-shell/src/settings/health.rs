@@ -91,7 +91,7 @@ pub fn about(name: &str) -> About {
         "screenshots" => About { title: "Screenshots", detail: "Of the screen or a part of it", packages: &["grim", "slurp"], ..NONE },
         "drawing" => About { title: "Drawing on screenshots", detail: "Without it they are only saved and copied", packages: &["satty"], ..NONE },
         "recorder" => About { title: "Screen recording", detail: "A tile in the modes, and this screen on another computer", packages: &["gpu-screen-recorder"], ..NONE },
-        "viewer" => About { title: "Screens of other computers", detail: "Seen here in a window", packages: &["mpv"], ..NONE },
+        "viewer" => About { title: "Screens of other computers", detail: "Seen here in a window", packages: &["ffmpeg"], ..NONE },
         "night" => About { title: "Night light", detail: "Warm colours for the evening", packages: &["hyprsunset"], ..NONE },
         "terminal" => About { title: "Programs in a terminal", detail: "The launcher opens them", packages: &["xdg-terminal-exec"], ..NONE },
         "open" => About { title: "Files and folders", detail: "The launcher opens them", packages: &["xdg-utils"], ..NONE },
