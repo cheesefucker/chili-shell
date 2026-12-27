@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::Key;
+
 /// What another computer may do here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -44,6 +46,13 @@ impl Default for Rights {
 
 impl Rights {
     pub const ALL: [Right; 7] = [Right::Clipboard, Right::Notes, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands];
+    /// A phone has no notes.
+    pub const PHONE: [Right; 6] = [Right::Clipboard, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands];
+
+    /// What is asked about a computer or a phone.
+    pub fn of(phone: bool) -> &'static [Right] {
+        if phone { &Self::PHONE } else { &Self::ALL }
+    }
 
     pub fn has(&self, right: Right) -> bool {
         match right {
@@ -196,6 +205,9 @@ pub struct Away {
 pub struct Machine {
     pub id: String,
     pub name: String,
+    /// It has the app for Android, and no edges to go over.
+    #[serde(default)]
+    pub phone: bool,
     /// The network sees it.
     pub near: bool,
     /// Both have agreed.
@@ -308,6 +320,8 @@ pub enum LinkEvent {
     /// Another computer wants to pair, so its code has to be seen.
     Knock,
     Player { act: Act },
+    /// Typed on a phone.
+    Keys { keys: Vec<Key> },
     /// Another computer has these.
     Notes { notes: Vec<Note> },
     /// The pointer comes in over this edge, and carries something.

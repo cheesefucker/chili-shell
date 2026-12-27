@@ -377,7 +377,7 @@ fn elsewhere(shell: &Shell, query: &str) -> Vec<Found> {
         .map(|m| Found {
             title: format!("Open on {}", m.name),
             detail: link.to_owned(),
-            icon: "computer".into(),
+            icon: if m.phone { "smartphone" } else { "computer" }.into(),
             open: Some(Act::Send(m.id.clone(), link.to_owned())),
             ..Found::default()
         })

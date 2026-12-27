@@ -1,7 +1,10 @@
 //! What two shells say to each other: the length in four bytes, and JSON.
 
 use anyhow::{Context, Result, ensure};
-use chili_ipc::link::{Act, Health, Load, Note, Side};
+use chili_ipc::{
+    Key,
+    link::{Act, Health, Load, Note, Side},
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use super::steer::Shape;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -65,6 +68,8 @@ pub enum Word {
     /// The hands have not brought it, or have taken it back.
     Left { id: String },
     Act { act: Act },
+    /// Typed on a phone, which has letters and no keys.
+    Keys { keys: Vec<Key> },
     /// Where the one who says it stands.
     Place { side: Option<Side> },
     /// The other one was forgotten.
@@ -103,6 +108,8 @@ mod tests {
         assert!(matches!(read(&mut &bytes[..], SHORT).await.unwrap(), Word::Open { url } if url == "https://a"));
         assert!(read::<Word>(&mut &bytes[..], 8).await.is_err());
         assert!(read::<Word>(&mut &bytes[..bytes.len() - 1], SHORT).await.is_err());
+        let typed = br#"{"word":"keys","keys":[{"key":"\u044f","action":"tap"},{"key":"c","action":"tap","mods":["ctrl"]}]}"#;
+        assert!(matches!(serde_json::from_slice(typed).unwrap(), Word::Keys { keys } if keys.len() == 2 && keys[0].key == "я"));
         assert!(matches!(read::<Word>(&mut &b"\0\0\0\x0e{\"word\":\"run\"}"[..], SHORT).await.unwrap(), Word::Unknown));
     }
 }

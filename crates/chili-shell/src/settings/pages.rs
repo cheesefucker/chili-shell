@@ -170,7 +170,7 @@ pub struct Group {
 pub const GROUPS: &[Group] = &[
     Group { title: "Look", pages: &["appearance", "wallpaper", "effects"] },
     Group { title: "Desktop", pages: &["frame", "messages", "launcher", "defaults"] },
-    Group { title: "Devices", pages: &["wifi", "bluetooth", "computers", "sound", "display", "input", "pen"] },
+    Group { title: "Hardware", pages: &["wifi", "bluetooth", "devices", "sound", "display", "input", "pen"] },
     Group { title: "System", pages: &["power", "lock", "start", "health", "about"] },
 ];
 
@@ -385,16 +385,16 @@ pub fn pages() -> Vec<Page> {
             ..page("bluetooth", "Bluetooth", "bluetooth", vec![])
         },
         Page {
-            words: "link pair share pc laptop tailscale send files clipboard remote",
-            ..page("computers", "Computers", "computer", vec![
+            words: "link pair share computers pc laptop phone android tailscale send files clipboard remote",
+            ..page("devices", "Devices", "computer", vec![
                 section("This one", vec![switch(
                     "link.enabled",
-                    "Link with my computers",
-                    "They need chili-shell and the same account of Tailscale. Only those you pair can do anything here",
+                    "Link with my devices",
+                    "A computer needs chili-shell, a phone the app Chili Link, and all of them the same account of Tailscale. Only those you pair can do anything here",
                 )]),
                 section("Others", vec![Row::new(
                     Kind::Part("computers", |shell| crate::parts::machines::height(&shell.links)),
-                    "Computers",
+                    "Devices",
                 )
                 .words("pair forget send file")]),
             ])

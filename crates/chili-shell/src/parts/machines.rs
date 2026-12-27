@@ -1,5 +1,5 @@
-//! The other computers: a list to pair them and to say what they may do here, and a widget that
-//! shows one of them.
+//! The other devices: a list to pair them and to say what they may do here, and a widget that
+//! shows one of the computers.
 
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,8 @@ const SURE: Duration = Duration::from_secs(4);
 /// How often a computer that is seen is asked how it is.
 const LOOK: Duration = Duration::from_secs(3);
 const FIND: Duration = Duration::from_secs(10);
+/// A phone in the list is asked for its battery as often.
+const CHARGE: Duration = Duration::from_secs(30);
 
 const CARD: f32 = 158.0;
 const HEAD: f32 = 58.0;
@@ -147,9 +149,32 @@ fn about(right: Right) -> &'static str {
     }
 }
 
+fn about_phone(right: Right) -> &'static str {
+    match right {
+        Right::Control => "It locks this one, plays and pauses",
+        Right::Hands => "It is a touchpad and a keyboard here",
+        _ => about(right),
+    }
+}
+
+/// How tall a device in the list is.
+fn tall(machine: &Machine) -> f32 {
+    let rights = Rights::of(machine.phone).len() as f32 * RIGHT;
+    match (machine.paired, machine.phone) {
+        (false, _) => HEAD,
+        (true, true) => HEAD + rights + 12.0,
+        (true, false) => HEAD + rights + PLACE,
+    }
+}
+
 fn state(machine: &Machine) -> String {
     match (machine.paired, machine.online, machine.near) {
-        (true, true, _) => machine.ping.map_or_else(|| "Connected".into(), |ping| format!("Connected, {ping} ms")),
+        (true, true, _) => {
+            let ping = machine.ping.map(|ping| format!(", {ping} ms")).unwrap_or_default();
+            let battery = machine.health.as_ref().filter(|_| machine.phone).and_then(|h| h.told.battery);
+            format!("Connected{ping}{}", battery.map(|b| format!(", battery {b}%")).unwrap_or_default())
+        }
+        (true, false, true) if machine.phone => "The app does not answer".into(),
         (true, false, true) if !machine.trouble.is_empty() => machine.trouble.clone(),
         (true, false, true) => "Its shell does not answer".into(),
         (false, _, true) => "In the network".into(),
@@ -210,7 +235,7 @@ impl Wire {
 
 /// How tall the list is with all that is in it.
 pub fn height(links: &Links) -> f32 {
-    let machines: f32 = links.machines.iter().map(|m| HEAD + if m.paired { Rights::ALL.len() as f32 * RIGHT + PLACE } else { 0.0 }).sum();
+    let machines: f32 = links.machines.iter().map(tall).sum();
     let card = if links.pairing.is_some() { CARD } else { 0.0 };
     16.0 + card + if links.machines.is_empty() { 60.0 } else { machines }
 }
@@ -219,6 +244,7 @@ pub fn height(links: &Links) -> f32 {
 pub struct Machines {
     hand: Hand,
     found: Option<Instant>,
+    charge: Option<Instant>,
     toggles: Vec<Toggle>,
 }
 
@@ -228,7 +254,14 @@ impl Part for Machines {
             self.found = Some(Instant::now());
             ask(shell, LinkAsk::Find);
         }
-        let goals = shell.links.machines.iter().filter(|m| m.paired).flat_map(|m| Rights::ALL.map(|r| m.rights.has(r)));
+        let phones = || shell.links.machines.iter().filter(|m| m.phone && m.online);
+        if phones().next().is_some() && self.charge.is_none_or(|at| at.elapsed() >= CHARGE) {
+            self.charge = Some(Instant::now());
+            for phone in phones() {
+                ask(shell, LinkAsk::Look { id: phone.id.clone() });
+            }
+        }
+        let goals = shell.links.machines.iter().filter(|m| m.paired).flat_map(|m| Rights::of(m.phone).iter().map(|r| m.rights.has(*r)));
         let mut moving = false;
         for (i, on) in goals.enumerate() {
             if self.toggles.len() <= i {
@@ -288,14 +321,14 @@ impl Part for Machines {
             let text = match (links.enabled, links.trouble.is_empty()) {
                 (false, _) => "Turned off",
                 (_, false) => links.trouble.as_str(),
-                _ => "No other computers",
+                _ => "No other devices",
             };
             words(paint, text, LETTERS, 18.0, y + (60.0 - line) / 2.0, if links.trouble.is_empty() { theme.dull() } else { theme.error });
         }
         let mut toggles = self.toggles.iter();
         for machine in &links.machines {
             let here = if machine.online || !machine.paired && machine.near { theme.text } else { theme.dull() };
-            paint.centered("computer", Font::icons(22.0), [14.0, y, 30.0, HEAD], here);
+            paint.centered(if machine.phone { "smartphone" } else { "computer" }, Font::icons(22.0), [14.0, y, 30.0, HEAD], here);
             words(paint, &machine.name, LETTERS, 56.0, y + HEAD / 2.0 - line, here);
             words(paint, &state(machine), LETTERS, 56.0, y + HEAD / 2.0, if machine.online { theme.accent } else { theme.dull() });
             let mut right = w - 14.0;
@@ -316,22 +349,28 @@ impl Part for Machines {
             } else if machine.near && links.pairing.is_none() {
                 put(&self.hand, paint, Hit::Pair(machine.id.clone()), "PAIR");
             }
+            let next = y + tall(machine);
             y += HEAD;
             if !machine.paired {
                 continue;
             }
-            for right in Rights::ALL {
+            for right in Rights::of(machine.phone).iter().copied() {
                 let on = machine.rights.has(right);
                 let hit = Hit::Allow(machine.id.clone(), right, !on);
                 let rect = [50.0, y, w - 58.0, RIGHT];
                 let over = self.hand.over().as_ref() == Some(&hit);
-                words(paint, about(right), LETTERS, 56.0, y + (RIGHT - line) / 2.0, if on || over { theme.text } else { theme.dull() });
+                let text = if machine.phone { about_phone(right) } else { about(right) };
+                words(paint, text, LETTERS, 56.0, y + (RIGHT - line) / 2.0, if on || over { theme.text } else { theme.dull() });
                 let at = [w - 14.0 - toggle::SIZE[0], y + (RIGHT - toggle::SIZE[1]) / 2.0];
                 if let Some(toggle) = toggles.next() {
                     toggle.draw(paint, theme, at, on, self.hand.pressed.as_ref() == Some(&hit), 1.0);
                 }
                 hits.push((hit, rect));
                 y += RIGHT;
+            }
+            if machine.phone {
+                y = next;
+                continue;
             }
             words(paint, "The mouse goes there over this edge", LETTERS, 56.0, y + 8.0, theme.dull());
             let sides = [(None, "NONE"), (Some(Side::Left), "LEFT"), (Some(Side::Right), "RIGHT"), (Some(Side::Above), "TOP"), (Some(Side::Below), "BOTTOM")];
@@ -341,7 +380,7 @@ impl Part for Machines {
                 let button = Button { active: machine.side == side, enabled: machine.online, ..Button::words(title) };
                 self.hand.button(shell, paint, &mut hits, Hit::Place(machine.id.clone(), side), button, rect);
             }
-            y += PLACE;
+            y = next;
         }
         self.hand.hits = hits;
     }
@@ -362,7 +401,7 @@ pub struct Neighbour {
 
 impl Neighbour {
     fn machine<'a>(&self, shell: &'a Shell) -> Option<&'a Machine> {
-        let mut paired = shell.links.machines.iter().filter(|m| m.paired);
+        let mut paired = shell.links.machines.iter().filter(|m| m.paired && !m.phone);
         let picked = self.picked.as_ref().and_then(|id| paired.clone().find(|m| &m.id == id));
         picked.or_else(|| paired.clone().find(|m| m.online)).or_else(|| paired.next())
     }
@@ -391,7 +430,7 @@ impl Part for Neighbour {
     fn input(&mut self, shell: &Shell, input: Input) -> bool {
         match self.hand.feed(input) {
             Some(Hit::Next) => {
-                let ids: Vec<&String> = shell.links.machines.iter().filter(|m| m.paired).map(|m| &m.id).collect();
+                let ids: Vec<&String> = shell.links.machines.iter().filter(|m| m.paired && !m.phone).map(|m| &m.id).collect();
                 let now = self.machine(shell).and_then(|m| ids.iter().position(|id| **id == m.id)).unwrap_or(0);
                 self.picked = ids.get((now + 1) % ids.len().max(1)).map(|id| (*id).clone());
                 self.asked = None;
@@ -421,7 +460,7 @@ impl Part for Neighbour {
             return;
         };
         let wire = Wire::of(&shell.links, machine);
-        let some = shell.links.machines.iter().filter(|m| m.paired).count() > 1;
+        let some = shell.links.machines.iter().filter(|m| m.paired && !m.phone).count() > 1;
         self.scheme(shell, paint, machine, wire, some, w);
         if some {
             let x = if machine.side == Some(Side::Left) { 18.0 } else { w / 2.0 };

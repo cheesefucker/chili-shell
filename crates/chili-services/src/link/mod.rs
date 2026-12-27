@@ -100,6 +100,8 @@ const EDGE_RESTS: Duration = Duration::from_secs(15);
 const EDGE_WAITS: Duration = Duration::from_secs(1);
 /// Devices that have come or gone are looked for so often.
 const LOOKS: Duration = Duration::from_secs(1);
+/// So many keys may come in one word.
+const KEYS: usize = 4096;
 /// Connections of those who are not known yet.
 const STRANGERS: usize = 8;
 
@@ -176,7 +178,7 @@ async fn run(hub: Arc<Hub>, asked: &mut UnboundedReceiver<In>) {
             In::Locked(locked) => core.set_locked(locked),
             In::Ask(ask) => {
                 if let Err(error) = core.ask(ask) {
-                    core.say("Computers", &format!("{error:#}"), true);
+                    core.say("Devices", &format!("{error:#}"), true);
                 }
             }
         }
@@ -493,6 +495,7 @@ impl Core {
                 Machine {
                     id: f.id.clone(),
                     name: node.map_or(&f.name, |n| &n.name).clone(),
+                    phone: f.phone,
                     near: node.is_some_and(|n| n.near),
                     paired: true,
                     online: lane.is_some_and(|l| l.online),
@@ -507,7 +510,7 @@ impl Core {
             .collect();
         let mut rest: Vec<&Node> = nodes.iter().filter(|n| !friends.iter().any(|f| f.id == n.id)).collect();
         rest.sort_by_key(|n| (!n.near, n.name.clone()));
-        machines.extend(rest.into_iter().map(|n| Machine { id: n.id.clone(), name: n.name.clone(), near: n.near, ..Machine::default() }));
+        machines.extend(rest.into_iter().map(|n| Machine { id: n.id.clone(), name: n.name.clone(), phone: n.phone, near: n.near, ..Machine::default() }));
         Links {
             enabled: self.enabled.get(),
             trouble: self.trouble.borrow().clone(),
@@ -678,6 +681,7 @@ impl Core {
             Word::Open { .. } => Some(Right::Links),
             Word::Offer { .. } => Some(Right::Files),
             Word::Act { .. } => Some(Right::Control),
+            Word::Keys { .. } => Some(Right::Hands),
             _ => None,
         };
         if let Some(right) = needs {
@@ -755,10 +759,14 @@ impl Core {
                 }
             }
             Word::Act { act } => self.act(act)?,
+            Word::Keys { keys } => {
+                ensure!(keys.len() <= KEYS, "too much is typed at once");
+                self.send(LinkEvent::Keys { keys });
+            }
             Word::Bye => {
                 let name = self.name(id);
                 self.forget(id)?;
-                self.say("Computers", &format!("{name} has forgotten this computer"), false);
+                self.say("Devices", &format!("{name} has forgotten this computer"), false);
             }
         }
         Ok(())
@@ -962,9 +970,9 @@ impl Core {
         {
             let mut friends = self.friends.borrow_mut();
             let old = friends.iter().find(|f| f.id == node.id);
-            let (rights, side) = old.map_or_else(|| (Rights::default(), None), |f| (f.rights, f.side));
+            let (rights, side) = old.map_or_else(|| (Rights { notes: !node.phone, ..Rights::default() }, None), |f| (f.rights, f.side));
             friends.retain(|f| f.id != node.id);
-            friends.push(Friend { id: node.id.clone(), name: node.name.clone(), token, rights, side });
+            friends.push(Friend { id: node.id.clone(), name: node.name.clone(), phone: node.phone, token, rights, side });
             book::save(&friends)?;
         }
         self.hold(&node.id);
@@ -1407,7 +1415,7 @@ impl Core {
     /// The hands of another computer come here, now or later.
     async fn host(self: &Rc<Self>, node: &Node, mut stream: TcpStream, shapes: &[Shape], tablet: bool, part: Option<f32>, waits: bool) -> Result<()> {
         if !self.may(&node.id, Right::Hands) {
-            return refuse(&mut stream, "Allow its mouse and keys there first, in the settings on the page Computers").await;
+            return refuse(&mut stream, "Allow its mouse and keys there first, in the settings on the page Devices").await;
         }
         let (tell, mut told) = unbounded_channel();
         let busy = || self.guest.borrow().is_some() || self.trip.borrow().is_some();
@@ -1826,7 +1834,7 @@ impl Core {
             }
             LinkAsk::Act { id, act } => self.word(&id, Word::Act { act })?,
             LinkAsk::Send { id, what } => {
-                let to = self.only(id)?;
+                let to = self.only(id, false)?;
                 if is_link(&what) {
                     self.word(&to, Word::Open { url: what.clone() })?;
                     self.say(&format!("Opened on {}", self.name(&to)), &what, false);
@@ -1868,7 +1876,7 @@ impl Core {
                 if self.trip.borrow().is_some() {
                     self.come_home();
                 } else {
-                    let id = self.only(id)?;
+                    let id = self.only(id, true)?;
                     self.set_out(&id, tablet, None, None)?;
                 }
             }
@@ -1941,21 +1949,28 @@ impl Core {
         }
     }
 
-    /// The computer that is meant when none is named.
-    fn only(&self, id: Option<String>) -> Result<String> {
+    /// The one that is meant when none is named: a computer, or a phone if there is no other one.
+    fn only(&self, id: Option<String>, hands: bool) -> Result<String> {
         let lanes = self.lanes.borrow();
-        let mut online = lanes.iter().filter(|(_, l)| l.online).map(|(id, _)| id.clone());
+        let friends = self.friends.borrow();
         match id {
             // The command line knows only the name.
             Some(wanted) => {
-                let friends = self.friends.borrow();
                 friends.iter().find(|f| f.id == wanted || f.name == wanted).map(|f| f.id.clone()).with_context(|| format!("{wanted} is not paired"))
             }
-            None => match (online.next(), online.next()) {
-                (Some(id), None) => Ok(id),
-                (None, _) => bail!("no other computer is there"),
-                _ => bail!("there are some computers, name one"),
-            },
+            None => {
+                let online: Vec<&Friend> = friends.iter().filter(|f| lanes.get(&f.id).is_some_and(|l| l.online)).collect();
+                let of = |phone: bool| online.iter().filter(|f| f.phone == phone).map(|f| f.id.clone()).collect::<Vec<_>>();
+                let mut meant = of(false);
+                if meant.is_empty() && !hands {
+                    meant = of(true);
+                }
+                match (meant.pop(), meant.is_empty()) {
+                    (Some(id), true) => Ok(id),
+                    (None, _) => bail!("no other computer is there"),
+                    _ => bail!("there are some of them, name one"),
+                }
+            }
         }
     }
 

@@ -107,8 +107,8 @@ history = true
 forget = true
 
 [link]
-# Be there for your other computers with chili-shell, in the network of Tailscale. They are paired
-# in the settings, on the page "Computers".
+# Be there for your other computers with chili-shell and for phones with Chili Link, in the network
+# of Tailscale. They are paired in the settings, on the page "Devices".
 enabled = false
 
 [wallpaper]

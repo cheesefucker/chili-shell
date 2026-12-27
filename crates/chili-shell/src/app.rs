@@ -832,7 +832,12 @@ impl App {
                 drop(players);
                 shell.ask(chili_ipc::Request::Link { link: LinkAsk::Tell { told } });
             }
-            LinkEvent::Knock => crate::views::found::start(shell, &crate::views::found::Act::Settings("computers".into())),
+            LinkEvent::Knock => crate::views::found::start(shell, &crate::views::found::Act::Settings("devices".into())),
+            LinkEvent::Keys { keys } => {
+                for key in keys {
+                    shell.ask(chili_ipc::Request::Key(key));
+                }
+            }
             LinkEvent::Player { act } => {
                 let bus = shell.players.borrow().active().map(|p| p.bus.clone());
                 if let Some(bus) = bus {

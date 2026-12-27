@@ -11,6 +11,8 @@ use sha2::{Digest, Sha256};
 pub struct Friend {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub phone: bool,
     pub token: String,
     #[serde(default)]
     pub rights: Rights,
@@ -87,7 +89,7 @@ mod tests {
         assert_eq!(meet(&a, &b), (code.clone(), token.clone()));
         assert_eq!(code.len(), 7);
         assert_ne!(meet(&b, &a).1, token);
-        let friend = Friend { id: "a".into(), name: "a".into(), token: token.clone(), rights: Rights::default(), side: None };
+        let friend = Friend { id: "a".into(), name: "a".into(), phone: false, token: token.clone(), rights: Rights::default(), side: None };
         assert!(friend.knows(&token) && !friend.knows("") && !friend.knows(&token[1..]));
     }
 }

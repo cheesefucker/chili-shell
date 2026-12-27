@@ -14,6 +14,7 @@ pub struct Node {
     pub name: String,
     pub address: IpAddr,
     pub near: bool,
+    pub phone: bool,
 }
 
 /// This computer, and the others that belong to the same person.
@@ -59,7 +60,7 @@ impl Peer {
         let address = addresses.iter().find(|a| a.is_ipv4()).or(addresses.first()).copied()?;
         let short = self.dns_name.split('.').next().unwrap_or_default();
         let name = if short.is_empty() { self.host_name } else { short.to_owned() };
-        Some(Node { id: self.id, name, address, near: self.online })
+        Some(Node { id: self.id, name, address, near: self.online, phone: self.os == "android" })
     }
 }
 
@@ -75,7 +76,7 @@ fn read(status: &str) -> Result<Survey> {
         .unwrap_or_default()
         .into_values()
         // A tagged computer belongs to nobody, and those of other people may be shared here.
-        .filter(|p| p.user == user && p.os == "linux" && p.tags.as_ref().is_none_or(Vec::is_empty))
+        .filter(|p| p.user == user && matches!(p.os.as_str(), "linux" | "android") && p.tags.as_ref().is_none_or(Vec::is_empty))
         .filter_map(Peer::node)
         .collect();
     Ok(Survey { me: me.node().context("this computer has no address in Tailscale")?, others })
@@ -88,7 +89,7 @@ fn pretended() -> Option<Survey> {
     let all = std::env::var("CHILI_LINK_TEST").ok()?;
     let mut nodes = all.split(',').filter_map(|one| {
         let (name, address) = one.split_once('=')?;
-        Some(Node { id: format!("test-{name}"), name: name.into(), address: address.parse().ok()?, near: true })
+        Some(Node { id: format!("test-{name}"), name: name.into(), address: address.parse().ok()?, near: true, phone: name.starts_with("phone") })
     });
     Some(Survey { me: nodes.next()?, others: nodes.collect() })
 }
@@ -119,16 +120,17 @@ mod tests {
         "Peer":{
             "k1":{"ID":"b","HostName":"pc","DNSName":"pc.some.ts.net.","OS":"linux","UserID":1,"TailscaleIPs":["fd7a::2","100.64.0.2"],"Online":true},
             "k2":{"ID":"c","HostName":"phone","DNSName":"","OS":"android","UserID":1,"TailscaleIPs":["100.64.0.3"],"Online":true},
+            "k6":{"ID":"g","HostName":"tv","DNSName":"","OS":"tvOS","UserID":1,"TailscaleIPs":["100.64.0.6"],"Online":true},
             "k3":{"ID":"d","HostName":"guest","DNSName":"","OS":"linux","UserID":2,"TailscaleIPs":["100.64.0.4"],"Online":true},
             "k4":{"ID":"e","HostName":"server","DNSName":"","OS":"linux","UserID":1,"Tags":["tag:ci"],"TailscaleIPs":["100.64.0.5"],"Online":true},
             "k5":{"ID":"f","HostName":"new","DNSName":"","OS":"linux","UserID":1,"TailscaleIPs":null,"Online":false}}}"#;
 
     #[test]
-    fn only_own_computers_are_seen() {
+    fn only_own_devices_are_seen() {
         let survey = read(STATUS).unwrap();
         assert_eq!((survey.me.id.as_str(), survey.me.name.as_str()), ("a", "laptop"));
-        let names: Vec<_> = survey.others.iter().map(|n| (n.name.as_str(), n.address.to_string())).collect();
-        assert_eq!(names, [("pc", "100.64.0.2".to_owned())]);
+        let names: Vec<_> = survey.others.iter().map(|n| (n.name.as_str(), n.address.to_string(), n.phone)).collect();
+        assert_eq!(names, [("pc", "100.64.0.2".to_owned(), false), ("phone", "100.64.0.3".to_owned(), true)]);
         assert!(read(&STATUS.replace("Running", "Stopped")).is_err());
     }
 }
