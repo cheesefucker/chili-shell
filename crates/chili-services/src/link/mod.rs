@@ -63,9 +63,11 @@ const PAIRING: Duration = Duration::from_secs(120);
 /// The clipboard as it is when the watching begins is not a copy.
 const BEFORE: Duration = Duration::from_millis(700);
 /// While the hands are away both sides say so often that they are there.
-const BEAT: Duration = Duration::from_secs(1);
-/// And without that for so long the hands come back.
-const NO_BEAT: Duration = Duration::from_secs(4);
+const BEAT: Duration = Duration::from_millis(250);
+/// And without that for so long the hands come back: until then no mouse works at all.
+const NO_BEAT: Duration = Duration::from_secs(2);
+/// The way of a mouse is told so often, and what it did in between is added up.
+const PACE: Duration = Duration::from_millis(4);
 /// The radio of a computer falls asleep after a tenth of a second without a word, and then the next
 /// one waits for up to two tenths. While the hands are away, or may go soon, something is said so often.
 const AWAKE: Duration = Duration::from_millis(80);
@@ -80,6 +82,7 @@ const BUSY: f32 = f32::INFINITY;
 const DONE: f32 = f32::NEG_INFINITY;
 /// The mouse of the other computer comes over here by itself, so the hands only go home.
 const OWN: f32 = -1.0;
+const OCCUPIED: &str = "It is busy with another one";
 /// The own mouse is told of so often while it moves, and has moved the pointer if it was so lately.
 const TICK: Duration = Duration::from_millis(40);
 const LATELY: Duration = Duration::from_millis(200);
@@ -91,10 +94,26 @@ const BRINGS: Duration = Duration::from_secs(5);
 const TAKES: Duration = Duration::from_millis(1500);
 /// The compositor sees a new device a little later.
 const NEW_DEVICE: Duration = Duration::from_millis(350);
-/// After a failure the edge is only an edge for a while.
+/// Where the hands are not allowed the edge is only an edge for a while.
 const EDGE_RESTS: Duration = Duration::from_secs(15);
+/// After any other failure it can be tried again soon.
+const EDGE_WAITS: Duration = Duration::from_secs(1);
+/// Devices that have come or gone are looked for so often.
+const LOOKS: Duration = Duration::from_secs(1);
 /// Connections of those who are not known yet.
 const STRANGERS: usize = 8;
+
+/// The other computer does not want it, and will not a moment later.
+#[derive(Debug)]
+struct Unwanted(String);
+
+impl std::fmt::Display for Unwanted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Unwanted {}
 
 enum In {
     Ask(LinkAsk),
@@ -332,6 +351,7 @@ struct Core {
     /// Listens for the mouse of this computer, after the hands of another one have gone.
     quiet: RefCell<Option<std::os::unix::net::UnixStream>>,
     /// No hands went over the edge.
+    /// The edge is only an edge until then.
     refused: Cell<Option<Instant>>,
     tasks: RefCell<JoinSet<()>>,
     told: RefCell<Links>,
@@ -1110,7 +1130,8 @@ impl Core {
                 if let Some(load) = load {
                     let _ = core.word(&id, Word::Left { id: load });
                 }
-                core.refused.set(Some(Instant::now()));
+                let rests = if error.is::<Unwanted>() { EDGE_RESTS } else { EDGE_WAITS };
+                core.refused.set(Some(Instant::now() + rests));
                 core.say(&format!("Not on {name}"), &format!("{error:#}"), true);
             }
             core.trip.borrow_mut().take_if(|t| t.number == number);
@@ -1125,15 +1146,15 @@ impl Core {
 
     /// Keeps a line open to each computer that stands at an edge, with the devices made there.
     async fn stand_by(self: &Rc<Self>) {
-        let mut seen = None;
+        let mut seen = (None, false);
         let mut shapes: Vec<Shape> = Vec::new();
         loop {
             let wanted: Vec<Friend> = {
                 let lanes = self.lanes.borrow();
                 self.friends.borrow().iter().filter(|f| f.side.is_some() && lanes.get(&f.id).is_some_and(|l| l.online)).cloned().collect()
             };
+            let now = steer::changed();
             if !wanted.is_empty() {
-                let now = std::fs::metadata("/dev/input").and_then(|m| m.modified()).ok();
                 if now != seen || shapes.is_empty() {
                     seen = now;
                     shapes = steer::sources(false).map(|all| all.into_iter().map(|s| s.shape).collect()).unwrap_or_default();
@@ -1159,7 +1180,19 @@ impl Core {
                 self.stay_awake();
             }
             self.publish();
-            let _ = timeout(STAND_BY, self.stand.notified()).await;
+            // A mouse without a wire comes and goes, and the line has to be made anew before it is needed.
+            let changes = async {
+                loop {
+                    sleep(LOOKS).await;
+                    if steer::changed() != now {
+                        break;
+                    }
+                }
+            };
+            tokio::select! {
+                _ = timeout(STAND_BY, self.stand.notified()) => {}
+                () = changes => {}
+            }
         }
     }
 
@@ -1235,7 +1268,8 @@ impl Core {
                 let answer = timeout(GREET, wire::read(&mut stream, wire::SHORT)).await.context("it does not answer")?;
                 aspect = match answer.context("it does not know how, update chili-shell there")? {
                     Answer::Ready { aspect } => aspect,
-                    Answer::Refused { why } => bail!(why),
+                    Answer::Refused { why } if why == OCCUPIED => bail!(why),
+                    Answer::Refused { why } => return Err(Unwanted(why).into()),
                     _ => bail!("it says something else"),
                 };
                 stream
@@ -1270,22 +1304,42 @@ impl Core {
         let end = {
             let (mut reads, mut writes) = stream.split();
             let mut sending = std::pin::pin!(async {
-                loop {
-                    let bytes = match timeout(AWAKE, tells.recv()).await {
-                        Ok(Some(Out::Batch(bytes))) => bytes,
-                        Ok(Some(Out::Part(part))) => {
-                            view(&|away| away.part = Some(part));
-                            continue;
+                let mut told = Instant::now();
+                let mut home = false;
+                while !home {
+                    let mut next = timeout(AWAKE, tells.recv()).await.map(|out| out.unwrap_or(Out::Home)).ok();
+                    let mut words: Vec<Vec<u8>> = Vec::new();
+                    if next.is_none() {
+                        words.push(vec![0; steer::HEAD]);
+                    }
+                    // What has gathered while the line was slow goes at once, and not one after the other.
+                    while let Some(out) = next {
+                        match out {
+                            Out::Batch(bytes) => {
+                                if !words.last_mut().is_some_and(|last| steer::join(last, &bytes)) {
+                                    words.push(bytes);
+                                }
+                            }
+                            Out::Part(part) => view(&|away| away.part = Some(part)),
+                            Out::Held(held) => view(&|away| away.held = held),
+                            Out::Home => {
+                                home = true;
+                                break;
+                            }
                         }
-                        Ok(Some(Out::Held(held))) => {
-                            view(&|away| away.held = held);
-                            continue;
+                        next = tells.try_recv().ok();
+                        let only_a_way = words.len() == 1 && steer::join(&mut words[0].clone(), &words[0]);
+                        if next.is_none() && only_a_way && told.elapsed() < PACE {
+                            sleep(PACE.saturating_sub(told.elapsed())).await;
+                            next = tells.try_recv().ok();
                         }
-                        Ok(Some(Out::Home) | None) => return anyhow::Ok(None),
-                        Err(_) => vec![0; steer::HEAD],
-                    };
-                    timeout(NO_BEAT, writes.write_all(&bytes)).await.context("the connection is stuck")??;
+                    }
+                    if !words.is_empty() {
+                        told = Instant::now();
+                        timeout(NO_BEAT, writes.write_all(&words.concat())).await.context("the connection is stuck")??;
+                    }
                 }
+                anyhow::Ok(None)
             });
             let hearing = async {
                 let mut patience = if kept { FIRST_BEAT } else { NO_BEAT };
@@ -1363,7 +1417,7 @@ impl Core {
         let here = Cell::new(false);
         if !waits {
             if busy() {
-                return refuse(&mut stream, "It is busy with another one").await;
+                return refuse(&mut stream, OCCUPIED).await;
             }
             take();
             here.set(true);
@@ -1862,7 +1916,7 @@ impl Core {
     /// The pointer goes over the edge to this computer, or back to it. Returns whether it does.
     fn go_over(self: &Rc<Self>, id: &str, part: f32, load: Option<String>) -> Result<bool> {
         let here = self.guest.borrow().as_ref().filter(|g| g.id == id).map(|g| g.back.clone());
-        let rests = self.refused.get().is_some_and(|at| at.elapsed() < EDGE_RESTS);
+        let rests = self.refused.get().is_some_and(|until| Instant::now() < until);
         if let Some(back) = here {
             let drawn = self.guest.borrow().as_ref().is_some_and(|g| g.screen.is_some());
             let goes = !drawn && !self.locked.get() && self.ready.borrow().contains_key(id) && self.moved_by_own();

@@ -37,9 +37,12 @@ use crate::{
     },
 };
 
-/// The pointer rests at the edge for so long before it goes over.
-/// The way back is as short, so nothing is lost when it was not meant.
-const DWELL: Duration = Duration::ZERO;
+/// The pointer that did not get over an edge tries it again after this time, while it is pushed. The
+/// compositor does not tell of a push straight at the edge, so it does so by itself for some times.
+const AGAIN: Duration = Duration::from_millis(300);
+const TIMES: u8 = 5;
+/// So near to the edge of the lock the pointer is at it.
+const TOUCHES: f32 = 1.5;
 /// So far from the edge it comes in.
 const INSIDE: f32 = 24.0;
 
@@ -49,8 +52,41 @@ struct Strip {
     side: Side,
     output: String,
     surface: Surface,
-    /// Since when the pointer is there, and at which part of the edge.
-    here: Option<(Instant, f32)>,
+    layer: Layer,
+    here: Option<Here>,
+    /// With a button held something is done here, and not on the other side.
+    pressed: bool,
+}
+
+/// The pointer is at the edge.
+struct Here {
+    /// At this part of it.
+    part: f32,
+    /// It wants to go over then.
+    wants: Option<Instant>,
+    asked: Option<Instant>,
+    tries: u8,
+}
+
+impl Here {
+    fn moved(&mut self, part: f32, now: Instant) {
+        self.part = part;
+        self.tries = 0;
+        if self.wants.is_none() {
+            self.wants = Some(self.asked.map_or(now, |at| (at + AGAIN).max(now)));
+        }
+    }
+
+    /// Whether it is to go over now.
+    fn goes(&mut self, now: Instant) -> bool {
+        if self.wants.is_none_or(|at| at > now) {
+            return false;
+        }
+        self.tries += 1;
+        self.asked = Some(now);
+        self.wants = (self.tries < TIMES).then_some(now + AGAIN);
+        true
+    }
 }
 
 #[derive(Default)]
@@ -70,6 +106,8 @@ struct Sheet {
 pub struct Edges {
     strips: Vec<Strip>,
     sheet: Sheet,
+    /// When a guest was last at the edge of the lock.
+    knocked: Option<Instant>,
     pub crossing: crate::crossing::Crossing,
 }
 
@@ -87,6 +125,16 @@ fn outermost(rects: &[[f32; 4]], side: Side) -> Option<usize> {
     };
     // Of some at the same distance the first one.
     (0..rects.len()).rev().max_by(|a, b| far(&rects[*a]).total_cmp(&far(&rects[*b])))
+}
+
+/// The part of this edge the pointer is at, if it is.
+fn at_edge(at: [f32; 2], size: [f32; 2], side: Side) -> Option<f32> {
+    let i = along(side);
+    let far = match side {
+        Side::Left | Side::Above => at[1 - i],
+        Side::Right | Side::Below => size[1 - i] - at[1 - i],
+    };
+    (far <= TOUCHES).then(|| (at[i] / size[i].max(1.0)).clamp(0.0, 1.0))
 }
 
 /// Where the pointer comes in over the edge.
@@ -199,13 +247,14 @@ impl Edges {
                 Side::Above => (Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, (0, 1)),
                 Side::Below => (Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT, (0, 1)),
             };
-            let layer = if std::env::var_os("CHILI_ABOVE").is_some() { Layer::Overlay } else { Layer::Top };
+            // Above the bar, which may stand at the same edge.
+            let layer = Layer::Overlay;
             let surface = app.layer_surface(qh, &screen, layer, "chili-edge", anchor);
             surface.layer().set_size(size.0, size.1);
             surface.layer().set_exclusive_zone(-1);
             surface.layer().set_keyboard_interactivity(KeyboardInteractivity::None);
             surface.layer().commit();
-            app.edges.strips.push(Strip { id, side, output, surface, here: None });
+            app.edges.strips.push(Strip { id, side, output, surface, layer, here: None, pressed: false });
         }
 
         if drawing && app.edges.sheet.surface.is_none() {
@@ -225,9 +274,22 @@ impl Edges {
         }
 
         let ask = |link: LinkAsk| app.shell.ask(Request::Link { link });
+        let abroad = links.away.is_some() || links.guest.is_some();
         for strip in &mut app.edges.strips {
-            if let Some((_, part)) = strip.here.take_if(|(since, _)| since.elapsed() >= DWELL) {
-                ask(LinkAsk::Edge { id: strip.id.clone(), part, load: None });
+            // A game keeps its edge, but not the hands of another computer.
+            let layer = if abroad || !crate::crossing::filled(&app.shell, &strip.output) { Layer::Overlay } else { Layer::Top };
+            if strip.surface.configured && strip.layer != layer {
+                strip.layer = layer;
+                strip.surface.layer().set_layer(layer);
+                strip.surface.layer().commit();
+            }
+            // Those that are over there already need no way.
+            if links.away.is_some() {
+                strip.here = None;
+            } else if let Some(here) = &mut strip.here
+                && here.goes(Instant::now())
+            {
+                ask(LinkAsk::Edge { id: strip.id.clone(), part: here.part, load: None });
             }
         }
         let felt = links.away.as_ref().is_some_and(|a| a.held);
@@ -248,6 +310,34 @@ impl Edges {
         self.strips.iter().find(|s| s.surface.is(wl)).map(|s| (s.id.clone(), s.side))
     }
 
+    /// The guest at the edge of a locked screen goes home there: nothing of the shell is above the lock.
+    pub fn knock(app: &mut App, event: &PointerEvent) {
+        let links = &app.shell.links;
+        let (Some(id), Some(side)) = (links.guest.clone().filter(|_| links.away.is_none()), crate::crossing::side(links)) else { return };
+        if !matches!(event.kind, PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. }) || app.edges.knocked.is_some_and(|at| at.elapsed() < AGAIN) {
+            return;
+        }
+        let Some((output, _)) = outer(app, side) else { return };
+        let Some(size) = app.locker.size_on(&output, &event.surface) else { return };
+        if let Some(part) = at_edge([event.position.0 as f32, event.position.1 as f32], size, side) {
+            app.edges.knocked = Some(Instant::now());
+            app.shell.ask(Request::Link { link: LinkAsk::Edge { id, part, load: None } });
+        }
+    }
+
+    /// What lies under the way for the mouse, and how far this is from its corner.
+    pub fn under(&self, screens: &[crate::screen::Screen], wl: &WlSurface) -> Option<(WlSurface, (f64, f64))> {
+        let strip = self.strips.iter().find(|s| s.surface.is(wl))?;
+        let screen = screens.iter().find(|s| s.name == strip.output)?;
+        let [w, h] = screen.size().map(|v| f64::from(v) - 1.0);
+        let from = match strip.side {
+            Side::Left | Side::Above => (0.0, 0.0),
+            Side::Right => (w, 0.0),
+            Side::Below => (0.0, h),
+        };
+        Some((screen.front().clone(), from))
+    }
+
     pub fn strip_surface(&self) -> Option<&WlSurface> {
         self.strips.first().map(|s| s.surface.wl())
     }
@@ -258,13 +348,19 @@ impl Edges {
         if let Some(strip) = self.strips.iter_mut().find(|s| s.surface.is(&event.surface)) {
             let long = if along(strip.side) == 1 { strip.surface.height } else { strip.surface.width };
             let part = at[along(strip.side)] / long.max(1) as f32;
+            let now = Instant::now();
+            strip.pressed = match event.kind {
+                PointerEventKind::Press { .. } => true,
+                PointerEventKind::Enter { .. } | PointerEventKind::Leave { .. } | PointerEventKind::Release { .. } => false,
+                _ => strip.pressed,
+            };
             match event.kind {
-                PointerEventKind::Enter { .. } if !rests && !self.crossing.settles() => strip.here = Some((Instant::now(), part)),
-                PointerEventKind::Motion { .. } => {
-                    if let Some(here) = &mut strip.here {
-                        here.1 = part;
-                    }
-                }
+                // One that is put away from the edge in a moment leaves it before it may go.
+                PointerEventKind::Enter { .. } if !rests => strip.here = Some(Here { part, wants: Some(self.crossing.settles().unwrap_or(now)), asked: None, tries: 0 }),
+                PointerEventKind::Motion { .. } if !rests && !strip.pressed => match &mut strip.here {
+                    Some(here) => here.moved(part, now),
+                    None => strip.here = Some(Here { part, wants: Some(now), asked: None, tries: 0 }),
+                },
                 PointerEventKind::Leave { .. } | PointerEventKind::Press { .. } => strip.here = None,
                 _ => {}
             }
@@ -287,7 +383,7 @@ impl Edges {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        self.strips.iter().filter_map(|s| s.here.map(|(since, _)| since + DWELL)).chain(self.sheet.held.map(|since| since + HOLD)).chain(self.crossing.deadline()).min()
+        self.strips.iter().filter_map(|s| s.here.as_ref()?.wants).chain(self.sheet.held.map(|since| since + HOLD)).chain(self.crossing.deadline()).min()
     }
 
     pub fn draw(&mut self, shell: &Shell, text: &mut Text, renderer: &mut Renderer, display: *mut c_void, qh: &QueueHandle<App>) {
@@ -355,6 +451,33 @@ mod tests {
         assert_eq!(outermost(&rects, Side::Below), Some(1));
         assert_eq!(outermost(&rects, Side::Above), Some(0));
         assert_eq!(outermost(&[], Side::Above), None);
+    }
+
+    #[test]
+    fn a_pointer_at_the_edge_tries_it_again() {
+        let start = Instant::now();
+        let mut here = Here { part: 0.5, wants: Some(start), asked: None, tries: 0 };
+        let mut tried = 0;
+        for i in 0..100 {
+            tried += u8::from(here.goes(start + Duration::from_millis(50) * i));
+        }
+        assert_eq!(tried, TIMES);
+        // It rests until it is pushed again.
+        let later = start + Duration::from_secs(9);
+        here.moved(0.6, later);
+        assert!(here.goes(later) && !here.goes(later + AGAIN / 2) && here.goes(later + AGAIN));
+        // Many moves are no more tries.
+        here.moved(0.6, later + AGAIN + AGAIN / 3);
+        assert!(!here.goes(later + AGAIN + AGAIN / 2));
+    }
+
+    #[test]
+    fn the_edge_of_the_lock_is_an_edge() {
+        let size = [1920.0, 1080.0];
+        assert_eq!(at_edge([1919.0, 540.0], size, Side::Right), Some(0.5));
+        assert_eq!(at_edge([1900.0, 540.0], size, Side::Right), None);
+        assert_eq!(at_edge([0.0, 0.0], size, Side::Left), Some(0.0));
+        assert_eq!(at_edge([960.0, 1079.0], size, Side::Below), Some(0.5));
     }
 
     #[test]

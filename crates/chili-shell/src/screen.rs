@@ -190,6 +190,11 @@ impl Screen {
         }
     }
 
+    /// The surface of the bar and the panels, which is as large as the screen.
+    pub fn front(&self) -> &smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface {
+        self.overlay.surface.wl()
+    }
+
     /// The surface that is always there, under everything.
     pub fn wl(&self) -> &smithay_client_toolkit::reexports::client::protocol::wl_surface::WlSurface {
         self.back.surface.wl()

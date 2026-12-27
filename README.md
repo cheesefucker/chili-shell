@@ -178,7 +178,7 @@ Each computer decides on that page what the other may do on it. The shell listen
 
 The mouse and the keyboard of one computer can work on the other, once "Its mouse, keys and pen work here" is on there. It is off at first, as whoever types on a computer can do everything on it. Nothing of the other screen is shown here: you look at it itself.
 
-- Choose on that page at which edge the other computer stands, and the mouse goes there over that edge and comes back the same way. The keys go with it. A program in full screen covers the edge
+- Choose on that page at which edge the other computer stands, and the mouse goes there over that edge and comes back the same way. The keys go with it. A program in full screen covers the edge, but a mouse that is away always finds its way home, also from there and from the lock
 - The pointer melts into the edge where it leaves, and comes out of it as a drop on the other one. A white line at an edge says that the mouse can go over. While it is away the line has the colour of the theme, bright on the computer that is worked on, and the other one has no pointer until its own mouse is touched
 - Whichever mouse comes to the edge goes over it, also while the mouse of the other computer works here
 - Drag files, folders, pictures, links, tabs of Firefox or marked words to that edge and over it, with the button held, and drop them into a program on the other computer, or bring them back. A plate at the pointer tells what it is. Files need the right for files there, and fall when all of them have come. What no program takes is not lost: files go to the downloads, a link is opened, and words go to the clipboard. The files that came lie in `~/.cache/chili-shell/carried` for a week

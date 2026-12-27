@@ -24,6 +24,7 @@ use smithay_client_toolkit::{
 use crate::{
     app::App,
     edges::{outer, places},
+    shell::Shell,
     surface::Surface,
     system::hyprland::{self, Do},
     ui::{
@@ -41,7 +42,7 @@ const CALM: Duration = Duration::from_millis(1700);
 const SINKS: Duration = Duration::from_millis(420);
 /// A way that is closed for a shorter time than this is not told of: it is only made anew.
 const PATIENCE: Duration = Duration::from_millis(1500);
-/// How fast the colour and the place of the line follow, in parts of a second.
+/// How fast the colour and the light of the line follow, in parts of a second.
 const FOLLOWS: f32 = 0.16;
 /// The light of a line nobody has gone through, and of the one the hands have left.
 const OPEN: f32 = 0.5;
@@ -87,8 +88,7 @@ struct Shore {
     /// 1 when it came out, -1 when it went in, 0 when it has not been here.
     way: f32,
     since: Instant,
-    /// The line, which comes after the gate, and since when it is there.
-    line: f32,
+    /// Since when the line is there.
     grown: Instant,
     /// The hands are on the other side, or on this one from there.
     lit: bool,
@@ -103,26 +103,26 @@ struct Shore {
 }
 
 impl Shore {
-    fn goals(&self) -> [f32; 3] {
+    fn goals(&self) -> [f32; 2] {
         let power = match (self.lit, self.guest) {
             (true, true) => 1.0,
             (true, false) => LEFT,
             _ => OPEN,
         };
-        [if self.lit { 1.0 } else { 0.0 }, power, self.gate]
+        [if self.lit { 1.0 } else { 0.0 }, power]
     }
 
     fn follows(&self) -> bool {
-        [self.hue, self.power, self.line] != self.goals()
+        [self.hue, self.power] != self.goals()
     }
 
     fn follow(&mut self, now: Instant, still: bool) {
         let part = 1.0 - (-now.saturating_duration_since(self.drawn).as_secs_f32().min(0.05) / FOLLOWS).exp();
         self.drawn = now;
         let goals = self.goals();
-        for ((it, goal), near) in [&mut self.hue, &mut self.power, &mut self.line].into_iter().zip(goals).zip([0.004, 0.004, 0.3]) {
+        for (it, goal) in [&mut self.hue, &mut self.power].into_iter().zip(goals) {
             *it += (goal - *it) * part;
-            if still || (goal - *it).abs() < near {
+            if still || (goal - *it).abs() < 0.004 {
                 *it = goal;
             }
         }
@@ -194,8 +194,14 @@ pub fn restore() {
     }
 }
 
+/// A film or a game that fills the screen is not to have a line in it, nor to be left by accident.
+pub fn filled(shell: &Shell, output: &str) -> bool {
+    let shown = shell.hypr.monitors.iter().find(|m| m.name == output).map(|m| m.workspace);
+    shell.hypr.clients.iter().any(|c| c.covers && Some(c.workspace) == shown)
+}
+
 /// The side the other computer stands at, if it is known.
-fn side(links: &Links) -> Option<Side> {
+pub fn side(links: &Links) -> Option<Side> {
     let id = links.away.as_ref().map(|a| &a.id).or(links.guest.as_ref())?;
     links.machines.iter().find(|m| m.id == *id)?.side
 }
@@ -210,8 +216,9 @@ impl Crossing {
     }
 
     /// The pointer has just come back, and is not on its way over an edge.
-    pub fn settles(&self) -> bool {
-        self.shown.is_some_and(|at| at.elapsed() < SETTLES)
+    /// Until then.
+    pub fn settles(&self) -> Option<Instant> {
+        self.shown.map(|at| at + SETTLES).filter(|until| Instant::now() < *until)
     }
 
     /// Over this surface no pointer is seen.
@@ -285,12 +292,6 @@ impl Crossing {
         let open: Vec<Side> = machines.filter_map(|m| m.side).collect();
         let places: Vec<Option<(String, [f32; 4])>> = own.shores.iter().map(|s| outer(app, s.side)).collect();
         let own = &mut app.edges.crossing;
-        let hypr = &app.shell.hypr;
-        // A film or a game that fills the screen is not to have a line in it.
-        let filled = |output: &str| {
-            let shown = hypr.monitors.iter().find(|m| m.name == output).map(|m| m.workspace);
-            hypr.clients.iter().any(|c| c.covers && Some(c.workspace) == shown)
-        };
         for (shore, place) in own.shores.iter_mut().zip(places) {
             let lit = active == Some(shore.side);
             if (shore.lit, shore.guest) != (lit, now == Hands::Guest) {
@@ -310,7 +311,7 @@ impl Crossing {
             if place.is_none_or(|(output, _)| output != shore.output) {
                 shore.ends = Instant::now().checked_sub(SINKS);
             }
-            let layer = if shore.lit || !filled(&shore.output) { Layer::Overlay } else { Layer::Top };
+            let layer = if shore.lit || !filled(&app.shell, &shore.output) { Layer::Overlay } else { Layer::Top };
             if shore.surface.configured && shore.layer != layer {
                 shore.layer = layer;
                 shore.surface.layer().set_layer(layer);
@@ -385,7 +386,7 @@ impl Crossing {
         let now = Instant::now();
         // Without motion it is there at once, and calm.
         let since = if app.shell.theme.motion() <= 0.0 { now.checked_sub(CALM).unwrap_or(now) } else { now };
-        let shore = Shore { surface, layer, side, output: name, gate, way: 0.0, since, line: gate, grown: since, lit: false, guest: false, hue: 0.0, power: OPEN, drawn: now, lost: None, ends: None };
+        let shore = Shore { surface, layer, side, output: name, gate, way: 0.0, since, grown: since, lit: false, guest: false, hue: 0.0, power: OPEN, drawn: now, lost: None, ends: None };
         app.edges.crossing.shores.push(shore);
     }
 
@@ -430,7 +431,7 @@ impl Crossing {
             (shore.lit, shore.guest, shore.lost, shore.ends) = (hands != Hands::Here, hands == Hands::Guest, None, None);
             (shore.power, shore.drawn) = (1.0, Instant::now());
             if new {
-                (shore.line, shore.hue, shore.grown) = (gate, 1.0, since);
+                (shore.hue, shore.grown) = (1.0, since);
             }
             shore.surface.damage_all();
         }
@@ -442,6 +443,8 @@ impl Crossing {
             shore.follow(now, theme.motion() <= 0.0);
             let size = [shore.surface.width as f32, shore.surface.height as f32];
             let side = Side::ALL.iter().position(|s| *s == shore.side).unwrap_or(0) as f32;
+            // The line has its place, wherever the pointer goes through.
+            let middle = if side < 1.5 { size[1] } else { size[0] } / 2.0;
             let t = now.saturating_duration_since(shore.since).as_secs_f32();
             let grown = now.saturating_duration_since(shore.grown).as_secs_f32();
             let sinks = shore.ends.map_or(-1.0, |at| at.elapsed().as_secs_f32());
@@ -451,7 +454,7 @@ impl Crossing {
             u.float(theme.glow().min(1.5)).float(theme.crt()).float(t).float(sinks).float(SINKS.as_secs_f32());
             // Until the drop has flown there nothing goes through.
             u.float(if now < shore.since { 0.0 } else { shore.way }).float(shore.power);
-            u.vec4([size[0], size[1], shore.gate, side]).vec4(mix([1.0; 4], theme.accent, shore.hue)).vec4([shore.line, grown, 0.0, 0.0]);
+            u.vec4([size[0], size[1], shore.gate, side]).vec4(mix([1.0; 4], theme.accent, shore.hue)).vec4([middle, grown, 0.0, 0.0]);
             paint.effect("shore", shaders::SHORE_FRAG, [0.0, 0.0, size[0], size[1]], &mut u, [None; 4]);
             let mut passes = vec![Pass { output: Output::Screen, size, origin: [0.0; 2], clear: Some([0.0; 4]), scene: std::mem::take(&mut self.scene) }];
             // Asked before drawing, so that the calm surface is drawn once more.

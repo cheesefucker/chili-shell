@@ -11,7 +11,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -430,11 +430,20 @@ pub fn while_touched(rests: Duration, tell: impl Fn() + Send + 'static) -> Resul
     Ok(stop)
 }
 
+/// When a device came or went, and whether that was just now. The files of a new one are there before
+/// they may be read, so then it is to be looked again.
+pub fn changed() -> (Option<SystemTime>, bool) {
+    const YOUNG: Duration = Duration::from_millis(1500);
+    let at = std::fs::metadata("/dev/input").and_then(|m| m.modified()).ok();
+    (at, at.and_then(|at| at.elapsed().ok()).is_some_and(|age| age < YOUNG))
+}
+
 /// Tells of each touch for as long as the answer is yes.
 fn touched(stopped: &UnixStream, mut heard: impl FnMut() -> bool) {
     /// Devices that come later are looked for so often.
     const AGAIN: i32 = 2000;
-    let changed = || std::fs::metadata("/dev/input").and_then(|m| m.modified()).ok();
+    /// And when one has just come.
+    const SOON: i32 = 400;
     loop {
         let seen = changed();
         let mut devices: Vec<Device> = evdev::enumerate()
@@ -457,7 +466,7 @@ fn touched(stopped: &UnixStream, mut heard: impl FnMut() -> bool) {
             .collect();
         loop {
             // SAFETY: the array lives through the call, and the files are open.
-            let ready = unsafe { libc::poll(files.as_mut_ptr(), files.len() as libc::nfds_t, AGAIN) };
+            let ready = unsafe { libc::poll(files.as_mut_ptr(), files.len() as libc::nfds_t, if seen.1 { SOON } else { AGAIN }) };
             if ready > 0 {
                 if files[0].revents != 0 || !heard() {
                     return;
@@ -733,6 +742,24 @@ pub fn end() -> Vec<u8> {
     encode(END, &[])
 }
 
+/// Adds the way of a mouse to the one before, if both are nothing else: the pointer goes as far, with
+/// fewer words. Returns whether it did.
+pub fn join(before: &mut [u8], next: &[u8]) -> bool {
+    let way = |bytes: &[u8]| {
+        let plain = bytes.len() > HEAD && bytes[0] < END && decode(&bytes[HEAD..]).all(|(kind, code, _)| EventType(kind) == EventType::RELATIVE && code < 2);
+        plain.then(|| decode(&bytes[HEAD..]).map(|(_, code, _)| code).collect::<Vec<_>>())
+    };
+    if before.first() != next.first() || way(before).is_none_or(|codes| way(next) != Some(codes)) {
+        return false;
+    }
+    for (one, two) in before[HEAD..].chunks_exact_mut(EVENT).zip(next[HEAD..].chunks_exact(EVENT)) {
+        let value = |b: &[u8]| i32::from_be_bytes([b[4], b[5], b[6], b[7]]);
+        let sum = value(one).saturating_add(value(two));
+        one[4..].copy_from_slice(&sum.to_be_bytes());
+    }
+    true
+}
+
 /// Whether something is moved with these, and not only pressed.
 pub fn moves(bytes: &[u8]) -> bool {
     decode(bytes).any(|(kind, ..)| matches!(EventType(kind), EventType::RELATIVE | EventType::ABSOLUTE))
@@ -968,6 +995,20 @@ mod tests {
         assert_eq!(carried(&bytes(&[moved, down]), false), (bytes(&[moved]), false));
         assert_eq!(carried(&bytes(&[up, moved]), false), (bytes(&[moved]), true));
         assert_eq!(carried(&bytes(&[moved, key]), true), (bytes(&[key]), false));
+    }
+
+    #[test]
+    fn the_ways_of_a_mouse_are_added() {
+        let of = |device: u8, events: &[(u16, u16, i32)]| encode(device, &events.iter().map(|(k, c, v)| InputEvent::new(*k, *c, *v)).collect::<Vec<_>>());
+        let mut way = of(1, &[(2, 0, 5), (2, 1, -2)]);
+        assert!(join(&mut way, &of(1, &[(2, 0, 3), (2, 1, -4)])));
+        assert_eq!(way, of(1, &[(2, 0, 8), (2, 1, -6)]));
+        // Another device, a way in one direction only, a button and the wheel are words of their own.
+        for next in [of(2, &[(2, 0, 3), (2, 1, 1)]), of(1, &[(2, 0, 3)]), of(1, &[(1, 272, 1)]), of(1, &[(2, 8, 1)]), end()] {
+            assert!(!join(&mut way, &next));
+        }
+        assert!(!join(&mut end(), &end()));
+        assert_eq!(way, of(1, &[(2, 0, 8), (2, 1, -6)]));
     }
 
     #[test]

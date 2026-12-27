@@ -111,6 +111,8 @@ pub struct App {
     pub swiping: Option<(String, f32)>,
     /// The finger that acts as the pointer: its number, surface and place.
     pub finger: Option<(i32, wl_surface::WlSurface, (f64, f64))>,
+    /// Where the surface it is told of lies on the one it is taken for.
+    finger_from: (f64, f64),
     pub started: Instant,
     pub exit: bool,
     /// The one timer that wakes the views when they asked.
@@ -285,6 +287,7 @@ impl App {
             swiping: None,
             presence: Default::default(),
             finger: None,
+            finger_from: (0.0, 0.0),
             started: Instant::now(),
             woke: None,
             look_at: Instant::now(),
@@ -1280,6 +1283,9 @@ impl App {
         for event in events {
             if self.locker.owns(&event.surface) {
                 self.locker.pointer(&self.shell, event);
+                if self.finger.is_none() {
+                    crate::edges::Edges::knock(self, event);
+                }
                 continue;
             }
             if self.asker.owns(&event.surface) {
@@ -1360,7 +1366,11 @@ impl TouchHandler for App {
         id: i32,
         position: (f64, f64),
     ) {
-        self.finger_down(qh, surface, id, position, time, serial);
+        // The way for the mouse lies over the bar, and is not there for a finger.
+        let under = self.edges.under(&self.screens, &surface);
+        let (surface, from) = under.unwrap_or((surface, (0.0, 0.0)));
+        self.finger_from = from;
+        self.finger_down(qh, surface, id, (position.0 + from.0, position.1 + from.1), time, serial);
     }
 
     fn up(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_touch::WlTouch, serial: u32, time: u32, id: i32) {
@@ -1376,7 +1386,8 @@ impl TouchHandler for App {
         id: i32,
         position: (f64, f64),
     ) {
-        self.finger_moved(qh, id, position, time);
+        let from = self.finger_from;
+        self.finger_moved(qh, id, (position.0 + from.0, position.1 + from.1), time);
     }
 
     fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64, _: f64) {}

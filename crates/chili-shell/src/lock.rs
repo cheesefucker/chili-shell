@@ -145,6 +145,12 @@ impl Locker {
         }
     }
 
+    /// How large the lock on this output is, if this is its surface.
+    pub fn size_on(&self, output: &str, wl: &WlSurface) -> Option<[f32; 2]> {
+        let screen = self.screens.iter().find(|s| s.name == output && s.surface.is(wl))?;
+        Some([screen.surface.width as f32, screen.surface.height as f32])
+    }
+
     pub fn owns(&self, wl: &WlSurface) -> bool {
         self.screens.iter().any(|s| s.surface.is(wl))
     }
