@@ -173,6 +173,8 @@ pub struct Crossing {
     /// A pointer has come, and its place is not told yet.
     comes: Option<Instant>,
     shores: Vec<Shore>,
+    /// The edge the hands went over last. Once they are back nobody tells it any more.
+    last: Option<Side>,
     veil: Option<Veil>,
     /// Since when the pointer is seen again.
     shown: Option<Instant>,
@@ -251,6 +253,9 @@ impl Crossing {
         let now = Hands::of(&app.shell.links);
         let own = &mut app.edges.crossing;
         let was = std::mem::replace(&mut own.hands, now);
+        if now != Hands::Here {
+            own.last = side(&app.shell.links);
+        }
         match (was, now) {
             (Hands::Here | Hands::Guest, Hands::Away { .. }) => {
                 own.left = Some(Instant::now());
@@ -387,8 +392,7 @@ impl Crossing {
     /// The pointer goes through the edge the other computer stands at, or through the top, from this
     /// point or to it.
     fn pass(app: &mut App, qh: &QueueHandle<App>, at: [f32; 2], comes: bool) {
-        let lit = app.edges.crossing.shores.iter().find(|s| s.lit).map(|s| s.side);
-        let side = side(&app.shell.links).or(lit).unwrap_or(Side::Above);
+        let side = side(&app.shell.links).or(app.edges.crossing.last).unwrap_or(Side::Above);
         let Some((_, rect)) = outer(app, side) else { return };
         let upright = matches!(side, Side::Left | Side::Right);
         let i = usize::from(upright);
