@@ -261,10 +261,31 @@ impl Shot {
     }
 }
 
+/// A session for a single picture of the pointer. The first picture of a session is copied at once. A
+/// later one waits until the pointer changes, and Hyprland 0.57 crashes at that change if the frame
+/// was destroyed while it waited.
+struct Once {
+    told: ExtImageCopyCaptureCursorSessionV1,
+    session: ExtImageCopyCaptureSessionV1,
+    frame: ExtImageCopyCaptureFrameV1,
+}
+
+impl Drop for Once {
+    fn drop(&mut self) {
+        self.frame.destroy();
+        self.session.destroy();
+        self.told.destroy();
+    }
+}
+
+/// Marks what belongs to a session for a single picture: the lasting one tells of the changes.
+struct Single;
+
 /// The look at the pointer that is going on.
 struct Trying {
     since: Instant,
-    own: Option<ExtImageCopyCaptureFrameV1>,
+    /// Kept until the look is over.
+    _own: Option<Once>,
     around: Vec<ZwlrScreencopyFrameV1>,
 }
 
@@ -304,6 +325,14 @@ delegate_noop!(Host: ExtImageCaptureSourceV1);
 delegate_noop!(Host: ExtOutputImageCaptureSourceManagerV1);
 delegate_noop!(Host: ExtImageCopyCaptureManagerV1);
 delegate_noop!(Host: ZwlrScreencopyManagerV1);
+
+impl Dispatch<ExtImageCopyCaptureCursorSessionV1, Single> for Host {
+    fn event(_: &mut Self, _: &ExtImageCopyCaptureCursorSessionV1, _: cursor::Event, _: &Single, _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<ExtImageCopyCaptureSessionV1, Single> for Host {
+    fn event(_: &mut Self, _: &ExtImageCopyCaptureSessionV1, _: session::Event, _: &Single, _: &Connection, _: &QueueHandle<Self>) {}
+}
 
 impl Dispatch<WlRegistry, GlobalListContents> for Host {
     fn event(_: &mut Self, _: &WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
@@ -425,7 +454,7 @@ pub fn tell(shown: &Shown, rim: i32, mut to: UnixStream) -> Result<()> {
     let source = sources.create_source(output, &handle, ());
     let mouse = seat.get_pointer(&handle, ());
     let told = copies.create_pointer_cursor_session(&source, &mouse, &handle, ());
-    let session = told.get_capture_session(&handle, ());
+    let _session = told.get_capture_session(&handle, ());
     queue.roundtrip(&mut host)?;
 
     let [x, y, w, h] = shown.place;
@@ -467,12 +496,14 @@ pub fn tell(shown: &Shown, rim: i32, mut to: UnixStream) -> Result<()> {
                 let [w, h] = host.size.map(|v| v as i32);
                 let shm = host.shm.as_ref().context("no memory")?;
                 let (file, buffer) = memory(shm, &handle, [w, h, w * 4], Format::Argb8888)?;
-                let shot = session.create_frame(&handle, ());
-                shot.attach_buffer(&buffer);
-                shot.damage_buffer(0, 0, w, h);
-                shot.capture();
+                let told = copies.create_pointer_cursor_session(&source, &mouse, &handle, Single);
+                let session = told.get_capture_session(&handle, Single);
+                let frame = session.create_frame(&handle, ());
+                frame.attach_buffer(&buffer);
+                frame.damage_buffer(0, 0, w, h);
+                frame.capture();
                 host.shots[0] = Some(Shot { file, size: [w, h], stride: w * 4, format: Format::Argb8888, buffer, came: None });
-                Some(shot)
+                Some(Once { told, session, frame })
             } else {
                 None
             };
@@ -480,7 +511,7 @@ pub fn tell(shown: &Shown, rim: i32, mut to: UnixStream) -> Result<()> {
             let left = (at[0] - x - side[0] / 2).clamp(0, w - side[0]);
             let top = (at[1] - y - side[1] / 2).clamp(0, h - side[1]);
             let around = [1, 0].map(|with| screens.capture_output_region(with, output, left, top, side[0], side[1], &handle, 2 - with as usize));
-            trying = Some(Trying { since: Instant::now(), own, around: around.into() });
+            trying = Some(Trying { since: Instant::now(), _own: own, around: around.into() });
         }
         let done = host.shots[1..].iter().all(|s| s.as_ref().is_some_and(|s| s.came.is_some()));
         if let Some(over) = trying.take_if(|t| done || t.since.elapsed() > LOOKS) {
@@ -510,9 +541,6 @@ pub fn tell(shown: &Shown, rim: i32, mut to: UnixStream) -> Result<()> {
                     say(&mut to, &Point::Shape { size: look.size, hot: look.hot, scale, data: BASE64_STANDARD.encode(&look.pixels) })?;
                     last = Some(look);
                 }
-            }
-            if let Some(own) = over.own {
-                own.destroy();
             }
             over.around.iter().for_each(ZwlrScreencopyFrameV1::destroy);
             host.clear();
@@ -753,6 +781,17 @@ pub fn draw(mut from: UnixStream) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "needs a compositor, which an error here can crash: run it in a nested one"]
+    fn the_pointer_here_is_told() {
+        let (to, from) = UnixStream::pair().unwrap();
+        let shown = hyprland::focused().unwrap();
+        let telling = std::thread::spawn(move || tell(&shown, 0, to));
+        std::thread::sleep(Duration::from_secs(20));
+        drop(from);
+        telling.join().unwrap().unwrap();
+    }
 
     #[test]
     fn the_place_is_told_without_the_rim() {
