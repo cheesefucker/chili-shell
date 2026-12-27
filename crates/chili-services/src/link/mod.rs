@@ -6,6 +6,7 @@ mod clips;
 mod files;
 mod loads;
 mod net;
+mod pointer;
 mod screen;
 pub mod steer;
 mod wire;
@@ -475,7 +476,7 @@ impl Core {
         let core = self.clone();
         self.spawn(async move { core.stand_by().await });
         std::thread::spawn(loads::sweep);
-        screen::unhush();
+        screen::restore();
         let ids: Vec<String> = self.friends.borrow().iter().map(|f| f.id.clone()).collect();
         for id in ids {
             self.hold(&id);
@@ -670,7 +671,7 @@ impl Core {
         stream.set_nodelay(true)?;
         let hello: Hello = timeout(GREET, wire::read(&mut stream, wire::HELLO)).await??;
         let (version, token) = match &hello {
-            Hello::Link { version, token } | Hello::File { version, token, .. } | Hello::Load { version, token, .. } | Hello::Hands { version, token, .. } | Hello::Wait { version, token, .. } | Hello::Screen { version, token, .. } => (*version, Some(token)),
+            Hello::Link { version, token } | Hello::File { version, token, .. } | Hello::Load { version, token, .. } | Hello::Hands { version, token, .. } | Hello::Wait { version, token, .. } | Hello::Screen { version, token, .. } | Hello::Pointer { version, token } => (*version, Some(token)),
             Hello::Pair { version, .. } => (*version, None),
         };
         if version != VERSION {
@@ -727,9 +728,13 @@ impl Core {
                 drop(stranger);
                 self.host(&node, stream, &shapes, false, None, true).await
             }
-            Hello::Screen { size, rate, stream: how, .. } => {
+            Hello::Pointer { .. } => {
                 drop(stranger);
-                self.show(&node, stream, size, rate, how).await
+                self.point(&node, stream).await
+            }
+            Hello::Screen { size, rate, stream: how, pointer, .. } => {
+                drop(stranger);
+                self.show(&node, stream, size, rate, how, pointer).await
             }
         }
     }
@@ -1662,8 +1667,10 @@ impl Core {
         let task = self.spawn(async move {
             let mut last = None;
             let mut first = true;
+            // The pointer could not be drawn here.
+            let plain = Cell::new(false);
             loop {
-                match core.watch(&to, number, &name, first, &mut last).await {
+                match core.watch(&to, number, &name, first, &mut last, &plain).await {
                     Ok(true) => first = false,
                     Ok(false) => break,
                     Err(error) => {
@@ -1691,13 +1698,19 @@ impl Core {
 
     /// Shows the screen of another computer until its window is closed, or until it is wanted in
     /// another way: then the answer is yes.
-    async fn watch(self: &Rc<Self>, id: &str, number: u64, name: &str, first: bool, last: &mut Option<Window>) -> Result<bool> {
+    async fn watch(self: &Rc<Self>, id: &str, number: u64, name: &str, first: bool, last: &mut Option<Window>, plain: &Cell<bool>) -> Result<bool> {
         let friend = self.friend(id).context("it is not paired any more")?;
         let again = self.view.borrow().as_ref().filter(|v| v.number == number).map(|v| v.again.clone()).context("it is closed")?;
         let size = tokio::task::spawn_blocking(crate::hyprland::focused).await??.size;
         let how = self.stream.get();
         let ping = self.lanes.borrow().get(id).and_then(|l| l.pings.iter().min().copied());
-        let hello = Hello::Screen { version: VERSION, token: friend.token, size, rate: screen::rate(size, ping, how.quality), stream: how };
+        // Without it the pointer is a part of the video, as it is with an older one.
+        let point = if plain.get() {
+            None
+        } else {
+            self.pointer_of(id, friend.token.clone()).await.inspect_err(|error| log::info!("the pointer comes with the video: {error:#}")).ok()
+        };
+        let hello = Hello::Screen { version: VERSION, token: friend.token, size, rate: screen::rate(size, ping, how.quality), stream: how, pointer: point.is_some() };
         let mut stream = self.reach(id, &hello, false).await?;
         let answer = timeout(screen::BEGINS, wire::read(&mut stream, wire::SHORT)).await.context("it does not answer")?;
         match answer.context("it does not know how, update chili-shell there")? {
@@ -1725,9 +1738,19 @@ impl Core {
             log::info!("the screen of {name} is only seen: {error:#}");
         }
         let sound = how.sound != Sound::There;
+        let pointing = async {
+            match point {
+                Some(point) => {
+                    let end = pointed(point).await;
+                    log::info!("the pointer comes with the video from now on: {end:?}");
+                }
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
             _ = window.wait() => return Ok(false),
             () = again.notified() => {}
+            () = pointing => plain.set(true),
             // When the window is closed first, it is no trouble that nobody reads.
             end = split(&mut stream, &mut input, sound.then_some(&*script)) => match timeout(Duration::from_millis(500), window.wait()).await {
                 Ok(_) => return Ok(false),
@@ -1742,7 +1765,50 @@ impl Core {
     }
 
     /// Another computer sees the screen of this one until one of them has enough.
-    async fn show(self: &Rc<Self>, node: &Node, mut stream: TcpStream, size: [u32; 2], rate: u32, how: Stream) -> Result<()> {
+    /// Tells another computer where the pointer is and how it looks.
+    async fn point(self: &Rc<Self>, node: &Node, mut stream: TcpStream) -> Result<()> {
+        if !self.may(&node.id, Right::Screen) {
+            return refuse(&mut stream, "It may not see the screen").await;
+        }
+        let shown = tokio::task::spawn_blocking(crate::hyprland::focused).await??;
+        let (mut hears, tells) = tokio::net::UnixStream::pair()?;
+        let tells = tells.into_std()?;
+        tells.set_nonblocking(false)?;
+        std::thread::Builder::new().name("chili-pointer".into()).spawn(move || {
+            if let Err(error) = pointer::tell(&shown, tells) {
+                log::info!("the pointer is not told any more: {error:#}");
+            }
+        })?;
+        let mut bytes = vec![0; 16 * 1024];
+        // Whether it can be told is known only now.
+        let got = match timeout(GREET / 2, hears.read(&mut bytes)).await {
+            Ok(Ok(got)) if got > 0 => got,
+            _ => return refuse(&mut stream, "The pointer can not be told there").await,
+        };
+        wire::write(&mut stream, &Answer::Welcome).await?;
+        let (mut reads, mut writes) = stream.split();
+        writes.write_all(&bytes[..got]).await?;
+        let mut nothing = [0; 1];
+        let allowed = async {
+            while self.may(&node.id, Right::Screen) {
+                sleep(Duration::from_millis(500)).await;
+            }
+        };
+        tokio::select! {
+            end = tokio::io::copy(&mut hears, &mut writes) => end.map(|_| ()).map_err(Into::into),
+            _ = reads.read(&mut nothing) => Ok(()),
+            () = allowed => Ok(()),
+        }
+    }
+
+    /// Asks for the pointer of its screen, if it can tell it.
+    async fn pointer_of(self: &Rc<Self>, id: &str, token: String) -> Result<TcpStream> {
+        let mut stream = self.reach(id, &Hello::Pointer { version: VERSION, token }, false).await?;
+        welcomed(&mut stream).await?;
+        Ok(stream)
+    }
+
+    async fn show(self: &Rc<Self>, node: &Node, mut stream: TcpStream, size: [u32; 2], rate: u32, how: Stream, apart: bool) -> Result<()> {
         if !self.may(&node.id, Right::Screen) {
             return refuse(&mut stream, "Allow it to see the screen there first, in the settings on the page Devices").await;
         }
@@ -1769,7 +1835,7 @@ impl Core {
         let stop = Rc::new(Notify::new());
         *self.watcher.borrow_mut() = Some(Sight { number, id: node.id.clone(), there: false, screen: String::new(), task: None, stop: stop.clone(), again: Rc::default() });
         let result = tokio::select! {
-            end = self.film(node, stream, size, rate, how) => end,
+            end = self.film(node, stream, size, rate, how, apart) => end,
             () = stop.notified() => Ok(()),
         };
         if self.watcher.borrow_mut().take_if(|w| w.number == number).is_some_and(|w| w.there) {
@@ -1787,9 +1853,10 @@ impl Core {
         result
     }
 
-    async fn film(self: &Rc<Self>, node: &Node, mut stream: TcpStream, size: [u32; 2], rate: u32, how: Stream) -> Result<()> {
+    async fn film(self: &Rc<Self>, node: &Node, mut stream: TcpStream, size: [u32; 2], rate: u32, how: Stream, apart: bool) -> Result<()> {
         let shown = tokio::task::spawn_blocking(crate::hyprland::focused).await??;
-        let mut recorder = screen::record(shown.place, size, rate, how).spawn()?;
+        let _apart = if apart { tokio::task::spawn_blocking(screen::Apart::new).await?? } else { None };
+        let mut recorder = screen::record(shown.place, size, rate, how, !apart).spawn()?;
         let mut video = recorder.stdout.take().context("the recorder says nothing")?;
         let mut bytes = vec![0; 64 * 1024];
         // Whether the card can do it is known only now.
@@ -2293,6 +2360,23 @@ async fn refuse(stream: &mut TcpStream, why: &str) -> Result<()> {
     timeout(GREET, wire::write(stream, &Answer::Refused { why: why.into() })).await??;
     let _ = stream.shutdown().await;
     Ok(())
+}
+
+/// Draws the pointer that is told, until one of them has enough.
+async fn pointed(mut stream: TcpStream) -> Result<()> {
+    let (hears, mut tells) = tokio::net::UnixStream::pair()?;
+    let hears = hears.into_std()?;
+    let (done, over) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new().name("chili-pointer".into()).spawn(move || {
+        let _ = done.send(pointer::draw(hears));
+    })?;
+    tokio::select! {
+        end = tokio::io::copy(&mut stream, &mut tells) => {
+            end?;
+            bail!("nothing more is told")
+        }
+        end = over => end?,
+    }
 }
 
 /// Gives the video to the window and to the player of the sound. The one never waits for the other.

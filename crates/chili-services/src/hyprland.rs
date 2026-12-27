@@ -171,6 +171,54 @@ fn seen(monitors: &str) -> Result<Shown> {
     Ok(Shown { name, size, place: [x, y, w, h] })
 }
 
+/// Where the pointer is among all the screens.
+pub fn pointer() -> Result<[i32; 2]> {
+    let reply = request("cursorpos")?;
+    let (x, y) = reply.trim().split_once(',').context("no pointer")?;
+    Ok([x.trim().parse()?, y.trim().parse()?])
+}
+
+/// The window of this program that is seen, by its screen and its place there.
+pub fn window(class: &str) -> Result<Option<(String, [i32; 4])>> {
+    Ok(lies(&request("j/clients")?, &request("j/monitors")?, class)?)
+}
+
+fn lies(clients: &str, monitors: &str, class: &str) -> serde_json::Result<Option<(String, [i32; 4])>> {
+    let (clients, monitors): (Vec<serde_json::Value>, Vec<serde_json::Value>) = (serde_json::from_str(clients)?, serde_json::from_str(monitors)?);
+    let seen = clients.iter().filter(|c| c["class"] == class && c["mapped"] != false).filter_map(|c| {
+        let monitor = monitors.iter().find(|m| m["id"] == c["monitor"])?;
+        let on = [&monitor["activeWorkspace"]["id"], &monitor["specialWorkspace"]["id"]].contains(&&c["workspace"]["id"]);
+        let number = |v: &serde_json::Value| v.as_i64().and_then(|v| i32::try_from(v).ok());
+        let recent = number(&c["focusHistoryID"]).unwrap_or(i32::MAX);
+        // One that does not fill the screen may lie under another one.
+        if !on || recent != 0 && c["fullscreen"].as_i64().unwrap_or(0) == 0 {
+            return None;
+        }
+        let place = [number(&c["at"][0])? - number(&monitor["x"])?, number(&c["at"][1])? - number(&monitor["y"])?, number(&c["size"][0])?, number(&c["size"][1])?];
+        Some((recent, monitor["name"].as_str()?.to_owned(), place))
+    });
+    Ok(seen.min_by_key(|s| s.0).map(|(_, name, place)| (name, place)))
+}
+
+/// Whether the card draws the pointer over the screen, or it is a part of what is recorded there.
+pub fn pointer_apart() -> Result<i64> {
+    let reply: serde_json::Value = serde_json::from_str(&request("j/getoption cursor:no_hardware_cursors")?)?;
+    reply["int"].as_i64().context("no such option")
+}
+
+pub fn set_pointer_apart(how: i64) -> Result<()> {
+    let status: Option<Status> = request("j/status").ok().and_then(|reply| serde_json::from_str(&reply).ok());
+    let reply = request(&if status.is_some_and(|s| s.config_provider == "lua") {
+        format!("eval hl.config({{ cursor = {{ no_hardware_cursors = {how} }} }})")
+    } else {
+        format!("keyword cursor:no_hardware_cursors {how}")
+    })?;
+    if reply.trim() != "ok" {
+        bail!("Hyprland keeps the pointer: {reply}");
+    }
+    Ok(())
+}
+
 /// The words of an option, as `input:kb_layout`.
 pub fn option(name: &str) -> Result<String> {
     let reply: serde_json::Value = serde_json::from_str(&request(&format!("j/getoption {name}"))?)?;
@@ -191,6 +239,18 @@ fn socket(name: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_window_that_is_seen_counts() {
+        let screens = r#"[{"id":0,"name":"A","x":0,"y":0,"activeWorkspace":{"id":1},"specialWorkspace":{"id":0}},{"id":1,"name":"B","x":1000,"y":0,"activeWorkspace":{"id":2},"specialWorkspace":{"id":0}}]"#;
+        let window = |space: i32, full: i32, recent: i32| format!(r#"[{{"class":"v","mapped":true,"monitor":1,"workspace":{{"id":{space}}},"at":[1010,20],"size":[300,200],"fullscreen":{full},"focusHistoryID":{recent}}}]"#);
+        let place = Some(("B".to_owned(), [10, 20, 300, 200]));
+        assert_eq!(lies(&window(2, 0, 0), screens, "v").unwrap(), place);
+        assert_eq!(lies(&window(2, 2, 3), screens, "v").unwrap(), place);
+        assert_eq!(lies(&window(2, 0, 3), screens, "v").unwrap(), None);
+        assert_eq!(lies(&window(3, 2, 0), screens, "v").unwrap(), None);
+        assert_eq!(lies(&window(2, 2, 0), screens, "w").unwrap(), None);
+    }
 
     #[test]
     fn the_screen_in_focus_is_taken_as_it_stands() {

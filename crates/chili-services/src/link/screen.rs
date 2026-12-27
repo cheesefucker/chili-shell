@@ -15,6 +15,8 @@ const PIXELS: u64 = 10_000 / 60;
 const RATES: [u32; 2] = [1_500, 50_000];
 /// A computer that is so far away is not in the same house, and the way to it is narrow.
 const FAR: u16 = 40;
+/// What the compositor calls the window.
+pub const WINDOW: &str = "chili-view";
 /// More than that does not wait on the way: what is late is of no use.
 static WAITS: libc::c_int = 256 * 1024;
 /// The first frame comes within this time.
@@ -57,13 +59,14 @@ fn part([x, y, w, h]: [i32; 4]) -> String {
 }
 
 /// Makes a video of a screen, no larger than the one it is seen on. It comes out of its output.
-pub fn record(place: [i32; 4], size: [u32; 2], rate: u32, stream: Stream) -> Command {
+pub fn record(place: [i32; 4], size: [u32; 2], rate: u32, stream: Stream, pointer: bool) -> Command {
     let mut command = Command::new(RECORDER);
     let size = size.map(|side| side.clamp(320, 7680));
     command
         .args(["-w", "region", "-region", &part(place), "-s", &format!("{}x{}", size[0], size[1]), "-f", &stream.frames.clamp(10, 240).to_string()])
         .args(["-k", "h264", "-tune", "performance", "-fallback-cpu-encoding", "yes"])
         .args(["-bm", "cbr", "-q", &rate.clamp(RATES[0], RATES[1]).to_string()])
+        .args(["-cursor", if pointer { "yes" } else { "no" }])
         // This one tells every frame at once, where others gather some.
         .args(["-c", "mpegts", "-v", "no", "-o", "/dev/stdout"])
         .stdin(Stdio::null())
@@ -78,6 +81,45 @@ pub fn record(place: [i32; 4], size: [u32; 2], rate: u32, stream: Stream) -> Com
         Sound::There => &mut command,
     };
     command
+}
+
+/// The pointer is not in the video until this is dropped.
+pub struct Apart(i64);
+
+fn apart() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR").map(|dir| Path::new(&dir).join("chili-pointer-apart"))
+}
+
+impl Apart {
+    /// Nothing if it is so already.
+    pub fn new() -> Result<Option<Self>> {
+        let was = crate::hyprland::pointer_apart()?;
+        if was == 0 {
+            return Ok(None);
+        }
+        std::fs::write(apart().context("XDG_RUNTIME_DIR is not set")?, was.to_string())?;
+        crate::hyprland::set_pointer_apart(0)?;
+        Ok(Some(Self(was)))
+    }
+}
+
+impl Drop for Apart {
+    fn drop(&mut self) {
+        if let Err(error) = crate::hyprland::set_pointer_apart(self.0) {
+            log::warn!("{error:#}");
+        }
+        if let Some(path) = apart() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Gives back what a shell that fell has left changed.
+pub fn restore() {
+    unhush();
+    if let Some(was) = apart().and_then(|path| std::fs::read_to_string(path).ok()).and_then(|was| was.trim().parse().ok()) {
+        drop(Apart(was));
+    }
 }
 
 fn pactl(words: &[&str]) -> Option<String> {
@@ -116,7 +158,7 @@ impl Drop for Hush {
 }
 
 /// Gives back the sound that a shell which fell has taken.
-pub fn unhush() {
+fn unhush() {
     if let Some(sink) = hushed().and_then(|path| std::fs::read_to_string(path).ok()) {
         drop(Hush(sink));
     }
@@ -145,7 +187,7 @@ pub fn picture(name: &str, script: &Path, stream: Stream) -> Command {
     let mut command = player(script);
     command
         .args(["--no-audio", "--untimed", "--hwdec=vulkan,auto-safe", "--swapchain-depth=1", "--vulkan-swap-mode=mailbox"])
-        .args(["--no-osc", "--osd-level=0", "--no-input-default-bindings", "--force-window=immediate", "--fullscreen", "--wayland-app-id=chili-view"])
+        .args(["--no-osc", "--osd-level=0", "--no-input-default-bindings", "--force-window=immediate", "--fullscreen", &format!("--wayland-app-id={WINDOW}")])
         .arg(format!("--title={}", name.replace('$', "")))
         .arg("-")
         .env("CHILI_VIEW", name)
