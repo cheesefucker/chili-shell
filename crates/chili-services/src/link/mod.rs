@@ -1131,6 +1131,7 @@ impl Core {
                     let _ = core.word(&id, Word::Left { id: load });
                 }
                 let rests = if error.is::<Unwanted>() { EDGE_RESTS } else { EDGE_WAITS };
+                log::info!("the hands do not get to {name}: {error:#}");
                 core.refused.set(Some(Instant::now() + rests));
                 core.say(&format!("Not on {name}"), &format!("{error:#}"), true);
             }
@@ -1297,7 +1298,7 @@ impl Core {
             away.part = first;
             away.there = true;
         });
-        log::debug!("the hands are on {} after {:?}, the line was {}", friend.name, since.elapsed(), if kept { "open" } else { "made" });
+        log::info!("the hands are on {} after {:?}, the line was {}", friend.name, since.elapsed(), if kept { "open" } else { "made" });
         if part.is_none() {
             self.say(&format!("On {}", friend.name), "Ctrl+Alt+Esc comes back", false);
         }
@@ -1935,6 +1936,7 @@ impl Core {
             self.set_out(id, false, Some(part), load)?;
             Ok(true)
         } else {
+            log::info!("the edge is only an edge now: rests {rests}, locked {}, away {}, a guest {}", self.locked.get(), self.trip.borrow().is_some(), self.guest.borrow().is_some());
             Ok(false)
         }
     }

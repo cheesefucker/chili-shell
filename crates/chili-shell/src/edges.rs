@@ -41,7 +41,7 @@ use crate::{
 /// compositor does not tell of a push straight at the edge, so it does so by itself for some times.
 const AGAIN: Duration = Duration::from_millis(300);
 const TIMES: u8 = 5;
-/// So near to the edge of the lock the pointer is at it.
+/// So near to the edge of the lock or of a panel the pointer is at it.
 const TOUCHES: f32 = 1.5;
 /// So far from the edge it comes in.
 const INSIDE: f32 = 24.0;
@@ -66,6 +66,28 @@ struct Here {
     wants: Option<Instant>,
     asked: Option<Instant>,
     tries: u8,
+}
+
+impl Strip {
+    /// What the pointer does at this part of the edge, or away from it.
+    fn touched(&mut self, kind: &PointerEventKind, part: Option<f32>, rests: bool, settles: Option<Instant>) {
+        self.pressed = match kind {
+            PointerEventKind::Press { .. } => true,
+            PointerEventKind::Enter { .. } | PointerEventKind::Leave { .. } | PointerEventKind::Release { .. } => false,
+            _ => self.pressed,
+        };
+        let now = Instant::now();
+        match (kind, part) {
+            (PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. }, Some(part)) if !rests && !self.pressed => match &mut self.here {
+                Some(here) => here.moved(part, now),
+                // One that is put away from the edge in a moment leaves it before it may go.
+                None => self.here = Some(Here { part, wants: Some(settles.unwrap_or(now)), asked: None, tries: 0 }),
+            },
+            (PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. }, None) => self.here = None,
+            (PointerEventKind::Leave { .. } | PointerEventKind::Press { .. }, _) => self.here = None,
+            _ => {}
+        }
+    }
 }
 
 impl Here {
@@ -310,6 +332,16 @@ impl Edges {
         self.strips.iter().find(|s| s.surface.is(wl)).map(|s| (s.id.clone(), s.side))
     }
 
+    /// An open panel and the question for the password keep the pointer for themselves, and the way over
+    /// the edge gets nothing of it. So the edge of what they are on counts as well.
+    pub fn brush(&mut self, output: &str, size: [f32; 2], event: &PointerEvent, rests: bool) {
+        let at = [event.position.0 as f32, event.position.1 as f32];
+        let settles = self.crossing.settles();
+        for strip in self.strips.iter_mut().filter(|s| s.output == output) {
+            strip.touched(&event.kind, at_edge(at, size, strip.side), rests, settles);
+        }
+    }
+
     /// The guest at the edge of a locked screen goes home there: nothing of the shell is above the lock.
     pub fn knock(app: &mut App, event: &PointerEvent) {
         let links = &app.shell.links;
@@ -348,22 +380,7 @@ impl Edges {
         if let Some(strip) = self.strips.iter_mut().find(|s| s.surface.is(&event.surface)) {
             let long = if along(strip.side) == 1 { strip.surface.height } else { strip.surface.width };
             let part = at[along(strip.side)] / long.max(1) as f32;
-            let now = Instant::now();
-            strip.pressed = match event.kind {
-                PointerEventKind::Press { .. } => true,
-                PointerEventKind::Enter { .. } | PointerEventKind::Leave { .. } | PointerEventKind::Release { .. } => false,
-                _ => strip.pressed,
-            };
-            match event.kind {
-                // One that is put away from the edge in a moment leaves it before it may go.
-                PointerEventKind::Enter { .. } if !rests => strip.here = Some(Here { part, wants: Some(self.crossing.settles().unwrap_or(now)), asked: None, tries: 0 }),
-                PointerEventKind::Motion { .. } if !rests && !strip.pressed => match &mut strip.here {
-                    Some(here) => here.moved(part, now),
-                    None => strip.here = Some(Here { part, wants: Some(now), asked: None, tries: 0 }),
-                },
-                PointerEventKind::Leave { .. } | PointerEventKind::Press { .. } => strip.here = None,
-                _ => {}
-            }
+            strip.touched(&event.kind, Some(part), rests, self.crossing.settles());
             return;
         }
         let sheet = &mut self.sheet;

@@ -1290,6 +1290,10 @@ impl App {
             }
             if self.asker.owns(&event.surface) {
                 self.asker.pointer(&self.shell, event);
+                let whole = self.screens.iter().find(|s| self.asker.on(&s.name).is_some_and(|a| a.is(&event.surface)));
+                if let Some(screen) = whole {
+                    self.edges.brush(&screen.name, screen.size(), event, self.finger.is_some() || self.carry.rests());
+                }
                 continue;
             }
             if self.board.owns(&event.surface) {
@@ -1302,6 +1306,9 @@ impl App {
             }
             for screen in &mut self.screens {
                 screen.pointer(&self.shell, event);
+            }
+            if let Some(screen) = self.screens.iter().find(|s| s.front() == &event.surface) {
+                self.edges.brush(&screen.name, screen.size(), event, self.finger.is_some() || self.carry.rests());
             }
         }
     }
