@@ -120,6 +120,7 @@ pub struct App {
     pub locker: crate::lock::Locker,
     pub asker: crate::asker::Asker,
     pub edges: crate::edges::Edges,
+    pub carry: crate::carry::Carry,
     pub board: crate::keyboard::Keyboard,
     pub idle_watch: crate::idle::Idle,
     /// When the clock of moving things last ticked, and the degauss last stepped.
@@ -296,6 +297,7 @@ impl App {
             qh: Some(qh.clone()),
             asker: crate::asker::Asker::new(),
             edges: Default::default(),
+            carry: crate::carry::Carry::new(globals, qh),
             board: crate::keyboard::Keyboard::new(),
             idle_watch: crate::idle::Idle::new(globals.bind(qh, 1..=2, Ignore).ok()),
             locker: crate::lock::Locker::new(smithay_client_toolkit::session_lock::SessionLockState::new(globals, qh)),
@@ -332,6 +334,9 @@ impl App {
         }
         if self.edges.owns(wl) {
             return self.edges.surface_mut(wl);
+        }
+        if let Some(plate) = self.carry.surface_mut(wl) {
+            return Some(plate);
         }
         self.screens.iter_mut().find_map(|s| s.surface_mut(wl))
     }
@@ -401,6 +406,8 @@ impl App {
         self.trail.draw(&self.shell.theme, self.shell.config.pen.dot, self.shell.links.drawn.is_some(), &mut self.text, &mut self.renderer, self.display, qh);
         crate::edges::Edges::sync(self, qh);
         self.edges.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
+        crate::carry::Carry::sync(self);
+        self.carry.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
         self.point();
         self.board.draw(&self.shell, &mut self.text, &mut self.renderer, &self.compositor, self.display, qh);
         self.text.trim();
@@ -489,6 +496,7 @@ impl App {
             .chain(self.dresser.due)
             .chain(self.trail.deadline())
             .chain(self.edges.deadline())
+            .chain(self.carry.deadline())
             .chain(self.captures.deadline())
             .chain(look)
             .chain(degauss)
@@ -544,6 +552,7 @@ impl App {
                 let shell = &self.shell;
                 shell.briefs.borrow_mut().model(shell, &text, good);
             }
+            Message::Gripped(number, load) => crate::carry::Carry::gripped(self, number, *load),
             Message::Apps(list) => self.shell.apps.get_mut().list = list,
             Message::Wallpaper(screen, path, picture) => {
                 if let Some(name) = screen.strip_prefix("lock:") {
@@ -760,16 +769,27 @@ impl App {
     /// About the other computers.
     fn linked(&mut self, event: chili_ipc::link::LinkEvent) {
         use chili_ipc::link::{Act, LinkAsk, LinkEvent, Told};
-        if let LinkEvent::Enter { side, part } = event {
-            let at = crate::edges::Edges::enter(self, side, part);
-            if let (Some(at), Some(qh)) = (at, self.qh.clone()) {
-                crate::crossing::Crossing::enter(self, &qh, at);
+        if let Some(qh) = self.qh.clone() {
+            use crate::carry::Carry;
+            match event {
+                LinkEvent::Enter { side, part, load } => {
+                    if let Some(at) = crate::edges::Edges::enter(self, side, part) {
+                        crate::crossing::Crossing::enter(self, &qh, at);
+                    }
+                    if let Some(load) = load {
+                        Carry::begin(self, &qh, load);
+                    }
+                    return;
+                }
+                LinkEvent::Loaded { id, part } => return Carry::loaded(self, &qh, &id, part),
+                LinkEvent::Lost { id } => return Carry::lost(self, &id),
+                LinkEvent::Drop { here } => return Carry::let_go(self, &qh, here),
+                _ => {}
             }
-            return;
         }
         let shell = &mut self.shell;
         match event {
-            LinkEvent::Enter { .. } => {}
+            LinkEvent::Enter { .. } | LinkEvent::Loaded { .. } | LinkEvent::Lost { .. } | LinkEvent::Drop { .. } => {}
             LinkEvent::Links { links } => {
                 let shares = |m: &chili_ipc::link::Machine| m.paired && m.online && m.rights.notes;
                 let old = std::mem::replace(&mut shell.links, links);
@@ -1059,6 +1079,7 @@ impl SeatHandler for App {
         capability: Capability,
     ) {
         log::debug!("seat has {capability:?}");
+        self.carry.seat(qh, &seat);
         if self.pens.is_none() {
             self.pens = self.tablets.as_ref().map(|t| t.get_tablet_seat(&seat, qh, crate::pen::Tablets));
         }
@@ -1270,7 +1291,7 @@ impl App {
                 continue;
             }
             if self.edges.owns(&event.surface) {
-                self.edges.pointer(event, self.finger.is_some());
+                self.edges.pointer(event, self.finger.is_some() || self.carry.rests());
                 continue;
             }
             for screen in &mut self.screens {

@@ -20,6 +20,8 @@ pub enum Role {
     Layer(LayerSurface),
     /// It covers an output while the session is locked.
     Lock(SessionLockSurface),
+    /// It hangs on the pointer while something is dragged.
+    Plain(WlSurface),
 }
 
 use crate::app::{App, Ignore, ScaleOf};
@@ -57,10 +59,15 @@ impl Surface {
         Self::with_role(app, qh, Role::Lock(surface))
     }
 
+    pub fn plain(app: &App, qh: &QueueHandle<App>, surface: WlSurface) -> Self {
+        Self::with_role(app, qh, Role::Plain(surface))
+    }
+
     fn with_role(app: &App, qh: &QueueHandle<App>, role: Role) -> Self {
         let wl = match &role {
             Role::Layer(layer) => layer.wl_surface(),
             Role::Lock(lock) => lock.wl_surface(),
+            Role::Plain(wl) => wl,
         };
         let viewport = app.viewporter.as_ref().map(|v| v.get_viewport(wl, qh, Ignore));
         let fraction = app.fractional.as_ref().map(|f| f.get_fractional_scale(wl, qh, ScaleOf(wl.clone())));
@@ -84,14 +91,15 @@ impl Surface {
         match &self.role {
             Role::Layer(layer) => layer.wl_surface(),
             Role::Lock(lock) => lock.wl_surface(),
+            Role::Plain(wl) => wl,
         }
     }
 
-    /// The layer surface; every surface but those of the lock is one.
+    /// The layer surface; every surface but those of the lock and of the pointer is one.
     pub fn layer(&self) -> &LayerSurface {
         match &self.role {
             Role::Layer(layer) => layer,
-            Role::Lock(_) => panic!("a surface of the lock is not a layer"),
+            Role::Lock(_) | Role::Plain(_) => panic!("this surface is not a layer"),
         }
     }
 

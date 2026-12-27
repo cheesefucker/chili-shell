@@ -25,7 +25,7 @@ pub fn plain(name: &str) -> String {
     if name.is_empty() { "file".into() } else { name }
 }
 
-async fn downloads() -> Result<PathBuf> {
+pub async fn downloads() -> Result<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
     let told = Command::new("xdg-user-dir").arg("DOWNLOAD").output().await.ok();
     let told = told.map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim())).filter(|p| p.is_absolute() && *p != home);
@@ -160,7 +160,7 @@ pub async fn pick(title: &str) -> Result<Option<PathBuf>> {
 }
 
 /// `%20` is a space.
-fn decode(text: &str) -> PathBuf {
+pub fn decode(text: &str) -> PathBuf {
     use std::os::unix::ffi::OsStringExt;
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());

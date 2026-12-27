@@ -4,6 +4,7 @@
 mod book;
 mod clips;
 mod files;
+mod loads;
 mod net;
 pub mod steer;
 mod wire;
@@ -22,7 +23,7 @@ use std::{
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use chili_ipc::{
     Event,
-    link::{Act, Away, Health, LinkAsk, LinkEvent, Links, Machine, Note, Pairing, Right, Rights, Side, Told},
+    link::{Act, Away, Health, LinkAsk, LinkEvent, Links, Load, Machine, Note, Pairing, Right, Rights, Side, Thing, Told},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -30,6 +31,7 @@ use tokio::{
     process::Command,
     sync::{
         Notify,
+        oneshot,
         mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
     },
     task::{AbortHandle, JoinSet, LocalSet},
@@ -44,6 +46,11 @@ use self::{
     wire::{Answer, Hello, PORT, VERSION, Word},
 };
 use crate::{hub::Hub, stats::Monitor};
+
+pub use self::{
+    files::{decode, measure},
+    loads::cache as shelf,
+};
 
 const REACH: Duration = Duration::from_secs(6);
 const GREET: Duration = Duration::from_secs(5);
@@ -78,6 +85,10 @@ const TICK: Duration = Duration::from_millis(40);
 const LATELY: Duration = Duration::from_millis(200);
 /// The way to a computer is the shortest of so many: a radio that sleeps makes the others long.
 const PINGS: usize = 6;
+/// The hands bring what was told of within this time, or not at all.
+const BRINGS: Duration = Duration::from_secs(5);
+/// The other one says within this time whether it takes a load.
+const TAKES: Duration = Duration::from_millis(1500);
 /// The compositor sees a new device a little later.
 const NEW_DEVICE: Duration = Duration::from_millis(350);
 /// After a failure the edge is only an edge for a while.
@@ -195,6 +206,40 @@ struct Guest {
     screen: Option<String>,
     /// When it has moved something here.
     moved: Option<Instant>,
+    load: Hung,
+}
+
+/// What hangs on the pointer of a guest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hung {
+    Nothing,
+    Held,
+    /// The button was let go, and the shell lets it fall when its files are here.
+    Falls,
+}
+
+/// The hands of a computer are about to bring this.
+struct Coming {
+    from: String,
+    load: Load,
+    at: Instant,
+}
+
+/// It was given to another computer, and may come back.
+struct Given {
+    to: String,
+    load: Load,
+    task: Option<AbortHandle>,
+}
+
+/// The files of a load from another computer.
+struct Arriving {
+    from: String,
+    files: Vec<Thing>,
+    dir: PathBuf,
+    done: bool,
+    /// No program has taken them.
+    keep: bool,
 }
 
 /// While the pen draws on another computer, the shell leaves the touchscreen alone.
@@ -260,6 +305,11 @@ struct Core {
     offers: RefCell<HashMap<String, Offer>>,
     /// Files that were agreed to: from whom, the name and the size.
     awaited: RefCell<HashMap<String, (String, String, u64)>>,
+    coming: RefCell<Option<Coming>>,
+    given: RefCell<HashMap<String, Given>>,
+    arriving: RefCell<HashMap<String, Arriving>>,
+    /// The load the other one was asked about.
+    asked: RefCell<Option<(String, oneshot::Sender<Option<String>>)>>,
     /// What went through the clipboard last, so that it does not come back.
     mark: Cell<[u8; 32]>,
     /// It came while the screen was locked.
@@ -327,6 +377,10 @@ impl Core {
             closing: Cell::default(),
             quiet: RefCell::default(),
             refused: Cell::default(),
+            coming: RefCell::default(),
+            given: RefCell::default(),
+            arriving: RefCell::default(),
+            asked: RefCell::default(),
             tasks: RefCell::default(),
             told: RefCell::default(),
         }
@@ -355,6 +409,7 @@ impl Core {
         });
         let core = self.clone();
         self.spawn(async move { core.stand_by().await });
+        std::thread::spawn(loads::sweep);
         let ids: Vec<String> = self.friends.borrow().iter().map(|f| f.id.clone()).collect();
         for id in ids {
             self.hold(&id);
@@ -370,6 +425,10 @@ impl Core {
         self.lookers.borrow_mut().clear();
         self.offers.borrow_mut().clear();
         self.awaited.borrow_mut().clear();
+        self.coming.take();
+        self.given.borrow_mut().clear();
+        self.arriving.borrow_mut().clear();
+        self.asked.take();
         self.watchers.borrow_mut().clear();
         self.trip.take();
         self.guest.take();
@@ -531,7 +590,7 @@ impl Core {
         stream.set_nodelay(true)?;
         let hello: Hello = timeout(GREET, wire::read(&mut stream, wire::HELLO)).await??;
         let (version, token) = match &hello {
-            Hello::Link { version, token } | Hello::File { version, token, .. } | Hello::Hands { version, token, .. } | Hello::Wait { version, token, .. } => (*version, Some(token)),
+            Hello::Link { version, token } | Hello::File { version, token, .. } | Hello::Load { version, token, .. } | Hello::Hands { version, token, .. } | Hello::Wait { version, token, .. } => (*version, Some(token)),
             Hello::Pair { version, .. } => (*version, None),
         };
         if version != VERSION {
@@ -575,6 +634,10 @@ impl Core {
             Hello::File { id, .. } => {
                 drop(stranger);
                 self.take(&node, &id, stream).await
+            }
+            Hello::Load { id, .. } => {
+                drop(stranger);
+                self.fetch(&node, &id, stream).await
             }
             Hello::Hands { shapes, tablet, part, .. } => {
                 drop(stranger);
@@ -654,6 +717,21 @@ impl Core {
                             Err(error) => core.say(&format!("Not sent to {name}"), &format!("{error:#}"), true),
                         }
                     });
+                }
+            }
+            Word::Carry { load } => {
+                let number = load.id.clone();
+                let trouble = self.awaits(id, load).err().map(|error| format!("{error:#}"));
+                self.word(id, Word::Carried { id: number, trouble })?;
+            }
+            Word::Carried { id: number, trouble } => {
+                if let Some((_, tell)) = self.asked.borrow_mut().take_if(|(of, _)| *of == number) {
+                    let _ = tell.send(trouble);
+                }
+            }
+            Word::Left { id: number } => {
+                if self.coming.borrow_mut().take_if(|c| c.from == id && c.load.id == number).is_some() {
+                    self.arriving.borrow_mut().remove(&number);
                 }
             }
             Word::Act { act } => self.act(act)?,
@@ -1018,7 +1096,7 @@ impl Core {
         own.is_some_and(|own| guest.is_none_or(|guest| own > guest))
     }
 
-    fn set_out(self: &Rc<Self>, id: &str, tablet: bool, part: Option<f32>) -> Result<()> {
+    fn set_out(self: &Rc<Self>, id: &str, tablet: bool, part: Option<f32>, load: Option<String>) -> Result<()> {
         ensure!(!self.locked.get(), "the screen is locked");
         ensure!(self.guest.borrow().is_none(), "another computer works here now");
         ensure!(self.lanes.borrow().get(id).is_some_and(|l| l.online), "{} is not there", self.name(id));
@@ -1028,7 +1106,10 @@ impl Core {
         let core = self.clone();
         let (id, name) = (id.to_owned(), view.name.clone());
         let task = self.spawn(async move {
-            if let Err(error) = core.steer(&id, number, tablet, part).await {
+            if let Err(error) = core.steer(&id, number, tablet, part, load.as_deref()).await {
+                if let Some(load) = load {
+                    let _ = core.word(&id, Word::Left { id: load });
+                }
                 core.refused.set(Some(Instant::now()));
                 core.say(&format!("Not on {name}"), &format!("{error:#}"), true);
             }
@@ -1125,7 +1206,7 @@ impl Core {
     }
 
     /// The hands are there until they come back, over the edge or because somebody wants so.
-    async fn steer(self: &Rc<Self>, id: &str, number: u64, tablet: bool, part: Option<f32>) -> Result<()> {
+    async fn steer(self: &Rc<Self>, id: &str, number: u64, tablet: bool, part: Option<f32>, load: Option<&str>) -> Result<()> {
         let since = Instant::now();
         let friend = self.friend(id).context("it is not paired any more")?;
         // The line of the last trip is free in a moment.
@@ -1134,6 +1215,10 @@ impl Core {
         }
         let _lent = tablet.then(Lent::new);
         let sources = steer::sources(tablet)?;
+        if let Some(load) = load.filter(|_| !steer::drags(&sources)) {
+            // It was let go already, or hangs on a finger or a pen that stays here.
+            return self.word(id, Word::Left { id: load.to_owned() });
+        }
         let shapes: Vec<Shape> = sources.iter().map(|s| s.shape.clone()).collect();
         let ready = if tablet { None } else { self.ready.borrow_mut().remove(id) };
         let ready = ready.filter(|r| r.shapes == shapes && r.lives());
@@ -1168,7 +1253,7 @@ impl Core {
         };
         let first = fit.as_ref().map(|fit| fit().part);
         let (told, mut tells) = unbounded_channel();
-        let hold = steer::hold(sources, fit, move |out| {
+        let hold = steer::hold(sources, fit, load.is_some(), move |out| {
             let _ = told.send(out);
         })?;
         if let Some(trip) = self.trip.borrow_mut().as_mut().filter(|t| t.number == number) {
@@ -1223,13 +1308,25 @@ impl Core {
             };
             // Here they are back, whatever the other one still has to say.
             self.closing.set(kept && end.is_ok());
+            let brings = if matches!(end, Ok(Some(_))) { self.brought(id) } else { None };
             let trip = self.trip.borrow_mut().take_if(|t| t.number == number);
+            if let (Some(hold), true) = (trip.as_ref().and_then(|t| t.hold.as_ref()), brings.is_some()) {
+                hold.brings();
+            }
             if trip.is_some() {
                 drop(trip);
                 self.publish();
             }
             if let (Ok(Some(part)), Some(side)) = (&end, self.friend(id).and_then(|f| f.side)) {
-                self.send(LinkEvent::Enter { side, part: *part });
+                let hangs = brings.is_some();
+                self.send(LinkEvent::Enter { side, part: *part, load: brings });
+                if hangs {
+                    let core = self.clone();
+                    self.spawn(async move {
+                        let _ = tokio::task::spawn_blocking(steer::until_let_go).await;
+                        core.send(LinkEvent::Drop { here: true });
+                    });
+                }
                 // What was being told is told to its end.
                 let _ = timeout(FIRST_BEAT, &mut sending).await;
             }
@@ -1261,7 +1358,7 @@ impl Core {
         let busy = || self.guest.borrow().is_some() || self.trip.borrow().is_some();
         let take = || {
             self.quiet.take();
-            *self.guest.borrow_mut() = Some(Guest { id: node.id.clone(), back: tell.clone(), screen: None, moved: None });
+            *self.guest.borrow_mut() = Some(Guest { id: node.id.clone(), back: tell.clone(), screen: None, moved: None, load: Hung::Nothing });
         };
         let here = Cell::new(false);
         if !waits {
@@ -1277,14 +1374,22 @@ impl Core {
             worked.set(true);
             self.publish();
             if let (Some(part), Some(side)) = (part, self.friend(&node.id).and_then(|f| f.side)) {
-                self.send(LinkEvent::Enter { side, part: part.clamp(0.0, 1.0) });
+                let load = self.brought(&node.id);
+                if let Some(guest) = self.guest.borrow_mut().as_mut().filter(|_| load.is_some()) {
+                    guest.load = Hung::Held;
+                }
+                self.send(LinkEvent::Enter { side, part: part.clamp(0.0, 1.0), load });
             } else {
                 self.say(&format!("From {}", node.name), if tablet { "Its pen draws here" } else { "Its mouse and keys work here" }, false);
             }
         };
         let leave = |copies: &mut Copies| {
             copies.let_go();
-            if here.replace(false) && self.guest.borrow_mut().take_if(|g| g.id == node.id).is_some() && worked.get() && !tablet {
+            let guest = if here.replace(false) { self.guest.borrow_mut().take_if(|g| g.id == node.id) } else { None };
+            if guest.as_ref().is_some_and(|g| g.load == Hung::Held) {
+                self.send(LinkEvent::Drop { here: false });
+            }
+            if guest.is_some() && worked.get() && !tablet {
                 self.rest();
             }
             self.publish();
@@ -1351,7 +1456,16 @@ impl Core {
                                 if steer::moves(&bytes) {
                                     guest.moved = Some(Instant::now());
                                 }
-                                copies.play(device, &bytes)?;
+                                if guest.load == Hung::Nothing {
+                                    copies.play(device, &bytes)?;
+                                } else {
+                                    let (rest, let_go) = steer::carried(&bytes, guest.load == Hung::Falls);
+                                    copies.play(device, &rest)?;
+                                    if let_go && guest.load == Hung::Held {
+                                        guest.load = Hung::Falls;
+                                        self.send(LinkEvent::Drop { here: true });
+                                    }
+                                }
                             }
                         }
                         _ => {}
@@ -1468,6 +1582,151 @@ impl Core {
         Ok(())
     }
 
+    // What the pointer carries.
+
+    /// Another computer is about to bring this.
+    fn awaits(&self, from: &str, mut load: Load) -> Result<()> {
+        ensure!(!self.locked.get(), "the screen is locked there");
+        // Its hands come here, or the own ones come back from there.
+        let home = self.trip.borrow().as_ref().is_some_and(|t| t.view.id == from);
+        ensure!(home || self.may(from, Right::Hands), "its mouse is not allowed there");
+        loads::fits(&load)?;
+        if let Some(own) = self.given.borrow_mut().get_mut(&load.id).filter(|g| g.to == from) {
+            // It comes back, and is here all the time.
+            if let Some(task) = own.task.take() {
+                task.abort();
+            }
+            load = own.load.clone();
+        } else {
+            load.paths = Vec::new();
+            if !load.files.is_empty() {
+                ensure!(self.may(from, Right::Files), "its files are not allowed there");
+                let dir = loads::place(&load.id)?;
+                load.paths = loads::tops(&dir, &load.files);
+                let mut arriving = self.arriving.borrow_mut();
+                arriving.retain(|_, a| !a.done);
+                arriving.insert(load.id.clone(), Arriving { from: from.to_owned(), files: load.files.clone(), dir, done: false, keep: false });
+            }
+        }
+        *self.coming.borrow_mut() = Some(Coming { from: from.to_owned(), load, at: Instant::now() });
+        Ok(())
+    }
+
+    /// What the hands of this computer have brought with them.
+    fn brought(&self, from: &str) -> Option<Load> {
+        self.coming.take().filter(|c| c.from == from && c.at.elapsed() < BRINGS).map(|c| c.load)
+    }
+
+    /// Goes over the edge with a load, if the other one takes it.
+    async fn carry(self: &Rc<Self>, id: &str, part: f32, mut load: Load) -> Result<()> {
+        let back = self.arriving.borrow().get(&load.id).is_some_and(|a| a.from == id) || !load.id.is_empty() && load.files.is_empty();
+        let mut files = Vec::new();
+        let told = if back {
+            Load { id: load.id.clone(), title: load.title.clone(), link: load.link.clone(), text: load.text.clone(), html: load.html.clone(), ..Load::default() }
+        } else {
+            let paths = std::mem::take(&mut load.paths);
+            let looked = paths.clone();
+            files = tokio::task::spawn_blocking(move || loads::survey(&looked)).await??;
+            load.id = book::random()?;
+            load.files = files.iter().map(|(thing, _)| thing.clone()).collect();
+            let told = load.clone();
+            load.paths = paths;
+            let mut given = self.given.borrow_mut();
+            given.retain(|_, g| g.task.as_ref().is_some_and(|t| !t.is_finished()));
+            given.insert(load.id.clone(), Given { to: id.to_owned(), load: load.clone(), task: None });
+            told
+        };
+        let (tell, answer) = oneshot::channel();
+        *self.asked.borrow_mut() = Some((load.id.clone(), tell));
+        self.word(id, Word::Carry { load: told })?;
+        let answer = timeout(TAKES, answer).await;
+        if let Some(trouble) = answer.ok().and_then(Result::ok).context("it does not know how, update chili-shell there")? {
+            bail!(trouble);
+        }
+        if !self.go_over(id, part, Some(load.id.clone()))? {
+            return self.word(id, Word::Left { id: load.id });
+        }
+        if !files.is_empty() {
+            let (core, to, number) = (self.clone(), id.to_owned(), load.id.clone());
+            let task = self.spawn(async move {
+                if let Err(error) = core.bring(&to, &number, &files).await {
+                    // The other one tells it to who waits for them.
+                    log::info!("the files do not get to {}: {error:#}", core.name(&to));
+                }
+            });
+            if let Some(given) = self.given.borrow_mut().get_mut(&load.id) {
+                given.task = Some(task);
+            }
+        }
+        Ok(())
+    }
+
+    /// Sends the files of a load.
+    async fn bring(self: &Rc<Self>, to: &str, id: &str, files: &[(Thing, PathBuf)]) -> Result<()> {
+        let friend = self.friend(to).context("it is not paired any more")?;
+        let mut stream = self.reach(to, &Hello::Load { version: VERSION, token: friend.token, id: id.into() }, false).await?;
+        welcomed(&mut stream).await?;
+        loads::give(files, &mut stream).await?;
+        match timeout(SILENCE, wire::read(&mut stream, wire::SHORT)).await?? {
+            Answer::Got => Ok(()),
+            _ => bail!("they were not saved"),
+        }
+    }
+
+    /// The files of a load come.
+    async fn fetch(self: &Rc<Self>, node: &Node, id: &str, mut stream: TcpStream) -> Result<()> {
+        let known = self.arriving.borrow().get(id).filter(|a| a.from == node.id && !a.done).map(|a| (a.files.clone(), a.dir.clone()));
+        let Some((files, dir)) = known.filter(|(_, dir)| !dir.exists()) else {
+            return refuse(&mut stream, "Nobody waits for it").await;
+        };
+        wire::write(&mut stream, &Answer::Welcome).await?;
+        let told = Cell::new(Instant::now());
+        let tell = |part: f32| {
+            if told.get().elapsed() > Duration::from_millis(60) {
+                told.set(Instant::now());
+                self.send(LinkEvent::Loaded { id: id.to_owned(), part: part.min(0.999) });
+            }
+        };
+        if let Err(error) = loads::take(&files, &dir, &mut stream, tell).await {
+            let _ = tokio::fs::remove_dir_all(&dir).await;
+            let keep = self.arriving.borrow_mut().remove(id).is_some_and(|a| a.keep);
+            self.send(LinkEvent::Lost { id: id.to_owned() });
+            if keep {
+                self.say("The files did not come", &format!("{error:#}"), true);
+            }
+            return Err(error);
+        }
+        let keep = self.arriving.borrow_mut().get_mut(id).is_some_and(|a| {
+            a.done = true;
+            a.keep
+        });
+        self.send(LinkEvent::Loaded { id: id.to_owned(), part: 1.0 });
+        wire::write(&mut stream, &Answer::Got).await?;
+        if keep {
+            self.keep_files(node.name.clone(), &dir).await?;
+        }
+        Ok(())
+    }
+
+    async fn keep_files(self: &Rc<Self>, from: String, dir: &std::path::Path) -> Result<()> {
+        let to = files::downloads().await?;
+        let names = loads::keep(dir, &to).await?;
+        let names: Vec<String> = names.iter().filter_map(|n| Some(n.file_name()?.to_string_lossy().into_owned())).collect();
+        let shown = match &names[..] {
+            [] => return Ok(()),
+            [one] => one.clone(),
+            [one, rest @ ..] => format!("{one} and {} more", rest.len()),
+        };
+        self.spawn(async move {
+            if let Ok(Some(_)) = files::ask(&format!("Saved from {from}"), &shown, &[("folder", "Folder")]).await
+                && let Ok(mut child) = Command::new("xdg-open").arg(to).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+            {
+                let _ = child.wait().await;
+            }
+        });
+        Ok(())
+    }
+
     // What is asked here.
 
     fn ask(self: &Rc<Self>, ask: LinkAsk) -> Result<()> {
@@ -1555,31 +1814,75 @@ impl Core {
                     self.come_home();
                 } else {
                     let id = self.only(id)?;
-                    self.set_out(&id, tablet, None)?;
+                    self.set_out(&id, tablet, None, None)?;
                 }
             }
-            LinkAsk::Edge { id, part } => {
+            LinkAsk::Edge { id, part, load } => {
                 let part = if part.is_finite() { part.clamp(0.0, 1.0) } else { 0.5 };
-                let here = self.guest.borrow().as_ref().filter(|g| g.id == id).map(|g| g.back.clone());
-                let rests = self.refused.get().is_some_and(|at| at.elapsed() < EDGE_RESTS);
-                if let Some(back) = here {
-                    let drawn = self.guest.borrow().as_ref().is_some_and(|g| g.screen.is_some());
-                    let goes = !drawn && !self.locked.get() && self.ready.borrow().contains_key(&id) && self.moved_by_own();
-                    if goes {
-                        // The hand is on this mouse: the others go home, and it goes over instead of them.
-                        self.guest.take();
-                        let _ = back.send(OWN);
-                        self.set_out(&id, false, Some(part))?;
-                    } else {
-                        let _ = back.send(part);
+                if let Some(load) = load {
+                    if self.asked.borrow().is_some() {
+                        return Ok(());
                     }
-                } else if !rests && !self.locked.get() && self.trip.borrow().is_none() && self.guest.borrow().is_none() {
-                    self.set_out(&id, false, Some(part))?;
+                    let core = self.clone();
+                    self.spawn(async move {
+                        let result = core.carry(&id, part, load).await;
+                        core.asked.take();
+                        if let Err(error) = result {
+                            core.say(&format!("Not to {}", core.name(&id)), &format!("{error:#}"), true);
+                        }
+                    });
+                } else {
+                    self.go_over(&id, part, None)?;
+                }
+            }
+            LinkAsk::Dropped => {
+                if let Some(guest) = self.guest.borrow_mut().as_mut() {
+                    guest.load = Hung::Nothing;
+                }
+            }
+            LinkAsk::Keep { id } => {
+                let mut arriving = self.arriving.borrow_mut();
+                if let Some(files) = arriving.get_mut(&id) {
+                    files.keep = true;
+                    if files.done {
+                        let (core, from, dir) = (self.clone(), self.name(&files.from), files.dir.clone());
+                        self.spawn(async move {
+                            if let Err(error) = core.keep_files(from, &dir).await {
+                                core.say("The files are not saved", &format!("{error:#}"), true);
+                            }
+                        });
+                    }
                 }
             }
             LinkAsk::Home => self.come_home(),
         }
         Ok(())
+    }
+
+    /// The pointer goes over the edge to this computer, or back to it. Returns whether it does.
+    fn go_over(self: &Rc<Self>, id: &str, part: f32, load: Option<String>) -> Result<bool> {
+        let here = self.guest.borrow().as_ref().filter(|g| g.id == id).map(|g| g.back.clone());
+        let rests = self.refused.get().is_some_and(|at| at.elapsed() < EDGE_RESTS);
+        if let Some(back) = here {
+            let drawn = self.guest.borrow().as_ref().is_some_and(|g| g.screen.is_some());
+            let goes = !drawn && !self.locked.get() && self.ready.borrow().contains_key(id) && self.moved_by_own();
+            if goes {
+                // The hand is on this mouse: the others go home, and it goes over instead of them.
+                if self.guest.take().is_some_and(|g| g.load == Hung::Held) {
+                    self.send(LinkEvent::Drop { here: false });
+                }
+                let _ = back.send(OWN);
+                self.set_out(id, false, Some(part), load)?;
+            } else {
+                let _ = back.send(part);
+            }
+            Ok(true)
+        } else if !rests && !self.locked.get() && self.trip.borrow().is_none() && self.guest.borrow().is_none() {
+            self.set_out(id, false, Some(part), load)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
     }
 
     /// The computer that is meant when none is named.

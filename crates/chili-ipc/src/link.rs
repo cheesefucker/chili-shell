@@ -109,6 +109,33 @@ pub struct Note {
     pub twin: bool,
 }
 
+/// What the pointer carries from one computer to another: what a program has given to be dragged.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Load {
+    /// The link gives it. The one that comes back is known by it.
+    pub id: String,
+    /// What is told of it.
+    pub title: String,
+    pub link: String,
+    pub text: String,
+    pub html: String,
+    /// The files and the folders, each after the folder it is in.
+    pub files: Vec<Thing>,
+    /// Where the files are on this computer. The other one does not hear of it.
+    pub paths: Vec<String>,
+}
+
+/// A file or a folder that is carried.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Thing {
+    /// With the folders it is in, and `/` between them.
+    pub name: String,
+    pub size: u64,
+    pub folder: bool,
+}
+
 /// How another computer is.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -248,8 +275,17 @@ pub enum LinkAsk {
         #[serde(default)]
         tablet: bool,
     },
-    /// The mouse has come over the edge to it, at this part of the edge.
-    Edge { id: String, part: f32 },
+    /// The mouse has come over the edge to it, at this part of the edge, and carries something.
+    Edge {
+        id: String,
+        part: f32,
+        #[serde(default)]
+        load: Option<Load>,
+    },
+    /// What another computer has carried here was let go.
+    Dropped,
+    /// No program has taken these files, so they go to the downloads.
+    Keep { id: String },
     /// The hands come back.
     Home,
     /// These notes have changed. Without an id they go to all who share them.
@@ -274,8 +310,19 @@ pub enum LinkEvent {
     Player { act: Act },
     /// Another computer has these.
     Notes { notes: Vec<Note> },
-    /// The pointer comes in over this edge.
-    Enter { side: Side, part: f32 },
+    /// The pointer comes in over this edge, and carries something.
+    Enter {
+        side: Side,
+        part: f32,
+        #[serde(default)]
+        load: Option<Load>,
+    },
+    /// So much of the files that are carried is here, from 0 to 1.
+    Loaded { id: String, part: f32 },
+    /// The files do not come.
+    Lost { id: String },
+    /// The button that holds the load was let go: it falls here, or it has left with the hands.
+    Drop { here: bool },
     /// Something to say for a moment.
     Said { title: String, detail: String, wrong: bool },
 }

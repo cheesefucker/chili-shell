@@ -7,6 +7,10 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     io::{self, Read},
     os::{fd::AsRawFd, unix::net::UnixStream},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -30,6 +34,7 @@ pub const STOP_HOLD: Duration = Duration::from_millis(700);
 /// A device tells this about one event.
 const EVENT: usize = 8;
 
+const BTN_LEFT: u16 = KeyCode::BTN_LEFT.0;
 const BTN_TOUCH: u16 = KeyCode::BTN_TOUCH.0;
 const SLOT: u16 = AbsoluteAxisCode::ABS_MT_SLOT.0;
 const PLACE: [AbsoluteAxisCode; 2] = [AbsoluteAxisCode::ABS_MT_POSITION_X, AbsoluteAxisCode::ABS_MT_POSITION_Y];
@@ -79,9 +84,12 @@ impl Shape {
     }
 
     fn is_mouse(&self) -> bool {
-        let mouse = self.ways.contains(&RelativeAxisCode::REL_X.0) && self.keys.contains(&KeyCode::BTN_LEFT.0);
-        let pad = self.keys.contains(&KeyCode::BTN_TOOL_FINGER.0) && !self.marks.contains(&PropType::DIRECT.0);
-        !self.is_pen() && (mouse || pad)
+        let mouse = self.ways.contains(&RelativeAxisCode::REL_X.0) && self.keys.contains(&BTN_LEFT);
+        !self.is_pen() && (mouse || self.is_pad())
+    }
+
+    fn is_pad(&self) -> bool {
+        self.keys.contains(&KeyCode::BTN_TOOL_FINGER.0) && !self.marks.contains(&PropType::DIRECT.0)
     }
 
     fn axis(&self, code: u16) -> Option<[i32; 5]> {
@@ -315,6 +323,23 @@ impl Source {
         }
     }
 
+    fn holds(&self, key: u16) -> bool {
+        self.device.get_key_state().is_ok_and(|k| k.contains(KeyCode(key)))
+    }
+
+    /// Something is dragged with it: its button is held, or a finger that has tapped before.
+    fn drags(&self) -> bool {
+        self.shape.is_mouse() && (self.holds(BTN_LEFT) || self.shape.is_pad() && self.holds(BTN_TOUCH))
+    }
+
+    /// The button is held by the hand, but not for the kernel, which would not tell its end.
+    fn press(&mut self) {
+        let events = [InputEvent::new(KEYS, BTN_LEFT, 1), InputEvent::new(EventType::SYNCHRONIZATION.0, 0, 0)];
+        if let Err(error) = self.device.send_events(&events) {
+            log::warn!("the button of {} is not held: {error}", self.shape.name);
+        }
+    }
+
     /// The events as they are for the other computer.
     fn translate(&mut self, events: &[InputEvent], fit: Option<Fit>) -> Vec<InputEvent> {
         let Some(fit) = fit.filter(|_| self.place.is_some() || self.touch.is_some()) else { return events.to_vec() };
@@ -502,12 +527,45 @@ pub enum Out {
 /// The devices belong to the other computer until this is dropped.
 pub struct Hold {
     _stop: UnixStream,
+    back: Arc<AtomicBool>,
 }
 
-/// Takes the devices from this computer and tells what they do.
-pub fn hold(mut sources: Vec<Source>, fit: Option<impl Fn() -> Fit + Send + 'static>, tell: impl Fn(Out) + Send + 'static) -> Result<Hold> {
+impl Hold {
+    /// The hands bring something back, so their button stays held.
+    pub fn brings(&self) {
+        self.back.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Whether something is dragged with these devices.
+pub fn drags(sources: &[Source]) -> bool {
+    sources.iter().any(Source::drags)
+}
+
+/// Waits until nothing is dragged with the mouse or the touchpad any more, but not for ever.
+pub fn until_let_go() {
+    const MOST: Duration = Duration::from_secs(120);
+    /// A finger that was taken over is told of again only with its next move.
+    const SURE: Duration = Duration::from_millis(250);
+    let since = Instant::now();
+    let Ok(sources) = sources(false) else { return };
+    let mut last = Instant::now();
+    while last.elapsed() < SURE && since.elapsed() < MOST {
+        if drags(&sources) {
+            last = Instant::now();
+        }
+        std::thread::sleep(Duration::from_millis(12));
+    }
+}
+
+/// Takes the devices from this computer and tells what they do. What the hands carry stays in them.
+pub fn hold(mut sources: Vec<Source>, fit: Option<impl Fn() -> Fit + Send + 'static>, carries: bool, tell: impl Fn(Out) + Send + 'static) -> Result<Hold> {
     let (stop, mut stopped) = UnixStream::pair()?;
-    for source in &mut sources {
+    let back = Arc::new(AtomicBool::new(false));
+    let pressed: Vec<bool> = sources.iter().map(|s| carries && s.shape.is_mouse() && s.holds(BTN_LEFT)).collect();
+    // One that was tapped has no button: the finger lets go of it.
+    let mut taps = carries && !pressed.contains(&true);
+    for (source, pressed) in sources.iter_mut().zip(pressed) {
         source.let_go();
         // What they did so far was for this computer.
         while source.device.fetch_events().is_ok_and(|events| events.count() > 0) {}
@@ -530,26 +588,43 @@ pub fn hold(mut sources: Vec<Source>, fit: Option<impl Fn() -> Fit + Send + 'sta
             // Those before it come back with their files.
             return Err(error).with_context(|| format!("{} belongs to somebody else", source.shape.name));
         }
+        if pressed {
+            // A mouse that was moved in between has pressed it here again.
+            for _ in 0..10 {
+                if !source.holds(BTN_LEFT) {
+                    break;
+                }
+                source.device.ungrab()?;
+                source.let_go();
+                source.device.grab()?;
+            }
+            source.press();
+        }
     }
+    let brings = back.clone();
     std::thread::Builder::new().name("chili-steer".into()).spawn(move || {
-        if let Err(error) = follow(&mut sources, fit.as_ref(), &mut stopped, &tell) {
+        if let Err(error) = follow(&mut sources, fit.as_ref(), &mut taps, &mut stopped, &tell) {
             log::warn!("the hands come back: {error:#}");
         }
         // The kernel takes some time for each, and the mouse is waited for.
         std::thread::scope(|all| {
             for source in sources.iter_mut().filter(|s| !s.stays) {
                 all.spawn(|| {
+                    let pressed = brings.load(Ordering::Relaxed) && source.shape.is_mouse() && source.holds(BTN_LEFT);
                     source.let_go();
                     let _ = source.device.ungrab();
+                    if pressed {
+                        source.press();
+                    }
                 });
             }
         });
         tell(Out::Home);
     })?;
-    Ok(Hold { _stop: stop })
+    Ok(Hold { _stop: stop, back })
 }
 
-fn follow(sources: &mut [Source], fit: Option<&impl Fn() -> Fit>, stopped: &mut UnixStream, tell: &impl Fn(Out)) -> Result<()> {
+fn follow(sources: &mut [Source], fit: Option<&impl Fn() -> Fit>, taps: &mut bool, stopped: &mut UnixStream, tell: &impl Fn(Out)) -> Result<()> {
     let mut held: HashSet<u16> = HashSet::new();
     let mut last = Instant::now();
     let mut turn = fit.map(|fit| fit().turn);
@@ -610,6 +685,11 @@ fn follow(sources: &mut [Source], fit: Option<&impl Fn() -> Fit>, stopped: &mut 
                 if !events.is_empty() {
                     tell(Out::Batch(encode(i as u8, &events)));
                 }
+                let lifted = |e: &InputEvent| e.event_type() == EventType::KEY && e.code() == BTN_TOUCH && e.value() == 0;
+                if *taps && source.shape.is_pad() && group.iter().any(lifted) {
+                    *taps = false;
+                    tell(Out::Batch(encode(i as u8, &[InputEvent::new(KEYS, BTN_LEFT, 0)])));
+                }
             }
         }
         let held = sources.iter().find_map(|s| s.touch.as_ref()?.stops());
@@ -656,6 +736,28 @@ pub fn end() -> Vec<u8> {
 /// Whether something is moved with these, and not only pressed.
 pub fn moves(bytes: &[u8]) -> bool {
     decode(bytes).any(|(kind, ..)| matches!(EventType(kind), EventType::RELATIVE | EventType::ABSOLUTE))
+}
+
+/// While something is carried, its button is no button for the programs: it only lets go of it.
+/// What is falling does not move any more. Returns the rest, and whether the button was let go.
+pub fn carried(bytes: &[u8], falls: bool) -> (Vec<u8>, bool) {
+    let mut let_go = false;
+    let moves = |kind: u16, code: u16| match EventType(kind) {
+        EventType::RELATIVE => true,
+        EventType::ABSOLUTE => [0, 1, PLACE[0].0, PLACE[1].0].contains(&code),
+        _ => false,
+    };
+    let mut rest = Vec::with_capacity(bytes.len());
+    for event in bytes.chunks_exact(EVENT) {
+        for (kind, code, value) in decode(event) {
+            if kind == KEYS && code == BTN_LEFT {
+                let_go |= value == 0;
+            } else if !falls || !moves(kind, code) {
+                rest.extend_from_slice(event);
+            }
+        }
+    }
+    (rest, let_go)
 }
 
 /// What was told with `go`.
@@ -856,6 +958,16 @@ mod tests {
         assert_eq!(bytes[0], 3);
         assert_eq!(rest_of([bytes[0], bytes[1], bytes[2]]), bytes.len() - HEAD);
         assert_eq!(decode(&bytes[HEAD..]).collect::<Vec<_>>(), [(2, 0, -7), (1, 272, 1)]);
+    }
+
+    #[test]
+    fn the_button_of_a_load_only_lets_it_go() {
+        let bytes = |events: &[InputEvent]| encode(0, events)[HEAD..].to_vec();
+        let (moved, key) = (InputEvent::new(2, 0, 5), InputEvent::new(1, 30, 1));
+        let [down, up] = [1, 0].map(|v| InputEvent::new(1, BTN_LEFT, v));
+        assert_eq!(carried(&bytes(&[moved, down]), false), (bytes(&[moved]), false));
+        assert_eq!(carried(&bytes(&[up, moved]), false), (bytes(&[moved]), true));
+        assert_eq!(carried(&bytes(&[moved, key]), true), (bytes(&[key]), false));
     }
 
     #[test]

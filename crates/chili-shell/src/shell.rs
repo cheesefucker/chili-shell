@@ -35,6 +35,8 @@ pub enum Message {
     Hand(chili_services::hand::Told, Option<[f32; 2]>),
     /// The right button is wanted at this point of a screen.
     Click(String, [f32; 2]),
+    /// What a program drags to the edge was looked at.
+    Gripped(u64, Box<chili_ipc::link::Load>),
     /// Time to measure the load again.
     Measure,
     /// A cover was read, by its address.

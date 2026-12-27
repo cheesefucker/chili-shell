@@ -227,7 +227,7 @@ impl Edges {
         let ask = |link: LinkAsk| app.shell.ask(Request::Link { link });
         for strip in &mut app.edges.strips {
             if let Some((_, part)) = strip.here.take_if(|(since, _)| since.elapsed() >= DWELL) {
-                ask(LinkAsk::Edge { id: strip.id.clone(), part });
+                ask(LinkAsk::Edge { id: strip.id.clone(), part, load: None });
             }
         }
         let felt = links.away.as_ref().is_some_and(|a| a.held);
@@ -243,14 +243,23 @@ impl Edges {
         }
     }
 
-    pub fn pointer(&mut self, event: &PointerEvent, finger: bool) {
+    /// The computer behind this surface, and its side.
+    pub fn strip(&self, wl: &WlSurface) -> Option<(String, Side)> {
+        self.strips.iter().find(|s| s.surface.is(wl)).map(|s| (s.id.clone(), s.side))
+    }
+
+    pub fn strip_surface(&self) -> Option<&WlSurface> {
+        self.strips.first().map(|s| s.surface.wl())
+    }
+
+    /// `rests` when the pointer is not on its way: a finger, or one that has just let something go.
+    pub fn pointer(&mut self, event: &PointerEvent, rests: bool) {
         let at = [event.position.0 as f32, event.position.1 as f32];
         if let Some(strip) = self.strips.iter_mut().find(|s| s.surface.is(&event.surface)) {
             let long = if along(strip.side) == 1 { strip.surface.height } else { strip.surface.width };
             let part = at[along(strip.side)] / long.max(1) as f32;
             match event.kind {
-                // A finger that rests at the edge is not on its way.
-                PointerEventKind::Enter { .. } if !finger && !self.crossing.settles() => strip.here = Some((Instant::now(), part)),
+                PointerEventKind::Enter { .. } if !rests && !self.crossing.settles() => strip.here = Some((Instant::now(), part)),
                 PointerEventKind::Motion { .. } => {
                     if let Some(here) = &mut strip.here {
                         here.1 = part;

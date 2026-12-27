@@ -1,7 +1,7 @@
 //! What two shells say to each other: the length in four bytes, and JSON.
 
 use anyhow::{Context, Result, ensure};
-use chili_ipc::link::{Act, Health, Note, Side};
+use chili_ipc::link::{Act, Health, Load, Note, Side};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use super::steer::Shape;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -24,6 +24,8 @@ pub enum Hello {
     Pair { version: u32, part: String },
     /// The bytes of a file that was taken come after the answer.
     File { version: u32, token: String, id: String },
+    /// The bytes of all files of a load come after the answer, one after the other.
+    Load { version: u32, token: String, id: String },
     /// Its devices are going to work here. What they do comes after the answer.
     Hands { version: u32, token: String, shapes: Vec<Shape>, tablet: bool, part: Option<f32> },
     /// The same, but they are not here yet: the devices are made, and wait for them.
@@ -56,6 +58,12 @@ pub enum Word {
     Open { url: String },
     Offer { id: String, name: String, size: u64 },
     Take { id: String },
+    /// The hands are going to bring this.
+    Carry { load: Load },
+    /// It may come, or why not.
+    Carried { id: String, trouble: Option<String> },
+    /// The hands have not brought it, or have taken it back.
+    Left { id: String },
     Act { act: Act },
     /// Where the one who says it stands.
     Place { side: Option<Side> },
