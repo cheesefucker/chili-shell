@@ -84,6 +84,23 @@ fn kind(c: char) -> u8 {
     }
 }
 
+/// The word around a place, or the spaces.
+pub fn word(text: &str, at: usize) -> Range<usize> {
+    let next = text[at..].chars().next().map(kind).filter(|k| *k != 3);
+    let Some(of) = next.or_else(|| text[..at].chars().next_back().map(kind)).filter(|k| *k != 3) else {
+        return at..at;
+    };
+    let from = text[..at].trim_end_matches(|c| kind(c) == of).len();
+    let to = text.len() - text[at..].trim_start_matches(|c| kind(c) == of).len();
+    from..to
+}
+
+pub fn paragraph(text: &str, at: usize) -> Range<usize> {
+    let from = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let to = text[at..].find('\n').map_or(text.len(), |i| at + i);
+    from..to
+}
+
 /// Only the breaks of lines that are known here, and nothing that cannot be seen.
 fn plain(text: &str) -> String {
     text.replace("\r\n", "\n")
@@ -211,21 +228,12 @@ impl Editor {
         self.text.len() - rest.trim_start().len()
     }
 
-    /// The word around a place, or the spaces.
     fn word(&self, at: usize) -> Range<usize> {
-        let next = self.text[at..].chars().next().map(kind).filter(|k| *k != 3);
-        let Some(of) = next.or_else(|| self.text[..at].chars().next_back().map(kind)).filter(|k| *k != 3) else {
-            return at..at;
-        };
-        let from = self.text[..at].trim_end_matches(|c| kind(c) == of).len();
-        let to = self.text.len() - self.text[at..].trim_start_matches(|c| kind(c) == of).len();
-        from..to
+        word(&self.text, at)
     }
 
     fn paragraph(&self, at: usize) -> Range<usize> {
-        let from = self.text[..at].rfind('\n').map_or(0, |i| i + 1);
-        let to = self.text[at..].find('\n').map_or(self.text.len(), |i| at + i);
-        from..to
+        paragraph(&self.text, at)
     }
 
     fn remember(&mut self, run: Option<Run>) {

@@ -18,8 +18,9 @@ use crate::{
         field::{Edit, Field},
         input::{Input, Key, Keysym, LEFT, Pointer, inside, scrolled},
         paint::Paint,
+        reader::Reader,
         text::Font,
-        theme::{Color, LETTERS, RADIUS, Theme, hex},
+        theme::{Color, LETTERS, RADIUS, Theme, alpha, hex},
     },
 };
 
@@ -53,6 +54,9 @@ pub struct Guest {
     again: bool,
     /// How tall what stays at the bottom is.
     foot: f32,
+    /// Selects in the text that scrolls, and where that text is seen.
+    reader: Reader,
+    area: [f32; 4],
 }
 
 /// `text`, `dim`, `accent`, `error` or `#rrggbb`.
@@ -103,6 +107,8 @@ impl Guest {
             tail: true,
             again: false,
             foot: 0.0,
+            reader: Reader::default(),
+            area: [0.0; 4],
         }
     }
 
@@ -170,11 +176,19 @@ impl Guest {
         };
         match item {
             Item::Text { text, size, tone: of, align, id } => {
-                let layout = paint.layout(text, Font::mono(points(*size)), Some(w));
+                // The breaks of lines are the same for the layout and for the selection.
+                let text = text.replace("\r\n", "\n").replace('\r', "\n");
+                let layout = paint.layout(&text, Font::mono(points(*size)), Some(w));
                 let tall = layout.height;
+                let left = x + across(*align, w, layout.width).max(0.0);
+                // What is clicked is not selected, and the foot has its own area.
+                let picked = if id.is_empty() && area == self.area { self.reader.put(&text, &layout, [left, y]) } else { Vec::new() };
                 if seen(tall) {
                     back(self, paint, id, [x, y, w, tall]);
-                    paint.draw_layout(&layout, x + across(*align, w, layout.width).max(0.0), y, tone(theme, of, theme.text));
+                    for rect in picked {
+                        paint.rect(rect, alpha(theme.accent, 0.4), 0.0);
+                    }
+                    paint.draw_layout(&layout, left, y, tone(theme, of, theme.text));
                 }
                 self.click(id, [x, y, w, tall], area);
                 tall
@@ -261,8 +275,22 @@ impl Guest {
 }
 
 impl Part for Guest {
-    fn update(&mut self, shell: &Shell, _dt: f32) -> bool {
+    fn update(&mut self, shell: &Shell, dt: f32) -> bool {
         self.run(shell);
+        // The hand that selects is over the edge, so the text goes on under it.
+        if self.reader.selecting()
+            && let Some(p) = self.pointer.at
+        {
+            let [_, top, _, tall] = self.area;
+            let over = (p[1] - top).min(0.0) + (p[1] - top - tall).max(0.0);
+            let to = (self.scroll + over * 12.0 * dt).clamp(0.0, self.more.max(0.0));
+            if to != self.scroll {
+                self.scroll = to;
+                self.tail = to >= self.more - 1.0;
+                self.reader.drag(p);
+                self.again = true;
+            }
+        }
         if self.pastes
             && let Some(text) = shell.panels.borrow_mut().pasted.take()
         {
@@ -290,6 +318,16 @@ impl Part for Guest {
     }
 
     fn key(&mut self, shell: &Shell, key: &Key) -> bool {
+        if shortcut(key, 'c')
+            && let Some(words) = self.reader.picked()
+        {
+            crate::settings::copy(words);
+            return true;
+        }
+        if shortcut(key, 'a') && self.reader.touched() {
+            self.reader.select_all();
+            return true;
+        }
         let Some(line) = self.written(shell).cloned() else { return false };
         let Some(field) = self.fields.get_mut(&line) else { return false };
         // On an empty line the arrows turn the themes, and Tab does it always.
@@ -322,9 +360,22 @@ impl Part for Guest {
         self.pointer.feed(input);
         let under = self.pointer.at.and_then(|p| self.hits.iter().find(|(_, r)| inside(*r, p))).map(|(id, _)| id.clone());
         match input {
-            Input::Leave => self.pressed = None,
-            Input::Press(LEFT) => self.pressed = under,
+            Input::Leave => {
+                self.pressed = None;
+                self.reader.release();
+            }
+            Input::Press(LEFT) => {
+                match self.pointer.at.filter(|p| under.is_none() && inside(self.area, *p)) {
+                    Some(p) => self.reader.press(p),
+                    // The keys are for the line now.
+                    None if under.as_ref().is_some_and(|id| self.lines.contains(id)) => self.reader.clear(),
+                    None => {}
+                }
+                self.pressed = under;
+            }
+            Input::Move(p) => self.reader.drag(p),
             Input::Release(LEFT) => {
+                self.reader.release();
                 if let Some(id) = self.pressed.take().filter(|id| Some(id) == under.as_ref())
                 {
                     if self.lines.contains(&id) {
@@ -349,11 +400,14 @@ impl Part for Guest {
     fn close(&mut self, _shell: &Shell) {
         self.runner = None;
         self.line = None;
+        self.reader.clear();
     }
 
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, _passes: &mut Vec<Pass>, [w, h]: [f32; 2]) {
         let theme = &shell.theme;
         self.hits.clear();
+        self.reader.begin();
+        self.area = [0.0; 4];
         self.focus = self.written(shell).cloned();
         self.lines.clear();
         let shown = shell.pictures.borrow().get(&self.id).map(|s| s.picture.clone());
@@ -396,6 +450,7 @@ impl Part for Guest {
             foot = self.foot + GAP;
         }
         let area = [0.0, top, w, h - top - 12.0 - foot];
+        self.area = area;
         self.scroll = self.scroll.clamp(0.0, self.more.max(0.0));
         let from = top - self.scroll.round();
         let mut y = from;
@@ -405,7 +460,8 @@ impl Part for Guest {
             }
         });
         self.more = y - GAP - from - area[3];
-        if picture.follow && self.tail && self.more > 0.0 && (self.scroll - self.more).abs() > 0.5 {
+        self.again |= self.reader.end();
+        if picture.follow && self.tail && !self.reader.selecting() && self.more > 0.0 && (self.scroll - self.more).abs() > 0.5 {
             self.scroll = self.more;
             self.again = true;
         }

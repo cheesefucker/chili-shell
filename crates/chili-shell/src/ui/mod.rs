@@ -1,4 +1,5 @@
 pub mod button;
+pub mod reader;
 pub mod slider;
 pub mod tile;
 pub mod toggle;

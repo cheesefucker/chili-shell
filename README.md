@@ -169,6 +169,8 @@ The program prints pictures as JSON, one in a line, and the last one is seen:
 
 Beside `items` a picture may have `foot`, items that stay at the bottom while the rest scrolls, and `"follow": true`, which keeps the end of the items in sight as they grow.
 
+The `text` of the items without an `id` can be selected with the mouse, also through several of them, and copied with Ctrl+C. Two clicks take a word, three a paragraph, and Ctrl+A after a click takes all.
+
 The settings are in the environment: `CHILI_SETTING_CITY` for the key `city`, and all of them as JSON in `CHILI_SETTINGS`. A setting of the type `city` also gives `CHILI_SETTING_ZONE`, its time zone. `CHILI_WIDGET` is the name of this very widget, and `CHILI_WIDTH` and `CHILI_HEIGHT` its size. The program runs only while its widget is seen and is ended with it, so what has to last belongs in a file. It has the rights of any program of yours: take widgets only from those you trust.
 
 ### Your other computers

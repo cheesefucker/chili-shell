@@ -74,9 +74,17 @@ pub struct Line {
     pub height: f32,
     /// Byte index and logical x of every glyph start, and the end.
     pub stops: Vec<(usize, f32)>,
+    /// The number of the paragraph, whose bytes these are.
+    pub paragraph: usize,
 }
 
 impl Layout {
+    /// Lines without glyphs.
+    #[cfg(test)]
+    pub fn of(lines: Vec<Line>) -> Self {
+        Self { glyphs: Vec::new(), width: 0.0, height: 0.0, scale: 1.0, lines }
+    }
+
     #[allow(dead_code)] // kept for a part still to come
     /// The byte index nearest to a logical x on the first line.
     pub fn index_at(&self, x: f32) -> usize {
@@ -258,6 +266,7 @@ impl Text {
                 top: run.line_top / scale,
                 height: run.line_height / scale,
                 stops,
+                paragraph: run.line_i,
             });
         }
         if lines.is_empty() {
@@ -265,6 +274,7 @@ impl Text {
                 top: 0.0,
                 height: metrics.line_height / scale,
                 stops: vec![(0, 0.0)],
+                paragraph: 0,
             });
             bottom = metrics.line_height;
         }
