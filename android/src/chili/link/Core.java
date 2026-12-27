@@ -11,6 +11,9 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
+import android.graphics.Bitmap;
+import android.graphics.ColorSpace;
+import android.graphics.ImageDecoder;
 import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -29,6 +32,7 @@ import android.util.Base64;
 import android.util.Log;
 import android.view.KeyEvent;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -61,6 +65,9 @@ final class Core {
     private static final String TAG = "chili";
     private static final int TEXT = 1024 * 1024;
     private static final int PICTURE = 20 * 1024 * 1024;
+    /** A photo of a phone may have two hundred million, and as PNG it would never fit. */
+    private static final double PIXELS = 12_000_000;
+    private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
     private static final long PAIRING = 120_000;
     /** Connections of those who are not known yet. */
     private static final int STRANGERS = 8;
@@ -822,6 +829,91 @@ final class Core {
     boolean clip(Lane lane, String text) {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         return bytes.length > 0 && bytes.length <= TEXT && lane.say(Wire.of("word", "clip", "picture", false, "data", Base64.encodeToString(bytes, Base64.NO_WRAP)));
+    }
+
+    /** Whether a picture was copied, and not words. */
+    boolean isPicture(ClipData clip) {
+        Uri uri = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).getUri();
+        if (uri == null) {
+            return false;
+        }
+        try {
+            return clip.getDescription().hasMimeType("image/*") || String.valueOf(context.getContentResolver().getType(uri)).startsWith("image/");
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
+    /** Puts a picture into the clipboard there, and tells how it went. It takes a while, so not on the main thread. */
+    String picture(Lane lane, Uri uri) {
+        try {
+            String data = Base64.encodeToString(png(uri), Base64.NO_WRAP);
+            boolean said = lane.say(Wire.of("word", "clip", "picture", true, "data", data));
+            return said ? "In the clipboard of " + lane.friend.name : "Not sent, the connection is lost";
+        } catch (IOException | RuntimeException | OutOfMemoryError error) {
+            Log.w(TAG, "the picture is not sent", error);
+            return "Not sent, the picture can not be read";
+        }
+    }
+
+    /** The computers take only PNG. One that fits goes as it is, and everything else is made anew. */
+    private byte[] png(Uri uri) throws IOException {
+        ContentResolver resolver = context.getContentResolver();
+        try (InputStream from = resolver.openInputStream(uri)) {
+            if (from == null) {
+                throw new IOException("nothing is there");
+            }
+            byte[] ready = ready(from);
+            if (ready != null) {
+                return ready;
+            }
+        }
+        Bitmap picture = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri), (decoder, info, source) -> {
+            int width = info.getSize().getWidth();
+            int height = info.getSize().getHeight();
+            double scale = Math.sqrt(PIXELS / ((double) width * height));
+            if (scale < 1) {
+                decoder.setTargetSize(Math.max(1, (int) (width * scale)), Math.max(1, (int) (height * scale)));
+            }
+            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
+        });
+        if (picture.getConfig() != Bitmap.Config.ARGB_8888) {
+            picture = picture.copy(Bitmap.Config.ARGB_8888, false);
+        }
+        while (true) {
+            ByteArrayOutputStream to = new ByteArrayOutputStream();
+            if (!picture.compress(Bitmap.CompressFormat.PNG, 100, to)) {
+                throw new IOException("it does not become PNG");
+            }
+            if (to.size() <= PICTURE) {
+                return to.toByteArray();
+            }
+            // Smaller pictures have more bytes in a pixel, so a little less than it should be.
+            double scale = Math.sqrt((double) PICTURE / to.size()) * 0.9;
+            picture = Bitmap.createScaledBitmap(picture, Math.max(1, (int) (picture.getWidth() * scale)), Math.max(1, (int) (picture.getHeight() * scale)), true);
+        }
+    }
+
+    /** All of it if it is PNG and fits, or nothing. */
+    private static byte[] ready(InputStream from) throws IOException {
+        ByteArrayOutputStream to = new ByteArrayOutputStream();
+        byte[] part = new byte[64 * 1024];
+        boolean known = false;
+        int count;
+        while ((count = from.read(part)) >= 0) {
+            to.write(part, 0, count);
+            if (!known && to.size() >= PNG.length) {
+                if (!java.util.Arrays.equals(java.util.Arrays.copyOf(to.toByteArray(), PNG.length), PNG)) {
+                    return null;
+                }
+                known = true;
+            }
+            if (to.size() > PICTURE) {
+                return null;
+            }
+        }
+        return known ? to.toByteArray() : null;
     }
 
     static void background(Runnable task) {

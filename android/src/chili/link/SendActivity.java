@@ -16,6 +16,8 @@ import java.util.List;
 /** Takes what other programs share, and the clipboard, and gives it to a computer. */
 public final class SendActivity extends Activity {
     static final String CLIPBOARD = "chili.link.CLIPBOARD";
+    /** The other name of this window in the manifest: what is shared goes to the clipboard and not as a file. */
+    private static final String PICTURE = "chili.link.PictureToClipboard";
     /** The line may have to be made first. */
     private static final long WAITS = 6_000;
 
@@ -85,6 +87,10 @@ public final class SendActivity extends Activity {
         String action = String.valueOf(intent.getAction());
         if (action.equals(CLIPBOARD)) {
             ClipData clip = getSystemService(ClipboardManager.class).getPrimaryClip();
+            if (core.isPicture(clip)) {
+                picture(lane, clip.getItemAt(0).getUri());
+                return;
+            }
             CharSequence text = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).coerceToText(this);
             if (text == null || text.length() == 0) {
                 end("The clipboard is empty");
@@ -114,6 +120,10 @@ public final class SendActivity extends Activity {
             end(text != null && core.text(lane, text.toString()) ? "Sent to " + name : "Not sent");
             return;
         }
+        if (intent.getComponent() != null && intent.getComponent().getClassName().equals(PICTURE)) {
+            picture(lane, files.get(0));
+            return;
+        }
         Core.background(() -> {
             String told = files.size() == 1 ? "Offered, agree on " + name : files.size() + " files are offered";
             try {
@@ -125,6 +135,15 @@ public final class SendActivity extends Activity {
             }
             String text = told;
             core.main.post(() -> end(text));
+        });
+    }
+
+    /** The window stays until it is read: the right to read it ends with the window. */
+    private void picture(Lane lane, Uri uri) {
+        Toast.makeText(core.context, "Sending the picture...", Toast.LENGTH_SHORT).show();
+        Core.background(() -> {
+            String told = core.picture(lane, uri);
+            core.main.post(() -> end(told));
         });
     }
 

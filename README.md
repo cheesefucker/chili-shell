@@ -193,6 +193,7 @@ Ctrl+Alt+Esc always brings everything back. It also comes back by itself when th
 The app Chili Link, for Android 12 and later, links a phone with the same computers. It needs Tailscale with the same account on the phone too. `android/build.sh` builds it with the Android SDK and a JDK 17 and puts it into `dist`. Press "Pair" at the phone on the page "Devices", or type the name of the computer in the app, and agree on the code on both.
 
 - What is copied on the computer can be pasted on the phone. Android lets no app read the clipboard in the background, so the other way it takes a press: "Clipboard" in the app, the tile "Clipboard to PC" in the quick settings, or "Send the clipboard" in the notification
+- Pictures go to the clipboard of the computer too: one that was copied goes in the same way, "Copy a picture" in the app takes one from the phone, and "Clipboard of the computer" is in the list where a program shares a picture. It becomes PNG, and a very large photo becomes smaller
 - Share files, links and texts from any app with "To the computer". A link is opened there, a text goes to the clipboard, and a file is saved once it is accepted. `chili send FILE --to PHONE` offers a file to the phone, which saves it in the downloads
 - The app shows the load of the computer, its battery and what plays, and locks it or puts it to sleep
 - "Touchpad" makes the phone a touchpad of the computer with its gestures, and a keyboard. It needs "Its mouse, keys and pen work here" on the computer

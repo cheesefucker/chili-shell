@@ -32,6 +32,7 @@ import org.json.JSONObject;
 /** The computers: how they are, and what can be done with them. */
 public final class MainActivity extends Activity {
     private static final int PICK = 1;
+    private static final int PICTURE = 2;
     private static final long LOOK = 3_000;
     /** A second tap has to come in this time. */
     private static final long SURE = 4_000;
@@ -293,6 +294,8 @@ public final class MainActivity extends Activity {
                 look.button("Send a file", () -> pick(friend))), look.wide(12));
             plate.addView(look.even(
                 look.button("Clipboard", () -> startActivity(new Intent(this, SendActivity.class).setAction(SendActivity.CLIPBOARD).putExtra("to", friend.address))),
+                look.button("Copy a picture", () -> pickPicture(friend))), look.wide(8));
+            plate.addView(look.even(
                 look.button("Lock", () -> act(friend, "lock")),
                 risky("Sleep", friend, () -> act(friend, "sleep"))), look.wide(8));
         }
@@ -407,10 +410,28 @@ public final class MainActivity extends Activity {
         startActivityForResult(intent, PICK);
     }
 
+    /** One from the phone, for the clipboard of the computer. */
+    private void pickPicture(Friend friend) {
+        picking = friend.address;
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICTURE);
+    }
+
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         Lane lane = core.lane(picking);
-        if (request != PICK || result != RESULT_OK || data == null || lane == null) {
+        if (result != RESULT_OK || data == null || lane == null) {
+            return;
+        }
+        if (request == PICTURE && data.getData() != null) {
+            Uri uri = data.getData();
+            Toast.makeText(core.context, "Sending the picture...", Toast.LENGTH_SHORT).show();
+            Core.background(() -> {
+                String told = core.picture(lane, uri);
+                core.main.post(() -> Toast.makeText(core.context, told, Toast.LENGTH_SHORT).show());
+            });
+            return;
+        }
+        if (request != PICK) {
             return;
         }
         List<Uri> files = new ArrayList<>();
