@@ -85,6 +85,8 @@ pub struct Board {
     size: [f32; 2],
     /// What is typed into has to come into sight.
     reveal: bool,
+    /// The block that was touched last is written in before the others.
+    chosen: String,
     /// The sheet of the edit mode is in the place of the page.
     sheet: Option<Box<dyn Part>>,
 }
@@ -195,6 +197,7 @@ impl Board {
             leaf: Leaf::new(0, WIDE),
             turning: false,
             current: 0,
+            chosen: String::new(),
             at: None,
             press: None,
             size: [WIDE, 0.0],
@@ -322,7 +325,9 @@ impl Board {
     /// The block of the chosen page that waits for words.
     fn writes(&self, shell: &Shell) -> Option<(usize, usize)> {
         let page = self.page(shell)?;
-        let slab = self.pages[page].slabs.iter().position(|s| s.part.typing())?;
+        let slabs = &self.pages[page].slabs;
+        let chosen = slabs.iter().position(|s| s.name == self.chosen && s.part.typing());
+        let slab = chosen.or_else(|| slabs.iter().position(|s| s.part.typing()))?;
         Some((page, slab))
     }
 
@@ -444,6 +449,7 @@ impl Board {
         } else if let Some((page, slab)) = self.under(shell, p) {
             let editing = shell.panels.borrow().editing;
             if !editing {
+                self.chosen.clone_from(&self.pages[page].slabs[slab].name);
                 self.tell(shell, slab, &told);
                 return;
             }

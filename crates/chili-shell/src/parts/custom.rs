@@ -1,11 +1,12 @@
 //! A widget of another program: what it prints, drawn as the shell draws its own.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     time::{Duration, Instant},
 };
 
 use chili_gfx::Pass;
+use chili_ipc::{Request, Visibility};
 
 use super::{Part, meter, rule, scope, words, words_width};
 use crate::{
@@ -13,7 +14,9 @@ use crate::{
     system::widgets::{Align, Custom, Item, Picture, Runner, Shown, Size},
     ui::{
         button::Button,
-        input::{Input, LEFT, Pointer, inside, scrolled},
+        editor::shortcut,
+        field::{Edit, Field},
+        input::{Input, Key, Keysym, LEFT, Pointer, inside, scrolled},
         paint::Paint,
         text::Font,
         theme::{Color, LETTERS, RADIUS, Theme, hex},
@@ -22,6 +25,8 @@ use crate::{
 
 const SIDE: f32 = 18.0;
 const GAP: f32 = 8.0;
+/// How tall a line to write in is.
+const LINE: f32 = 36.0;
 
 pub struct Guest {
     id: String,
@@ -33,6 +38,21 @@ pub struct Guest {
     pressed: Option<String>,
     scroll: f32,
     more: f32,
+    /// What is written, by the names of the lines, and these names as they were drawn last.
+    fields: HashMap<String, Field>,
+    lines: Vec<String>,
+    /// The line that was clicked; without it the first one is written in, but not on a tablet.
+    line: Option<String>,
+    /// The line that takes the keys, while they are drawn.
+    focus: Option<String>,
+    /// The text of the clipboard is on its way.
+    pastes: bool,
+    /// The end is in sight, and stays there if the program wants it.
+    tail: bool,
+    /// It has to be drawn again.
+    again: bool,
+    /// How tall what stays at the bottom is.
+    foot: f32,
 }
 
 /// `text`, `dim`, `accent`, `error` or `#rrggbb`.
@@ -75,7 +95,21 @@ impl Guest {
             pressed: None,
             scroll: 0.0,
             more: 0.0,
+            fields: HashMap::new(),
+            lines: Vec::new(),
+            line: None,
+            focus: None,
+            pastes: false,
+            tail: true,
+            again: false,
+            foot: 0.0,
         }
+    }
+
+    /// The line that takes the keys.
+    fn written(&self, shell: &Shell) -> Option<&String> {
+        let chosen = self.line.as_ref().filter(|line| self.lines.contains(line));
+        chosen.or_else(|| self.lines.first().filter(|_| !shell.tablet()))
     }
 
     fn settings(&self, shell: &Shell) -> BTreeMap<String, String> {
@@ -194,6 +228,20 @@ impl Guest {
                 self.click(id, rect, area);
                 34.0
             }
+            Item::Input { id, hint } => {
+                let rect = [x, y, w, LINE];
+                // The first time nobody knows yet which lines there are.
+                let first = self.focus.is_none() && self.lines.is_empty() && !shell.tablet();
+                let focused = first || self.focus.as_ref() == Some(id);
+                self.lines.push(id.clone());
+                let field = self.fields.entry(id.clone()).or_default();
+                if seen(LINE) {
+                    paint.outline(rect, theme.field(), if focused { theme.accent } else { theme.edge() }, 1.0, RADIUS);
+                    field.draw(paint, theme, [x + 12.0, y, w - 24.0, LINE], 1.0, hint, focused);
+                }
+                self.click(id, rect, area);
+                LINE
+            }
             Item::Row { items, gap } => {
                 let gap = gap.clamp(0.0, 200.0);
                 let wide = ((w + gap) / items.len().max(1) as f32 - gap).max(1.0);
@@ -215,14 +263,62 @@ impl Guest {
 impl Part for Guest {
     fn update(&mut self, shell: &Shell, _dt: f32) -> bool {
         self.run(shell);
-        false
+        if self.pastes
+            && let Some(text) = shell.panels.borrow_mut().pasted.take()
+        {
+            self.pastes = false;
+            if let Some(field) = self.written(shell).cloned().and_then(|line| self.fields.get_mut(&line)) {
+                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                field.text.insert_str(field.caret, &text);
+                field.caret += text.len();
+            }
+        }
+        std::mem::take(&mut self.again)
     }
 
     fn scrolls(&self) -> bool {
         self.more > 1.0
     }
 
-    fn input(&mut self, _shell: &Shell, input: Input) -> bool {
+    fn deadline(&self) -> Option<Instant> {
+        let line = self.line.as_ref().filter(|line| self.lines.contains(line)).or(self.lines.first())?;
+        self.fields.get(line)?.deadline(true)
+    }
+
+    fn typing(&self) -> bool {
+        self.line.as_ref().is_some_and(|line| self.lines.contains(line))
+    }
+
+    fn key(&mut self, shell: &Shell, key: &Key) -> bool {
+        let Some(line) = self.written(shell).cloned() else { return false };
+        let Some(field) = self.fields.get_mut(&line) else { return false };
+        // On an empty line the arrows turn the themes, and Tab does it always.
+        let turns = matches!(key.sym, Keysym::Left | Keysym::Right) && field.text.is_empty();
+        if turns || matches!(key.sym, Keysym::Escape | Keysym::Tab | Keysym::ISO_Left_Tab) {
+            return false;
+        }
+        if shortcut(key, 'v') {
+            self.pastes = true;
+            shell.panels.borrow_mut().awaits = true;
+            super::memo::fetch(shell);
+            return true;
+        }
+        match field.key(key) {
+            Edit::Nothing => return false,
+            Edit::Accepted => {
+                let text = field.text.trim().to_owned();
+                if let Some(runner) = self.runner.as_ref().filter(|_| !text.is_empty()) {
+                    runner.text(&line, &text);
+                    field.clear();
+                    self.tail = true;
+                }
+            }
+            Edit::Changed | Edit::Moved => {}
+        }
+        true
+    }
+
+    fn input(&mut self, shell: &Shell, input: Input) -> bool {
         self.pointer.feed(input);
         let under = self.pointer.at.and_then(|p| self.hits.iter().find(|(_, r)| inside(*r, p))).map(|(id, _)| id.clone());
         match input {
@@ -230,12 +326,21 @@ impl Part for Guest {
             Input::Press(LEFT) => self.pressed = under,
             Input::Release(LEFT) => {
                 if let Some(id) = self.pressed.take().filter(|id| Some(id) == under.as_ref())
-                    && let Some(runner) = &self.runner
                 {
-                    runner.click(&id);
+                    if self.lines.contains(&id) {
+                        self.line = Some(id);
+                        if shell.tablet() {
+                            shell.ask(Request::Keyboard { keyboard: Visibility::Show });
+                        }
+                    } else if let Some(runner) = &self.runner {
+                        runner.click(&id);
+                    }
                 }
             }
-            Input::Scroll { dy, fingers } => self.scroll = (self.scroll + scrolled(dy, fingers, 40.0)).clamp(0.0, self.more.max(0.0)),
+            Input::Scroll { dy, fingers } => {
+                self.scroll = (self.scroll + scrolled(dy, fingers, 40.0)).clamp(0.0, self.more.max(0.0));
+                self.tail = self.scroll >= self.more - 1.0;
+            }
             _ => {}
         }
         true
@@ -243,11 +348,14 @@ impl Part for Guest {
 
     fn close(&mut self, _shell: &Shell) {
         self.runner = None;
+        self.line = None;
     }
 
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, _passes: &mut Vec<Pass>, [w, h]: [f32; 2]) {
         let theme = &shell.theme;
         self.hits.clear();
+        self.focus = self.written(shell).cloned();
+        self.lines.clear();
         let shown = shell.pictures.borrow().get(&self.id).map(|s| s.picture.clone());
         let picture: Picture = match (&self.custom, shown) {
             (None, _) => {
@@ -272,7 +380,22 @@ impl Part for Guest {
             rule(paint, theme, 0.0, 46.0, w, false);
             top = 58.0;
         }
-        let area = [0.0, top, w, h - top - 12.0];
+        let mut foot = 0.0;
+        if !picture.foot.is_empty() {
+            // How tall it is becomes known as it is drawn, so the first time it is out of sight.
+            let all = [0.0, 0.0, w, h];
+            let tall = std::mem::replace(&mut self.foot, 0.0);
+            let from = h - 14.0 - tall;
+            let mut y = if tall > 0.0 { from } else { h };
+            let start = y;
+            for item in &picture.foot {
+                y += self.item(shell, paint, item, [SIDE, y, w - 2.0 * SIDE], all) + GAP;
+            }
+            self.foot = y - GAP - start;
+            self.again |= (self.foot - tall).abs() > 0.5;
+            foot = self.foot + GAP;
+        }
+        let area = [0.0, top, w, h - top - 12.0 - foot];
         self.scroll = self.scroll.clamp(0.0, self.more.max(0.0));
         let from = top - self.scroll.round();
         let mut y = from;
@@ -282,5 +405,9 @@ impl Part for Guest {
             }
         });
         self.more = y - GAP - from - area[3];
+        if picture.follow && self.tail && self.more > 0.0 && (self.scroll - self.more).abs() > 0.5 {
+            self.scroll = self.more;
+            self.again = true;
+        }
     }
 }

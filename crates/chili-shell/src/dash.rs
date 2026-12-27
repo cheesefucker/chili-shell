@@ -69,7 +69,9 @@ pub const KINDS: &[Kind] = &[
     kind("Time", "clock", "Clock", "schedule", "The time and the light of the day", Column::Left),
     kind("Time", "world", "World clock", "public", "The time in a city you choose", Column::Right),
     kind("Time", "town", "Small clock", "schedule", "A city in a small block", Column::Right),
-    kind("Time", "calendar", "Calendar", "calendar_month", "A month, turned by the wheel", Column::Right),
+    kind("Time", "calendar", "Calendar", "calendar_month", "A month, and what is on its days", Column::Right),
+    kind("Time", "agenda", "Events", "schedule", "What comes next in your calendars", Column::Right),
+    kind("Time", "timer", "Timer", "timer", "Rings with the dashboard closed too", Column::Right),
     kind("Time", "passed", "Time passed", "hourglass_bottom", "Day, week, month and year", Column::Left),
     kind("The world", "weather", "Weather", "partly_cloudy_day", "Now and the next hours", Column::Right),
     kind("The world", "forecast", "Forecast", "thunderstorm", "The weather of a week", Column::Right),
@@ -304,6 +306,7 @@ impl Dash {
                 one("follow", "Also your city, and those of the clocks and the weather", Ask::Toggle, "true"),
             ],
             "rates" => vec![one("pairs", "Up to 6 pairs, such as USD/RUB, BTC/USD", Ask::Text, crate::parts::rates::USUAL)],
+            "timer" => vec![one("name", "What it is for", Ask::Text, ""), one("sound", "Ring", Ask::Toggle, "true")],
             "clock" => vec![one("seconds", "Seconds", Ask::Toggle, "true")],
             _ => self.custom_of(id).map(|c| c.settings.clone()).unwrap_or_default(),
         }

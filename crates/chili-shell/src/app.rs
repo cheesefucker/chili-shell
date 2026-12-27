@@ -500,6 +500,8 @@ impl App {
             .chain(self.board.deadline())
             .chain(self.shell.briefs.borrow().deadline())
             .chain(self.shell.panels.borrow().silent_at())
+            .chain(self.shell.agenda.borrow().deadline())
+            .chain(self.shell.timers.borrow().deadline())
             .chain(self.dresser.due)
             .chain(self.trail.deadline())
             .chain(self.edges.deadline())
@@ -538,6 +540,7 @@ impl App {
                 }
             }
             app.shell.panels.get_mut().listen(now);
+            app.remind();
             app.locker.wake();
             app.board.tick(&app.shell, now);
             app.tick_look(now);
@@ -548,6 +551,35 @@ impl App {
         });
         if let Ok(token) = token {
             self.wake = Some((at, token));
+        }
+    }
+
+    /// Tells about the events that are near and the timers that are over.
+    fn remind(&mut self) {
+        use crate::system::{agenda, notifications::{Note, OPEN, Told}};
+        let shell = &self.shell;
+        let post = shell.post();
+        let now = jiff::Timestamp::now();
+        for event in shell.agenda.borrow_mut().due(now.as_second()) {
+            let minutes = (event.start - now.as_second() + 30).div_euclid(60);
+            let when = if minutes > 0 { format!("In {minutes} min") } else { "Now".to_owned() };
+            let told: Vec<String> = [when, agenda::hours(&event), event.place.lines().next().unwrap_or_default().to_owned()].into_iter().filter(|t| !t.is_empty()).collect();
+            let join = event.call.map(|link| (format!("{OPEN}{link}"), "Join".to_owned()));
+            let note = Note::own("Calendar", "x-office-calendar", event.title, told.join(" \u{b7} "), join.into_iter().collect(), 60);
+            post(Message::Notes(Told::Note(Box::new(note))));
+        }
+        let over = shell.timers.borrow_mut().due(now.as_millisecond());
+        for (id, minutes) in over {
+            let (name, loud) = {
+                let dash = &shell.panels.borrow().dash;
+                (dash.setting(&id, "name"), dash.setting(&id, "sound") != "false")
+            };
+            if loud {
+                let _ = shell.sound.send(crate::system::audio::Ask::Chime);
+            }
+            let title = if name.is_empty() { "Time is up".to_owned() } else { name };
+            let note = Note::own("Timer", "alarm-clock", title, format!("{minutes} min are over"), Vec::new(), 60);
+            post(Message::Notes(Told::Note(Box::new(note))));
         }
     }
 
@@ -715,6 +747,12 @@ impl App {
             }
             Message::Picture(widget, shown) => {
                 self.shell.pictures.get_mut().insert(widget, shown);
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
+            Message::Agenda(found) => {
+                self.shell.agenda.get_mut().found(found);
                 for screen in &mut self.screens {
                     screen.changed(&self.shell);
                 }

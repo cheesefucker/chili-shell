@@ -169,7 +169,7 @@ pub struct Group {
 
 pub const GROUPS: &[Group] = &[
     Group { title: "Look", pages: &["appearance", "wallpaper", "effects"] },
-    Group { title: "Desktop", pages: &["frame", "messages", "launcher", "defaults"] },
+    Group { title: "Desktop", pages: &["frame", "messages", "calendar", "launcher", "defaults"] },
     Group { title: "Hardware", pages: &["wifi", "bluetooth", "devices", "sound", "display", "input", "pen"] },
     Group { title: "System", pages: &["power", "lock", "start", "health", "about"] },
 ];
@@ -242,6 +242,11 @@ fn span(seconds: f64) -> String {
 
 fn percent(part: f64) -> String {
     format!("{}%", (part * 100.0).round())
+}
+
+fn telling(mut row: Row, detail: fn(&Shell) -> String) -> Row {
+    row.detail_of = Some(detail);
+    row
 }
 
 /// A switch of the start of the computer: when it is there, when it can be used, what it tells.
@@ -342,6 +347,31 @@ pub fn pages() -> Vec<Page> {
             )
             .key("toasts.show")
             .detail("In the bottom right corner")]),
+        ]),
+        page("calendar", "Calendar", "calendar_month", vec![
+            section("Calendars", vec![
+                telling(Row::new(Kind::List("Add a link or a file"), "Calendars"), |shell| {
+                    let wrong: Vec<String> = shell.agenda.borrow().troubles.iter().map(|(name, trouble)| format!("\nNot read: {name}, {trouble}")).collect();
+                    format!("Links to iCal files, such as the secret address of Google Calendar, or .ics files and folders. They are kept apart from the config{}", wrong.concat())
+                })
+                    .words("events ics ical google caldav agenda meetings")
+                    .own(
+                        |shell| Value::Array(shell.agenda.borrow().calendars().iter().cloned().map(Value::String).collect()),
+                        |shell, next| shell.agenda.borrow_mut().set_calendars(names(&next)),
+                    ),
+            ]),
+            section("Reminders", vec![
+                Row::new(
+                    Kind::Choice(&[("never", "Never"), ("0", "At once"), ("5", "5 min"), ("10", "10 min"), ("15", "15 min"), ("30", "30 min")]),
+                    "Before an event",
+                )
+                .detail("A notification, with a button to join the call")
+                .own(
+                    |shell| Value::String(shell.agenda.borrow().remind().map_or_else(|| "never".into(), |m| m.to_string())),
+                    |shell, next| shell.agenda.borrow_mut().set_remind(next.as_str().and_then(|t| t.parse().ok())),
+                )
+                .wide(),
+            ]),
         ]),
         page("launcher", "Launcher", "apps", vec![
             section("Projects", vec![

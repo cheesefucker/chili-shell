@@ -1,5 +1,6 @@
 //! What is inside of the popups.
 
+pub mod agenda;
 pub mod bluetooth;
 pub mod clock;
 pub mod list;
@@ -28,6 +29,7 @@ pub mod storage;
 pub mod player;
 pub mod rates;
 pub mod sound;
+pub mod timer;
 pub mod topics;
 pub mod tray;
 mod turns;
@@ -137,6 +139,8 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
         "clock" => Some((Box::new(clock::Clock::new(name)), [530.0, 222.0])),
         "player" => Some((Box::new(player::Player::new()), [530.0, 342.0])),
         "calendar" => Some((Box::new(calendar::Calendar::new()), [375.0, 322.0])),
+        "agenda" => Some((Box::new(agenda::Ahead::default()), agenda::SIZE)),
+        "timer" => Some((Box::new(timer::Timer::new(name)), timer::SIZE)),
         "passed" => Some((Box::new(passed::Passed::new()), [530.0, 210.0])),
         // The two have a page for themselves, under the themes.
         "slips" => Some((Box::new(memo::Slips::default()), [375.0, (tall - 76.0).clamp(200.0, 720.0)])),

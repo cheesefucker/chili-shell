@@ -80,6 +80,8 @@ pub enum Ask {
     Click { low: bool, loud: f32 },
     /// The screen was locked, or opened.
     Latch { shut: bool, loud: f32 },
+    /// A timer is over.
+    Chime,
     /// Follow the peak of the default output, or stop.
     Listen(bool),
 }
@@ -321,10 +323,11 @@ fn run(publish: &Arc<dyn Fn(Audio) + Send + Sync>, asks: &mpsc::Receiver<Ask>) -
                 Ask::StreamMute { index, muted } => {
                     introspect.set_sink_input_mute(index, muted, None);
                 }
-                Ask::Click { .. } | Ask::Latch { .. } => {
+                Ask::Click { .. } | Ask::Latch { .. } | Ask::Chime => {
                     let sound = match ask {
                         Ask::Latch { shut, loud } => latch(shut, loud),
                         Ask::Click { low, loud } => click(low, loud),
+                        Ask::Chime => chime(),
                         _ => Vec::new(),
                     };
                     if keys.as_ref().is_some_and(|(stream, _)| stream.get_state() != StreamState::Ready) {
@@ -391,6 +394,27 @@ fn click(low: bool, loud: f32) -> Vec<f32> {
             (knock * 0.7 + noise * 0.3 * (-t * 700.0).exp()) * attack * end * loud * loud
         })
         .collect()
+}
+
+/// Three times three notes of a small bell, each over the end of the one before.
+fn chime() -> Vec<f32> {
+    const NOTES: [f32; 3] = [880.0, 1108.7, 1318.5];
+    let rate = RATE as usize;
+    let mut sound = vec![0.0; rate * 4];
+    for stroke in 0..9 {
+        let from = stroke / 3 * rate * 11 / 10 + stroke % 3 * rate * 15 / 100;
+        for (i, sample) in sound[from..].iter_mut().take(rate * 3 / 2).enumerate() {
+            let t = i as f32 / RATE as f32;
+            let wave = |times: f32, loud: f32, fade: f32| (std::f32::consts::TAU * NOTES[stroke % 3] * times * t).sin() * loud * (-t * fade).exp();
+            *sample += (wave(1.0, 0.7, 4.0) + wave(2.76, 0.2, 9.0) + wave(5.4, 0.1, 18.0)) * (t * 800.0).min(1.0) * 0.22;
+        }
+    }
+    // It must not end with a click.
+    let count = sound.len();
+    for (i, sample) in sound.iter_mut().rev().take(count / 20).enumerate() {
+        *sample *= i as f32 / (count / 20) as f32;
+    }
+    sound
 }
 
 /// The lock of Android, see `sounds/README.md`: two short dry clicks. It has to be over within
@@ -483,6 +507,14 @@ fn listen(context: &mut Context) -> Option<Box<Stream>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chime_is_loud_and_not_torn() {
+        let sound = chime();
+        let peak = sound.iter().fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+        assert!((0.15..0.95).contains(&peak), "{peak}");
+        assert!(sound[0].abs() < 0.01 && sound[sound.len() - 1].abs() < 0.01);
+    }
 
     #[test]
     fn nothing_stays_open_when_there_is_no_server() {

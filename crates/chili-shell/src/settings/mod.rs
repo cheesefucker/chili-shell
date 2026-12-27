@@ -22,6 +22,7 @@ use crate::{
     parts::{Part, rule},
     shell::{LookChange, Shell},
     ui::{
+        editor::shortcut,
         button::Button,
         field::{Edit, Field},
         input::{Input, Key, Keysym, LEFT, Pointer, inside},
@@ -280,6 +281,14 @@ impl Settings {
             let panels = shell.panels.borrow();
             panels.open == "settings" && panels.screen == screen
         };
+        if open
+            && let Some(editing) = &mut self.editing
+            && let Some(text) = shell.panels.borrow_mut().pasted.take()
+        {
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            editing.field.text.insert_str(editing.field.caret, &text);
+            editing.field.caret += text.len();
+        }
         if open && !self.open {
             let page = shell.panels.borrow().page.clone();
             if let Some(page) = self.pages.iter().find(|p| p.name == page && p.is_shown(shell)) {
@@ -668,6 +677,11 @@ impl Settings {
                 } else {
                     self.editing = None;
                 }
+                return true;
+            }
+            if shortcut(key, 'v') {
+                shell.panels.borrow_mut().awaits = true;
+                crate::parts::memo::fetch(shell);
                 return true;
             }
             if editing.field.key(key) == Edit::Accepted {

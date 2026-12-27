@@ -204,6 +204,10 @@ impl Custom {
 pub struct Picture {
     pub title: String,
     pub items: Vec<Item>,
+    /// What stays at the bottom while the rest scrolls.
+    pub foot: Vec<Item>,
+    /// The end of the items stays in sight as they grow.
+    pub follow: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -252,6 +256,12 @@ pub enum Item {
         #[serde(default)]
         active: bool,
         id: String,
+    },
+    /// A line to write in; Enter sends it.
+    Input {
+        id: String,
+        #[serde(default)]
+        hint: String,
     },
     /// Side by side, all as wide.
     Row {
@@ -348,9 +358,18 @@ impl Runner {
         Self { inside, thread, settings }
     }
 
-    /// A click on something with a name. A program that has ended is started for it.
+    /// A click on something with a name.
     pub fn click(&self, id: &str) {
-        let event = serde_json::json!({ "event": "click", "id": id }).to_string();
+        self.tell(serde_json::json!({ "event": "click", "id": id }).to_string());
+    }
+
+    /// What was written into a line.
+    pub fn text(&self, id: &str, text: &str) {
+        self.tell(serde_json::json!({ "event": "text", "id": id, "text": text }).to_string());
+    }
+
+    /// A program that has ended is started for it.
+    fn tell(&self, event: String) {
         if let Ok(mut inside) = self.inside.lock() {
             match inside.child.as_mut() {
                 Some((_, input)) => {
@@ -493,21 +512,25 @@ mod tests {
 
     #[test]
     fn pictures_are_read() {
-        let text = r#"{"title":"T","items":[{"type":"text","text":"a","size":"huge","tone":"accent"},{"type":"row","items":[{"type":"button","id":"b","icon":"add"}]},{"type":"rule"},{"type":"hologram","x":1}]}"#;
+        let text = r#"{"title":"T","items":[{"type":"text","text":"a","size":"huge","tone":"accent"},{"type":"row","items":[{"type":"button","id":"b","icon":"add"}]},{"type":"rule"},{"type":"hologram","x":1}],"foot":[{"type":"input","id":"ask","hint":"?"}],"follow":true}"#;
         let picture: Picture = serde_json::from_str(text).unwrap();
         assert_eq!(picture.items.len(), 4);
         assert_eq!(picture.items[3], Item::Unknown);
+        assert_eq!(picture.foot, [Item::Input { id: "ask".into(), hint: "?".into() }]);
+        assert!(picture.follow);
     }
 
     #[test]
     fn a_program_that_stays_hears_clicks_and_goes_with_its_widget() {
-        let custom = custom(r#"echo "{\"title\":\"$CHILI_SETTING_MY_CITY $$\"}"; while read -r line; do echo '{"title":"clicked"}'; done; sleep 60"#, "");
+        let custom = custom(r#"echo "{\"title\":\"$CHILI_SETTING_MY_CITY $$\"}"; while read -r line; do echo "$line" | grep -q '"text":"hi"' && echo '{"title":"written"}' || echo '{"title":"clicked"}'; done; sleep 60"#, "");
         let (runner, told) = heard(&custom, &[("my-city", "Rome")]);
         let title = told.recv_timeout(LONG).unwrap().unwrap().title;
         let (city, process) = title.split_once(' ').unwrap();
         assert_eq!(city, "Rome");
         runner.click("a");
         assert_eq!(told.recv_timeout(LONG).unwrap().unwrap().title, "clicked");
+        runner.text("b", "hi");
+        assert_eq!(told.recv_timeout(LONG).unwrap().unwrap().title, "written");
         drop(runner);
         // The thread ends after the program, and then nobody can tell any more.
         assert!(told.recv_timeout(LONG).is_err());

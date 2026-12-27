@@ -115,6 +115,10 @@ All is kept in `~/.local/state/chili-shell/dashboard.json`. At every start, and 
 
 A clock of another city comes in two sizes, "World clock" and "Small clock". The weather has two widgets: "Weather" shows it now and in the next hours, "Forecast" the week. Until you choose a city they take the one of your time zone. The weather is from [Open-Meteo](https://open-meteo.com), which needs no account. It is read every 15 minutes, only while such a widget is seen, and the service is told only where the city is, or its name if chili-shell does not know the place.
 
+The calendar marks the days that have events, and a click on a day shows them. "Events" shows what is on now and what comes next, with a button that joins the call. The calendars are added in the settings on the page "Calendar": links to iCal files, `.ics` files, or folders of them as `vdirsyncer` keeps. For Google Calendar take the "Secret address in iCal format" from the settings of the calendar. A link is read every 15 minutes and a file every minute; the shell only reads, so events are changed where they are. A notification comes 10 minutes before an event, or as you choose there. The links are secrets, so they are not in the config but in `~/.local/state/chili-shell/calendars.json`, which only you can read.
+
+"Timer" counts down and rings, also when the dashboard is closed or the shell was started again. The wheel over the digits changes the minutes. There can be many of them, each with a name.
+
 "Globe" is the Earth as it is now, with its day and its night. It marks the cities you list in its settings, and also yours with those of the clocks and of the weather, unless you turn that off. It turns by itself and by the hand. The clouds are only a picture. "Rates" shows up to 6 pairs of currencies and coins with their last week, such as `USD/RUB, BTC/USD`. Currencies come once a day from [currency-api](https://github.com/fawazahmed0/exchange-api), coins from [Binance](https://www.binance.com) at their price in USDT, which is taken for a dollar. Both need no account and are read every 5 minutes, only while the widget is seen.
 
 ### Widgets of other programs
@@ -156,11 +160,14 @@ The program prints pictures as JSON, one in a line, and the last one is seen:
 | `meter` | `value` from 0 to 1 |
 | `chart` | `values` from 0 to 1 |
 | `button` | `id`, `text` or `icon`, `active` |
+| `input` | `id`, `hint`: a line to write in, Enter sends it |
 | `row` | `items` side by side, `gap` points apart (8) |
 | `rule` | a line |
 | `space` | `size` in points |
 
-`tone` is `text`, `dim`, `accent`, `error` or a colour such as `#ff8800`. What has an `id` can be clicked. A program that stays gets a line `{"event": "click", "id": "more"}` on its input; one with an interval is run at once with this line in `CHILI_EVENT`.
+`tone` is `text`, `dim`, `accent`, `error` or a colour such as `#ff8800`. What has an `id` can be clicked. A program that stays gets a line `{"event": "click", "id": "more"}` on its input; one with an interval is run at once with this line in `CHILI_EVENT`. What is written into an `input` comes in the same way, as `{"event": "text", "id": "ask", "text": "..."}`.
+
+Beside `items` a picture may have `foot`, items that stay at the bottom while the rest scrolls, and `"follow": true`, which keeps the end of the items in sight as they grow.
 
 The settings are in the environment: `CHILI_SETTING_CITY` for the key `city`, and all of them as JSON in `CHILI_SETTINGS`. A setting of the type `city` also gives `CHILI_SETTING_ZONE`, its time zone. `CHILI_WIDGET` is the name of this very widget, and `CHILI_WIDTH` and `CHILI_HEIGHT` its size. The program runs only while its widget is seen and is ended with it, so what has to last belongs in a file. It has the rights of any program of yours: take widgets only from those you trust.
 

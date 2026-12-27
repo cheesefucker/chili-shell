@@ -57,6 +57,8 @@ pub enum Message {
     Weather(String, Result<crate::system::weather::Report, String>),
     /// The rates of these pairs were read, or why they were not.
     Rates(String, Result<Vec<crate::system::rates::Quote>, String>),
+    /// The calendars were read.
+    Agenda(crate::system::agenda::Found),
     /// What the program of a widget wants to be seen.
     Picture(String, crate::system::widgets::Shown),
     /// The gate of the lock is open, and the lock may go.
@@ -111,6 +113,10 @@ pub struct Shell {
     pub pictures: std::cell::RefCell<std::collections::HashMap<String, crate::system::widgets::Shown>>,
     pub weather: std::cell::RefCell<crate::system::kept::Kept<crate::system::weather::Report>>,
     pub rates: std::cell::RefCell<crate::system::kept::Kept<Vec<crate::system::rates::Quote>>>,
+    /// The events of the calendars of the user.
+    pub agenda: std::cell::RefCell<crate::system::agenda::Agenda>,
+    /// The timers of the dashboard.
+    pub timers: std::cell::RefCell<crate::system::timers::Timers>,
     pub audio: crate::system::audio::Audio,
     pub auth: std::cell::RefCell<crate::system::auth::Auth>,
     /// Who logs in and into what, when this is the login screen.
@@ -254,6 +260,11 @@ impl Shell {
             pictures: Default::default(),
             weather: std::cell::RefCell::new(crate::system::kept::Kept::new(crate::system::weather::FRESH)),
             rates: std::cell::RefCell::new(crate::system::kept::Kept::new(std::time::Duration::from_secs(5 * 60))),
+            agenda: if greets { Default::default() } else {
+                let post = post.clone();
+                std::cell::RefCell::new(crate::system::agenda::Agenda::load(move |found| post(Message::Agenda(found))))
+            },
+            timers: if greets { Default::default() } else { std::cell::RefCell::new(crate::system::timers::Timers::load()) },
             audio: Default::default(),
             tray: Vec::new(),
             players: Default::default(),

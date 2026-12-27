@@ -121,6 +121,8 @@ pub struct Popups {
     grab: Option<Grab>,
     /// The button of the edit mode that went down, and on which widget.
     pressed: Option<(String, Badge)>,
+    /// The one that was clicked last hears the keys before the others.
+    chosen: String,
     /// The outline of where the block in the hand would land glides from place to place.
     outline: Option<[Spring; 2]>,
     /// The themes of the dashboard are pages.
@@ -265,6 +267,7 @@ impl Popups {
             floor: [0.0; 4],
             grab: None,
             pressed: None,
+            chosen: String::new(),
             outline: None,
             leaf: Leaf::new(0, PITCH),
             canvas: Tween::new(0.0, 0.28, OUT_CUBIC),
@@ -930,6 +933,7 @@ impl Popups {
                 popup.felt = true;
                 if let Input::Press(LEFT) = input {
                     shell.panels.borrow_mut().hold();
+                    self.chosen.clone_from(&popup.name);
                 }
                 // A widget that is edited does nothing itself.
                 if editing && popup.widget {
@@ -969,15 +973,12 @@ impl Popups {
         changed
     }
 
-    /// The newest popup that takes the key has it.
+    /// The popup that was clicked last has the key, or else the newest one that takes it.
     pub fn key(&mut self, shell: &Shell, key: &crate::ui::input::Key) -> bool {
         let editing = shell.panels.borrow().editing;
-        self.list
-            .iter_mut()
-            .rev()
-            .filter(|p| p.block.started && !(editing && p.widget))
-            .any(|p| p.part.key(shell, key))
-            || self.turn_by_key(shell, key)
+        let mut hears: Vec<&mut Popup> = self.list.iter_mut().rev().filter(|p| p.block.started && !(editing && p.widget)).collect();
+        hears.sort_by_key(|p| p.name != self.chosen);
+        hears.into_iter().any(|p| p.part.key(shell, key)) || self.turn_by_key(shell, key)
     }
 
     /// The arrows and Tab go through the themes.

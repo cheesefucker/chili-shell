@@ -672,9 +672,9 @@ pub fn fetch(shell: &Shell) {
 }
 
 /// What can be clicked, and what the hand went down on.
-struct Hits<T> {
-    pointer: Pointer,
-    rects: Vec<(T, [f32; 4])>,
+pub(super) struct Hits<T> {
+    pub pointer: Pointer,
+    pub rects: Vec<(T, [f32; 4])>,
     pressed: Option<T>,
 }
 
@@ -691,7 +691,7 @@ impl<T: Copy + PartialEq> Hits<T> {
     }
 
     /// Returns what was clicked.
-    fn feed(&mut self, input: Input) -> Option<T> {
+    pub fn feed(&mut self, input: Input) -> Option<T> {
         self.pointer.feed(input);
         match input {
             Input::Leave => self.pressed = None,
@@ -705,7 +705,7 @@ impl<T: Copy + PartialEq> Hits<T> {
         None
     }
 
-    fn button(&mut self, shell: &Shell, paint: &mut Paint, mut button: Button, hit: T, rect: [f32; 4], enabled: bool) {
+    pub fn button(&mut self, shell: &Shell, paint: &mut Paint, mut button: Button, hit: T, rect: [f32; 4], enabled: bool) {
         if enabled {
             self.rects.push((hit, rect));
         }

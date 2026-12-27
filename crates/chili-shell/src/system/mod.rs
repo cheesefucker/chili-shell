@@ -1,4 +1,7 @@
+pub mod agenda;
 pub mod cities;
+mod ics;
+pub mod timers;
 pub mod host;
 pub mod widgets;
 pub mod dot;

@@ -70,10 +70,46 @@ pub struct Mate {
     pub mark: Mark,
 }
 
+/// The first number for those of the shell itself: programs never get so far, and those of other
+/// computers begin later.
+const OWN: u32 = 1 << 30;
+/// An action of the shell itself that opens a link, with the link after it.
+pub const OPEN: &str = "open:";
+
 /// The key of the action that takes a written answer.
 pub const REPLY: &str = "inline-reply";
 
 impl Note {
+    /// One of the shell itself, that stays for so many seconds.
+    pub fn own(app: &str, icon: &str, summary: String, body: String, actions: Vec<(String, String)>, stays: i32) -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(OWN);
+        Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            app: app.into(),
+            icon: icon.into(),
+            summary,
+            body,
+            actions,
+            urgency: Urgency::Normal,
+            timeout: stays * 1000,
+            desktop: String::new(),
+            pid: None,
+            transient: false,
+            resident: false,
+            image: None,
+            image_path: String::new(),
+            arrived: SystemTime::now(),
+            replaced: false,
+            reply: None,
+            mate: None,
+        }
+    }
+
+    /// It is of the shell itself, and no program waits for an answer.
+    fn is_own(&self) -> bool {
+        self.mate.is_none() && self.id >= OWN
+    }
+
     /// How the other computers know it.
     pub fn mark(&self) -> Mark {
         let came = self.arrived.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
@@ -602,6 +638,13 @@ impl Notes {
         if self.away(id, Deed::Act { key: key.to_owned() }) {
             return;
         }
+        if self.get(id).is_some_and(Note::is_own) {
+            if let Some(link) = key.strip_prefix(OPEN) {
+                super::apps::start(&["xdg-open".into(), link.into()], None);
+            }
+            self.dismiss(id);
+            return;
+        }
         let _ = self.reply.send(Reply::Action(id, key.to_owned()));
         if !self.get(id).is_some_and(|n| n.resident) {
             self.dismiss(id);
@@ -627,6 +670,10 @@ impl Notes {
         let Some(note) = self.get(id).cloned() else {
             return;
         };
+        if note.is_own() {
+            self.dismiss(id);
+            return;
+        }
         let default = note.actions.iter().any(|(key, _)| key == "default");
         if default {
             let _ = self.reply.send(Reply::Action(id, "default".into()));
