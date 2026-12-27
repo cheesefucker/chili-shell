@@ -65,7 +65,9 @@ pub fn record(screen: &str, size: [u32; 2], rate: u32) -> Command {
 pub fn play(name: &str, script: &Path) -> Command {
     let mut command = Command::new(PLAYER);
     command
-        .args(["--no-config", "--load-scripts=no", "--ytdl=no", "--profile=low-latency", "--hwdec=auto-safe"])
+        .args(["--no-config", "--load-scripts=no", "--ytdl=no", "--profile=low-latency", "--hwdec=vulkan,auto-safe"])
+        // The profile looks only at the beginning, and of this kind of video it would show one frame.
+        .args(["--demuxer-lavf-probe-info=yes", "--demuxer-lavf-analyzeduration=0.3"])
         .args(["--demuxer=lavf", "--demuxer-lavf-format=mpegts", "--no-terminal", "--no-osc", "--osd-level=0"])
         .args(["--no-input-default-bindings", "--force-window=immediate", "--fullscreen", "--wayland-app-id=chili-view"])
         .arg(format!("--title={}", name.replace('$', "")))
