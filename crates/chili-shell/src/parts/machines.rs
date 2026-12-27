@@ -162,6 +162,7 @@ fn about(right: Right) -> &'static str {
         Right::Control => "It locks this one, puts it to sleep",
         Right::Hands => "Its mouse, keys and pen work here",
         Right::Screen => "It sees this screen and hears it",
+        Right::Notices => "Share the notifications",
     }
 }
 

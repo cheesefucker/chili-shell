@@ -25,6 +25,7 @@ pub mod dbus;
 pub mod icons;
 pub mod monitor;
 pub mod mpris;
+pub mod mates;
 pub mod notifications;
 pub mod pam;
 pub mod layers;

@@ -16,7 +16,9 @@ use zbus::{
     OwnedVariant as OwnedValue, Variant as Value,
 };
 
-use super::icons::Picture;
+use chili_ipc::link::{Deed, Mark, Notice};
+
+use super::{icons::Picture, mates::{Afar, picture}};
 
 const PATH: &str = "/org/freedesktop/Notifications";
 const NAME: &str = "org.freedesktop.Notifications";
@@ -55,12 +57,35 @@ pub struct Note {
     pub replaced: bool,
     /// It takes a written answer, with this hint in the empty field.
     pub reply: Option<String>,
+    /// It came to another computer, and is only seen here too.
+    pub mate: Option<Mate>,
+}
+
+/// The computer that a notification came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mate {
+    pub id: String,
+    pub name: String,
+    /// Which one it is there.
+    pub mark: Mark,
 }
 
 /// The key of the action that takes a written answer.
 pub const REPLY: &str = "inline-reply";
 
 impl Note {
+    /// How the other computers know it.
+    pub fn mark(&self) -> Mark {
+        let came = self.arrived.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+        Mark { id: self.id, came }
+    }
+
+    /// Programs that run on both computers tell the same on both.
+    fn twin(&self, other: &Self) -> bool {
+        let apart = self.arrived.duration_since(other.arrived).unwrap_or_else(|e| e.duration());
+        apart < TWINS && (&self.app, &self.summary, &self.body) == (&other.app, &other.summary, &other.body)
+    }
+
     /// The actions that are buttons.
     pub fn buttons(&self) -> impl Iterator<Item = &(String, String)> {
         self.actions
@@ -200,6 +225,7 @@ impl Server {
             if hint.is_empty() { "Reply".to_owned() } else { hint }
         });
         let note = Note {
+            mate: None,
             reply,
             id,
             app: app_name,
@@ -309,6 +335,82 @@ mod tests {
     fn strips_markup() {
         assert_eq!(plain("<b>Hi</b> &amp; <a href=\"x\">bye</a>"), "Hi & bye");
     }
+
+    struct Seen {
+        notes: Notes,
+        replies: mpsc::UnboundedReceiver<Reply>,
+        afar: std::sync::mpsc::Receiver<Afar>,
+    }
+
+    fn seen() -> Seen {
+        let (reply, replies) = mpsc::unbounded_channel();
+        let (tell, afar) = std::sync::mpsc::channel();
+        Seen { notes: Notes::new(reply, tell), replies, afar }
+    }
+
+    fn own(id: u32, title: &str) -> Told {
+        let actions = vec![("yes".to_owned(), "Yes".to_owned())];
+        Told::Note(Box::new(Note {
+            id, app: "mail".into(), icon: String::new(), summary: title.into(), body: String::new(), actions, urgency: Urgency::Normal, timeout: -1,
+            desktop: String::new(), pid: None, transient: false, resident: false, image: None, image_path: String::new(), arrived: SystemTime::now(),
+            replaced: false, reply: None, mate: None,
+        }))
+    }
+
+    fn there(id: u32, came: u64, title: &str) -> Notice {
+        Notice { mark: Mark { id, came }, app: "mail".into(), title: title.into(), ..Notice::default() }
+    }
+
+    #[test]
+    fn one_of_another_computer_is_closed_there_and_nobody_here_hears_of_it() {
+        let mut seen = seen();
+        seen.notes.mate("m".into(), "x380".into(), there(1, 7, "Hello"));
+        let id = seen.notes.list[0].id;
+        assert!(id > MATES && seen.notes.popups == [id]);
+        seen.notes.dismiss(id);
+        assert!(seen.notes.list.is_empty());
+        assert!(matches!(seen.afar.try_recv(), Ok(Afar::Deed(to, Mark { id: 1, came: 7 }, Deed::Close)) if to == "m"));
+        assert!(seen.replies.try_recv().is_err());
+    }
+
+    #[test]
+    fn what_is_gone_there_is_gone_here_and_the_own_ones_stay() {
+        let mut seen = seen();
+        seen.notes.told(own(1, "Own"));
+        seen.notes.mate("m".into(), "x380".into(), there(1, 7, "One"));
+        seen.notes.mate("m".into(), "x380".into(), there(2, 8, "Two"));
+        seen.notes.mate("k".into(), "other".into(), there(2, 8, "Three"));
+        seen.notes.living("m", &[Mark { id: 2, came: 8 }]);
+        let titles: Vec<&str> = seen.notes.list.iter().map(|n| n.summary.as_str()).collect();
+        assert_eq!(titles, ["Three", "Two", "Own"]);
+        assert!(matches!(seen.afar.try_recv(), Ok(Afar::Note(_))));
+        assert!(seen.afar.try_recv().is_err());
+    }
+
+    #[test]
+    fn only_what_it_offers_is_done_from_there() {
+        let mut seen = seen();
+        seen.notes.told(own(1, "Own"));
+        let mark = seen.notes.list[0].mark();
+        seen.notes.done(Mark { came: mark.came + 1, ..mark }, Deed::Close);
+        seen.notes.done(mark, Deed::Act { key: "no".into() });
+        seen.notes.done(mark, Deed::Reply { text: "no".into() });
+        assert!(seen.replies.try_recv().is_err() && seen.notes.list.len() == 1);
+        seen.notes.done(mark, Deed::Act { key: "yes".into() });
+        assert!(matches!(seen.replies.try_recv(), Ok(Reply::Action(1, key)) if key == "yes"));
+        assert!(seen.notes.list.is_empty());
+    }
+
+    #[test]
+    fn the_same_on_both_is_seen_once() {
+        let mut seen = seen();
+        seen.notes.told(own(1, "Same"));
+        seen.notes.mate("m".into(), "x380".into(), there(1, 7, "Same"));
+        assert_eq!(seen.notes.list.len(), 1);
+        seen.notes.mate("m".into(), "x380".into(), there(2, 8, "Later"));
+        seen.notes.told(own(2, "Later"));
+        assert!(seen.notes.list.iter().all(|n| n.mate.is_none()) && seen.notes.list.len() == 2);
+    }
 }
 
 /// The notifications the shell keeps, the newest first, and those that pop up.
@@ -317,15 +419,29 @@ pub struct Notes {
     pub popups: Vec<u32>,
     pub silent: bool,
     reply: mpsc::UnboundedSender<Reply>,
+    /// To the other computers.
+    afar: std::sync::mpsc::Sender<Afar>,
+    /// The number of the next one from there. Those of this computer never get so far.
+    next: u32,
 }
 
+/// The same words on two computers within this time are one notification.
+const TWINS: std::time::Duration = std::time::Duration::from_secs(30);
+/// The first number for those of other computers.
+const MATES: u32 = 1 << 31;
+/// The longest words that are taken from another computer, and the most buttons.
+const WORDS: usize = 4000;
+const BUTTONS: usize = 8;
+
 impl Notes {
-    pub fn new(reply: mpsc::UnboundedSender<Reply>) -> Self {
+    pub fn new(reply: mpsc::UnboundedSender<Reply>, afar: std::sync::mpsc::Sender<Afar>) -> Self {
         Self {
             list: Vec::new(),
             popups: Vec::new(),
             silent: false,
             reply,
+            afar,
+            next: MATES,
         }
     }
 
@@ -336,34 +452,136 @@ impl Notes {
     pub fn told(&mut self, told: Told) {
         match told {
             Told::Note(note) => {
-                let note = *note;
-                let id = note.id;
-                let urgent = note.urgency == Urgency::Critical;
-                let replaced = note.replaced && self.list.iter().any(|n| n.id == id);
-                self.list.retain(|n| n.id != id);
-                self.list.insert(0, note);
-                if !replaced && (urgent || !self.silent) {
-                    self.popups.retain(|&p| p != id);
-                    self.popups.insert(0, id);
-                    self.popups.truncate(4);
+                // The other computer was faster with the same.
+                let twins: Vec<u32> = self.list.iter().filter(|n| n.mate.is_some() && n.twin(&note)).map(|n| n.id).collect();
+                for id in twins {
+                    self.remove(id, 3);
+                }
+                // What the shell says is about its own computer.
+                if note.app != "chili-shell" {
+                    let _ = self.afar.send(Afar::Note(note.clone()));
+                }
+                self.put(*note);
+            }
+            Told::Close(id) => {
+                if self.get(id).is_some_and(|n| n.mate.is_none()) {
+                    self.remove(id, 3);
                 }
             }
-            Told::Close(id) => self.remove(id, 3),
         }
     }
 
+    fn put(&mut self, note: Note) {
+        let id = note.id;
+        let urgent = note.urgency == Urgency::Critical;
+        let replaced = note.replaced && self.list.iter().any(|n| n.id == id);
+        self.list.retain(|n| n.id != id);
+        self.list.insert(0, note);
+        if !replaced && (urgent || !self.silent) {
+            self.popups.retain(|&p| p != id);
+            self.popups.insert(0, id);
+            self.popups.truncate(4);
+        }
+    }
+
+    /// Another computer has one.
+    pub fn mate(&mut self, machine: String, name: String, notice: Notice) {
+        let old = self.list.iter().find(|n| n.mate.as_ref().is_some_and(|m| m.id == machine && m.mark.id == notice.mark.id)).map(|n| n.id);
+        let id = old.unwrap_or_else(|| {
+            self.next = self.next.checked_add(1).unwrap_or(MATES);
+            self.next
+        });
+        let short = |text: String| if text.chars().count() > WORDS { text.chars().take(WORDS).collect() } else { text };
+        let note = Note {
+            id,
+            app: short(notice.app),
+            // A name or a path would be of something there.
+            icon: String::new(),
+            summary: short(notice.title),
+            body: short(notice.body),
+            actions: notice.actions.into_iter().take(BUTTONS).collect(),
+            urgency: if notice.urgent { Urgency::Critical } else { Urgency::Normal },
+            timeout: notice.timeout,
+            desktop: String::new(),
+            pid: None,
+            transient: notice.transient,
+            resident: notice.resident,
+            image: notice.picture.as_deref().and_then(picture).map(Arc::new),
+            image_path: String::new(),
+            arrived: SystemTime::now(),
+            replaced: notice.again,
+            reply: notice.reply,
+            mate: Some(Mate { id: machine, name, mark: notice.mark }),
+        };
+        if !self.list.iter().any(|n| n.mate.is_none() && n.twin(&note)) {
+            self.put(note);
+        }
+    }
+
+    /// Only these are left on that computer.
+    pub fn living(&mut self, machine: &str, living: &[Mark]) {
+        self.forget(|mate| mate.id == machine && !living.contains(&mate.mark));
+    }
+
+    /// Those of some computers are not seen here any more. They stay there.
+    pub fn forget(&mut self, which: impl Fn(&Mate) -> bool) {
+        for id in self.list.iter().filter(|n| n.mate.as_ref().is_some_and(&which)).map(|n| n.id).collect::<Vec<_>>() {
+            self.remove(id, 3);
+        }
+    }
+
+    /// Something was done on another computer with one of this.
+    pub fn done(&mut self, mark: Mark, done: Deed) {
+        // The number may be of a newer one by now.
+        let Some(note) = self.list.iter().find(|n| n.mate.is_none() && n.mark() == mark) else {
+            return;
+        };
+        let known = |key: &str| note.actions.iter().any(|(k, _)| k == key);
+        match done {
+            Deed::Close => self.dismiss(mark.id),
+            Deed::Open => self.activate(mark.id),
+            Deed::Act { key } if known(&key) => self.invoke(mark.id, &key),
+            Deed::Reply { text } if note.reply.is_some() => self.reply(mark.id, &text),
+            Deed::Act { .. } | Deed::Reply { .. } => {}
+        }
+    }
+
+    /// Tells a computer, or all, which ones are still here.
+    pub fn tell_living(&self, to: Option<String>) {
+        let _ = self.afar.send(Afar::Living(to, self.list.iter().filter(|n| n.mate.is_none()).map(Note::mark).collect()));
+    }
+
+    /// Does it where the notification came to, if that is another computer.
+    fn away(&mut self, id: u32, done: Deed) -> bool {
+        let Some(note) = self.get(id) else {
+            return false;
+        };
+        let Some(mate) = note.mate.clone() else {
+            return false;
+        };
+        let stays = note.resident && !matches!(done, Deed::Close);
+        let _ = self.afar.send(Afar::Deed(mate.id, mate.mark, done));
+        if !stays {
+            self.remove(id, 3);
+        }
+        true
+    }
+
     fn remove(&mut self, id: u32, reason: u32) {
-        let had = self.list.iter().any(|n| n.id == id);
+        let own = self.get(id).is_some_and(|n| n.mate.is_none());
         self.list.retain(|n| n.id != id);
         self.popups.retain(|&p| p != id);
-        if had {
+        if own {
             let _ = self.reply.send(Reply::Closed(id, reason));
+            self.tell_living(None);
         }
     }
 
     /// The hand took it away.
     pub fn dismiss(&mut self, id: u32) {
-        self.remove(id, 2);
+        if !self.away(id, Deed::Close) {
+            self.remove(id, 2);
+        }
     }
 
     pub fn dismiss_all(&mut self) {
@@ -381,6 +599,9 @@ impl Notes {
     }
 
     pub fn invoke(&mut self, id: u32, key: &str) {
+        if self.away(id, Deed::Act { key: key.to_owned() }) {
+            return;
+        }
         let _ = self.reply.send(Reply::Action(id, key.to_owned()));
         if !self.get(id).is_some_and(|n| n.resident) {
             self.dismiss(id);
@@ -389,6 +610,9 @@ impl Notes {
 
     /// Sends a written answer, and it goes.
     pub fn reply(&mut self, id: u32, text: &str) {
+        if self.away(id, Deed::Reply { text: text.to_owned() }) {
+            return;
+        }
         let _ = self.reply.send(Reply::Replied(id, text.to_owned()));
         if !self.get(id).is_some_and(|n| n.resident) {
             self.dismiss(id);
@@ -397,6 +621,9 @@ impl Notes {
 
     /// A click on it: its default action, and the window of its application comes forward.
     pub fn activate(&mut self, id: u32) {
+        if self.away(id, Deed::Open) {
+            return;
+        }
         let Some(note) = self.get(id).cloned() else {
             return;
         };

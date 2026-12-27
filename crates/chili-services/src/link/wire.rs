@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use chili_ipc::{
     Key,
-    link::{Act, Health, Load, Note, Side, Stream},
+    link::{Act, Deed, Health, Load, Mark, Note, Notice, Side, Stream},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use super::steer::Shape;
@@ -78,6 +78,11 @@ pub enum Word {
     Keys { keys: Vec<Key> },
     /// Where the one who says it stands.
     Place { side: Option<Side> },
+    /// A notification, and the numbers of all that are left.
+    Notice { notice: Notice },
+    Living { living: Vec<Mark> },
+    /// What was done with one that was told of.
+    Deed { mark: Mark, done: Deed },
     /// The other one was forgotten.
     Bye,
     /// Of a newer version.

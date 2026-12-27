@@ -188,6 +188,8 @@ The mouse and the keyboard of one computer can work on the other, once "Its mous
 
 Ctrl+Alt+Esc always brings everything back. It also comes back by itself when the connection is lost, when this computer is locked and after five minutes without a touch. The devices are read with the group `input`, and the other computer makes its own copies of them, which the package allows with a rule for udev; without the package copy `contrib/udev/65-chili-shell.rules` to `/etc/udev/rules.d`.
 
+The notifications of one computer are seen on the other one too, with "Share the notifications", which is on at first and has to be on at both. One of another computer has a stripe, a tint and the name of that computer. What is closed on one is gone on both. Its buttons and the field for an answer work from here, and a click opens it where it came. When a program tells the same on both, it is seen once. Each computer is silent for itself. Notifications of a phone do not come here yet.
+
 To see the other computer too, turn on "It sees this screen and hears it" for this one there; it is off at first. Then "Screen" in the widget, or `chili view`, opens the screen in focus of the other computer here, with its sound, and the mouse and the keys go there with it, if they are allowed.
 
 - Ctrl+Alt+Esc brings the mouse and the keys back, and the screen stays seen. A click on it goes there again, `F` makes it a window or the whole screen, and `Q` or Esc closes it

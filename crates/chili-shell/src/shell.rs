@@ -229,7 +229,7 @@ impl Shell {
             std::thread::spawn(move || post(Message::Apps(crate::system::apps::find())));
         }
         Self {
-            services,
+            services: services.clone(),
             panel_before: Default::default(),
             keyboard_before: Default::default(),
             keyboard_pulled: Default::default(),
@@ -297,6 +297,12 @@ impl Shell {
             notes: std::cell::RefCell::new(crate::system::notifications::Notes::new({
                 let post = post.clone();
                 crate::system::notifications::spawn(&runtime, move |told| post(Message::Notes(told)))
+            }, {
+                let (post, services) = (post.clone(), services.clone());
+                crate::system::mates::spawn(move |link| {
+                    let post = post.clone();
+                    services.ask(chili_ipc::Request::Link { link }, move |event| post(Message::Event(Box::new(event))));
+                })
             })),
             runtime,
         }

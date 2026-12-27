@@ -622,6 +622,12 @@ impl Core {
         node.or_else(|| self.friend(id).map(|f| f.name)).unwrap_or_default()
     }
 
+    /// The computers that are there and see the notifications of this one.
+    fn sharers(&self) -> Vec<String> {
+        let phone = |id: &str| self.friend(id).is_some_and(|f| f.phone);
+        self.lanes.borrow().iter().filter(|(id, l)| l.online && self.may(id, Right::Notices) && !phone(id)).map(|(id, _)| id.clone()).collect()
+    }
+
     /// Speaks to a computer that is there.
     fn word(&self, id: &str, word: Word) -> Result<()> {
         let lanes = self.lanes.borrow();
@@ -768,6 +774,7 @@ impl Core {
             Word::Open { .. } => Some(Right::Links),
             Word::Offer { .. } => Some(Right::Files),
             Word::Act { .. } => Some(Right::Control),
+            Word::Notice { .. } | Word::Living { .. } | Word::Deed { .. } => Some(Right::Notices),
             Word::Keys { .. } => Some(Right::Hands),
             _ => None,
         };
@@ -797,6 +804,9 @@ impl Core {
                 }
             }
             Word::Notes { notes } => self.send(LinkEvent::Notes { notes }),
+            Word::Notice { notice } => self.send(LinkEvent::Notice { id: id.to_owned(), name: self.name(id), notice }),
+            Word::Living { living } => self.send(LinkEvent::Living { id: id.to_owned(), living }),
+            Word::Deed { mark, done } => self.send(LinkEvent::Deed { mark, done }),
             Word::Open { url } => {
                 ensure!(is_link(&url), "it is not a link");
                 ensure!(!self.locked.get(), "a link came while the screen is locked");
@@ -2279,6 +2289,10 @@ impl Core {
                 });
             }
             LinkAsk::Allow { id, right, on } => {
+                if right == Right::Notices && !on && self.sharers().contains(&id) {
+                    // Those of this computer do not stay there.
+                    self.word(&id, Word::Living { living: Vec::new() })?;
+                }
                 {
                     let mut friends = self.friends.borrow_mut();
                     friends.iter_mut().find(|f| f.id == id).context("it is not paired")?.rights.set(right, on);
@@ -2319,6 +2333,17 @@ impl Core {
                 });
             }
             LinkAsk::Tell { told } => self.tell(told),
+            LinkAsk::Notice { notice } => {
+                for to in self.sharers() {
+                    self.word(&to, Word::Notice { notice: notice.clone() })?;
+                }
+            }
+            LinkAsk::Living { id, living } => {
+                for to in self.sharers().into_iter().filter(|to| id.as_ref().is_none_or(|id| id == to)) {
+                    self.word(&to, Word::Living { living: living.clone() })?;
+                }
+            }
+            LinkAsk::Deed { id, mark, done } => self.word(&id, Word::Deed { mark, done })?,
             LinkAsk::Notes { id, notes } => {
                 let lanes = self.lanes.borrow();
                 let to: Vec<String> = lanes.iter().filter(|(to, l)| l.online && id.as_ref().is_none_or(|id| id == *to)).map(|(to, _)| to.clone()).collect();

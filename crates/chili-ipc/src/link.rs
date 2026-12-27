@@ -26,6 +26,8 @@ pub enum Right {
     Hands,
     /// It sees the screen of this computer and hears it.
     Screen,
+    /// The notifications are seen on both, and answered on either.
+    Notices,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,17 +41,18 @@ pub struct Rights {
     pub control: bool,
     pub hands: bool,
     pub screen: bool,
+    pub notices: bool,
 }
 
 impl Default for Rights {
     fn default() -> Self {
-        Self { clipboard: true, notes: true, links: true, files: true, look: true, control: true, hands: false, screen: false }
+        Self { clipboard: true, notes: true, links: true, files: true, look: true, control: true, hands: false, screen: false, notices: true }
     }
 }
 
 impl Rights {
-    pub const ALL: [Right; 8] = [Right::Clipboard, Right::Notes, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands, Right::Screen];
-    /// A phone has no notes.
+    pub const ALL: [Right; 9] = [Right::Clipboard, Right::Notices, Right::Notes, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands, Right::Screen];
+    /// A phone has no notes, and does not tell its notifications.
     pub const PHONE: [Right; 6] = [Right::Clipboard, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands];
 
     /// What is asked about a computer or a phone.
@@ -67,6 +70,7 @@ impl Rights {
             Right::Control => self.control,
             Right::Hands => self.hands,
             Right::Screen => self.screen,
+            Right::Notices => self.notices,
         }
     }
 
@@ -80,6 +84,7 @@ impl Rights {
             Right::Control => &mut self.control,
             Right::Hands => &mut self.hands,
             Right::Screen => &mut self.screen,
+            Right::Notices => &mut self.notices,
         } = on;
     }
 }
@@ -104,6 +109,46 @@ pub struct Told {
     pub title: String,
     pub artist: String,
     pub playing: bool,
+}
+
+/// Which notification of a computer: its number, and when it came there. Numbers begin anew with the shell.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    pub id: u32,
+    pub came: u64,
+}
+
+/// A notification as the computers tell it to each other.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Notice {
+    pub mark: Mark,
+    pub app: String,
+    pub title: String,
+    pub body: String,
+    /// A small PNG in letters.
+    pub picture: Option<String>,
+    /// Keys and labels.
+    pub actions: Vec<(String, String)>,
+    pub urgent: bool,
+    pub timeout: i32,
+    pub transient: bool,
+    pub resident: bool,
+    /// It takes a written answer, with this hint.
+    pub reply: Option<String>,
+    /// It is in place of the one with the same number.
+    pub again: bool,
+}
+
+/// What was done on one computer with a notification of another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "deed", rename_all = "lowercase")]
+pub enum Deed {
+    Close,
+    /// It was clicked.
+    Open,
+    Act { key: String },
+    Reply { text: String },
 }
 
 /// A note as the computers tell it to each other. A secret one is never told.
@@ -419,6 +464,16 @@ pub enum LinkAsk {
     },
     /// The shell tells how its computer is.
     Tell { told: Told },
+    /// A notification came here. All who share them see it.
+    Notice { notice: Notice },
+    /// Only these are still here. Without an id everybody hears it.
+    Living {
+        #[serde(default)]
+        id: Option<String>,
+        living: Vec<Mark>,
+    },
+    /// Something was done here with a notification of that computer.
+    Deed { id: String, mark: Mark, done: Deed },
 }
 
 /// What the links want of the shell.
@@ -435,6 +490,12 @@ pub enum LinkEvent {
     Keys { keys: Vec<Key> },
     /// Another computer has these.
     Notes { notes: Vec<Note> },
+    /// A notification of another computer.
+    Notice { id: String, name: String, notice: Notice },
+    /// Only these of its notifications are still there.
+    Living { id: String, living: Vec<Mark> },
+    /// Something was done there with a notification of this computer.
+    Deed { mark: Mark, done: Deed },
     /// The pointer comes in over this edge, and carries something.
     Enter {
         side: Side,

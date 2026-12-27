@@ -731,7 +731,11 @@ impl App {
                     screen.changed(&self.shell);
                 }
             }
-            Message::Notes(told) => {
+            Message::Notes(mut told) => {
+                if let crate::system::notifications::Told::Note(note) = &mut told {
+                    // Another computer may not have the program.
+                    note.icon = crate::views::toasts::icon(&self.shell, note);
+                }
                 self.shell.notes.get_mut().told(told);
                 for screen in &mut self.screens {
                     screen.changed(&self.shell);
@@ -800,6 +804,15 @@ impl App {
             LinkEvent::Links { links } => {
                 let shares = |m: &chili_ipc::link::Machine| m.paired && m.online && m.rights.notes;
                 let old = std::mem::replace(&mut shell.links, links);
+                let mates = |m: &chili_ipc::link::Machine| m.paired && m.rights.notices && !m.phone;
+                let machines = &shell.links.machines;
+                shell.notes.get_mut().forget(|mate| !machines.iter().any(|m| m.id == mate.id && mates(m)));
+                for machine in machines.iter().filter(|m| m.online && mates(m)) {
+                    // What was closed while it was away is not kept there.
+                    if !old.machines.iter().any(|o| o.id == machine.id && o.online && mates(o)) {
+                        shell.notes.borrow().tell_living(Some(machine.id.clone()));
+                    }
+                }
                 // Whoever has just come hears of everything.
                 for machine in shell.links.machines.iter().filter(|m| shares(m)) {
                     if !old.machines.iter().any(|o| o.id == machine.id && shares(o)) {
@@ -814,6 +827,24 @@ impl App {
             LinkEvent::Notes { notes } => {
                 shell.memos.get_mut().receive(notes);
                 shell.tell_notes();
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
+            LinkEvent::Notice { id, name, notice } => {
+                shell.notes.get_mut().mate(id, name, notice);
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
+            LinkEvent::Living { id, living } => {
+                shell.notes.get_mut().living(&id, &living);
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
+            LinkEvent::Deed { mark, done } => {
+                shell.notes.get_mut().done(mark, done);
                 for screen in &mut self.screens {
                     screen.changed(&self.shell);
                 }

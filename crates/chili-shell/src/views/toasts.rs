@@ -17,7 +17,7 @@ use crate::{
         motion::{Spring, crisp},
         paint::Paint,
         text::Font,
-        theme::{LETTERS, RADIUS},
+        theme::{LETTERS, RADIUS, alpha},
         tube::Tube,
     },
 };
@@ -510,8 +510,26 @@ pub fn height(paint: &mut Paint, note: &Note, width: f32, lines: u32) -> f32 {
     if note.reply.is_some() {
         content += 6.0 + 34.0 + 4.0;
     }
-    (content + 26.0).max(72.0)
+    let mate = if note.mate.is_some() { MATE } else { 0.0 };
+    (content + 26.0).max(72.0) + mate
 }
+
+/// The name or the file of its icon.
+pub fn icon(shell: &Shell, note: &Note) -> String {
+    if !note.image_path.is_empty() {
+        return note.image_path.clone();
+    }
+    if !note.icon.is_empty() {
+        return note.icon.trim_start_matches("file://").to_owned();
+    }
+    let apps = shell.apps.borrow();
+    let wanted = if note.desktop.is_empty() { &note.app } else { &note.desktop };
+    let app = apps.list.iter().find(|e| e.id.eq_ignore_ascii_case(wanted) || e.name.eq_ignore_ascii_case(wanted));
+    app.map(|e| e.icon.clone()).unwrap_or_default()
+}
+
+/// Above one of another computer stands its name, so tall.
+const MATE: f32 = 26.0;
 
 pub fn face(
     shell: &Shell,
@@ -537,22 +555,24 @@ pub fn face(
         paint.rect([0.0, 0.0, w, 1.0], theme.edge(), 0.0);
     }
     let urgent = note.urgency == Urgency::Critical;
-    let icon_box = [14.0, 14.0, 44.0, 44.0];
+    let mut y = 12.0;
+    if let Some(mate) = &note.mate {
+        // A tint, a stripe at the side and the name of the computer.
+        paint.rect([1.0, 1.0, w - 2.0, h - 2.0], alpha(theme.accent, 0.08), if look.plain { 0.0 } else { RADIUS });
+        paint.rect([0.0, RADIUS, 4.0, h - 2.0 * RADIUS], theme.accent, 2.0);
+        let font = Font::mono(LETTERS - 2.0);
+        let name = paint.elided(&mate.name.to_uppercase(), font, w - 90.0);
+        let size = paint.measure(&name, font);
+        let tag = [14.0, 10.0, 8.0 + 16.0 + 6.0 + size[0] + 8.0, 20.0];
+        paint.rect(tag, theme.accent, RADIUS.min(6.0));
+        paint.centered("computer", Font::icons(16.0), [tag[0] + 8.0, tag[1], 16.0, tag[3]], theme.surface);
+        paint.label(&name, font, tag[0] + 30.0, tag[1] + (tag[3] - size[1]) / 2.0, theme.surface);
+        y += MATE;
+    }
+    let icon_box = [14.0, y + 2.0, 44.0, 44.0];
     paint.rect(icon_box, if urgent { theme.error } else { theme.field() }, RADIUS);
     let image = picture.or_else(|| {
-        let name = if !note.image_path.is_empty() {
-            note.image_path.clone()
-        } else if !note.icon.is_empty() {
-            note.icon.trim_start_matches("file://").to_owned()
-        } else {
-            let apps = shell.apps.borrow();
-            let wanted = if note.desktop.is_empty() { &note.app } else { &note.desktop };
-            apps.list
-                .iter()
-                .find(|e| e.id.eq_ignore_ascii_case(wanted) || e.name.eq_ignore_ascii_case(wanted))
-                .map(|e| e.icon.clone())
-                .unwrap_or_default()
-        };
+        let name = icon(shell, note);
         shell.icons.borrow_mut().get(&name, (88.0 * paint.scale / 2.0).round() as u32 * 2)
     });
     match image {
@@ -567,7 +587,6 @@ pub fn face(
     let font = Font::mono(LETTERS);
     let x = 72.0;
     let right = w - 14.0;
-    let mut y = 12.0;
     let summary = if note.summary.is_empty() { &note.app } else { &note.summary };
     let stamp = {
         let since = note.arrived.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
