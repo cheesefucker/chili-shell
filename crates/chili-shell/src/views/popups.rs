@@ -81,6 +81,7 @@ impl Popup {
         };
         let mut block = Block::new(size, edge);
         block.retreats = name == "topics";
+        block.calm = part.calm();
         if matches!(kind_of(name), "slips" | "paper") {
             block.turns = 0.2;
         }

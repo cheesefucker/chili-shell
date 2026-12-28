@@ -59,6 +59,8 @@ pub struct Block {
     pub delay: f32,
     /// Plain, with no plate under what it holds.
     pub bare: bool,
+    /// Without the lattice and the waves behind what is read.
+    pub calm: bool,
     pub tube: Tube,
     pub started: bool,
     pub pointer: Pointer,
@@ -117,6 +119,7 @@ impl Block {
             source: None,
             delay: 0.0,
             bare: false,
+            calm: false,
             tube,
             started: false,
             pointer: Pointer::default(),
@@ -459,12 +462,13 @@ impl Block {
         let rect = self.rect();
         let size = self.size;
         let bright = self.hovered;
-        let bare = self.bare;
+        let (bare, calm) = (self.bare, self.calm);
         self.tube
             .draw(paint, passes, &shell.theme, &shell.look, rect, |paint, passes| {
                 if !bare {
                     Plate {
                         bright,
+                        quiet: calm,
                         ..Plate::default()
                     }
                     .draw(paint, &shell.theme, shell.look.drift, [0.0, 0.0, size[0], size[1]]);

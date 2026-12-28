@@ -1,5 +1,6 @@
-//! A day: a ring of its hours, where a plan is made by drawing it, and what else is on it. It is the
-//! right side of the calendar, and the widget "Today".
+//! A day: a ring of its hours with what is on now or comes next, and a few lines of the rest. A plan
+//! is drawn on the ring, or made in steps, each with one question. It is the lower part of the
+//! calendar, and the widget "Today".
 
 use std::time::{Duration, Instant};
 
@@ -11,7 +12,7 @@ use super::{
     Part,
     agenda::{self, Listing, midnight, today, tomorrow},
     memo::Hits,
-    rule, words, words_width,
+    rule, words,
 };
 use crate::{
     shell::Shell,
@@ -25,7 +26,7 @@ use crate::{
         button::Button,
         editor::shortcut,
         field::{Edit, Field},
-        input::{FINGER, Input, Key, Keysym, LEFT, inside, offset},
+        input::{FINGER, Input, Key, Keysym, LEFT, inside},
         knob::Knob,
         marks::Marks,
         motion::Spring,
@@ -39,7 +40,7 @@ use crate::{
 const HEAD: f32 = 46.0;
 const SIDE: f32 = 18.0;
 const SMALL: f32 = 13.0;
-pub const SIZE: [f32; 2] = [368.0, 556.0];
+pub const SIZE: [f32; 2] = [368.0, 512.0];
 const DAY: i32 = 24 * 60;
 /// The hand draws in quarters of an hour.
 const SNAP: i32 = 15;
@@ -51,6 +52,10 @@ const WIDE: f32 = 36.0;
 /// What is under the ring begins here.
 const UNDER: f32 = MIDDLE[1] + FAR + 8.0;
 const KEY: f32 = 40.0;
+/// The keys below begin here.
+const BAR: f32 = SIZE[1] - KEY - 12.0;
+/// So many lines are seen at once; more are a click away.
+const FEW: usize = 3;
 /// How long the key that throws away has to be held.
 const HOLD: f32 = 0.7;
 const ARCS: usize = 14;
@@ -65,8 +70,15 @@ const AGAIN: [(Repeat, &str); 5] = [(Repeat::Never, "once"), (Repeat::Daily, "da
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Hit {
-    /// Begins one, or makes the one that is written into this.
+    /// Makes the one that is written into this.
     Kind(usize),
+    /// Begins one.
+    New,
+    /// Shows all of the day, or only the ring again.
+    All,
+    Go(Page),
+    /// With an hour, for the whole day, or for some day.
+    When(When),
     /// The middle of the ring.
     Middle,
     Line,
@@ -78,6 +90,22 @@ enum Hit {
     /// The next day that is chosen is its last one.
     End,
     Shift,
+}
+
+/// One question after the other. The last two are side ways of the name.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Page {
+    What,
+    When,
+    Name,
+    More,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum When {
+    Hour,
+    Whole,
+    Some,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -119,11 +147,20 @@ struct Arc {
 
 pub struct Face {
     pub day: Date,
+    /// The day that was seen before the plan was begun; who leaves it comes back there.
+    came: Date,
     hits: Hits<Hit>,
     list: Listing,
     arcs: Vec<Arc>,
     draft: Option<Draft>,
+    page: Page,
+    /// All of the day is listed instead of the ring.
+    all: bool,
+    /// What is on now or next, and whether it is on.
+    focus: Option<(Event, bool)>,
     drag: Option<Drag>,
+    /// The hand draws one that was not there.
+    fresh: bool,
     /// The ends of the drawn one run after the hand.
     ends: [Spring; 2],
     knobs: [Knob; 3],
@@ -137,9 +174,9 @@ pub struct Face {
     rise: Spring,
     pastes: bool,
     rest: f32,
-    /// There is a month beside it, to choose the last day there.
+    /// There is a month over it, with a head of its own, and the last day is chosen there.
     pub month: bool,
-    ending: bool,
+    pub ending: bool,
 }
 
 /// The minute of the day where the hand is.
@@ -169,6 +206,22 @@ fn told_bells(bells: &[i32]) -> String {
     }
 }
 
+/// How long it still is, in as few letters as say it.
+fn left_told(seconds: i64) -> String {
+    let minutes = ((seconds + 59) / 60) as i32;
+    if minutes >= 6 * 60 { format!("{}h", (minutes + 30) / 60) } else { long_told(minutes) }
+}
+
+/// What the day is about now: what is on, or else what comes next. Work is only the ground of the
+/// day, so it is told of when there is nothing else.
+fn focus(events: &[Event], now: i64) -> Option<(Event, bool)> {
+    let work = |e: &Event| e.plan.as_ref().is_some_and(|p| p.kind == Kind::Shifts);
+    let timed = || events.iter().filter(|e| !e.whole && !e.plan.as_ref().is_some_and(|p| p.done));
+    let on = |works: bool| timed().filter(move |e| work(e) == works && e.start <= now && e.end > now).min_by_key(|e| e.end);
+    let next = || timed().filter(|e| e.start > now).min_by_key(|e| e.start);
+    on(false).map(|e| (e, true)).or_else(|| next().map(|e| (e, false))).or_else(|| on(true).map(|e| (e, true))).map(|(e, on)| (e.clone(), on))
+}
+
 fn long_told(minutes: i32) -> String {
     match (minutes / 60, minutes % 60) {
         (0, rest) => format!("{rest}m"),
@@ -187,14 +240,73 @@ impl Draft {
         all
     }
 
-    /// The knobs of this kind.
-    fn turned(&self) -> Vec<Turned> {
-        match self.plan.kind {
-            Kind::Event => vec![Turned::Again, Turned::Bells],
-            Kind::Birthday => vec![Turned::Year, Turned::Bells],
-            Kind::Shifts => vec![Turned::On, Turned::Off, Turned::Bells],
-            Kind::Todo if self.plan.day.is_some() => vec![Turned::Bells],
-            Kind::Todo => Vec::new(),
+    /// The knobs of a page.
+    fn turned(&self, page: Page) -> Vec<Turned> {
+        match (page, self.plan.kind) {
+            (Page::When, Kind::Birthday) => vec![Turned::Year],
+            (Page::When, Kind::Shifts) => vec![Turned::On, Turned::Off],
+            (Page::More, Kind::Event) => vec![Turned::Again, Turned::Bells],
+            (Page::More, Kind::Todo) if self.plan.day.is_none() => Vec::new(),
+            (Page::More, _) => vec![Turned::Bells],
+            _ => Vec::new(),
+        }
+    }
+
+    /// When it is, in a line.
+    fn when_told(&self) -> String {
+        let plan = &self.plan;
+        let Some(day) = plan.day else { return "Some day".into() };
+        let short = |d: Date| format!("{} {}", d.day(), &time::MONTHS[d.month() as usize - 1][..3]);
+        let week = &time::WEEKDAYS[day.weekday().to_monday_zero_offset() as usize][..3];
+        match (plan.kind, plan.minute) {
+            (Kind::Birthday, _) if plan.yearless => short(day),
+            (Kind::Birthday, _) => format!("{} {}", short(day), day.year()),
+            (Kind::Shifts, _) => format!("{}/{} from {}", plan.on, plan.off, short(day)),
+            (_, Some(from)) if plan.long > 0 => format!("{week} {}, {} - {}", short(day), phrase::hour(from), phrase::hour(from + plan.long)),
+            (_, Some(from)) => format!("{week} {}, {}", short(day), phrase::hour(from)),
+            _ if plan.days > 1 => format!("{} - {}", short(day), short(day.saturating_add(jiff::ToSpan::days(i64::from(plan.days - 1))))),
+            _ => format!("{week} {}, all day", short(day)),
+        }
+    }
+
+    /// How often it comes and when it tells of itself, in a line.
+    fn more_told(&self) -> String {
+        let before: Vec<String> = self.plan.remind.iter().filter(|b| **b != 0).map(|b| phrase::before(*b)).collect();
+        let bells = match (before.is_empty(), self.plan.remind.contains(&0)) {
+            (true, false) => "no reminder".to_owned(),
+            (true, true) => "at the start".into(),
+            (false, false) => format!("{} before", before.join(", ")),
+            (false, true) => format!("{} before, at start", before.join(", ")),
+        };
+        match self.plan.repeat {
+            Repeat::Never => bells,
+            _ => format!("every {}, {bells}", self.told(Turned::Again).1),
+        }
+    }
+
+    /// With an hour, for the whole day, or for some day.
+    fn set(&mut self, when: When, day: Date) {
+        self.when(|plan| {
+            if when == When::Some {
+                (plan.day, plan.minute, plan.long) = (None, None, 0);
+                return;
+            }
+            plan.day = plan.day.or(Some(day));
+            if when == When::Whole {
+                (plan.minute, plan.long) = (None, 0);
+            } else if plan.minute.is_none() {
+                plan.days = 1;
+                plan.minute = Some(12 * 60);
+                plan.long = if plan.kind == Kind::Todo { 0 } else { 60 };
+            }
+        });
+    }
+
+    fn stood(&self) -> When {
+        match (self.plan.day, self.plan.minute) {
+            (None, _) => When::Some,
+            (_, None) => When::Whole,
+            _ => When::Hour,
         }
     }
 
@@ -349,11 +461,16 @@ impl Face {
         let end = Spring::new(0.0, 620.0, 34.0).precision(0.05);
         Self {
             day: today(),
+            came: today(),
             hits: Hits::default(),
             list: Listing::default(),
             arcs: Vec::new(),
             draft: None,
+            page: Page::Name,
+            all: false,
+            focus: None,
             drag: None,
+            fresh: false,
             ends: [end; 2],
             knobs: Default::default(),
             turned: Vec::new(),
@@ -405,9 +522,12 @@ impl Face {
     /// Whole days, from one to another.
     pub fn span(&mut self, shell: &Shell, from: Date, to: Date) {
         let [from, to] = [from.min(to), from.max(to)];
+        let seen = if self.draft.is_some() { self.came } else { self.day };
         self.day = from;
         if self.draft.as_ref().is_none_or(|d| d.plan.kind != Kind::Event) {
-            self.begin(shell, Kind::Event);
+            self.begin(Kind::Event);
+            self.came = seen;
+            self.turn(shell, Page::Name);
         }
         if let Some(draft) = &mut self.draft {
             draft.when(|plan| {
@@ -426,15 +546,32 @@ impl Face {
         Some([first, first.saturating_add(jiff::ToSpan::days(i64::from(plan.days.max(1) - 1)))])
     }
 
-    fn begin(&mut self, shell: &Shell, kind: Kind) {
+    fn begin(&mut self, kind: Kind) {
         let mut draft = Draft { id: None, plan: Plan { day: Some(self.day), ..Plan::default() }, field: Field::default(), wanted: false };
         draft.plan.remind = draft.plan.usual();
         draft.make(kind, self.day);
-        self.open(draft);
-        Self::keyboard(shell, Visibility::Show);
+        self.open(draft, Page::When);
     }
 
-    fn open(&mut self, draft: Draft) {
+    fn turn(&mut self, shell: &Shell, page: Page) {
+        if page != self.page {
+            self.page = page;
+            self.appear();
+            Self::keyboard(shell, if page == Page::Name { Visibility::Show } else { Visibility::Hide });
+        }
+    }
+
+    /// The day of a birthday is taken from the month, so it has to be seen.
+    pub fn asks_day(&self) -> bool {
+        self.ending || self.page == Page::When && self.draft.as_ref().is_some_and(|d| d.id.is_none() && d.plan.kind == Kind::Birthday)
+    }
+
+    fn open(&mut self, draft: Draft, page: Page) {
+        if self.draft.is_none() {
+            self.came = self.day;
+        }
+        self.page = page;
+        self.all = false;
         if let (Some(from), Some(to)) = (draft.plan.minute, draft.end()) {
             self.ends[0].jump(from as f32);
             self.ends[1].jump(to as f32);
@@ -455,14 +592,16 @@ impl Face {
         let Some(plan) = shell.agenda.borrow().plans.get(id).cloned() else { return };
         let mut draft = Draft { id: Some(id.to_owned()), plan, field: Field::default(), wanted: false };
         draft.plain();
-        self.open(draft);
+        self.open(draft, Page::Name);
     }
 
     /// Leaves the one that is written; returns whether there was one.
     pub fn close(&mut self, shell: &Shell) -> bool {
         self.drag = None;
+        self.fresh = false;
         let was = self.draft.take().is_some();
         if was {
+            self.day = self.came;
             self.appear();
             Self::keyboard(shell, Visibility::Hide);
         }
@@ -473,11 +612,15 @@ impl Face {
         let Some(draft) = &mut self.draft else { return };
         if draft.plan.title.trim().is_empty() {
             draft.wanted = true;
+            self.turn(shell, Page::Name);
             return;
         }
         let (id, plan) = (draft.id.clone(), draft.plan.clone());
-        if let Some(day) = self.days().map(|d| d[0]) {
-            self.day = day;
+        // A new one is seen on its day; one that was changed was opened from the day that is seen.
+        if id.is_none()
+            && let Some(day) = self.days().map(|d| d[0])
+        {
+            self.came = day;
         }
         shell.agenda.borrow_mut().plan(|plans| plans.put(id.as_deref(), plan));
         self.close(shell);
@@ -485,32 +628,44 @@ impl Face {
 
     fn act(&mut self, shell: &Shell, hit: Hit) {
         match hit {
-            Hit::Kind(at) => match &mut self.draft {
-                Some(draft) => {
-                    draft.make(KINDS[at].0, self.day);
-                    draft.plain();
-                    if let (Some(from), Some(to)) = (draft.plan.minute, draft.end()) {
-                        self.ends[0].set(from as f32);
-                        self.ends[1].set(to as f32);
-                    }
-                }
-                None => self.begin(shell, KINDS[at].0),
-            },
+            Hit::New => {
+                self.begin(Kind::Event);
+                self.page = Page::What;
+            }
+            Hit::All => {
+                self.all = !self.all;
+                self.list.top();
+                self.appear();
+            }
+            Hit::Go(page) => self.turn(shell, page),
+            Hit::Kind(at) => {
+                let Some(draft) = &mut self.draft else { return };
+                draft.make(KINDS[at].0, self.day);
+                draft.plain();
+                self.follow();
+                self.turn(shell, Page::When);
+            }
+            Hit::When(when) => {
+                let Some(draft) = &mut self.draft else { return };
+                draft.set(when, self.day);
+                draft.plain();
+                self.follow();
+            }
             Hit::Middle => {
                 let day = self.day;
-                let Some(draft) = &mut self.draft else { return };
-                // With an hour, for the whole day, and some day.
-                draft.when(|plan| match (plan.kind, plan.minute, plan.day) {
-                    (Kind::Birthday, ..) => {}
-                    (_, Some(_), _) => (plan.minute, plan.long) = (None, 0),
-                    (Kind::Todo, None, Some(_)) => plan.day = None,
-                    (kind, ..) => {
-                        plan.day = plan.day.or(Some(day));
-                        plan.days = 1;
-                        plan.minute = Some(12 * 60);
-                        plan.long = if kind == Kind::Todo { 0 } else { 60 };
+                let Some(draft) = &mut self.draft else {
+                    if let Some(id) = self.focus.as_ref().and_then(|(e, _)| e.plan.as_ref()).map(|p| p.id.clone()) {
+                        self.change(shell, &id);
                     }
-                });
+                    return;
+                };
+                let next = match (draft.plan.kind, draft.stood()) {
+                    (Kind::Birthday | Kind::Shifts, _) => return,
+                    (_, When::Hour) => When::Whole,
+                    (Kind::Todo, When::Whole) => When::Some,
+                    _ => When::Hour,
+                };
+                draft.set(next, day);
                 draft.plain();
                 self.follow();
             }
@@ -571,10 +726,14 @@ impl Face {
     }
 
     fn take(&mut self, shell: &Shell, p: [f32; 2]) -> bool {
-        if !Self::on_ring(p) {
+        if self.all || !Self::on_ring(p) {
             return false;
         }
         let at = minute(p);
+        if self.page == Page::What {
+            self.page = Page::When;
+            self.appear();
+        }
         if let Some(draft) = self.draft.as_ref().filter(|d| d.plan.kind != Kind::Birthday) {
             let Some((from, long)) = draft.plan.minute.map(|m| (m, draft.plan.long)) else {
                 self.drag = Some(Drag::Draw(snapped(at)));
@@ -609,12 +768,13 @@ impl Face {
             }
             return true;
         }
-        self.begin(shell, Kind::Event);
+        self.begin(Kind::Event);
         // It grows from where the hand came down.
         let from = snapped(at);
         self.ends[0].jump(from as f32);
         self.ends[1].jump(from as f32);
         self.drag = Some(Drag::Draw(from));
+        self.fresh = true;
         self.drawn(at);
         true
     }
@@ -670,7 +830,7 @@ impl Face {
     }
 
     pub fn scrolls(&self) -> bool {
-        self.draft.is_none() && self.list.scrolls()
+        self.draft.is_none() && self.all && self.list.scrolls()
     }
 
     pub fn update(&mut self, shell: &Shell, dt: f32) -> bool {
@@ -731,10 +891,16 @@ impl Face {
         }
         let before = draft.field.text.clone();
         if draft.field.key(key) == Edit::Accepted {
-            self.save(shell);
+            match self.page {
+                Page::What => self.turn(shell, Page::When),
+                Page::When if draft.id.is_none() => self.turn(shell, Page::Name),
+                _ => self.save(shell),
+            }
         } else if draft.field.text != before {
             draft.read(self.day);
             self.follow();
+            // Whoever writes is at the name.
+            self.turn(shell, Page::Name);
         }
         true
     }
@@ -767,8 +933,15 @@ impl Face {
                 }
             }
             Input::Move(p) if self.drag.is_some() => self.drawn(minute(p)),
-            Input::Release(LEFT) | Input::Leave if self.drag.take().is_some() => return,
-            Input::Scroll { dy, fingers } if at.is_some_and(|p| away(p) < FAR + 10.0) => {
+            Input::Release(LEFT) | Input::Leave if self.drag.is_some() => {
+                // Drawn on a free ring, it only wants a name.
+                if std::mem::take(&mut self.fresh) {
+                    self.turn(shell, Page::Name);
+                }
+                self.drag = None;
+                return;
+            }
+            Input::Scroll { dy, fingers } if !self.all && at.is_some_and(|p| away(p) < FAR + 10.0) => {
                 self.rest -= dy * if fingers { FINGER / 24.0 } else { 1.0 };
                 let steps = self.rest.trunc() as i32;
                 self.rest -= steps as f32;
@@ -809,7 +982,8 @@ impl Face {
             }
             self.arcs.push(Arc { from: begin, to: end, lane, plan: event.plan.clone(), event: event.clone() });
         }
-        self.arcs.truncate(ARCS - 1);
+        self.arcs.truncate(ARCS - 2);
+        self.focus = if self.day == today() { focus(&events, Timestamp::now().as_second()) } else { None };
         events
     }
 
@@ -821,14 +995,19 @@ impl Face {
         let at = self.hits.pointer.at.filter(|p| self.drag.is_none() && Self::on_ring(*p));
         let near = at.map_or(-1.0, |p| snapped(minute(p)) as f32 / DAY as f32);
         let seconds = Timestamp::now().as_second();
-        let mut arcs: Vec<([f32; 4], [f32; 4])> = self
-            .arcs
-            .iter()
-            .map(|a| {
-                let over = a.event.end <= seconds || a.plan.as_ref().is_some_and(|p| p.done) || self.draft.is_some();
-                ([a.from, a.to, a.lane, if over { 1.0 } else { 0.0 }], agenda::colour(theme, &a.event))
-            })
-            .collect();
+        let mut arcs: Vec<([f32; 4], [f32; 4])> = Vec::new();
+        // The time until the next one melts away.
+        if let Some((event, false)) = self.focus.as_ref().filter(|_| self.draft.is_none()) {
+            let whole = (midnight(tomorrow(self.day)) - midnight(self.day)) as f32;
+            arcs.push(([now, (event.start - midnight(self.day)) as f32 / whole, 0.0, 3.0], agenda::colour(theme, event)));
+        }
+        // Only what the day is about now is bright.
+        arcs.extend(self.arcs.iter().map(|a| {
+            let over = a.event.end <= seconds || a.plan.as_ref().is_some_and(|p| p.done);
+            let main = self.focus.as_ref().is_none_or(|(e, _)| e.start == a.event.start && e.title == a.event.title);
+            let state = if over || self.draft.is_some() { 4.0 } else if main { 0.0 } else { 1.0 };
+            ([a.from, a.to, a.lane, state], agenda::colour(theme, &a.event))
+        }));
         if let Some(draft) = self.draft.as_ref().filter(|d| d.plan.minute.is_some()) {
             let from = self.ends[0].value / DAY as f32;
             let long = ((self.ends[1].value - self.ends[0].value) / DAY as f32).max(0.012);
@@ -848,11 +1027,13 @@ impl Face {
                 u.vec4(*tone);
             }
         });
-        for (hour, at) in [("0", 0.0_f32), ("6", 0.25), ("12", 0.5), ("18", 0.75)] {
+        // The hours are told when there is something to draw.
+        let few = self.draft.is_none() && at.is_none();
+        for (hour, at) in [("0", 0.0_f32), ("6", 0.25), ("12", 0.5), ("18", 0.75)].into_iter().filter(|(_, at)| !few || self.focus.is_none() && (*at == 0.0 || *at == 0.5)) {
             let turn = at * std::f32::consts::TAU;
             let far = FAR - WIDE - 22.0;
             let [x, y] = [MIDDLE[0] - turn.sin() * far, MIDDLE[1] + turn.cos() * far];
-            paint.centered(hour, Font::mono(SMALL), [x - 14.0, y - 10.0, 28.0, 20.0], theme.dull());
+            paint.centered(hour, Font::mono(SMALL), [x - 14.0, y - 10.0, 28.0, 20.0], if few { theme.edge() } else { theme.dull() });
         }
     }
 
@@ -876,8 +1057,10 @@ impl Face {
             ({ let t = time::at(arc.event.start); format!("{:02}:{:02}", t.hour, t.minute) }, title, agenda::colour(theme, &arc.event))
         } else if let Some(p) = self.hits.pointer.at.filter(|p| Self::on_ring(*p)) {
             (phrase::hour(snapped(minute(p))), "draw here".into(), theme.dull())
+        } else if let Some((event, on)) = self.focus.clone() {
+            return self.next(shell, paint, &event, on);
         } else if self.day == today() {
-            (format!("{:02}:{:02}", clock.hour, clock.minute), "now".into(), theme.text)
+            (format!("{:02}:{:02}", clock.hour, clock.minute), "free".into(), theme.text)
         } else {
             (self.day.day().to_string(), time::WEEKDAYS[self.day.weekday().to_monday_zero_offset() as usize].to_lowercase(), theme.text)
         };
@@ -894,155 +1077,333 @@ impl Face {
         paint.centered(&small, Font::mono(SMALL), [rect[0], rect[1] + 42.0, rect[2], 20.0], theme.dull());
     }
 
-    /// What a key means, while the hand is over it.
-    fn hint(&self) -> Option<&'static str> {
+    /// What is on now, or what comes next and in how long.
+    fn next(&mut self, shell: &Shell, paint: &mut Paint, event: &Event, on: bool) {
+        let theme = &shell.theme;
+        let now = Timestamp::now().as_second();
+        let clock = |at: i64| {
+            let t = time::at(at);
+            format!("{:02}:{:02}", t.hour, t.minute)
+        };
+        let left = left_told(if on { event.end } else { event.start } - now);
+        let (big, small) = if on { (left, format!("left, to {}", clock(event.end))) } else { (format!("in {left}"), format!("at {}", clock(event.start))) };
+        let half = FAR - WIDE - 8.0;
+        let rect = [MIDDLE[0] - half, MIDDLE[1] - 42.0, 2.0 * half, 84.0];
+        if event.plan.is_some() {
+            self.hits.rects.push((Hit::Middle, rect));
+            if self.hits.under() == Some(Hit::Middle) {
+                agenda::lit(paint, theme, rect);
+            }
+        }
+        let title = paint.elided(&event.title.replace('\n', " "), Font::mono(LETTERS), rect[2] - 6.0);
+        paint.centered(&title, Font::mono(LETTERS), [rect[0], rect[1], rect[2], 24.0], theme.text);
+        paint.centered(&big, Font::mono(28.0), [rect[0], rect[1] + 23.0, rect[2], 38.0], agenda::colour(theme, event));
+        paint.centered(&small, Font::mono(SMALL), [rect[0], rect[1] + 61.0, rect[2], 20.0], theme.dull());
+    }
+
+    /// What a key without words means, while the hand is over it, or what the hand has to do now.
+    pub fn told(&self) -> Option<&'static str> {
+        if self.ending {
+            return Some("Take the last day");
+        }
         Some(match self.hits.under()? {
-            Hit::Kind(at) => KINDS[at].2,
-            Hit::Middle => "Hour or day",
+            Hit::New => "Add a plan",
             Hit::Save => "Save",
             Hit::Leave => "Leave",
             Hit::Remove => "Hold to delete",
             Hit::Cut => "Not on this day",
             Hit::End => "Its last day",
-            Hit::Shift | Hit::Line => return None,
+            _ => return None,
         })
     }
 
     pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, [w, h]: [f32; 2]) {
         let theme = &shell.theme;
         let events = self.gather(shell);
-        let hint = self.hint();
+        let told = self.told();
         self.hits.rects.clear();
-        let day = self.draft.as_ref().and_then(|d| if d.plan.kind == Kind::Birthday { None } else { d.plan.day }).unwrap_or(self.day);
-        let name = &time::WEEKDAYS[day.weekday().to_monday_zero_offset() as usize][..3];
-        let title = format!("{name} {} {}", day.day(), &time::MONTHS[day.month() as usize - 1][..3]);
-        words(paint, &title, LETTERS, SIDE, 13.0, if self.draft.is_some() { theme.accent } else { theme.text });
-        let last = self.draft.as_ref().and_then(|d| d.plan.last).map(|d| format!("until {:02}.{:02}", d.day(), d.month()));
-        let told = match (hint, &last) {
-            _ if self.ending => "Take the last day",
-            (Some(hint), _) => hint,
-            (None, Some(last)) => last,
-            _ if day == today() => "Today",
-            _ => "",
-        };
-        let left = w - SIDE - words_width(paint, told, LETTERS);
-        words(paint, told, LETTERS, left, 13.0, theme.dull());
-        rule(paint, theme, 0.0, HEAD, w, false);
+        if !self.month {
+            let name = time::WEEKDAYS[self.day.weekday().to_monday_zero_offset() as usize];
+            let title = format!("{name}, {} {}", self.day.day(), &time::MONTHS[self.day.month() as usize - 1][..3]);
+            words(paint, told.unwrap_or(&title), LETTERS, SIDE, 13.0, if told.is_some() { theme.accent } else { theme.text });
+            rule(paint, theme, 0.0, HEAD, w, false);
+        }
+        let rise = ((1.0 - self.rise.value) * 26.0).round();
+        if self.all && self.draft.is_none() {
+            self.knobs.iter_mut().for_each(Knob::hide);
+            paint.with_clip([0.0, HEAD + 2.0, w, h - HEAD - 4.0], |paint| self.whole_day(shell, paint, w, rise, events));
+            return;
+        }
         self.ring(shell, paint);
         self.middle(shell, paint);
         self.corners(shell, paint, w);
-        let rise = ((1.0 - self.rise.value) * 26.0).round();
         paint.with_clip([0.0, UNDER - 4.0, w, h - UNDER + 2.0], |paint| {
             if self.draft.is_some() {
-                self.bench(shell, paint, [w, h], rise);
+                self.bench(shell, paint, w, rise);
             } else {
-                self.rest_of(shell, paint, [w, h], rise, events);
+                self.rest_of(shell, paint, w, rise, events);
             }
         });
     }
 
-    /// What is on the day, and the keys that make something new.
-    fn rest_of(&mut self, shell: &Shell, paint: &mut Paint, [w, h]: [f32; 2], rise: f32, events: Vec<Event>) {
-        let theme = &shell.theme;
+    /// What is still to come or to be done, without what the ring tells already, and all else.
+    fn sorted(&self, shell: &Shell, events: Vec<Event>) -> [Vec<Event>; 2] {
+        let now = Timestamp::now().as_second();
+        let main = self.focus.as_ref().map(|(e, _)| (e.start, e.title.clone()));
+        let mut list: Vec<Event> = events.into_iter().filter(|e| e.plan.as_ref().is_none_or(|p| p.kind != Kind::Shifts)).collect();
+        list.sort_by_key(|e| (!e.whole, e.start));
+        if self.day == today() {
+            list.extend(someday(shell));
+        }
+        let (open, over) = list.into_iter().partition(|e| {
+            let done = e.plan.as_ref().is_some_and(|p| p.done);
+            let todo = e.plan.as_ref().is_some_and(|p| p.kind == Kind::Todo);
+            let told = !todo && main.as_ref().is_some_and(|(start, title)| *start == e.start && *title == e.title);
+            !(done || told || !todo && !e.whole && e.end < now)
+        });
+        [open, over]
+    }
+
+    /// A few lines under the ring, and the key that makes something new.
+    fn rest_of(&mut self, shell: &Shell, paint: &mut Paint, w: f32, rise: f32, events: Vec<Event>) {
         self.turned.clear();
         self.knobs.iter_mut().for_each(Knob::hide);
-        let mut top = UNDER + rise;
+        let [mut open, over] = self.sorted(shell, events);
+        let more = open.len().saturating_sub(FEW) + over.len();
+        open.truncate(FEW);
+        let area = [0.0, UNDER + rise, w, BAR - UNDER - 6.0];
+        self.list.list(shell, paint, area, &[(String::new(), open)]);
+        if more > 0 || self.shift.is_some() {
+            let text = if more > 0 { format!("{more} more") } else { "More".into() };
+            self.quiet(shell, paint, &text, [SIDE, BAR + rise, 120.0, KEY]);
+        }
+        self.add(shell, paint, w, rise);
+    }
+
+    /// Everything that is on the day, under each other.
+    fn whole_day(&mut self, shell: &Shell, paint: &mut Paint, w: f32, rise: f32, events: Vec<Event>) {
+        let theme = &shell.theme;
+        self.turned.clear();
+        let mut top = HEAD + 10.0 + rise;
         if let Some((_, title, works)) = self.shift.clone() {
-            let row = [SIDE - 8.0, top, w - 2.0 * SIDE + 16.0, 34.0];
+            let row = [SIDE - 8.0, top, w - 2.0 * SIDE + 16.0, 40.0];
             if self.hits.pointer.over(row) {
                 agenda::lit(paint, theme, row);
             }
-            paint.centered("work", Font::icons(20.0), [SIDE, top, 22.0, 34.0], if works { theme.accent } else { theme.low });
-            let name = paint.elided(&title, Font::mono(LETTERS), w - 2.0 * SIDE - 100.0);
+            paint.centered("work", Font::icons(20.0), [SIDE, top, 22.0, 40.0], if works { theme.accent } else { theme.low });
+            let told = format!("{title}, {}", if works { "a day of work" } else { "a day off" });
+            let name = paint.elided(&told, Font::mono(LETTERS), w - 2.0 * SIDE - 100.0);
             let tall = paint.measure("A", Font::mono(LETTERS))[1];
-            paint.label(&name, Font::mono(LETTERS), SIDE + 32.0, top + (34.0 - tall) / 2.0, if works { theme.text } else { theme.dull() });
-            self.toggle.draw(paint, theme, [w - SIDE - toggle::SIZE[0], top + 7.0], works, self.hits.pointer.pressed(row), 1.0);
+            paint.label(&name, Font::mono(LETTERS), SIDE + 32.0, top + (40.0 - tall) / 2.0, if works { theme.text } else { theme.dull() });
+            self.toggle.draw(paint, theme, [w - SIDE - toggle::SIZE[0], top + 10.0], works, self.hits.pointer.pressed(row), 1.0);
             self.hits.rects.push((Hit::Shift, row));
-            top += 38.0;
+            top += 48.0;
         }
         let now = Timestamp::now().as_second();
         let mut list: Vec<Event> = events.into_iter().filter(|e| e.plan.as_ref().is_none_or(|p| p.kind != Kind::Shifts)).collect();
-        list.sort_by_key(|e| (e.plan.as_ref().is_some_and(|p| p.done) || !e.whole && e.end < now && e.start < now, e.start));
+        list.sort_by_key(|e| (e.plan.as_ref().is_some_and(|p| p.done) || !e.whole && e.end < now && e.start < now, !e.whole, e.start));
         let mut days = vec![(String::new(), list)];
         if self.day == today() {
             days.push(("Some day".to_owned(), someday(shell)));
             days.retain(|(_, events)| !events.is_empty());
         }
-        let area = [0.0, top + 4.0, w, h - KEY - 22.0 - top];
-        self.list.list(shell, paint, area, &days);
-        if days.iter().all(|(_, e)| e.is_empty()) {
-            paint.centered("Draw on the ring, or take a key", Font::mono(SMALL), area, theme.dull());
-        }
-        let one = (w - 2.0 * SIDE + 8.0) / 4.0 - 8.0;
-        for (i, (_, icon, _)) in KINDS.into_iter().enumerate() {
-            self.hits.button(shell, paint, Button::icon(icon), Hit::Kind(i), [SIDE + i as f32 * (one + 8.0), h - KEY - 12.0 + rise, one, KEY], true);
-        }
+        self.list.list(shell, paint, [0.0, top, w, BAR - 8.0 - top], &days);
+        self.quiet(shell, paint, "Back", [SIDE, BAR + rise, 120.0, KEY]);
+        self.add(shell, paint, w, rise);
     }
 
-    /// The name, the knobs and the keys of the one that is written.
-    fn bench(&mut self, shell: &Shell, paint: &mut Paint, [w, h]: [f32; 2], rise: f32) {
+    /// The key that does not ask for the eye.
+    fn quiet(&mut self, shell: &Shell, paint: &mut Paint, text: &str, rect: [f32; 4]) {
         let theme = &shell.theme;
-        let Some(draft) = &mut self.draft else { return };
-        let wide = w - 2.0 * SIDE;
-        let line = [SIDE, UNDER + rise, wide, 38.0];
-        paint.outline(line, theme.field(), if draft.wanted { theme.error } else { theme.accent }, 1.0, RADIUS);
-        draft.field.draw(paint, theme, [line[0] + 12.0, line[1], wide - 24.0, line[3]], 1.0, "What, or doctor 15:00 @place", true);
-        self.hits.rects.push((Hit::Line, line));
-        self.turned = draft.turned();
-        let side = 96.0;
-        let one = wide / self.turned.len().max(1) as f32;
-        for (i, knob) in self.turned.iter().enumerate() {
-            let left = SIDE + one * i as f32;
-            let top = line[1] + 50.0;
-            let (icon, told) = draft.told(*knob);
-            let rect = [(left + (one - side) / 2.0).round(), top, side, side];
-            self.knobs[i].draw(paint, theme, rect, draft.stands(*knob), agenda::of(theme, draft.plan.kind), shell.look.drift);
-            let width = paint.measure(&told, Font::mono(SMALL))[0] + 24.0;
-            let x = left + (one - width) / 2.0;
-            paint.centered(icon, Font::icons(16.0), [x, top + side + 4.0, 18.0, 20.0], theme.dull());
-            paint.label(&told, Font::mono(SMALL), x + 24.0, top + side + 5.0, theme.text);
+        self.hits.rects.push((Hit::All, rect));
+        let over = self.hits.under() == Some(Hit::All);
+        if over {
+            agenda::lit(paint, theme, rect);
         }
+        let icon = if self.all { "arrow_back" } else { "expand_more" };
+        paint.centered(icon, Font::icons(20.0), [rect[0], rect[1], 28.0, rect[3]], theme.dull());
+        let tall = paint.measure("A", Font::mono(LETTERS))[1];
+        paint.label(text, Font::mono(LETTERS), rect[0] + 34.0, rect[1] + (rect[3] - tall) / 2.0, if over { theme.text } else { theme.dull() });
+    }
+
+    fn add(&mut self, shell: &Shell, paint: &mut Paint, w: f32, rise: f32) {
+        let mut add = Button::icon("add");
+        add.active = true;
+        add.tone = Some(shell.theme.accent);
+        self.hits.button(shell, paint, add, Hit::New, [w - SIDE - 84.0, BAR + rise, 84.0, KEY], true);
+    }
+
+    /// The question that is asked now, and the keys to go on and back.
+    fn bench(&mut self, shell: &Shell, paint: &mut Paint, w: f32, rise: f32) {
+        let Some(draft) = &self.draft else { return };
+        self.turned = draft.turned(self.page);
         for knob in self.knobs.iter_mut().skip(self.turned.len()) {
             knob.hide();
         }
-        let y = h - KEY - 12.0 + rise;
-        let (kind, old) = (draft.plan.kind, draft.id.is_some());
-        for (i, (of, icon, _)) in KINDS.into_iter().enumerate() {
-            let mut button = Button::icon(icon);
-            button.active = of == kind;
-            button.tone = Some(agenda::of(theme, of));
-            self.hits.button(shell, paint, button, Hit::Kind(i), [SIDE + i as f32 * 42.0, y, KEY - 2.0, KEY], true);
+        let top = UNDER + rise;
+        match self.page {
+            Page::What => self.what(shell, paint, w, top),
+            Page::When => self.when(shell, paint, w, top),
+            Page::Name => self.name(shell, paint, w, top),
+            Page::More => self.turn_knobs(shell, paint, w, top + 6.0),
         }
-        let mut right = w - SIDE - 52.0;
-        let mut save = Button::icon("check");
-        save.active = true;
-        self.hits.button(shell, paint, save, Hit::Save, [right, y, 52.0, KEY], true);
-        right -= 42.0;
-        self.hits.button(shell, paint, Button::icon("close"), Hit::Leave, [right, y, KEY - 2.0, KEY], true);
-        if old {
-            right -= 42.0;
-            let rect = [right, y, KEY - 2.0, KEY];
-            self.hits.button(shell, paint, Button::icon("delete"), Hit::Remove, rect, true);
-            // It fills up while it is held.
-            let full = (KEY * self.hold.min(1.0)).round();
-            paint.with_clip([rect[0], rect[1] + KEY - full, rect[2], full], |paint| {
-                paint.rect(rect, theme.error, RADIUS);
-                paint.centered("delete", Font::icons(20.0), rect, theme.surface);
-            });
+        self.bar(shell, paint, w, rise);
+    }
+
+    fn what(&mut self, shell: &Shell, paint: &mut Paint, w: f32, top: f32) {
+        let theme = &shell.theme;
+        let kind = self.draft.as_ref().map(|d| (d.plan.kind, d.id.is_some()));
+        let one = [(w - 2.0 * SIDE - 10.0) / 2.0, 66.0];
+        for (i, (of, icon, name)) in KINDS.into_iter().enumerate() {
+            let rect = [SIDE + (i % 2) as f32 * (one[0] + 10.0), top + 2.0 + (i / 2) as f32 * (one[1] + 10.0), one[0], one[1]];
+            self.hits.button(shell, paint, Button::words(""), Hit::Kind(i), rect, true);
+            let pressed = self.hits.pressed(Hit::Kind(i));
+            let tone = |tone| if pressed { theme.surface } else { tone };
+            paint.centered(icon, Font::icons(26.0), [rect[0] + 12.0, rect[1], 32.0, rect[3]], tone(agenda::of(theme, of)));
+            let tall = paint.measure("A", Font::mono(LETTERS))[1];
+            // What an old one is already stands out.
+            let own = kind == Some((of, true));
+            paint.label(name, Font::mono(LETTERS), rect[0] + 56.0, rect[1] + (rect[3] - tall) / 2.0, tone(if own { theme.accent } else { theme.text }));
         }
     }
 
-    /// The keys beside the ring.
-    fn corners(&mut self, shell: &Shell, paint: &mut Paint, w: f32) {
+    fn when(&mut self, shell: &Shell, paint: &mut Paint, w: f32, top: f32) {
+        let theme = &shell.theme;
         let Some(draft) = &self.draft else { return };
+        let (kind, stood) = (draft.plan.kind, draft.stood());
+        let choices: &[(When, &str)] = match kind {
+            Kind::Event => &[(When::Hour, "Hours"), (When::Whole, "All day")],
+            Kind::Todo => &[(When::Hour, "Hour"), (When::Whole, "All day"), (When::Some, "Some day")],
+            _ => return self.turn_knobs(shell, paint, w, top + 6.0),
+        };
+        let one = (w - 2.0 * SIDE + 8.0) / choices.len() as f32 - 8.0;
+        for (i, (when, name)) in choices.iter().enumerate() {
+            let mut button = Button::words(name);
+            button.active = stood == *when;
+            self.hits.button(shell, paint, button, Hit::When(*when), [SIDE + i as f32 * (one + 8.0), top + 10.0, one, 46.0], true);
+        }
+        let hint = match stood {
+            When::Some => "It waits until there is time",
+            _ if kind == Kind::Todo => "Touch the hour on the ring",
+            _ => "Draw the hours on the ring",
+        };
+        paint.centered(hint, Font::mono(SMALL), [SIDE, top + 70.0, w - 2.0 * SIDE, 24.0], theme.dull());
+        if self.month && stood != When::Some {
+            paint.centered("and take a day above", Font::mono(SMALL), [SIDE, top + 92.0, w - 2.0 * SIDE, 24.0], theme.dull());
+        }
+    }
+
+    /// The name, and in words what was chosen; each line leads back to where it is changed.
+    fn name(&mut self, shell: &Shell, paint: &mut Paint, w: f32, top: f32) {
+        let theme = &shell.theme;
+        let wide = w - 2.0 * SIDE;
+        let Some(draft) = &mut self.draft else { return };
+        let kind = KINDS.iter().position(|(k, ..)| *k == draft.plan.kind).unwrap_or(0);
+        let line = [SIDE + 50.0, top + 2.0, wide - 50.0, 42.0];
+        paint.outline(line, theme.field(), if draft.wanted { theme.error } else { theme.accent }, 1.0, RADIUS);
+        draft.field.draw(paint, theme, [line[0] + 12.0, line[1], line[2] - 24.0, line[3]], 1.0, "What is it?", true);
+        let rows = [(Page::When, "schedule", draft.when_told()), (Page::More, "notifications", draft.more_told())];
+        let more = draft.plan.day.is_some();
+        self.hits.rects.push((Hit::Line, line));
+        self.hits.button(shell, paint, Button::words(""), Hit::Go(Page::What), [SIDE, line[1], 42.0, line[3]], true);
+        paint.centered(KINDS[kind].1, Font::icons(22.0), [SIDE, line[1], 42.0, line[3]], agenda::of(theme, KINDS[kind].0));
+        for (i, (page, icon, text)) in rows.into_iter().enumerate().take(if more { 2 } else { 1 }) {
+            let row = [SIDE, top + 54.0 + i as f32 * 46.0, wide, 42.0];
+            self.hits.rects.push((Hit::Go(page), row));
+            if self.hits.under() == Some(Hit::Go(page)) {
+                agenda::lit(paint, theme, row);
+            }
+            paint.centered(icon, Font::icons(20.0), [row[0], row[1], 42.0, row[3]], theme.dull());
+            let text = paint.elided(&text, Font::mono(LETTERS), wide - 86.0);
+            let tall = paint.measure("A", Font::mono(LETTERS))[1];
+            paint.label(&text, Font::mono(LETTERS), row[0] + 50.0, row[1] + (row[3] - tall) / 2.0, theme.text);
+            paint.centered("chevron_right", Font::icons(20.0), [row[0] + wide - 30.0, row[1], 26.0, row[3]], theme.edge());
+        }
+    }
+
+    fn turn_knobs(&mut self, shell: &Shell, paint: &mut Paint, w: f32, top: f32) {
+        let theme = &shell.theme;
+        let Some(draft) = &self.draft else { return };
+        let side = 104.0;
+        let one = (w - 2.0 * SIDE) / self.turned.len().max(1) as f32;
+        for (i, knob) in self.turned.iter().enumerate() {
+            let left = SIDE + one * i as f32;
+            let (icon, told) = draft.told(*knob);
+            let rect = [(left + (one - side) / 2.0).round(), top, side, side];
+            self.knobs[i].draw(paint, theme, rect, draft.stands(*knob), agenda::of(theme, draft.plan.kind), shell.look.drift);
+            let width = paint.measure(&told, Font::mono(LETTERS))[0] + 26.0;
+            let x = left + (one - width) / 2.0;
+            let tall = paint.measure("A", Font::mono(LETTERS))[1];
+            paint.centered(icon, Font::icons(18.0), [x, top + side + 4.0, 20.0, 24.0], theme.dull());
+            paint.label(&told, Font::mono(LETTERS), x + 26.0, top + side + 4.0 + (24.0 - tall) / 2.0, theme.text);
+        }
+    }
+
+    fn bar(&mut self, shell: &Shell, paint: &mut Paint, w: f32, rise: f32) {
+        let theme = &shell.theme;
+        let Some(old) = self.draft.as_ref().map(|d| d.id.is_some()) else { return };
+        let y = BAR + rise;
+        self.hits.button(shell, paint, Button::icon("close"), Hit::Leave, [SIDE, y, 46.0, KEY], true);
+        let back = match self.page {
+            Page::What if !old => None,
+            Page::What | Page::More => Some(Page::Name),
+            Page::When if old => Some(Page::Name),
+            Page::When => Some(Page::What),
+            Page::Name if old => None,
+            Page::Name => Some(Page::When),
+        };
+        let second = [SIDE + 54.0, y, 46.0, KEY];
+        if let Some(page) = back {
+            self.hits.button(shell, paint, Button::icon("arrow_back"), Hit::Go(page), second, true);
+        } else if old {
+            self.hits.button(shell, paint, Button::icon("delete"), Hit::Remove, second, true);
+            // It fills up while it is held.
+            let full = (KEY * self.hold.min(1.0)).round();
+            paint.with_clip([second[0], second[1] + KEY - full, second[2], full], |paint| {
+                paint.rect(second, theme.error, RADIUS);
+                paint.centered("delete", Font::icons(20.0), second, theme.surface);
+            });
+        }
+        // How many questions are left.
+        if !old {
+            let at = match self.page {
+                Page::What => 0,
+                Page::When => 1,
+                _ => 2,
+            };
+            for i in 0..3 {
+                let size = if i == at { 8.0 } else { 6.0 };
+                let x = w / 2.0 + 8.0 + (i as f32 - 1.0) * 18.0;
+                paint.rect([x - size / 2.0, y + (KEY - size) / 2.0, size, size], if i <= at { theme.accent } else { theme.low }, size / 2.0);
+            }
+        }
+        let (icon, hit) = match self.page {
+            Page::What if !old => return,
+            Page::When if !old => ("arrow_forward", Hit::Go(Page::Name)),
+            _ => ("check", Hit::Save),
+        };
+        let mut go = Button::icon(icon);
+        go.active = true;
+        go.tone = Some(theme.accent);
+        self.hits.button(shell, paint, go, hit, [w - SIDE - 84.0, y, 84.0, KEY], true);
+    }
+
+    /// The keys beside the ring: the last day, and not on this day.
+    fn corners(&mut self, shell: &Shell, paint: &mut Paint, w: f32) {
+        let Some(draft) = self.draft.as_ref().filter(|_| self.page == Page::More || self.ending) else { return };
         let (kind, comes, old) = (draft.plan.kind, draft.plan.repeat != Repeat::Never, draft.id.is_some());
         if self.month && (kind == Kind::Shifts || comes && kind == Kind::Event) {
             let mut button = Button::icon("flag");
             button.active = self.ending || draft.plan.last.is_some();
-            self.hits.button(shell, paint, button, Hit::End, [SIDE, HEAD + 12.0, KEY - 2.0, KEY - 4.0], true);
+            let last = draft.plan.last.map(|d| format!("{:02}.{:02}", d.day(), d.month()));
+            let rect = [SIDE, HEAD + 12.0, KEY + 2.0, KEY];
+            self.hits.button(shell, paint, button, Hit::End, rect, true);
+            if let Some(last) = last {
+                paint.label(&last, Font::mono(SMALL), rect[0], rect[1] + KEY + 4.0, shell.theme.dull());
+            }
         }
         if old && comes && kind == Kind::Event {
-            self.hits.button(shell, paint, Button::icon("content_cut"), Hit::Cut, [w - SIDE - KEY + 2.0, HEAD + 12.0, KEY - 2.0, KEY - 4.0], true);
+            self.hits.button(shell, paint, Button::icon("content_cut"), Hit::Cut, [w - SIDE - KEY - 2.0, HEAD + 12.0, KEY + 2.0, KEY], true);
         }
     }
 }
@@ -1078,6 +1439,10 @@ impl Today {
 }
 
 impl Part for Today {
+    fn calm(&self) -> bool {
+        true
+    }
+
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
         // After midnight it is another one.
         if self.seen != today() && !self.face.writes() {
@@ -1127,11 +1492,6 @@ impl Part for Today {
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, _passes: &mut Vec<Pass>, size: [f32; 2]) {
         self.face.draw(shell, paint, size);
     }
-}
-
-/// The input for a face that is drawn at this point.
-pub fn moved(input: Input, x: f32) -> Input {
-    offset(input, x, 0.0)
 }
 
 #[cfg(test)]
@@ -1199,7 +1559,8 @@ mod tests {
         let draft = face.draft.as_mut().unwrap();
         for kind in [Kind::Event, Kind::Todo, Kind::Birthday, Kind::Shifts] {
             draft.make(kind, today());
-            for knob in draft.turned() {
+            let knobs = [draft.turned(Page::When), draft.turned(Page::More)].concat();
+            for knob in knobs {
                 let [_, count] = draft.stands(knob);
                 for to in (0..count.min(60)).rev() {
                     draft.turn(knob, to);
@@ -1207,5 +1568,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_day_is_about_what_is_on_or_next() {
+        let event = |title: &str, start: i64, end: i64, kind: Kind| Event {
+            title: title.into(),
+            place: String::new(),
+            call: None,
+            start,
+            end,
+            whole: false,
+            of: 0,
+            plan: Some(Planned { id: title.into(), day: today(), kind, done: false }),
+        };
+        let day = [event("work", 100, 900, Kind::Shifts), event("doctor", 300, 400, Kind::Event), event("gym", 600, 700, Kind::Event)];
+        let told = |now| focus(&day, now).map(|(e, on)| (e.title, on));
+        assert_eq!(told(0), Some(("work".into(), false)));
+        assert_eq!(told(200), Some(("doctor".into(), false)));
+        assert_eq!(told(350), Some(("doctor".into(), true)));
+        assert_eq!(told(500), Some(("gym".into(), false)));
+        assert_eq!(told(800), Some(("work".into(), true)));
+        assert_eq!(told(900), None);
+    }
+
+    #[test]
+    fn an_hour_is_taken_away_and_given_back() {
+        let mut face = face();
+        let draft = face.draft.as_mut().unwrap();
+        draft.make(Kind::Todo, today());
+        for when in [When::Hour, When::Whole, When::Some, When::Hour] {
+            draft.set(when, today());
+            assert_eq!(draft.stood(), when);
+        }
+        assert_eq!((draft.plan.minute, draft.plan.long), (Some(720), 0));
     }
 }

@@ -10,7 +10,8 @@ layout(std140, binding = 0) uniform buf {
     float now;
     float near;
     float grab;
-    // Where it begins and ends, in days, its lane, and whether it is over or chosen.
+    // Where it begins and ends, in days, its lane, and what it is: 0 the main one, 1 one that comes
+    // later, 2 the one that is drawn, 3 the time until the main one, 4 one that is over.
     vec4 arcs[14];
     vec4 tones[14];
 };
@@ -32,7 +33,8 @@ void main() {
     float sun = 0.5 - 0.5 * cos(at * TURN);
     vec4 result = vec4(0.0);
     if (r <= R && r >= in_) {
-        float level = 0.05 + 0.3 * sun + 0.05 * sin(at * TURN * 6.0 + r * 0.6 - time * 0.8);
+        // What is gone of the day is dark.
+        float level = at < now ? 0.0 : 0.04 + 0.16 * sun;
         result = vec4(dither(p, level) ? low.rgb : back.rgb, 1.0);
     }
     if (abs(r - R) < 0.6 || abs(r - in_) < 0.6)
@@ -63,7 +65,11 @@ void main() {
             continue;
         vec3 tone = tones[i].rgb;
         if (state < 0.5)
-            result = vec4(tone, 1.0);
+            result = vec4(at >= now || lane > 2.5 || dither(p, 0.3) ? tone : back.rgb, 1.0);
+        else if (state > 3.5)
+            result = vec4(dither(p, 0.5) ? low.rgb : back.rgb, 1.0);
+        else if (state > 2.5)
+            result = vec4(dither(p, 0.22 + 0.06 * sin(past * arc * 0.12 + time * 1.5)) ? tone : back.rgb, 1.0);
         else if (state < 1.5)
             result = vec4(dither(p, 0.45) ? tone : back.rgb, 1.0);
         else {

@@ -60,6 +60,16 @@ pub fn of(theme: &Theme, kind: Kind) -> Color {
     }
 }
 
+/// A thing to do has its box instead.
+fn icon(kind: Kind) -> Option<&'static str> {
+    match kind {
+        Kind::Event => Some("alarm"),
+        Kind::Birthday => Some("cake"),
+        Kind::Shifts => Some("work"),
+        Kind::Todo => None,
+    }
+}
+
 pub fn midnight(date: Date) -> i64 {
     date.at(0, 0, 0, 0).to_zoned_datetime(TimeZone::system()).map_or(0, |z| z.timestamp().as_second())
 }
@@ -186,8 +196,10 @@ impl Listing {
             self.hits.rects.push((Hit::Plan(self.plans.len()), seen));
             self.plans.push(plan.clone());
         }
-        let boxed = if plan.is_some_and(|p| p.kind == Kind::Todo) { 14.0 } else { 0.0 };
-        if boxed == 0.0 {
+        let boxed = if plan.is_some() { 14.0 } else { 0.0 };
+        if let Some(icon) = plan.and_then(|p| icon(p.kind)) {
+            paint.centered(icon, Font::icons(20.0), [x - 6.0, y, 28.0, h - 6.0], if over { theme.low } else { colour(theme, event) });
+        } else if boxed == 0.0 {
             paint.rect([x, y + 5.0, 3.0, h - 12.0], if over { theme.low } else { colour(theme, event) }, 0.0);
         }
         let [x, w] = [row[0] + boxed, row[2] - boxed];
@@ -268,6 +280,10 @@ fn by_days(events: impl Iterator<Item = Event>, today: Date, day_of: impl Fn(i64
 }
 
 impl Part for Ahead {
+    fn calm(&self) -> bool {
+        true
+    }
+
     fn deadline(&self) -> Option<Instant> {
         let past = Timestamp::now().as_millisecond().rem_euclid(60_000) as u64;
         Some(Instant::now() + Duration::from_millis(60_010 - past))

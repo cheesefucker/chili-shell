@@ -92,6 +92,11 @@ pub trait Part {
     /// Somebody else draws its head, with the title and the switch.
     fn bare(&mut self) {}
 
+    /// It is read at a glance, so its ground is plain.
+    fn calm(&self) -> bool {
+        false
+    }
+
     /// It waits for words from the keyboard.
     fn typing(&self) -> bool {
         false
