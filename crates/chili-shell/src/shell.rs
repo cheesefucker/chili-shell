@@ -39,6 +39,8 @@ pub enum Message {
     Gripped(u64, Box<chili_ipc::link::Load>),
     /// A file that was sent here is dragged out of its window.
     Haul(String),
+    /// The button that held it is up, with the number of the drag.
+    Up(u64),
     /// Time to measure the load again.
     Measure,
     /// A cover was read, by its address.

@@ -1,3 +1,4 @@
+pub mod button;
 pub mod bubble;
 pub mod backlight;
 pub mod clipboard;

@@ -612,6 +612,7 @@ impl App {
                 shell.briefs.borrow_mut().model(shell, &text, good);
             }
             Message::Gripped(number, load) => crate::carry::Carry::gripped(self, number, *load),
+            Message::Up(number) => crate::carry::Carry::up(self, number),
             Message::Haul(id) => {
                 if let Some(qh) = self.qh.clone() {
                     crate::carry::Carry::haul(self, &qh, &id);
@@ -859,7 +860,9 @@ impl App {
                 LinkEvent::Lost { id } => return Carry::lost(self, &id),
                 LinkEvent::Parcel { parcel } => {
                     Carry::parcel(self, &qh, &parcel);
-                    self.shell.parcels.get_mut().told(parcel);
+                    if let Some(id) = self.shell.parcels.get_mut().told(parcel) {
+                        self.shell.ask(chili_ipc::Request::Link { link: LinkAsk::Release { id } });
+                    }
                     return;
                 }
                 LinkEvent::Forgotten { id } => {

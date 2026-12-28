@@ -52,6 +52,8 @@ const WAITS: Duration = Duration::from_secs(6);
 const ANSWERS: Duration = Duration::from_secs(4);
 /// A drag that goes on after it has left a program is heard of within this time.
 const SILENT: Duration = Duration::from_millis(600);
+/// A program that has not read what was dropped on it within this time does not want it.
+const UNREAD: Duration = Duration::from_millis(1500);
 /// The pointer that let something go at the edge does not go over it at once.
 const RESTS: Duration = Duration::from_millis(700);
 /// The program that is dragged from answers within this time.
@@ -99,6 +101,11 @@ struct Held {
     /// The button was let go, and the programs were told so.
     let_go: Option<Instant>,
     fell: Option<Instant>,
+    /// The button is up for sure, and since then nothing is dragged any more.
+    up: Option<Instant>,
+    /// The program under the pointer has said last that it does not take it there.
+    unwanted: bool,
+    number: u64,
     /// The compositor does not drag it any more.
     over: bool,
     /// A program has read it after it fell.
@@ -108,8 +115,14 @@ struct Held {
 }
 
 impl Held {
-    fn answers(&self) -> Duration {
-        if self.parcel && self.read { SILENT } else { ANSWERS }
+    /// When it is let go of. Hyprland gives the pointer to nobody before that, and not every program
+    /// tells that it has taken a thing.
+    fn ends(&self) -> Option<Instant> {
+        if !self.parcel {
+            return self.fell.map(|at| at + ANSWERS);
+        }
+        let up = self.up.map(|at| at + if self.read { SILENT } else { UNREAD });
+        up.or(self.fell.map(|at| at + if self.read { SILENT } else { ANSWERS }))
     }
 }
 
@@ -147,7 +160,7 @@ impl Carry {
 
     pub fn deadline(&self) -> Option<Instant> {
         let held = self.held.as_ref()?;
-        held.fell.map(|at| at + held.answers()).or(held.let_go.map(|at| at + WAITS))
+        held.ends().or(held.let_go.map(|at| at + WAITS))
     }
 
     /// It was looked at, and goes over the edge if it is still held there.
@@ -180,6 +193,12 @@ impl Carry {
             app.shell.ask(Request::Link { link: LinkAsk::Take { id: told.id.clone(), to: None } });
         }
         Self::drag(app, qh, crate::views::parcels::load(&told), false, true, come(&told.stage));
+    }
+
+    pub fn up(app: &mut App, number: u64) {
+        if let Some(held) = app.carry.held.as_mut().filter(|h| h.number == number) {
+            held.up = Some(Instant::now());
+        }
     }
 
     /// Something is different with a file that is sent here.
@@ -236,8 +255,14 @@ impl Carry {
         let within = |m: &&hyprland::Monitor| at[0] >= m.x as f32 && at[1] >= m.y as f32 && at[0] < m.x as f32 + m.width as f32 / m.scale && at[1] < m.y as f32 + m.height as f32 / m.scale;
         plate.scale = app.shell.hypr.monitors.iter().find(within).map_or(1.0, |m| f64::from(m.scale));
         plate.configure(((WIDE + OFF + ROOM) as u32, (TALL + OFF + ROOM) as u32));
+        app.carry.count += 1;
+        let number = app.carry.count;
+        if parcel {
+            let post = app.shell.post();
+            chili_services::button::when_up(move || post(Message::Up(number)));
+        }
         log::debug!("dragging {} files, a link: {}, a text: {}", load.files.len(), !load.link.is_empty(), !load.text.is_empty());
-        app.carry.held = Some(Held { load, source, plate, scene: Scene::default(), guest, parcel, part, let_go: None, fell: None, over: false, read: false, asks: Vec::new() });
+        app.carry.held = Some(Held { load, source, plate, scene: Scene::default(), guest, parcel, part, let_go: None, fell: None, up: None, unwanted: false, number, over: false, read: false, asks: Vec::new() });
     }
 
     /// So much of the files is here.
@@ -307,8 +332,8 @@ impl Carry {
     pub fn sync(app: &mut App) {
         let Some(held) = &app.carry.held else { return };
         if held.parcel {
-            if held.fell.is_some_and(|at| at.elapsed() >= held.answers()) {
-                let taken = held.read;
+            if held.ends().is_some_and(|at| at <= Instant::now()) {
+                let taken = held.read && !held.unwanted;
                 Self::settle(app, taken);
             }
         } else if held.fell.is_some_and(|at| at.elapsed() >= ANSWERS) {
@@ -693,8 +718,11 @@ impl DataOfferHandler for App {
 }
 
 impl DataSourceHandler for App {
-    fn accept_mime(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource, _: Option<String>) {
+    fn accept_mime(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource, kind: Option<String>) {
         if self.carry.is_own(source) {
+            if let Some(held) = &mut self.carry.held {
+                held.unwanted = kind.is_none();
+            }
             self.carry.goes_on();
         }
     }
@@ -713,7 +741,7 @@ impl DataSourceHandler for App {
         }
     }
 
-    fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+    fn cancelled(&mut self, _: &Connection, qh: &QueueHandle<Self>, source: &WlDataSource) {
         if !self.carry.is_own(source) {
             return;
         }
@@ -722,16 +750,18 @@ impl DataSourceHandler for App {
         // The own mouse has let it go already.
         if held.fell.is_some() || !held.guest {
             Carry::settle(self, false);
+            self.draw(qh);
         }
     }
 
-    fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+    fn dnd_dropped(&mut self, _: &Connection, qh: &QueueHandle<Self>, source: &WlDataSource) {
         if self.carry.is_own(source) {
             Carry::settle(self, true);
+            self.draw(qh);
         }
     }
 
-    fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+    fn dnd_finished(&mut self, _: &Connection, qh: &QueueHandle<Self>, source: &WlDataSource) {
         // Hyprland says so also when the program has only looked away.
         if self.carry.is_own(source)
             && let Some(held) = &self.carry.held
@@ -743,6 +773,8 @@ impl DataSourceHandler for App {
                 if let Some(held) = &mut self.carry.held {
                     held.fell = Some(Instant::now());
                 }
+                // Nothing else may move, and then nobody would look at the clock.
+                self.draw(qh);
                 return;
             }
             let taken = held.read;

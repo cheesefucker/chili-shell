@@ -2,6 +2,7 @@
 //! the person wants, and lets them be dragged to any program.
 
 use std::{
+    collections::HashMap,
     path::Path,
     time::{Duration, Instant},
 };
@@ -73,19 +74,67 @@ pub struct Parcels {
     list: Vec<Entry>,
     /// A folder is chosen in a dialog, which would be under the window.
     choosing: bool,
+    /// The window was closed while these were on the way to their folder, or to a program that has taken them.
+    unseen: HashMap<String, bool>,
 }
 
 impl Parcels {
-    pub fn told(&mut self, told: Parcel) {
+    /// Returns the number of one that nobody waits to see any more.
+    pub fn told(&mut self, told: Parcel) -> Option<String> {
+        if let Some(taken) = self.unseen.get(&told.id) {
+            match told.stage {
+                Stage::Coming { .. } => return None,
+                Stage::Here if !taken => self.unseen.remove(&told.id),
+                Stage::Here | Stage::Saved => {
+                    self.unseen.remove(&told.id);
+                    return Some(told.id);
+                }
+                // It did not get there, so it is seen again.
+                _ => self.unseen.remove(&told.id),
+            };
+        }
         self.choosing = false;
         match self.list.iter_mut().find(|e| e.told.id == told.id) {
             Some(entry) => entry.told = told,
             None => self.list.push(Entry { told, taken: false, until: None }),
         }
         self.settle();
+        None
+    }
+
+    /// The window is closed. What is on the way to a folder still gets there, and nothing else is wanted.
+    fn close(&mut self) -> Vec<LinkAsk> {
+        let mut asks = Vec::new();
+        for entry in std::mem::take(&mut self.list) {
+            let id = entry.told.id.clone();
+            if entry.done() {
+                asks.push(LinkAsk::Release { id });
+            } else if matches!(entry.told.stage, Stage::Coming { .. }) && (entry.told.to.is_some() || entry.taken) {
+                self.unseen.insert(id, entry.taken);
+            } else {
+                asks.push(LinkAsk::Refuse { id });
+            }
+        }
+        asks
+    }
+
+    /// The buttons below the files.
+    fn buttons(&self) -> Vec<(Hit, &'static str)> {
+        if self.list.iter().any(Entry::waits) {
+            return vec![(Hit::Save, "SAVE"), (Hit::Choose, "SAVE TO...")];
+        }
+        if !self.list.iter().all(Entry::done) {
+            return vec![(Hit::Cancel, "CANCEL")];
+        }
+        match self.list.iter().filter(|e| e.told.stage == Stage::Saved).count() {
+            0 => Vec::new(),
+            1 => vec![(Hit::Open, "OPEN"), (Hit::Folder, "FOLDER")],
+            _ => vec![(Hit::Folder, "FOLDER")],
+        }
     }
 
     pub fn forgotten(&mut self, id: &str) {
+        self.unseen.remove(id);
         self.list.retain(|e| e.told.id != id);
     }
 
@@ -143,8 +192,8 @@ pub fn load(told: &Parcel) -> Load {
 enum Hit {
     Save,
     Choose,
-    /// None of them is wanted.
-    Refuse,
+    /// What is on the way is not wanted any more.
+    Cancel,
     Open,
     Folder,
     Close,
@@ -206,15 +255,15 @@ impl ParcelsView {
             // It stays where it is: a program may still read it.
             shell.ask(Request::Link { link: LinkAsk::Release { id } });
         }
-        let (rows, choosing) = {
+        let (rows, choosing, foot) = {
             let parcels = shell.parcels.borrow();
-            (parcels.list.len(), parcels.choosing)
+            (parcels.list.len(), parcels.choosing, if parcels.buttons().is_empty() { 0.0 } else { 8.0 + FOOT })
         };
         let focused = shell.hypr.focused().is_none_or(|m| m.name == screen);
         let open = rows > 0 && !choosing && focused && !shell.state.locked;
         if rows > 0 {
             let more = if rows > ROWS { 24.0 } else { 0.0 };
-            let tall = PAD + HEAD + rows.min(ROWS) as f32 * (ROW + GAP) + more + 8.0 + FOOT + PAD;
+            let tall = PAD + HEAD + rows.min(ROWS) as f32 * (ROW + GAP) + more + foot + PAD;
             if self.seen() { self.height.set(tall) } else { self.height.jump(tall) }
         }
         if !open {
@@ -290,7 +339,7 @@ impl ParcelsView {
                 parcels.choosing = hit == Hit::Choose;
                 ask(LinkAsk::Save { ids: parcels.waiting(), choose: hit == Hit::Choose });
             }
-            Hit::Refuse => {
+            Hit::Cancel => {
                 // Those that a folder has are not touched.
                 let gone: Vec<(String, bool)> = parcels.list.iter().map(|e| (e.told.id.clone(), e.done())).collect();
                 for (id, done) in gone {
@@ -306,13 +355,7 @@ impl ParcelsView {
                     None => {}
                 }
             }
-            Hit::Close => {
-                let ids: Vec<String> = parcels.list.iter().map(|e| e.told.id.clone()).collect();
-                for id in ids {
-                    parcels.forgotten(&id);
-                    ask(LinkAsk::Release { id });
-                }
-            }
+            Hit::Close => parcels.close().into_iter().for_each(ask),
         }
     }
 
@@ -340,8 +383,14 @@ impl ParcelsView {
                 _ => format!("{count} files"),
             };
             paint.centered("download", Font::icons(20.0), [PAD, PAD, 22.0, 22.0], theme.accent);
-            let title = paint.elided(&title, font, w - 2.0 * PAD - 32.0);
+            let title = paint.elided(&title, font, w - 2.0 * PAD - 72.0);
             paint.label(&title, font, PAD + 32.0, PAD, theme.accent);
+            let close = [w - PAD - 30.0, PAD - 5.0, 30.0, 30.0];
+            let mut button = Button::icon("close");
+            button.hovered = hovered == Some(Hit::Close);
+            button.pressed = button.hovered && held == Some(Hit::Close);
+            button.draw(paint, theme, close);
+            hits.push((Hit::Close, close));
             let mut y = PAD + HEAD;
             for entry in parcels.list.iter().take(ROWS) {
                 let row = [PAD, y, w - 2.0 * PAD, ROW];
@@ -385,23 +434,8 @@ impl ParcelsView {
                 y += 24.0;
             }
             y += 8.0;
-            let mut buttons = Vec::new();
-            if parcels.list.iter().any(Entry::waits) {
-                buttons.extend([(Hit::Save, "SAVE"), (Hit::Choose, "SAVE TO..."), (Hit::Refuse, "NO")]);
-            } else if parcels.list.iter().all(Entry::done) {
-                let saved = parcels.list.iter().filter(|e| e.told.stage == Stage::Saved).count();
-                if saved == 1 {
-                    buttons.push((Hit::Open, "OPEN"));
-                }
-                if saved > 0 {
-                    buttons.push((Hit::Folder, "FOLDER"));
-                }
-                buttons.push((Hit::Close, "CLOSE"));
-            } else {
-                buttons.push((Hit::Refuse, "CANCEL"));
-            }
             let mut x = PAD;
-            for (hit, words) in buttons {
+            for (hit, words) in parcels.buttons() {
                 let mut button = Button::words(words);
                 button.hovered = hovered == Some(hit);
                 button.pressed = button.hovered && held == Some(hit);
@@ -459,6 +493,23 @@ mod tests {
         assert_eq!((parcels.waiting(), parcels.deadline()), (vec!["b".to_owned()], None));
         parcels.told(parcel("c", Stage::Offered));
         assert_eq!(parcels.deadline(), None);
+    }
+
+    #[test]
+    fn what_is_on_the_way_to_a_folder_gets_there_without_the_window() {
+        let mut parcels = Parcels::default();
+        let coming = Parcel { to: Some("/d".into()), ..parcel("a", Stage::Coming { part: 0.5 }) };
+        parcels.told(coming.clone());
+        parcels.told(parcel("b", Stage::Offered));
+        parcels.told(parcel("c", Stage::Saved));
+        assert_eq!(parcels.close(), [LinkAsk::Refuse { id: "b".into() }, LinkAsk::Release { id: "c".into() }]);
+        assert_eq!((parcels.told(coming.clone()), parcels.list.len()), (None, 0));
+        assert_eq!((parcels.told(parcel("a", Stage::Saved)), parcels.list.len()), (Some("a".into()), 0));
+        // One that did not get there is seen again.
+        parcels.told(coming);
+        parcels.close();
+        parcels.told(parcel("a", Stage::Failed { why: "gone".into() }));
+        assert_eq!(parcels.list.len(), 1);
     }
 
     #[test]
