@@ -100,6 +100,11 @@ final class MonthView extends Live {
         wake();
     }
 
+    /** It is folded, and does not move any more. */
+    boolean lies() {
+        return fold.value == 1 && rows.value == rows.target() && folded();
+    }
+
     boolean folded() {
         return fold.target() == 1;
     }

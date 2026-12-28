@@ -3,12 +3,22 @@ package chili.link;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.os.Build;
+import android.os.SystemClock;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.animation.AnimationUtils;
 
 /** A view that draws itself again while something in it moves, and answers the finger with a click. */
 abstract class Live extends View {
+    /** The motor needs so long between two teeth, or they melt into a buzz. */
+    private static final long APART = 24;
+    private static Vibrator motor;
+    private static long felt;
     protected final Look look;
     private long past;
 
@@ -45,6 +55,33 @@ abstract class Live extends View {
     /** One tooth of a wheel. */
     void tick() {
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    }
+
+    /** One of the small teeth between two positions: they come fast after each other, as in a real wheel. */
+    void grain() {
+        long now = SystemClock.uptimeMillis();
+        if (now - felt >= APART) {
+            felt = now;
+            shake(VibrationEffect.EFFECT_TICK, HapticFeedbackConstants.CLOCK_TICK);
+        }
+    }
+
+    /** A position falls into its place; the small teeth after it wait until it was felt. */
+    void notch() {
+        felt = SystemClock.uptimeMillis() + APART;
+        shake(VibrationEffect.EFFECT_CLICK, HapticFeedbackConstants.VIRTUAL_KEY);
+    }
+
+    /** Straight to the motor, as not every phone has something for the names of the system. Whoever turned off the touch vibration feels nothing. */
+    private void shake(int effect, int name) {
+        if (Build.VERSION.SDK_INT < 33) {
+            performHapticFeedback(name);
+            return;
+        }
+        if (motor == null) {
+            motor = getContext().getApplicationContext().getSystemService(VibratorManager.class).getDefaultVibrator();
+        }
+        motor.vibrate(VibrationEffect.createPredefined(effect), VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH));
     }
 
     void thud() {

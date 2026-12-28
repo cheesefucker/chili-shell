@@ -28,6 +28,7 @@ final class Knob extends Dots {
     private boolean round;
     private int stood;
     private float way;
+    private int tooth;
     private float lastX;
     private float lastY;
 
@@ -147,7 +148,12 @@ final class Knob extends Dots {
         int now = Math.max(0, Math.min(count - 1, to));
         if (now != at) {
             at = now;
-            tick();
+            // With many positions these are the small teeth.
+            if (count > 24) {
+                grain();
+            } else {
+                notch();
+            }
             turned.accept(now);
         }
     }
@@ -165,6 +171,7 @@ final class Knob extends Dots {
                 moved = false;
                 stood = at;
                 way = 0;
+                tooth = 0;
                 // On its edge the finger goes around with it, and from its middle up is more.
                 round = Math.hypot(x, y) > size() * 0.24f;
             }
@@ -180,6 +187,11 @@ final class Knob extends Dots {
                     way += x - lastX - (y - lastY);
                     moved |= Math.abs(way) > look.dp(6);
                     go(stood + Math.round(way / look.dp(count > 24 ? 7 : 18)));
+                }
+                int passed = (int) Math.floor(round ? way / 0.09f : way / look.dp(4));
+                if (passed != tooth) {
+                    tooth = passed;
+                    grain();
                 }
             }
             case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {

@@ -56,6 +56,7 @@ final class Dial extends Dots {
     private int began;
     private int past;
     private int near = -1;
+    private int tooth;
     private Plans.Seen under;
     private boolean inside;
     private boolean moved;
@@ -366,12 +367,20 @@ final class Dial extends Dots {
                 if (inside || near < 0) {
                     return true;
                 }
+                // Its small teeth are five minutes apart, and an hour falls into its place.
+                int passed = (int) at / 5;
+                if (passed != tooth) {
+                    tooth = passed;
+                    grain();
+                }
                 if (snap == near) {
                     return true;
                 }
                 near = snap;
                 moved = true;
-                tick();
+                if (snap % 60 == 0) {
+                    notch();
+                }
                 if (draft == null) {
                     hand.began(began);
                     drag = Drag.DRAW;

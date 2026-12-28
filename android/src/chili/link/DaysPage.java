@@ -88,6 +88,12 @@ final class DaysPage {
     private LocalDate drawn = day;
     /** What the list shows, so that a touch is not lost. */
     private String shape = "";
+    /** So much is free for the list. */
+    private int room;
+    private final FrameLayout.LayoutParams round;
+    /** How wide the ring is beside a plan that is written, and how wide while it is alone. */
+    private final int small;
+    private final int large;
 
     DaysPage(Activity activity, Core core, Look look) {
         this.activity = activity;
@@ -187,18 +193,21 @@ final class DaysPage {
                 }
             }
         });
-        FrameLayout round = new FrameLayout(activity);
-        int size = Math.min(look.dp(300), Math.round(activity.getResources().getDisplayMetrics().widthPixels * 0.76f));
-        round.addView(dial, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        FrameLayout around = new FrameLayout(activity);
+        android.util.DisplayMetrics screen = activity.getResources().getDisplayMetrics();
+        small = Math.min(look.dp(300), Math.round(screen.widthPixels * 0.76f));
+        large = Math.max(small, Math.min(screen.widthPixels - 2 * side, Math.round(screen.heightPixels * 0.4f)));
+        round = new FrameLayout.LayoutParams(large, large, Gravity.CENTER);
+        around.addView(dial, round);
         // Where a ring leaves the corners free.
         ends = new Key(activity, look, "flag", "Its last day", this::end);
         cut = new Key(activity, look, "content_cut", "Not on this day", this::cut);
-        round.addView(ends, new FrameLayout.LayoutParams(look.dp(54), look.dp(68), Gravity.TOP | Gravity.START));
-        round.addView(cut, new FrameLayout.LayoutParams(look.dp(54), look.dp(50), Gravity.TOP | Gravity.END));
-        ring = round;
-        LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, size + look.dp(4));
+        around.addView(ends, new FrameLayout.LayoutParams(look.dp(54), look.dp(68), Gravity.TOP | Gravity.START));
+        around.addView(cut, new FrameLayout.LayoutParams(look.dp(54), look.dp(50), Gravity.TOP | Gravity.END));
+        ring = around;
+        LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         place.topMargin = look.dp(12);
-        all.addView(round, place);
+        all.addView(around, place);
 
         // What it is.
         LinearLayout what = look.column();
@@ -294,6 +303,13 @@ final class DaysPage {
         scroll = new ScrollView(activity);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(all);
+        list.addOnLayoutChangeListener((view, left, top, right, bottom, l, t, r, b) -> {
+            int free = scroll.getHeight() - top - look.dp(10);
+            if (free != room && draft == null && days().lies()) {
+                room = free;
+                list.post(this::refresh);
+            }
+        });
 
         more = new Key(activity, look, "expand_more", "All of the day", () -> whole(!this.all)).quiet();
         Key add = new Key(activity, look, "add", "Add a plan", this::add).lit(true);
@@ -637,6 +653,12 @@ final class DaysPage {
 
     /** What the finger changes is seen at once. */
     private void fill() {
+        // It keeps its size under the finger.
+        int wide = draft == null ? large : small;
+        if (round.width != wide && !dial.held()) {
+            round.width = round.height = wide;
+            dial.requestLayout();
+        }
         seen(rest, draft == null);
         seen(bar, draft != null);
         if (draft == null) {
@@ -737,12 +759,14 @@ final class DaysPage {
         List<Plans.Seen> some = day.equals(today) ? core.plans.someday() : List.of();
         on.removeIf(seen -> seen.plan().kind.equals(Plan.SHIFTS));
         on.sort(java.util.Comparator.comparing(seen -> seen.plan().minute != null));
-        List<Plans.Seen> later = all ? core.plans.between(today.plusDays(1), today.plusDays(AHEAD)) : List.of();
+        // The day itself is short, so what comes after it is seen too, as far as there is room.
+        LocalDate past = all || day.isBefore(today) ? today : day;
+        List<Plans.Seen> later = all || days.folded() ? core.plans.between(past.plusDays(1), past.plusDays(AHEAD)) : List.of();
         // The days of work are seen in the month, and are too many here.
         later = new ArrayList<>(later);
-        later.removeIf(seen -> seen.plan().kind.equals(Plan.SHIFTS) || seen.day().equals(day) || !seen.day().isAfter(today));
+        later.removeIf(seen -> seen.plan().kind.equals(Plan.SHIFTS) || seen.day().equals(day) || !seen.day().isAfter(past));
         later = later.subList(0, Math.min(MOST, later.size()));
-        StringBuilder now = new StringBuilder(day + " " + today + all);
+        StringBuilder now = new StringBuilder(day + " " + today + all + room);
         if (dial.focus() != null) {
             now.append(dial.focus().seen().id());
         }
@@ -784,6 +808,20 @@ final class DaysPage {
         open.removeIf(seen -> seen.over(time));
         open = open.subList(0, Math.min(FEW, open.size()));
         open.forEach(this::add);
+        int free = room - open.size() * look.dp(58);
+        LocalDate head = null;
+        for (Plans.Seen seen : later.subList(0, Math.min(FEW, later.size()))) {
+            boolean other = !seen.day().equals(head);
+            free -= look.dp(58) + (other ? look.dp(40) : 0);
+            if (free < 0) {
+                break;
+            }
+            if (other) {
+                head = seen.day();
+                head(Plan.name(head, today));
+            }
+            add(seen);
+        }
         int left = count - open.size();
         more.icon("expand_more").word(left > 0 ? left + " more" : "More");
     }

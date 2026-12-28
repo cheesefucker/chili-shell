@@ -6,14 +6,21 @@ import android.view.VelocityTracker;
 
 import java.util.function.IntConsumer;
 
-/** A ribbed roller that turns months; thrown, it goes on for some of them. */
+/** A ribbed roller that turns months; thrown, it goes on for one or two of them. */
 final class Roller extends Dots {
+    /** So many small teeth are felt on the way of a month. */
+    private static final int TEETH = 18;
+    private static final int FAR = 2;
+
     private final IntConsumer turned;
     private final Spring turn = new Spring(0, 160, 22, 0.002f);
     private final Spring grab = new Spring(0, 260, 20, 0.002f);
     private VelocityTracker speed;
     private boolean held;
     private boolean moved;
+    /** The hand has let it go, and it still rolls. */
+    private boolean rolls;
+    private int tooth;
     private float downX;
     private float stood;
     private int at;
@@ -27,6 +34,7 @@ final class Roller extends Dots {
     /** Somebody else has turned the page. */
     void go(int by) {
         at += by;
+        rolls = false;
         turn.to(at);
         wake();
     }
@@ -47,10 +55,16 @@ final class Roller extends Dots {
             if (far) {
                 int by = now - at;
                 at = now;
-                tick();
+                notch();
                 post(() -> turned.accept(by));
             }
         }
+        int passed = (int) Math.floor(turn.value * TEETH);
+        if (passed != tooth && (held || rolls)) {
+            grain();
+        }
+        tooth = passed;
+        rolls &= moves;
         return moves;
     }
 
@@ -79,12 +93,14 @@ final class Roller extends Dots {
     @Override
     @SuppressWarnings("ClickableViewAccessibility")
     public boolean onTouchEvent(MotionEvent event) {
-        float pitch = look.dp(64);
+        // The ribs in the middle go exactly as far as the finger.
+        float pitch = getWidth() * 0.46f;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN -> {
                 claim(true);
                 thud();
                 held = true;
+                rolls = false;
                 moved = false;
                 downX = event.getX();
                 stood = turn.value;
@@ -99,13 +115,14 @@ final class Roller extends Dots {
             case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 claim(false);
                 held = false;
+                rolls = true;
                 if (!moved && event.getActionMasked() == MotionEvent.ACTION_UP) {
                     float part = event.getX() / getWidth();
                     turn.to(Math.round(stood) + (part < 0.4f ? -1 : part > 0.6f ? 1 : 0));
                 } else {
                     speed.addMovement(event);
                     speed.computeCurrentVelocity(1000);
-                    float throwing = Math.max(-12, Math.min(12, -speed.getXVelocity() / pitch * 0.35f));
+                    float throwing = Math.max(-FAR, Math.min(FAR, -speed.getXVelocity() / pitch * 0.2f));
                     turn.to(Math.round(turn.value + throwing));
                 }
                 speed.recycle();
