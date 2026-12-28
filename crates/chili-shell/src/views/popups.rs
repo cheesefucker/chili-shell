@@ -448,7 +448,11 @@ impl Popups {
                 }).collect();
                 let within = |r: &[f32; 4]| r[0] >= 0.0 && r[0] + r[2] <= room.width && r[1] + r[3] <= lower + 2.0;
                 let neat = rects.iter().enumerate().all(|(i, r)| within(r) && rects[..i].iter().all(|o| !crosses(*r, *o)));
-                let (moved, rest): (Vec<&str>, Vec<&str>) = names.into_iter().partition(|n| panels.spot(screen, n).is_some());
+                let (mut moved, mut rest): (Vec<&str>, Vec<&str>) = names.into_iter().partition(|n| panels.spot(screen, n).is_some());
+                // A small one finds a place beside a large one, and not the other way.
+                let area = |n: &&str| std::cmp::Reverse(size_of(n).map_or(0, |s| (s[0] * s[1]) as i64));
+                moved.sort_by_key(area);
+                rest.sort_by_key(area);
                 if moved.is_empty() && neat {
                     continue;
                 }

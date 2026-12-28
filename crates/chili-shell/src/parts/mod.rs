@@ -144,9 +144,9 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
         }
         "clock" => Some((Box::new(clock::Clock::new(name)), [530.0, 222.0])),
         "player" => Some((Box::new(player::Player::new()), [530.0, 342.0])),
-        "calendar" => Some((Box::new(calendar::Calendar::new()), [375.0, 322.0])),
+        "calendar" => Some((Box::new(calendar::Calendar::new()), calendar::SIZE)),
         "agenda" => Some((Box::new(agenda::Ahead::default()), agenda::SIZE)),
-        "plans" => Some((Box::new(plans::Today::default()), plans::SIZE)),
+        "plans" => Some((Box::new(plans::Today::new()), plans::SIZE)),
         "timer" => Some((Box::new(timer::Timer::new(name)), timer::SIZE)),
         "passed" => Some((Box::new(passed::Passed::new()), [530.0, 210.0])),
         // The two have a page for themselves, under the themes.

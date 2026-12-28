@@ -21,7 +21,7 @@ use crate::{
     },
     ui::{
         button::Button,
-        input::{Input, Key, inside, scrolled},
+        input::{Input, inside, scrolled},
         paint::Paint,
         text::Font,
         theme::{Color, LETTERS, RADIUS, Theme},
@@ -47,10 +47,16 @@ pub fn tone(theme: &Theme, of: usize) -> Color {
 pub fn colour(theme: &Theme, event: &Event) -> Color {
     match event.plan.as_ref().map(|p| p.kind) {
         None => tone(theme, event.of),
-        Some(Kind::Event) => theme.accent,
-        Some(Kind::Birthday) => theme.pick_color(),
-        Some(Kind::Todo) => theme.text,
-        Some(Kind::Shifts) => theme.text_dim,
+        Some(kind) => of(theme, kind),
+    }
+}
+
+pub fn of(theme: &Theme, kind: Kind) -> Color {
+    match kind {
+        Kind::Event => theme.accent,
+        Kind::Birthday => crate::ui::theme::mix(theme.accent, theme.error, 0.6),
+        Kind::Todo => theme.text,
+        Kind::Shifts => theme.text_dim,
     }
 }
 
@@ -236,7 +242,6 @@ fn about(event: &Event) -> String {
 #[derive(Default)]
 pub struct Ahead {
     list: Listing,
-    desk: super::plans::Desk,
 }
 
 fn name(day: Date, today: Date) -> String {
@@ -265,48 +270,31 @@ fn by_days(events: impl Iterator<Item = Event>, today: Date, day_of: impl Fn(i64
 impl Part for Ahead {
     fn deadline(&self) -> Option<Instant> {
         let past = Timestamp::now().as_millisecond().rem_euclid(60_000) as u64;
-        let minute = Instant::now() + Duration::from_millis(60_010 - past);
-        Some(self.desk.deadline().map_or(minute, |blink| blink.min(minute)))
-    }
-
-    fn update(&mut self, shell: &Shell, _dt: f32) -> bool {
-        self.desk.update(shell)
-    }
-
-    fn typing(&self) -> bool {
-        self.desk.is_open()
-    }
-
-    fn key(&mut self, shell: &Shell, key: &Key) -> bool {
-        self.desk.key(shell, key)
-    }
-
-    fn escape(&mut self, shell: &Shell) -> bool {
-        self.desk.close(shell)
-    }
-
-    fn close(&mut self, _shell: &Shell) {
-        self.desk = super::plans::Desk::default();
+        Some(Instant::now() + Duration::from_millis(60_010 - past))
     }
 
     fn scrolls(&self) -> bool {
-        !self.desk.is_open() && self.list.scrolls()
+        self.list.scrolls()
     }
 
     fn input(&mut self, shell: &Shell, input: Input) -> bool {
-        if self.desk.is_open() {
-            self.desk.input(shell, input);
-        } else if let Some((plan, checked)) = self.list.input(shell, input) {
-            super::plans::tapped(shell, &mut self.desk, &plan, checked);
+        if let Some((plan, checked)) = self.list.input(shell, input) {
+            if checked {
+                shell.agenda.borrow_mut().plan(|plans| plans.done(&plan.id, !plan.done));
+            } else {
+                // The calendar opens it, here or on another page.
+                let mut panels = shell.panels.borrow_mut();
+                let near = if panels.current_theme().has("calendar") { None } else { panels.themes().find(|t| t.has("calendar")).map(|t| t.id.clone()) };
+                if let Some(page) = near {
+                    panels.choose(&page);
+                }
+                shell.agenda.borrow_mut().wanted = Some((plan.id, plan.day));
+            }
         }
         true
     }
 
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, _passes: &mut Vec<Pass>, [w, h]: [f32; 2]) {
-        if self.desk.is_open() {
-            self.desk.draw(shell, paint, [w, h]);
-            return;
-        }
         let theme = &shell.theme;
         let now = Timestamp::now().as_second();
         let zone = TimeZone::system();
@@ -328,15 +316,6 @@ impl Part for Ahead {
         }
         rule(paint, theme, 0.0, HEAD, w, false);
         self.list.draw(shell, paint, [0.0, HEAD + 4.0, w, h - HEAD - 12.0], &days);
-    }
-}
-
-/// Up to three marks at the foot of a day.
-pub fn marks(paint: &mut Paint, tones: &[Color], [x, y, w, h]: [f32; 4]) {
-    let count = tones.len().min(3) as f32;
-    let left = x + ((w - count * 7.0 + 3.0) / 2.0).round();
-    for (i, tone) in tones.iter().take(3).enumerate() {
-        paint.rect([left + i as f32 * 7.0, y + h - 6.0, 4.0, 3.0], *tone, 0.0);
     }
 }
 

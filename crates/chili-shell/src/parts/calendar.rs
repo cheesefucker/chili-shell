@@ -1,22 +1,37 @@
-//! A month: the days that passed struck through, today marked, months turned by the wheel. Days with
-//! events have marks, and a click on a day shows what is on it.
+//! A month and a day of it. The month is turned by a roller, and a pull over its days makes a plan
+//! of all of them; on the right is the ring of the day that is chosen.
 
 use chili_gfx::Pass;
 use jiff::{ToSpan, civil::Date};
 
-use super::{Part, agenda::{self, Listing}, plans::{Desk, tapped}, rule, words, words_width};
+use super::{
+    Part,
+    agenda::{self, today},
+    plans::{self, Face, moved},
+    rule, words, words_width,
+};
 use crate::{
     shell::Shell,
     system::{plans::Kind, time},
     ui::{
         button::Button,
-        input::{Input, Key, LEFT, Pointer, Stroke, inside},
+        input::{FINGER, Input, Key, LEFT, Pointer, Stroke, inside},
+        knob::Roller,
         leaf::Leaf,
+        motion::Spring,
         paint::Paint,
         text::Font,
-        theme::{Color, LETTERS},
+        theme::{Color, LETTERS, RADIUS},
     },
 };
+
+/// The month is this wide, and the day has the rest.
+const MONTH: f32 = 420.0;
+pub const SIZE: [f32; 2] = [MONTH + plans::SIZE[0], plans::SIZE[1]];
+const HEAD: f32 = 46.0;
+const STEP: [f32; 2] = [55.0, 68.0];
+const CELL: [f32; 2] = [51.0, 64.0];
+const ROLLER: [f32; 4] = [18.0, 508.0, MONTH - 36.0, 32.0];
 
 /// Days since 1970-01-01 of a date of the Gregorian calendar.
 pub fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
@@ -34,32 +49,20 @@ fn weekday(year: i32, month: u32, day: u32) -> u32 {
     ((days_from_civil(year, month, day) + 3).rem_euclid(7)) as u32
 }
 
-fn length(year: i32, month: u32) -> u32 {
-    let (ny, nm) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
-    (days_from_civil(ny, nm, 1) - days_from_civil(year, month, 1)) as u32
-}
-
 /// Months since the year 0, January being 0.
 fn index(year: i32, month: u32) -> i32 {
     year * 12 + month as i32 - 1
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Hit {
-    Title,
-    Back,
-    Forward,
-    /// From a day to its month.
-    Month,
-    Day(u32),
-    Add,
-    /// A day of work becomes one of rest, or the other way.
-    Shift(usize),
-}
-
 /// The place of a day among the six weeks of a month.
 fn cell(i: usize) -> [f32; 4] {
-    [15.0 + (i % 7) as f32 * 50.0, 88.0 + (i / 7) as f32 * 38.0, 45.0, 35.0]
+    [19.0 + (i % 7) as f32 * STEP[0], 84.0 + (i / 7) as f32 * STEP[1], CELL[0], CELL[1]]
+}
+
+/// The month of a day, and its place there.
+fn place(day: Date) -> (i32, usize) {
+    let (year, month) = (i32::from(day.year()), day.month() as u32);
+    (index(year, month), (weekday(year, month, 1) + day.day() as u32 - 1) as usize)
 }
 
 pub struct Calendar {
@@ -68,16 +71,18 @@ pub struct Calendar {
     /// The pages are counted from this month: a spring cannot rest among numbers as large as `at`.
     base: i32,
     leaf: Leaf,
+    roller: Roller,
     /// Seconds since a month came in, for the days to pop up one by one.
     wave: f32,
-    hits: Vec<(Hit, [f32; 4])>,
-    pressed: Option<Hit>,
-    /// The day that is seen instead of the month.
-    day: Option<Date>,
-    list: Listing,
-    desk: Desk,
-    /// The schedules of the day that is seen.
-    shifts: Vec<String>,
+    title: [f32; 4],
+    /// The frame of the chosen day jumps from one to another.
+    frame: [Spring; 2],
+    face: Face,
+    /// The day that the hand went down on, and the one it is over now.
+    pull: Option<[Date; 2]>,
+    /// The first day of the one that is written, as it was seen.
+    written: Option<Date>,
+    rest: f32,
 }
 
 /// What a month shows of a day.
@@ -89,87 +94,80 @@ struct Marked {
 
 impl Calendar {
     pub fn new() -> Self {
-        let now = time::now();
-        let at = index(now.year, now.month);
+        let (at, i) = place(today());
+        let [x, y, ..] = cell(i);
+        let mut face = Face::new();
+        face.month = true;
+        let frame = |to| Spring::new(to, 480.0, 28.0).precision(0.05);
         Self {
             pointer: Pointer::default(),
             at,
             base: at,
             leaf: Leaf::new(0, 260.0),
+            roller: Roller::default(),
             wave: 0.0,
-            hits: Vec::new(),
-            pressed: None,
-            day: None,
-            list: Listing::default(),
-            desk: Desk::default(),
-            shifts: Vec::new(),
+            title: [0.0; 4],
+            frame: [frame(x), frame(y)],
+            face,
+            pull: None,
+            written: None,
+            rest: 0.0,
         }
     }
 
-    fn turn(&mut self, step: i32) {
-        if step != 0 {
-            self.at += step;
+    fn turn(&mut self, to: i32) {
+        // The years of a date have an end.
+        let to = to.clamp(index(1900, 1), index(2200, 12));
+        if to != self.at {
+            self.at = to;
             self.wave = 0.0;
         }
     }
 
-    /// The day under the pointer, while the month stands still.
-    fn under(&self) -> Option<u32> {
-        let at = self.pointer.at.filter(|_| self.day.is_none() && !self.leaf.busy())?;
-        let (year, month) = (self.at.div_euclid(12), self.at.rem_euclid(12) as u32 + 1);
-        let before = weekday(year, month, 1);
-        (1..=length(year, month)).find(|day| inside(cell((before + day - 1) as usize), at))
+    fn choose(&mut self, day: Date) {
+        self.face.go(day);
+        self.show(self.face.days().map_or(day, |days| days[0]));
     }
 
-    fn act(&mut self, shell: &Shell, hit: Hit) {
-        let step = match hit {
-            Hit::Back => -1,
-            Hit::Forward => 1,
-            _ => 0,
-        };
-        match hit {
-            Hit::Day(day) => {
-                let (year, month) = (self.at.div_euclid(12), self.at.rem_euclid(12) + 1);
-                self.day = Date::new(year as i16, month as i8, day as i8).ok();
-                self.list.top();
-            }
-            Hit::Add => self.desk.begin(shell, self.day),
-            Hit::Shift(at) => {
-                if let (Some(day), Some(id)) = (self.day, self.shifts.get(at)) {
-                    shell.agenda.borrow_mut().plan(|plans| plans.shift(id, day));
-                }
-            }
-            Hit::Month => {
-                self.day = None;
-                self.wave = 0.0;
-            }
-            Hit::Back | Hit::Forward if self.day.is_none() => self.turn(step),
-            Hit::Back | Hit::Forward => {
-                self.day = self.day.map(|day| day.saturating_add(step.days()));
-                self.list.top();
-                // The month behind it follows.
-                if let Some(day) = self.day {
-                    self.turn(index(i32::from(day.year()), day.month() as u32) - self.at);
-                }
-            }
-            Hit::Title if self.day.is_some() => self.day = Some(agenda::today()),
-            Hit::Title => {
-                let now = time::now();
-                self.turn(index(now.year, now.month) - self.at);
-            }
+    fn show(&mut self, day: Date) {
+        let (at, i) = place(day);
+        // The month that is seen already does not pop up again.
+        if at != self.at {
+            self.turn(at);
         }
+        let [x, y, ..] = cell(i);
+        self.frame[0].set(x);
+        self.frame[1].set(y);
     }
 
-    /// The colours of what is on each day of a month. The days of work are apart: they are many.
-    fn marked(shell: &Shell, year: i32, month: u32) -> Vec<Marked> {
+    /// The day under the pointer; those around the month are of the ones beside it.
+    fn under(&self) -> Option<Date> {
+        let at = self.pointer.at.filter(|_| !self.leaf.busy())?;
+        let i = (0..42).find(|i| {
+            let [x, y, ..] = cell(*i);
+            inside([x, y, STEP[0], STEP[1]], at)
+        })?;
+        self.date(self.at, i)
+    }
+
+    fn date(&self, at: i32, i: usize) -> Option<Date> {
+        let first = Date::new(at.div_euclid(12) as i16, at.rem_euclid(12) as i8 + 1, 1).ok()?;
+        let before = i64::from(weekday(at.div_euclid(12), at.rem_euclid(12) as u32 + 1, 1));
+        first.checked_add((i as i64 - before).days()).ok()
+    }
+
+    /// The colours of what is on each day of the six weeks. The days of work are apart: they are many.
+    fn marked(shell: &Shell, from: Date) -> Vec<Marked> {
         let agenda = shell.agenda.borrow();
-        let Some(first) = Date::new(year as i16, month as i8, 1).ok().filter(|_| !agenda.events.is_empty()) else { return Vec::new() };
-        let starts: Vec<i64> = (0..=i64::from(length(year, month))).map(|day| agenda::midnight(first.saturating_add(day.days()))).collect();
-        let mut seen = vec![Marked::default(); starts.len() - 1];
-        for event in agenda.between(starts[0], starts[starts.len() - 1]) {
+        let mut seen = vec![Marked::default(); 42];
+        if agenda.events.is_empty() {
+            return seen;
+        }
+        let starts: Vec<i64> = (0..=42_i64).map(|day| agenda::midnight(from.saturating_add(day.days()))).collect();
+        for event in agenda.between(starts[0], starts[42]) {
+            let tone = agenda::colour(&shell.theme, event);
             for (day, pair) in starts.windows(2).enumerate() {
                 let on = event.start < pair[1] && (event.end > pair[0] || event.start >= pair[0]);
-                let tone = agenda::colour(&shell.theme, event);
                 match event.plan.as_ref().map(|p| p.kind) {
                     Some(Kind::Shifts) => seen[day].work |= event.start >= pair[0] && event.start < pair[1],
                     _ if on && !seen[day].tones.contains(&tone) => seen[day].tones.push(tone),
@@ -180,42 +178,8 @@ impl Calendar {
         seen
     }
 
-    fn draw_day(&mut self, shell: &Shell, paint: &mut Paint, day: Date, [w, h]: [f32; 2]) {
-        let theme = &shell.theme;
-        let title = format!("{} {} {}", &time::WEEKDAYS[day.weekday().to_monday_zero_offset() as usize][..3], day.day(), time::MONTHS[day.month() as usize - 1]);
-        let tall = paint.measure("A", Font::mono(LETTERS))[1];
-        words(paint, &title, LETTERS, 18.0, 13.0 + (33.0 - tall) / 2.0, if day == agenda::today() { theme.text } else { theme.accent });
-        let mut hits = vec![(Hit::Title, [18.0, 13.0, words_width(paint, &title, LETTERS), 33.0])];
-        for (i, (hit, mut button)) in [(Hit::Add, Button::icon("add")), (Hit::Month, Button::icon("calendar_month")), (Hit::Back, Button::words("<")), (Hit::Forward, Button::words(">"))].into_iter().enumerate() {
-            let rect = [w - 183.0 + i as f32 * 42.0, 13.0, 35.0, 30.0];
-            button.hovered = self.pointer.over(rect);
-            button.pressed = button.hovered && self.pressed == Some(hit);
-            button.draw(paint, theme, rect);
-            hits.push((hit, rect));
-        }
-        rule(paint, theme, 0.0, 52.0, w, false);
-        let span = [agenda::midnight(day), agenda::midnight(agenda::tomorrow(day))];
-        let events: Vec<_> = shell.agenda.borrow().between(span[0], span[1]).cloned().collect();
-        let shifts = shell.agenda.borrow().plans.schedules(day);
-        let foot = if shifts.is_empty() { 0.0 } else { 46.0 };
-        self.list.draw(shell, paint, [0.0, 58.0, w, h - 66.0 - foot], &[(String::new(), events)]);
-        self.shifts = shifts.iter().map(|(id, ..)| id.clone()).collect();
-        let one = (w - 36.0 + 8.0) / shifts.len().max(1) as f32 - 8.0;
-        for (i, (_, title, works)) in shifts.iter().enumerate() {
-            let text = format!("{title}: {}", if *works { "take the day off" } else { "work this day" });
-            let text = paint.elided(&text, Font::mono(LETTERS), one - 16.0);
-            let rect = [18.0 + i as f32 * (one + 8.0), h - 48.0, one, 34.0];
-            let mut button = Button::words(&text);
-            button.hovered = self.pointer.over(rect);
-            button.pressed = button.hovered && self.pressed == Some(Hit::Shift(i));
-            button.draw(paint, theme, rect);
-            hits.push((Hit::Shift(i), rect));
-        }
-        self.hits = hits;
-    }
-
     fn pop(&self, cell: usize) -> f32 {
-        let t = (self.wave * 1000.0 - 1.0 - cell as f32 * 10.0) / 1000.0;
+        let t = (self.wave * 1000.0 - 1.0 - cell as f32 * 7.0) / 1000.0;
         if t <= 0.0 {
             0.0
         } else if self.wave >= 1.1 {
@@ -225,188 +189,217 @@ impl Calendar {
         }
     }
 
-    fn days(&self, paint: &mut Paint, shell: &Shell, at: i32, x: f32) {
+    fn days(&self, paint: &mut Paint, shell: &Shell, at: i32, shift: f32) {
         let theme = &shell.theme;
-        let now = time::now();
-        let (year, month) = (at.div_euclid(12), at.rem_euclid(12) as u32 + 1);
-        let before = weekday(year, month, 1) as usize;
-        let length = length(year, month) as usize;
-        let shift = index(now.year, now.month) - at;
-        let passed = if shift > 0 { 99 } else if shift < 0 { 0 } else { now.day as usize - 1 };
-        let today = (shift == 0).then_some(before + passed);
-        let marked = Self::marked(shell, year, month);
-        let cell = |i: usize| {
-            let [cx, cy, w, h] = cell(i);
-            [x + cx, cy, w, h]
-        };
-        let under = self.pointer.at.and_then(|p| {
-            (0..42).find(|i| {
-                let day = *i as i64 - before as i64 + 1;
-                day > 0 && day <= length as i64 && inside(cell(*i), p)
-            })
-        });
-        if let Some(t) = today {
-            let pop = self.pop(t);
-            let [cx, cy, _, _] = cell(t);
-            let (w, h) = ((23.0 * pop).round() * 2.0, (16.0 * pop).round() * 2.0);
-            paint.rect([cx + (22.5 - w / 2.0).round(), cy + (17.5 - h / 2.0).round(), w, h], theme.accent, 7.0);
-        }
-        if let Some(u) = under.filter(|u| Some(*u) != today) {
-            agenda::lit(paint, theme, cell(u));
-        }
-        let font = Font::mono(LETTERS);
-        for i in 0..42 {
-            let day = i as i64 - before as i64 + 1;
-            if day <= 0 || day > length as i64 || self.pop(i) <= 0.5 {
-                continue;
+        let Some(first) = self.date(at, 0) else { return };
+        let marked = Self::marked(shell, first);
+        let now = today();
+        let under = self.under().filter(|_| at == self.at);
+        let span = self.pull.filter(|p| p[0] != p[1]).map(|p| [p[0].min(p[1]), p[0].max(p[1])]).or_else(|| self.face.days());
+        for (i, marks) in marked.iter().enumerate() {
+            let pop = self.pop(i);
+            let Some(day) = self.date(at, i).filter(|_| pop > 0.3) else { continue };
+            let own = place(day).0 == at;
+            let [x, y, w, h] = cell(i);
+            let (x, y) = (x + shift, y + ((1.0 - pop) * 10.0).round());
+            let rect = [x, y, w, h];
+            let (from, to) = (i % 7 > 0, i % 7 < 6);
+            // A plan of many days is one band.
+            if let Some([a, b]) = span.filter(|s| (s[0]..=s[1]).contains(&day)) {
+                let left = if day > a && from { STEP[0] - w } else { 0.0 };
+                paint.rect([x - left, y, w + left, h], crate::ui::theme::alpha(theme.accent, 0.28), if a == b { RADIUS } else { 0.0 });
             }
-            let past = day as usize <= passed;
-            let near = under == Some(i);
-            let late = i % 7 >= 5;
-            let text = if past && !near { "//".to_owned() } else { day.to_string() };
-            let color = if today == Some(i) {
-                theme.surface
-            } else if past && !near {
-                theme.low
-            } else if late && !near {
-                theme.text_dim
-            } else {
-                theme.text
+            if under == Some(day) {
+                agenda::lit(paint, theme, rect);
+            }
+            if day == now {
+                let half = [(20.0 * pop).round(), (14.0 * pop).round()];
+                paint.rect([x + (w / 2.0).round() - half[0], y + 21.0 - half[1], 2.0 * half[0], 2.0 * half[1]], theme.accent, 7.0);
+            }
+            let tone = match () {
+                () if day == now => theme.surface,
+                () if !own => theme.low,
+                () if day < now => theme.dull(),
+                () if i % 7 >= 5 => theme.accent,
+                () => theme.text,
             };
-            paint.centered(&text, font, cell(i), color);
-            if let Some(marked) = marked.get(day as usize - 1) {
-                let one = if today == Some(i) { Some(theme.surface) } else { past.then_some(theme.low) };
-                if marked.work {
-                    let [x, y, w, _] = cell(i);
-                    paint.rect([x + 9.0, y + 3.0, w - 18.0, 2.0], one.unwrap_or(theme.text_dim), 0.0);
-                }
-                let tones: Vec<Color> = marked.tones.iter().map(|tone| one.unwrap_or(*tone)).collect();
-                agenda::marks(paint, &tones, cell(i));
+            paint.centered(&day.day().to_string(), Font::mono(18.0), [x, y + 6.0, w, 30.0], tone);
+            let faint = !own || day < now;
+            for (at, tone) in marks.tones.iter().take(3).enumerate() {
+                let count = marks.tones.len().min(3) as f32;
+                let left = x + ((w - count * 10.0 + 4.0) / 2.0).round() + at as f32 * 10.0;
+                paint.rect([left, y + 41.0, 6.0, 6.0], if faint { theme.low } else { *tone }, 3.0);
             }
+            // The days of work that follow each other are one bar.
+            if marks.work {
+                let [before, after] = [from && marked[i - 1].work, to && marked[i + 1].work];
+                let (l, r) = (if before { 0.0 } else { 7.0 }, if after { STEP[0] - w } else { -7.0 });
+                paint.rect([x + l, y + h - 11.0, w - l + r, 5.0], if faint { theme.low } else { theme.text_dim }, if before || after { 0.0 } else { 2.0 });
+            }
+        }
+        if place(self.face.day).0 == at {
+            let [x, y] = [self.frame[0].value + shift, self.frame[1].value];
+            paint.outline([x.round(), y.round(), CELL[0], CELL[1]], [0.0; 4], theme.text, 2.0, RADIUS);
+        }
+    }
+
+    fn draw_month(&mut self, shell: &Shell, paint: &mut Paint, h: f32) {
+        let theme = &shell.theme;
+        let (year, month) = (self.at.div_euclid(12), self.at.rem_euclid(12) as usize);
+        let current = self.at == place(today()).0;
+        let title = format!("{} {}", time::MONTHS[month], year);
+        words(paint, &title, LETTERS, 18.0, 13.0, theme.text);
+        self.title = [MONTH - 56.0, 7.0, 38.0, 32.0];
+        if current && self.face.day == today() {
+            let told = format!("week {}", today().iso_week_date().week());
+            let wide = words_width(paint, &told, LETTERS);
+            words(paint, &told, LETTERS, MONTH - 18.0 - wide, 13.0, theme.dull());
+            self.title = [0.0; 4];
+        } else {
+            // Back to this day.
+            let mut button = Button::icon("calendar_month");
+            button.hovered = self.pointer.over(self.title);
+            button.pressed = self.pointer.pressed(self.title);
+            button.draw(paint, theme, self.title);
+        }
+        for (i, name) in time::WEEKDAYS.iter().enumerate() {
+            let tone = if i >= 5 { theme.accent } else { theme.dull() };
+            paint.centered(&name[..2], Font::mono(13.0), [cell(i)[0], 56.0, CELL[0], 20.0], tone);
+        }
+        let low = self.base + self.leaf.value().floor() as i32;
+        let busy = self.leaf.busy();
+        paint.with_clip([2.0, HEAD + 30.0, MONTH - 4.0, ROLLER[1] - HEAD - 34.0], |paint| {
+            for at in [low, low + 1] {
+                let shift = (at - self.base) as f32 - self.leaf.value();
+                if shift.abs() < 1.0 && (busy || at == self.at) {
+                    self.days(paint, shell, at, (shift * MONTH).round());
+                }
+            }
+        });
+        let turn = self.leaf.value();
+        self.roller.draw(paint, theme, ROLLER, turn, shell.look.drift);
+        paint.rect([MONTH, 0.0, 1.0, h], theme.low, 0.0);
+    }
+
+    /// The hand over the month.
+    fn month(&mut self, input: Input) {
+        self.pointer.feed(input);
+        if let Some(to) = self.roller.input(input, self.at - self.base) {
+            self.turn(self.base + to);
+        }
+        match input {
+            Input::Press(LEFT) if self.pointer.over(self.title) => self.choose(today()),
+            Input::Press(LEFT) => self.pull = self.under().map(|day| [day, day]),
+            Input::Move(_) => {
+                let under = self.under();
+                if let (Some(pull), Some(day)) = (&mut self.pull, under) {
+                    pull[1] = day;
+                }
+            }
+            Input::Leave => self.pull = None,
+            Input::Scroll { dy, fingers } => {
+                self.rest += dy * if fingers { FINGER / 60.0 } else { 1.0 };
+                let steps = self.rest.trunc();
+                self.rest -= steps;
+                self.turn(self.at + steps as i32);
+            }
+            _ => {}
         }
     }
 }
 
 impl Part for Calendar {
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
-        let pasted = self.desk.update(shell);
-        let moving = self.leaf.step(self.at - self.base, dt);
+        let wanted = shell.agenda.borrow_mut().wanted.take();
+        if let Some((id, day)) = wanted {
+            self.face.close(shell);
+            self.choose(day);
+            self.face.change(shell, &id);
+        }
+        let mut moves = self.face.update(shell, dt) | self.leaf.step(self.at - self.base, dt) | self.roller.step(dt);
+        // The month goes to the day that was written.
+        let written = self.face.days().map(|d| d[0]);
+        if written != self.written {
+            self.written = written;
+            self.show(written.unwrap_or(self.face.day));
+        }
+        for spring in &mut self.frame {
+            moves |= spring.step(dt);
+        }
         let popping = self.wave < 1.1;
         self.wave = (self.wave + dt).min(1.1);
-        moving || popping || pasted
+        moves || popping
     }
 
     fn deadline(&self) -> Option<std::time::Instant> {
-        self.desk.deadline()
+        self.face.deadline()
+    }
+
+    fn busy(&self) -> bool {
+        self.face.busy() || self.roller.held() || self.pull.is_some()
     }
 
     fn typing(&self) -> bool {
-        self.desk.is_open()
+        self.face.typing()
     }
 
     fn key(&mut self, shell: &Shell, key: &Key) -> bool {
-        self.desk.key(shell, key)
+        self.face.key(shell, key)
     }
 
     fn escape(&mut self, shell: &Shell) -> bool {
-        self.desk.close(shell)
+        self.face.close(shell)
     }
 
     fn close(&mut self, _shell: &Shell) {
-        self.desk = Desk::default();
+        *self = Self::new();
     }
 
-    /// The months are pages, to the sides and up and down.
+    /// The months are pages, to the sides.
     fn fingers(&mut self, _shell: &Shell, stroke: Stroke) -> bool {
-        if self.day.is_some() || self.desk.is_open() {
+        if self.pointer.at.is_none_or(|p| p[0] >= MONTH) {
             return false;
         }
         if let Some(at) = self.leaf.stroke(stroke) {
-            self.at = self.base + at;
+            self.turn(self.base + at);
         }
         true
     }
 
     fn scrolls(&self) -> bool {
-        self.day.is_some() && !self.desk.is_open() && self.list.scrolls()
+        self.pointer.at.is_some_and(|p| p[0] >= MONTH) && self.face.scrolls()
     }
 
     fn input(&mut self, shell: &Shell, input: Input) -> bool {
-        self.pointer.feed(input);
-        if self.desk.is_open() {
-            self.desk.input(shell, input);
-            return true;
-        }
-        if self.day.is_some()
-            && let Some((plan, checked)) = self.list.input(shell, input)
+        if input == Input::Release(LEFT)
+            && let Some([from, to]) = self.pull.take()
         {
-            tapped(shell, &mut self.desk, &plan, checked);
+            if from == to {
+                self.choose(from);
+            } else {
+                self.face.span(shell, from, to);
+            }
+            self.pointer.feed(input);
             return true;
         }
-        let over = self.pointer.at.and_then(|p| self.hits.iter().find(|(_, r)| inside(*r, p))).map(|(h, _)| *h);
-        let over = over.or_else(|| self.under().map(Hit::Day));
-        match input {
-            Input::Press(LEFT) => self.pressed = over,
-            Input::Release(LEFT) => {
-                let pressed = self.pressed.take();
-                if let Some(hit) = over.filter(|_| pressed == over) {
-                    self.act(shell, hit);
-                }
-            }
-            Input::Leave => self.pressed = None,
-            Input::Scroll { .. } if self.day.is_some() => {
-                return true;
-            }
-            Input::Scroll { dy, fingers: false } => self.turn(if dy < 0.0 { -1 } else { 1 }),
-            _ => {}
+        let here = match input {
+            Input::Move(p) => p[0] < MONTH,
+            _ => self.pointer.at.is_some_and(|p| p[0] < MONTH),
+        };
+        // What the hand holds stays with it, also beyond the line between the two.
+        if matches!(input, Input::Move(_) | Input::Leave | Input::Release(_)) || here {
+            self.month(input);
         }
-        !matches!(input, Input::Scroll { fingers: true, .. })
+        if matches!(input, Input::Move(_) | Input::Leave | Input::Release(_)) || !here {
+            self.face.input(shell, moved(input, MONTH));
+        }
+        !matches!(input, Input::Scroll { fingers: true, .. }) || self.scrolls()
     }
 
-    fn draw(&mut self, shell: &Shell, paint: &mut Paint, _passes: &mut Vec<Pass>, size: [f32; 2]) {
-        let theme = &shell.theme;
-        let [w, h] = size;
-        if self.desk.is_open() {
-            self.desk.draw(shell, paint, size);
-            return;
-        }
-        if let Some(day) = self.day {
-            self.draw_day(shell, paint, day, size);
-            return;
-        }
-        let now = time::now();
-        let (year, month) = (self.at.div_euclid(12), self.at.rem_euclid(12) as u32 + 1);
-        let current = self.at == index(now.year, now.month);
-        let title = format!("{} {}", time::MONTHS[month as usize - 1], year);
-        let th = paint.measure("A", Font::mono(LETTERS))[1];
-        words(paint, &title, LETTERS, 18.0, 13.0 + (33.0 - th) / 2.0, if current { theme.text } else { theme.accent });
-        let mut hits = vec![(Hit::Title, [18.0, 13.0, words_width(paint, &title, LETTERS), 33.0])];
-        let over = self.pointer.at.and_then(|p| hits.iter().chain(self.hits.iter()).find(|(_, r)| inside(*r, p))).map(|(h, _)| *h);
-        for (i, (hit, mut button)) in [(Hit::Add, Button::icon("add")), (Hit::Back, Button::words("<")), (Hit::Forward, Button::words(">"))].into_iter().enumerate() {
-            let rect = [w - 148.0 + i as f32 * 45.0, 13.0, 35.0, 30.0];
-            button.hovered = over == Some(hit);
-            button.pressed = button.hovered && self.pressed == Some(hit);
-            button.draw(paint, theme, rect);
-            hits.push((hit, rect));
-        }
-        for i in 0..7 {
-            let color = if i >= 5 { theme.accent } else { theme.text_dim };
-            let letter = &time::WEEKDAYS[i][..1];
-            paint.centered(letter, Font::mono(LETTERS), [15.0 + i as f32 * 50.0, 50.0, 45.0, th], color);
-        }
-        rule(paint, theme, 0.0, 80.0, w, false);
-        let low = self.base + self.leaf.value().floor() as i32;
-        let busy = self.leaf.busy();
-        let area = [0.0, 81.0, w, h - 83.0];
-        paint.with_clip(area, |paint| {
-            for at in [low, low + 1] {
-                let shift = (at - self.base) as f32 - self.leaf.value();
-                if shift.abs() < 1.0 && (busy || at == self.at) {
-                    self.days(paint, shell, at, shift * w);
-                }
-            }
-        });
-        self.hits = hits;
+    fn draw(&mut self, shell: &Shell, paint: &mut Paint, _passes: &mut Vec<Pass>, [w, h]: [f32; 2]) {
+        self.draw_month(shell, paint, h);
+        rule(paint, &shell.theme, 0.0, HEAD, MONTH, false);
+        paint.with_origin([MONTH, 0.0], |paint| self.face.draw(shell, paint, [w - MONTH, h]));
     }
 }
 
@@ -418,7 +411,15 @@ mod tests {
     fn counts_days() {
         assert_eq!(weekday(2026, 12, 21), 0);
         assert_eq!(weekday(1970, 1, 1), 3);
-        assert_eq!(length(2024, 2), 29);
-        assert_eq!(length(2026, 12), 31);
+    }
+
+    #[test]
+    fn a_day_has_its_place() {
+        let calendar = Calendar::new();
+        for (year, month, day) in [(2024, 2, 29), (2026, 12, 28), (2027, 1, 1)] {
+            let date = Date::new(year, month, day).unwrap();
+            let (at, i) = place(date);
+            assert_eq!(calendar.date(at, i), Some(date));
+        }
     }
 }

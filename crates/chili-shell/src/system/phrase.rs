@@ -364,6 +364,7 @@ fn short(day: Date) -> String {
 }
 
 /// The line that is read back as this plan.
+#[cfg(test)]
 pub fn write(plan: &Plan) -> String {
     let mut parts = Vec::new();
     match plan.kind {

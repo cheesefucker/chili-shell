@@ -685,9 +685,20 @@ impl<T> Default for Hits<T> {
 }
 
 impl<T: Copy + PartialEq> Hits<T> {
-    fn under(&self) -> Option<T> {
+    /// What is under the hand.
+    pub fn under(&self) -> Option<T> {
         let at = self.pointer.at?;
         self.rects.iter().find(|(_, rect)| inside(*rect, at)).map(|(hit, _)| *hit)
+    }
+
+    /// Whether it is held down now.
+    pub fn pressed(&self, hit: T) -> bool {
+        self.pressed == Some(hit) && self.under() == Some(hit)
+    }
+
+    /// What was held is no longer.
+    pub fn let_go(&mut self) {
+        self.pressed = None;
     }
 
     /// Returns what was clicked.
