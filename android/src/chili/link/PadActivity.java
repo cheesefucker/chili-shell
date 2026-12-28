@@ -106,7 +106,7 @@ public final class PadActivity extends Activity {
         }), look.sized(52, 48));
         all.addView(head);
 
-        pad.setBackground(look.plate());
+        pad.setBackground(look.clouds());
         LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
         place.topMargin = look.dp(8);
         all.addView(pad, place);

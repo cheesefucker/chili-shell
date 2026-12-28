@@ -12,7 +12,7 @@ import android.graphics.drawable.Drawable;
 
 import java.util.Random;
 
-/** The ground of the shell: dots in clouds on a plate with a thin line, or a sparse net of them behind everything. */
+/** The ground of the shell for what a finger strokes: dots in clouds on a plate with a thin line. */
 final class Plate extends Drawable {
     private static final int SIZE = 128;
     private static Bitmap clouds;
@@ -21,11 +21,9 @@ final class Plate extends Drawable {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Look look;
-    private final boolean plate;
 
-    Plate(Look look, boolean plate) {
+    Plate(Look look) {
         this.look = look;
-        this.plate = plate;
         if (clouds == null || made != look.plate) {
             made = look.plate;
             clouds = clouds(look);
@@ -80,18 +78,6 @@ final class Plate extends Drawable {
 
     @Override
     public void draw(Canvas canvas) {
-        if (!plate) {
-            canvas.drawColor(look.surface);
-            line.setStyle(Paint.Style.FILL);
-            line.setColor(Live.mix(look.surface, look.edge, 0.75f));
-            float step = look.dp(22);
-            for (float y = getBounds().top + step / 2; y < getBounds().bottom; y += step) {
-                for (float x = getBounds().left + step / 2; x < getBounds().right; x += step) {
-                    canvas.drawRect(x, y, x + look.dp(1.4f), y + look.dp(1.4f), line);
-                }
-            }
-            return;
-        }
         float in = line.getStrokeWidth() / 2;
         float round = look.dp(14);
         canvas.drawRoundRect(getBounds().left + in, getBounds().top + in, getBounds().right - in, getBounds().bottom - in, round, round, fill);

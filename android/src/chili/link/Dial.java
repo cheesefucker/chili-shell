@@ -30,7 +30,12 @@ final class Dial extends Dots {
 
     private enum Drag { NONE, DRAW, FROM, TO, WHOLE }
 
-    private record Arc(float from, float to, int lane, int tone, boolean over, Plans.Seen seen) {}
+    private record Arc(float from, float to, int lane, int tone, int state, Plans.Seen seen) {}
+
+    /** Only what the day is about now is bright. */
+    private static final int MAIN = 0;
+    private static final int LATER = 1;
+    private static final int OVER = 2;
 
     private final Hand hand;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -42,6 +47,8 @@ final class Dial extends Dots {
     private float[] radius = new float[0];
     private float[] turn = new float[0];
     private Draft draft;
+    /** What is on now or next; only of this day. */
+    private Plans.Focus focus;
     private LocalDate day = LocalDate.now();
     private Drag drag = Drag.NONE;
     /** Where the finger came down, in minutes, and how far from the beginning. */
@@ -73,6 +80,7 @@ final class Dial extends Dots {
         long midnight = Plan.moment(day, 0);
         float whole = Plan.moment(day, Plan.DAY) - midnight;
         long now = Shelf.now();
+        focus = day.equals(LocalDate.now()) && draft == null ? Plans.focus(on, now) : null;
         for (Plans.Seen seen : on) {
             Plan plan = seen.plan();
             if (plan.minute == null || draft != null && seen.id().equals(draft.id)) {
@@ -86,11 +94,11 @@ final class Dial extends Dots {
                 Arc other = arcs.get(i);
                 if (other.lane < 3 && other.from < last && other.to > first) {
                     int half = other.lane == 0 ? 1 : other.lane;
-                    arcs.set(i, new Arc(other.from, other.to, half, other.tone, other.over, other.seen));
+                    arcs.set(i, new Arc(other.from, other.to, half, other.tone, other.state, other.seen));
                     lane = 3 - half;
                 }
             }
-            arcs.add(new Arc(first, last, lane, look.tone(plan), seen.over(now) || draft != null, seen));
+            arcs.add(new Arc(first, last, lane, look.tone(plan), seen.over(now) || draft != null ? OVER : focus == null || focus.seen().equals(seen) ? MAIN : LATER, seen));
         }
         follow(fresh);
         wake();
@@ -160,6 +168,9 @@ final class Dial extends Dots {
             length = Math.min(1, Math.max(0.012f, (to.value - from.value) / Plan.DAY));
             tone = look.tone(draft.plan);
         }
+        // The time until the next one melts away.
+        float next = focus != null && !focus.on() ? (focus.seen().start() - Plan.moment(day, 0)) / (float) (Plan.moment(day, Plan.DAY) - Plan.moment(day, 0)) : -1;
+        int waits = next < 0 ? 0 : look.tone(focus.seen().plan());
         float touched = near < 0 ? -1 : near / (float) Plan.DAY;
         for (int i = 0; i < cells.length; i++) {
             float r = radius[i];
@@ -175,7 +186,11 @@ final class Dial extends Dots {
             boolean ring = r >= low && r <= high;
             if (ring) {
                 float sun = 0.5f - 0.5f * (float) Math.cos(at * full);
-                cell = dither(x, y, 0.05f + 0.33f * sun) ? look.low : look.surface;
+                // What is gone of the day is dark.
+                cell = at >= now && dither(x, y, 0.04f + 0.18f * sun) ? look.low : look.surface;
+                if (at >= now && at < next && r > low + 2 && r < high - 2) {
+                    cell = dither(x, y, 0.28f) ? waits : look.surface;
+                }
             }
             if (Math.abs(r - high) < 0.6f || Math.abs(r - low) < 0.6f) {
                 cell = look.dull;
@@ -206,7 +221,11 @@ final class Dial extends Dots {
                     bottom = half + 1;
                 }
                 if (r >= bottom && r <= top && at >= each.from && at <= each.to) {
-                    cell = !each.over || dither(x, y, 0.45f) ? each.tone : look.surface;
+                    cell = switch (each.state) {
+                        case MAIN -> each.lane == 3 || at >= now || dither(x, y, 0.3f) ? each.tone : look.surface;
+                        case LATER -> dither(x, y, 0.45f) ? each.tone : look.surface;
+                        default -> dither(x, y, 0.5f) ? look.low : look.surface;
+                    };
                 }
             }
             if (written >= 0 && r >= low + 2 && r <= high - 2) {
@@ -238,7 +257,12 @@ final class Dial extends Dots {
         paint.setColor(look.dull);
         String[] hours = {"0", "6", "12", "18"};
         float half = (paint.ascent() + paint.descent()) / 2;
+        // The hours are told when there is something to draw.
+        boolean few = draft == null && near < 0;
         for (int i = 0; i < 4; i++) {
+            if (few && (focus != null || i % 2 == 1)) {
+                continue;
+            }
             double way = i * Math.PI / 2;
             canvas.drawText(hours[i], cx - (float) Math.sin(way) * low, cy + (float) Math.cos(way) * low - half, paint);
         }
@@ -265,9 +289,12 @@ final class Dial extends Dots {
         } else if (near >= 0) {
             big = Plan.hour(near);
             small = under == null ? "draw" : under.plan().title;
+        } else if (focus != null) {
+            next(canvas, cx, cy, 1.7f * low);
+            return;
         } else if (day.equals(LocalDate.now())) {
             big = Plan.hour(clock.getHour() * 60 + clock.getMinute());
-            small = "now";
+            small = "free";
         } else {
             big = String.valueOf(day.getDayOfMonth());
             small = Plan.weekday(day.getDayOfWeek()).toLowerCase(java.util.Locale.ROOT);
@@ -277,8 +304,31 @@ final class Dial extends Dots {
         canvas.drawText(big, cx, cy + look.dp(8), paint);
         paint.setColor(look.dull);
         paint.setTextSize(look.dp(12.5f));
-        int fits = paint.breakText(small, true, 1.6f * low, null);
-        canvas.drawText(fits < small.length() ? small.substring(0, Math.max(0, fits - 1)) + "…" : small, cx, cy + look.dp(27), paint);
+        canvas.drawText(fit(small, 1.6f * low), cx, cy + look.dp(27), paint);
+    }
+
+    private String fit(String words, float room) {
+        int fits = paint.breakText(words, true, room, null);
+        return fits < words.length() ? words.substring(0, Math.max(0, fits - 1)) + "…" : words;
+    }
+
+    /** What is on now, or what comes next and in how long. */
+    private void next(Canvas canvas, float cx, float cy, float room) {
+        Plan plan = focus.seen().plan();
+        String left = focus.left(Shelf.now());
+        paint.setTextSize(look.dp(16));
+        paint.setColor(look.text);
+        canvas.drawText(fit(plan.title, room), cx, cy - look.dp(28), paint);
+        paint.setTextSize(look.dp(32));
+        paint.setColor(look.tone(plan));
+        canvas.drawText(focus.on() ? left : "in " + left, cx, cy + look.dp(10), paint);
+        paint.setTextSize(look.dp(13));
+        paint.setColor(look.dull);
+        canvas.drawText(focus.on() ? "left, to " + Plan.hour(plan.minute + plan.length) : "at " + Plan.hour(plan.minute), cx, cy + look.dp(34), paint);
+    }
+
+    Plans.Focus focus() {
+        return focus;
     }
 
     // The finger.

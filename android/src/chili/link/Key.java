@@ -18,11 +18,16 @@ final class Key extends Live {
     private final Runnable action;
     private String face;
     private String caption = "";
+    /** Written beside the icon. */
+    private String word = "";
+    /** Without a face of its own: it does not ask for the eye. */
+    private boolean quiet;
     private boolean letters;
     private boolean holds;
     private boolean down;
     private float full;
     private int tone;
+    private int ink;
     private Consumer<Boolean> presses;
 
     Key(Context context, Look look, String icon, String meaning, Runnable action) {
@@ -30,6 +35,7 @@ final class Key extends Live {
         this.action = action;
         face = icon;
         tone = look.accent;
+        ink = look.text;
         paint.setTextAlign(Paint.Align.CENTER);
         setContentDescription(meaning);
         setClickable(true);
@@ -40,6 +46,24 @@ final class Key extends Live {
     /** With letters on it instead of an icon. */
     Key letters() {
         letters = true;
+        return this;
+    }
+
+    Key word(String word) {
+        this.word = word;
+        invalidate();
+        return this;
+    }
+
+    Key quiet() {
+        quiet = true;
+        return this;
+    }
+
+    /** The colour of its icon, also when it is not lit. */
+    Key ink(int ink) {
+        this.ink = ink;
+        invalidate();
         return this;
     }
 
@@ -123,6 +147,14 @@ final class Key extends Live {
         float right = getWidth() - line;
         float bottom = getHeight() - foot() - line;
         float way = sink.value * deep;
+        float middle = getWidth() / 2f;
+        if (quiet) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(look.plate & 0xffffff | Math.round(255 * Math.min(1, Math.max(0, sink.value))) << 24);
+            canvas.drawRoundRect(left, line, right, bottom, round, round, paint);
+            write(canvas, look.dull, look.dp(18), (line + bottom) / 2);
+            return;
+        }
         // Its side is seen under it until it is down.
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(mix(look.low, tone, lit.value * 0.55f));
@@ -143,17 +175,35 @@ final class Key extends Live {
         paint.setColor(isFocused() && !isInTouchMode() ? look.text : mix(mix(look.edge, look.text, sink.value * 0.8f), tone, lit.value));
         canvas.drawRoundRect(left, top, right, base, round, round, paint);
         paint.setStyle(Paint.Style.FILL);
-        float middle = getWidth() / 2f;
-        paint.setTypeface(letters ? look.mono() : look.icons());
-        paint.setTextSize(look.dp(letters ? 14 : 24));
-        paint.setColor(mix(isEnabled() ? look.text : look.dull, look.surface, Math.max(lit.value, full > 0.55f ? 1 : 0)));
-        canvas.drawText(face, middle, (top + base) / 2 - (paint.ascent() + paint.descent()) / 2, paint);
+        int face = mix(isEnabled() ? ink : look.dull, look.surface, Math.max(lit.value, full > 0.55f ? 1 : 0));
+        if (word.isEmpty()) {
+            paint.setTypeface(letters ? look.mono() : look.icons());
+            paint.setTextSize(look.dp(letters ? 14 : 24));
+            paint.setColor(face);
+            canvas.drawText(this.face, middle, (top + base) / 2 - (paint.ascent() + paint.descent()) / 2, paint);
+        } else {
+            write(canvas, face, look.dp(30), (top + base) / 2);
+        }
         if (!caption.isEmpty()) {
             paint.setTypeface(look.mono());
             paint.setTextSize(look.dp(11));
             paint.setColor(look.dull);
             canvas.drawText(caption, middle, getHeight() - look.dp(4), paint);
         }
+    }
+
+    /** The icon and the word beside it. */
+    private void write(Canvas canvas, int tone, float x, float y) {
+        paint.setTypeface(look.icons());
+        paint.setTextSize(look.dp(24));
+        paint.setColor(tone);
+        canvas.drawText(face, x, y - (paint.ascent() + paint.descent()) / 2, paint);
+        paint.setTypeface(look.mono());
+        paint.setTextSize(look.dp(15));
+        paint.setColor(quiet ? look.dull : mix(look.text, look.surface, lit.value));
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(word, x + look.dp(22), y - (paint.ascent() + paint.descent()) / 2, paint);
+        paint.setTextAlign(Paint.Align.CENTER);
     }
 
     @Override

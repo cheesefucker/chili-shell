@@ -11,12 +11,10 @@ import android.view.ViewConfiguration;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
-/** The months as pages that go with the finger. Folded, only the week of the chosen day is left. A long touch and a pull over the days takes all of them. */
+/** A week, and unfolded its month, as pages that go with the finger. A long touch and a pull over the days takes all of them. */
 final class MonthView extends Live {
     interface Hand {
         void chosen(LocalDate day);
@@ -25,6 +23,9 @@ final class MonthView extends Live {
         void turned(int months);
 
         void span(LocalDate from, LocalDate to);
+
+        /** The week was pulled down like a blind. */
+        void pulled();
     }
 
     private static final String[] NAMES = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
@@ -33,7 +34,7 @@ final class MonthView extends Live {
 
     /** What is on the six weeks of a month. */
     private static final class Marks {
-        final List<List<Integer>> tones = new ArrayList<>();
+        final int[] tones = new int[42];
         final boolean[] work = new boolean[42];
     }
 
@@ -45,7 +46,7 @@ final class MonthView extends Live {
     private final YearMonth base = YearMonth.now();
     private final Spring page = new Spring(0, 210, 27, 0.001f);
     private final Spring rows = new Spring(6, 260, 27, 0.002f);
-    private final Spring fold = new Spring(0, 230, 26, 0.001f);
+    private final Spring fold = new Spring(1, 230, 26, 0.001f);
     private final Spring frameX = new Spring(0, 480, 28, 0.002f);
     private final Spring frameY = new Spring(0, 480, 28, 0.002f);
     private final Runnable longer = this::hold;
@@ -115,9 +116,6 @@ final class MonthView extends Live {
         return marks.computeIfAbsent(of, month -> {
             Marks all = new Marks();
             LocalDate first = month.atDay(1).minusDays(before(month));
-            for (int i = 0; i < 42; i++) {
-                all.tones.add(new ArrayList<>());
-            }
             for (Plans.Seen seen : plans.between(first, first.plusDays(41))) {
                 Plan plan = seen.plan();
                 int at = (int) ChronoUnit.DAYS.between(first, seen.day());
@@ -127,11 +125,14 @@ final class MonthView extends Live {
                     }
                     continue;
                 }
-                int tone = look.tone(plan);
+                if (plan.done != null) {
+                    continue;
+                }
                 int last = plan.minute == null ? at + plan.days - 1 : at;
                 for (int i = Math.max(0, at); i <= Math.min(last, 41); i++) {
-                    if (!all.tones.get(i).contains(tone)) {
-                        all.tones.get(i).add(tone);
+                    // A birthday is the one that must not be missed.
+                    if (all.tones[i] == 0 || plan.kind.equals(Plan.BIRTHDAY)) {
+                        all.tones[i] = plan.kind.equals(Plan.BIRTHDAY) ? look.warm : look.accent;
                     }
                 }
             }
@@ -163,7 +164,7 @@ final class MonthView extends Live {
         float wide = getWidth() / 7f;
         paint.setTextSize(look.dp(12));
         for (int i = 0; i < 7; i++) {
-            paint.setColor(i >= 5 ? look.accent : look.dull);
+            paint.setColor(look.dull);
             canvas.drawText(NAMES[i], wide * (i + 0.5f), look.dp(15), paint);
         }
         canvas.save();
@@ -202,7 +203,15 @@ final class MonthView extends Live {
             if (y + row <= 0 || y >= getHeight()) {
                 continue;
             }
-            boolean ours = YearMonth.from(at).equals(of);
+            boolean ours = YearMonth.from(at).equals(of) || folded();
+            // The days of work that follow each other are one band.
+            if (marks.work[i]) {
+                boolean before = i % 7 > 0 && marks.work[i - 1];
+                boolean after = i % 7 < 6 && marks.work[i + 1];
+                paint.setColor(mix(look.plate, look.edge, ours && !at.isBefore(today) ? 0.75f : 0.25f));
+                float corner = before || after ? 0 : round;
+                canvas.drawRoundRect(x + (before ? 0 : in), y + look.dp(3), x + wide - (after ? 0 : in), y + row - look.dp(3), corner, corner, paint);
+            }
             if (left != null && !at.isBefore(left) && !at.isAfter(right)) {
                 paint.setColor(look.accent & 0xffffff | 0x48000000);
                 float a = at.equals(left) || i % 7 == 0 ? in : 0;
@@ -217,20 +226,11 @@ final class MonthView extends Live {
                 canvas.drawRoundRect(middle - look.dp(17), y + look.dp(5), middle + look.dp(17), y + look.dp(28), look.dp(7), look.dp(7), paint);
             }
             paint.setTextSize(look.dp(16));
-            paint.setColor(now ? look.surface : !ours ? look.edge : at.isBefore(today) ? look.dull : i % 7 >= 5 ? look.accent : look.text);
+            paint.setColor(now ? look.surface : faint ? mix(look.edge, look.dull, 0.3f) : look.text);
             canvas.drawText(String.valueOf(at.getDayOfMonth()), middle, y + look.dp(22), paint);
-            List<Integer> tones = marks.tones.get(i);
-            int count = Math.min(3, tones.size());
-            for (int j = 0; j < count; j++) {
-                paint.setColor(faint ? look.low : tones.get(j));
-                canvas.drawCircle(middle + (j - (count - 1) / 2f) * look.dp(8), y + look.dp(33), look.dp(2.4f), paint);
-            }
-            // The days of work that follow each other are one bar.
-            if (marks.work[i]) {
-                boolean before = i % 7 > 0 && marks.work[i - 1];
-                boolean after = i % 7 < 6 && marks.work[i + 1];
-                paint.setColor(faint ? look.low : look.dull);
-                canvas.drawRect(x + (before ? 0 : look.dp(8)), y + row - look.dp(8), x + wide - (after ? 0 : look.dp(8)), y + row - look.dp(5), paint);
+            if (marks.tones[i] != 0) {
+                paint.setColor(faint ? look.low : marks.tones[i]);
+                canvas.drawCircle(middle, y + look.dp(35), look.dp(2.6f), paint);
             }
         }
         if (own) {
@@ -257,7 +257,7 @@ final class MonthView extends Live {
     }
 
     private void hold() {
-        if (down && !pages && !folded()) {
+        if (down && !pages) {
             pulled = to = held;
             claim(true);
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
@@ -278,6 +278,8 @@ final class MonthView extends Live {
                 downY = event.getY();
                 stood = page.value;
                 held = under(event);
+                // The page would take a pull down for itself.
+                claim(folded());
                 speed = VelocityTracker.obtain();
                 speed.addMovement(event);
                 postDelayed(longer, ViewConfiguration.getLongPressTimeout());
@@ -296,6 +298,10 @@ final class MonthView extends Live {
                     pages = Math.abs(way) > Math.abs(event.getY() - downY);
                     down = pages;
                     claim(pages);
+                    if (!pages && folded() && event.getY() > downY) {
+                        thud();
+                        hand.pulled();
+                    }
                 }
                 if (pages && !folded()) {
                     // One swipe is one page, and past it there is only a little.

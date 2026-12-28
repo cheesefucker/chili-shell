@@ -88,14 +88,21 @@ final class Look {
         return box;
     }
 
-    /** The plate of the shell: clouds of dots behind a thin line. */
+    /** What is read lies on a plain plate. */
     Drawable plate() {
-        return new Plate(this, true);
+        GradientDrawable box = box(plate, Live.mix(plate, edge, 0.6f));
+        box.setCornerRadius(dp(14));
+        return box;
+    }
+
+    /** What is touched has the dots of the shell. */
+    Drawable clouds() {
+        return new Plate(this);
     }
 
     /** What the pages lie on. */
     Drawable ground() {
-        return new Plate(this, false);
+        return new android.graphics.drawable.ColorDrawable(surface);
     }
 
     /** What lies here gives way under the finger. Made here, as a new sort of resources would give other numbers to the old ones, and the icon of a notification is known by its number over an update. */

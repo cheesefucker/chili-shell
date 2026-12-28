@@ -28,6 +28,15 @@ final class Plans {
         }
     }
 
+    /** What the day is about now: what is on, or else what comes next. */
+    record Focus(Seen seen, boolean on) {
+        /** Until it ends or begins, in as few letters as say it. */
+        String left(long now) {
+            int minutes = (int) (((on ? seen.end() : seen.start()) - now + 59) / 60);
+            return minutes >= 6 * 60 ? (minutes + 30) / 60 + "h" : Draft.length(minutes);
+        }
+    }
+
     /** It is time to tell of this. The key is the same on all the devices. */
     record Bell(String key, long at, Seen seen) {}
 
@@ -118,6 +127,26 @@ final class Plans {
 
     List<Seen> on(LocalDate day) {
         return between(day, day);
+    }
+
+    /** Work is only the ground of the day, so it is told of when there is nothing else. The same as `focus` of parts/plans.rs. */
+    static Focus focus(List<Seen> on, long now) {
+        Seen is = null;
+        Seen next = null;
+        Seen work = null;
+        for (Seen seen : on) {
+            if (seen.plan.minute == null || seen.plan.done != null) {
+                continue;
+            }
+            if (seen.start() > now) {
+                next = next == null || seen.start() < next.start() ? seen : next;
+            } else if (seen.end() > now && seen.plan.kind.equals(Plan.SHIFTS)) {
+                work = work == null || seen.end() < work.end() ? seen : work;
+            } else if (seen.end() > now) {
+                is = is == null || seen.end() < is.end() ? seen : is;
+            }
+        }
+        return is != null ? new Focus(is, true) : next != null ? new Focus(next, false) : work != null ? new Focus(work, true) : null;
     }
 
     /** Things to do without a day; those that were done are seen on that day only. */

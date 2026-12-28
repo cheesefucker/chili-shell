@@ -18,17 +18,21 @@ import android.widget.TextView;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** The calendar: a month, the ring of the chosen day, and under it what is on it, or the knobs of the plan that is written. */
+/** The calendar: a week, the ring of the chosen day with what comes next, and a few lines of the rest. A plan is drawn on the ring, or made in steps, each with one question. */
 final class DaysPage {
     /** So far ahead it tells what comes. */
     private static final int AHEAD = 30;
     private static final int MOST = 20;
+    /** So many lines are seen at once; more are a touch away. */
+    private static final int FEW = 3;
     private static final String[][] KINDS = {
         {Plan.EVENT, "alarm", "Event"}, {Plan.TODO, "check_box", "To do"}, {Plan.BIRTHDAY, "cake", "Birthday"}, {Plan.SHIFTS, "work", "Work"},
     };
+    private static final String[] WHENS = {"Hours", "All day", "Some day"};
 
     final View view;
     private final Activity activity;
@@ -36,24 +40,50 @@ final class DaysPage {
     private final Look look;
     private final TextView title;
     private final Key back;
+    private final Key unfold;
     private final MonthView days;
     private final Roller roller;
     private final Dial dial;
-    private final Key[] kinds = new Key[KINDS.length];
+    private final View ring;
     private final LinearLayout list;
-    private final LinearLayout bench;
+    private final ScrollView scroll;
+    // The keys below: those of the day, and those of the plan that is written.
+    private final LinearLayout rest;
+    private final Key more;
+    private final LinearLayout bar;
+    private final Key before;
+    private final Key remove;
+    private final Steps steps;
+    private final Key next;
+    // The questions.
+    private final View[] pages = new View[4];
+    private final Key[] kinds = new Key[KINDS.length];
+    private final LinearLayout chips;
+    private final Key[] whens = new Key[WHENS.length];
+    private final TextView hint;
+    private final LinearLayout turning;
+    private final Knob[] knobs = new Knob[2];
+    private final Key kind;
     private final EditText name;
-    private final Knob[] knobs = new Knob[3];
+    private final TextView when;
+    private final TextView told;
+    private final View bells;
     private final Key ends;
     private final Key cut;
-    private final Key remove;
-    private final ScrollView scroll;
+
     private Draft draft;
+    private Draft.Page page = Draft.Page.NAME;
+    /** All of the day is listed, and what comes after it. */
+    private boolean all;
+    /** The finger draws one that was not there. */
+    private boolean fresh;
     /** The next day that is touched is the last one of the plan. */
     private boolean ending;
     private boolean writing;
     private YearMonth month = YearMonth.now();
     private LocalDate day = LocalDate.now();
+    /** The day that was seen before the plan was begun; who leaves it comes back there. */
+    private LocalDate came = day;
     /** Today, when it was drawn last. */
     private LocalDate drawn = day;
     /** What the list shows, so that a touch is not lost. */
@@ -64,15 +94,20 @@ final class DaysPage {
         this.core = core;
         this.look = look;
         LinearLayout all = look.column();
-        int side = look.dp(14);
-        all.setPadding(side, look.dp(10), side, side);
+        int side = look.dp(18);
+        all.setPadding(side, look.dp(10), side, look.dp(8));
 
         title = look.line("", 17, look.text);
-        back = new Key(activity, look, "calendar_month", "To this day", this::home);
+        back = new Key(activity, look, "calendar_month", "To this day", () -> show(LocalDate.now()));
+        unfold = new Key(activity, look, "expand_more", "Month", () -> unfold(days().folded()));
         LinearLayout head = look.row();
         head.addView(title, Look.rest());
-        head.addView(back, look.sized(48, 42));
+        LinearLayout.LayoutParams first = look.sized(48, 42);
+        first.rightMargin = look.dp(8);
+        head.addView(back, first);
+        head.addView(unfold, look.sized(48, 42));
         head.setMinimumHeight(look.dp(42));
+        look.sinks(title).setOnClickListener(view -> unfold(days().folded()));
         all.addView(head);
 
         days = new MonthView(activity, look, core.plans, new MonthView.Hand() {
@@ -90,35 +125,41 @@ final class DaysPage {
             @Override
             public void span(LocalDate from, LocalDate to) {
                 if (draft == null || !draft.plan.kind.equals(Plan.EVENT)) {
-                    begin(Plan.EVENT);
+                    open(Draft.begin(Plan.EVENT, day), Draft.Page.NAME);
                 }
                 draft.span(from, to);
                 day = from;
+                unfold(false);
                 refresh();
             }
+
+            @Override
+            public void pulled() {
+                unfold(true);
+            }
         });
-        LinearLayout sheet = look.column();
-        sheet.setBackground(look.plate());
-        sheet.setPadding(look.dp(6), look.dp(8), look.dp(6), look.dp(10));
-        sheet.addView(days);
-        all.addView(sheet, look.wide(6));
+        all.addView(days, look.wide(6));
         roller = new Roller(activity, look, this::turn);
         LinearLayout.LayoutParams wheel = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, look.dp(30));
-        wheel.topMargin = look.dp(4);
-        wheel.leftMargin = wheel.rightMargin = look.dp(6);
-        sheet.addView(roller, wheel);
+        wheel.topMargin = look.dp(6);
+        roller.setVisibility(View.GONE);
+        all.addView(roller, wheel);
 
         dial = new Dial(activity, look, new Dial.Hand() {
             @Override
             public void began(int minute) {
-                begin(Plan.EVENT);
+                open(Draft.begin(Plan.EVENT, day), Draft.Page.WHEN);
                 draft.draw(minute, minute);
+                fresh = true;
                 refresh();
                 dial().follow(true);
             }
 
             @Override
             public void changed() {
+                if (page == Draft.Page.WHAT) {
+                    go(Draft.Page.WHEN);
+                }
                 fill();
             }
 
@@ -129,35 +170,71 @@ final class DaysPage {
 
             @Override
             public void released() {
-                settle();
+                // Drawn on a free ring, it only wants a name.
+                if (fresh && draft != null) {
+                    fresh = false;
+                    go(Draft.Page.NAME);
+                }
             }
 
             @Override
             public void middle() {
-                if (draft == null) {
-                    home();
-                } else {
+                if (draft != null) {
                     draft.middle(day);
                     refresh();
+                } else if (dial().focus() != null) {
+                    change(dial().focus().seen());
                 }
             }
         });
-        FrameLayout ring = new FrameLayout(activity);
-        int size = Math.min(look.dp(276), Math.round(activity.getResources().getDisplayMetrics().widthPixels * 0.72f));
-        ring.addView(dial, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
-        // The four kinds are around it, where a ring leaves the corners free.
-        int[] corners = {Gravity.TOP | Gravity.START, Gravity.TOP | Gravity.END, Gravity.BOTTOM | Gravity.START, Gravity.BOTTOM | Gravity.END};
-        for (int i = 0; i < kinds.length; i++) {
-            String kind = KINDS[i][0];
-            kinds[i] = new Key(activity, look, KINDS[i][1], KINDS[i][2], () -> kind(kind)).caption(KINDS[i][2]);
-            ring.addView(kinds[i], new FrameLayout.LayoutParams(look.dp(58), look.dp(68), corners[i]));
-        }
-        LinearLayout.LayoutParams round = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, size + look.dp(4));
-        round.topMargin = look.dp(10);
-        all.addView(ring, round);
+        FrameLayout round = new FrameLayout(activity);
+        int size = Math.min(look.dp(300), Math.round(activity.getResources().getDisplayMetrics().widthPixels * 0.76f));
+        round.addView(dial, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        // Where a ring leaves the corners free.
+        ends = new Key(activity, look, "flag", "Its last day", this::end);
+        cut = new Key(activity, look, "content_cut", "Not on this day", this::cut);
+        round.addView(ends, new FrameLayout.LayoutParams(look.dp(54), look.dp(68), Gravity.TOP | Gravity.START));
+        round.addView(cut, new FrameLayout.LayoutParams(look.dp(54), look.dp(50), Gravity.TOP | Gravity.END));
+        ring = round;
+        LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, size + look.dp(4));
+        place.topMargin = look.dp(12);
+        all.addView(round, place);
 
-        bench = look.column();
-        name = look.field("What, @ where");
+        // What it is.
+        LinearLayout what = look.column();
+        for (int i = 0; i < kinds.length; i++) {
+            String of = KINDS[i][0];
+            kinds[i] = new Key(activity, look, KINDS[i][1], KINDS[i][2], () -> kind(of)).word(KINDS[i][2]).ink(look.tone(of));
+        }
+        for (int i = 0; i < kinds.length; i += 2) {
+            LinearLayout pair = look.row();
+            for (int j = 0; j < 2; j++) {
+                LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, look.dp(66), 1);
+                half.leftMargin = j == 0 ? 0 : look.dp(10);
+                pair.addView(kinds[i + j], half);
+            }
+            what.addView(pair, look.wide(10));
+        }
+        // When it is.
+        LinearLayout moment = look.column();
+        chips = look.row();
+        for (int i = 0; i < whens.length; i++) {
+            Draft.When to = Draft.When.values()[i];
+            whens[i] = new Key(activity, look, WHENS[i], WHENS[i], () -> {
+                draft.set(to, day);
+                refresh();
+            }).letters();
+            LinearLayout.LayoutParams part = new LinearLayout.LayoutParams(0, look.dp(52), 1);
+            part.leftMargin = i == 0 ? 0 : look.dp(8);
+            chips.addView(whens[i], part);
+        }
+        moment.addView(chips, look.wide(10));
+        hint = look.words("", 14, look.dull);
+        hint.setGravity(Gravity.CENTER);
+        moment.addView(hint, look.wide(14));
+        // Its name, and in words what was chosen; each line leads back to where it is changed.
+        LinearLayout naming = look.column();
+        name = look.field("What is it?");
         name.setSingleLine(true);
         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         name.setImeOptions(EditorInfo.IME_ACTION_DONE);
@@ -180,39 +257,90 @@ final class DaysPage {
                 }
             }
         });
-        bench.addView(name, look.wide(8));
-        LinearLayout turning = look.row();
+        kind = new Key(activity, look, "alarm", "What it is", () -> go(Draft.Page.WHAT));
+        LinearLayout line = look.row();
+        LinearLayout.LayoutParams small = look.sized(52, 50);
+        small.rightMargin = look.dp(8);
+        line.addView(kind, small);
+        line.addView(name, Look.rest());
+        naming.addView(line, look.wide(10));
+        when = look.line("", 16, look.text);
+        told = look.line("", 16, look.text);
+        naming.addView(leads("schedule", when, Draft.Page.WHEN), look.wide(8));
+        bells = leads("notifications", told, Draft.Page.MORE);
+        naming.addView(bells, look.wide(0));
+        // The knobs, of when it is or of how often it comes.
+        turning = look.row();
         for (int i = 0; i < knobs.length; i++) {
             int at = i;
             knobs[i] = new Knob(activity, look, to -> {
-                draft.turn(draft.knobs().get(at), to);
+                draft.turn(draft.knobs(page).get(at), to);
                 fill();
             });
             turning.addView(knobs[i], Look.rest());
         }
-        bench.addView(turning, look.wide(12));
-        remove = new Key(activity, look, "delete", "Delete", this::remove).holds();
-        cut = new Key(activity, look, "content_cut", "Not on this day", this::cut);
-        ends = new Key(activity, look, "flag", "Its last day", this::end);
-        Key close = new Key(activity, look, "close", "Leave", this::leave);
-        Key keep = new Key(activity, look, "check", "Save", this::save).lit(true);
-        LinearLayout foot = look.row();
-        for (Key each : new Key[] {remove, cut, ends, close}) {
-            LinearLayout.LayoutParams place = look.sized(52, 52);
-            place.rightMargin = look.dp(8);
-            foot.addView(each, place);
+        pages[Draft.Page.WHAT.ordinal()] = what;
+        pages[Draft.Page.WHEN.ordinal()] = moment;
+        pages[Draft.Page.NAME.ordinal()] = naming;
+        pages[Draft.Page.MORE.ordinal()] = look.column();
+        for (View each : pages) {
+            each.setVisibility(View.GONE);
+            all.addView(each);
         }
-        foot.addView(keep, new LinearLayout.LayoutParams(0, look.dp(52), 1));
-        bench.addView(foot, look.wide(12));
-        bench.setVisibility(View.GONE);
-        all.addView(bench);
+        all.addView(turning, look.wide(12));
 
         list = look.column();
         all.addView(list, look.wide(4));
         scroll = new ScrollView(activity);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(all);
-        view = scroll;
+
+        more = new Key(activity, look, "expand_more", "All of the day", () -> whole(!this.all)).quiet();
+        Key add = new Key(activity, look, "add", "Add a plan", this::add).lit(true);
+        rest = look.row();
+        rest.addView(more, look.sized(150, 54));
+        rest.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1));
+        rest.addView(add, look.sized(96, 58));
+
+        Key close = new Key(activity, look, "close", "Leave", this::leave);
+        before = new Key(activity, look, "arrow_back", "Back", this::before);
+        remove = new Key(activity, look, "delete", "Delete", this::remove).holds();
+        steps = new Steps(activity, look);
+        next = new Key(activity, look, "check", "Save", this::next).lit(true);
+        bar = look.row();
+        for (Key each : new Key[] {close, before, remove}) {
+            LinearLayout.LayoutParams small2 = look.sized(54, 54);
+            small2.rightMargin = look.dp(8);
+            bar.addView(each, small2);
+        }
+        bar.addView(steps, new LinearLayout.LayoutParams(0, look.dp(54), 1));
+        bar.addView(next, look.sized(96, 58));
+        LinearLayout foot = look.column();
+        foot.setPadding(side, look.dp(6), side, look.dp(4));
+        foot.addView(rest);
+        foot.addView(bar);
+
+        LinearLayout whole = look.column();
+        whole.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        whole.addView(foot);
+        view = whole;
+    }
+
+    private View leads(String icon, TextView words, Draft.Page to) {
+        LinearLayout row = look.row(look.icon(icon, 22, look.dull));
+        words.setPadding(look.dp(20), 0, 0, 0);
+        row.addView(words, Look.rest());
+        row.addView(look.icon("chevron_right", 22, look.dull));
+        row.setPadding(look.dp(14), 0, look.dp(8), 0);
+        row.setMinimumHeight(look.dp(50));
+        look.sinks(row).setOnClickListener(view -> go(to));
+        return row;
+    }
+
+    // They are made in the constructor, and asked for later.
+
+    private MonthView days() {
+        return days;
     }
 
     private Roller roller() {
@@ -228,33 +356,38 @@ final class DaysPage {
     void show(LocalDate at) {
         day = at;
         go(YearMonth.from(at));
+        if (draft != null) {
+            draft.day(at);
+        }
         refresh();
     }
 
-    /** From the widget. */
-    void add() {
-        begin(Plan.EVENT);
-    }
-
-    private void home() {
-        if (draft != null) {
-            days.fold(!days.folded());
-        } else {
-            show(LocalDate.now());
+    private void unfold(boolean on) {
+        days.fold(!on);
+        roller.setVisibility(on ? View.VISIBLE : View.GONE);
+        unfold.icon(on ? "expand_less" : "expand_more");
+        if (!on) {
+            // The week that is seen is the one of the day.
+            go(YearMonth.from(day));
+            months();
         }
+        scroll.post(() -> scroll.smoothScrollTo(0, 0));
     }
 
     private void touched(LocalDate at) {
         if (draft != null && ending) {
             ending = false;
             draft.plan.last = at.isBefore(draft.plan.day) ? draft.plan.day : at;
-            days.fold(true);
         } else {
             if (draft != null) {
                 draft.day(at);
             }
             day = at;
             go(YearMonth.from(at));
+        }
+        // The day is found, so the month has done its work.
+        if (!days.folded()) {
+            unfold(false);
         }
         refresh();
     }
@@ -270,9 +403,6 @@ final class DaysPage {
 
     private void turn(int months) {
         month = month.plusMonths(months);
-        if (draft != null) {
-            days.fold(false);
-        }
         months();
     }
 
@@ -283,62 +413,111 @@ final class DaysPage {
             from = draft.plan.kind.equals(Plan.BIRTHDAY) ? day : draft.plan.day;
             to = from.plusDays(draft.plan.days - 1L);
         }
-        title.setText(ending ? "TOUCH THE LAST DAY" : (Plan.month(month.atDay(1)) + " " + month.getYear()).toUpperCase(Locale.ROOT));
-        title.setTextColor(ending ? look.accent : look.text);
-        boolean here = draft == null && day.equals(LocalDate.now()) && month.equals(YearMonth.now());
+        String asks = ending ? "TOUCH THE LAST DAY" : asksDay() ? "TOUCH THE DAY" : null;
+        title.setText(asks != null ? asks : (Plan.month(month.atDay(1)) + " " + month.getYear()).toUpperCase(Locale.ROOT));
+        title.setTextColor(asks != null ? look.accent : look.text);
+        boolean here = draft != null || day.equals(LocalDate.now()) && month.equals(YearMonth.now());
         back.setVisibility(here ? View.INVISIBLE : View.VISIBLE);
         days.show(month, day, from, to);
     }
 
-    // The plan that is written.
-
-    private void kind(String kind) {
-        if (draft == null) {
-            begin(kind);
-            return;
-        }
-        draft.make(kind, day);
-        for (Knob knob : knobs) {
-            knob.anew();
-        }
+    /** All of the day instead of the ring, or the ring again. */
+    private void whole(boolean on) {
+        all = on;
+        ring.setVisibility(on ? View.GONE : View.VISIBLE);
+        rise(list);
+        shape = "";
         refresh();
+        scroll.scrollTo(0, 0);
     }
 
-    private void begin(String kind) {
-        open(Draft.begin(kind, day));
+    // The plan that is written.
+
+    /** From the widget too. */
+    void add() {
+        open(Draft.begin(Plan.EVENT, day), Draft.Page.WHAT);
+    }
+
+    private void kind(String kind) {
+        draft.make(kind, day);
+        go(Draft.Page.WHEN);
+        // The day of a birthday is taken from the month.
+        if (draft.id == null && kind.equals(Plan.BIRTHDAY)) {
+            unfold(true);
+            months();
+        }
+    }
+
+    private boolean asksDay() {
+        return draft != null && draft.id == null && page == Draft.Page.WHEN && draft.plan.kind.equals(Plan.BIRTHDAY) && !days.folded();
     }
 
     private void change(Plans.Seen seen) {
         Plan plan = core.plans.get(seen.id());
         if (plan != null) {
+            LocalDate from = day;
             day = seen.day();
             go(YearMonth.from(day));
-            open(new Draft(seen.id(), plan));
+            open(new Draft(seen.id(), plan), Draft.Page.NAME);
+            came = from;
         }
     }
 
-    private void open(Draft next) {
-        boolean fresh = draft == null;
-        draft = next;
+    private void open(Draft to, Draft.Page first) {
+        if (all) {
+            whole(false);
+        }
+        if (draft == null) {
+            came = day;
+        }
+        draft = to;
         ending = false;
+        fresh = false;
         write(draft.words());
+        list.setVisibility(View.GONE);
+        go(first);
+        if (!days.folded()) {
+            unfold(false);
+        }
+    }
+
+    private void go(Draft.Page to) {
+        page = to;
+        ending = false;
         for (Knob knob : knobs) {
             knob.anew();
         }
-        bench.setVisibility(View.VISIBLE);
-        list.setVisibility(View.GONE);
-        if (fresh) {
-            rise(bench);
+        View shown = pages[page.ordinal()];
+        for (View each : pages) {
+            each.setVisibility(each == shown ? View.VISIBLE : View.GONE);
         }
+        rise(shown);
+        rise(turning);
+        // Of a new one only the name is missing, and an old one has it.
+        keyboard(page == Draft.Page.NAME && draft.id == null);
         refresh();
-        settle();
+        scroll.post(() -> scroll.smoothScrollTo(0, 0));
     }
 
-    /** The month makes room, but not while the finger is on the ring: it would run away from it. */
-    private void settle() {
-        if (draft != null && !dial.held()) {
-            days.fold(!ending);
-            scroll.post(() -> scroll.smoothScrollTo(0, 0));
+    private boolean asks() {
+        return draft.id == null && (page == Draft.Page.WHAT || page == Draft.Page.WHEN);
+    }
+
+    private void next() {
+        if (asks()) {
+            go(page == Draft.Page.WHAT ? Draft.Page.WHEN : Draft.Page.NAME);
+        } else {
+            save();
+        }
+    }
+
+    private void before() {
+        if (page == Draft.Page.WHEN && draft.id == null) {
+            go(Draft.Page.WHAT);
+        } else if (page == Draft.Page.NAME) {
+            go(Draft.Page.WHEN);
+        } else {
+            go(Draft.Page.NAME);
         }
     }
 
@@ -350,24 +529,40 @@ final class DaysPage {
     }
 
     private void rise(View what) {
-        what.setTranslationY(look.dp(36));
+        what.setTranslationY(look.dp(26));
         what.setAlpha(0);
-        what.animate().translationY(0).alpha(1).setDuration(320).setInterpolator(new android.view.animation.OvershootInterpolator(1.4f)).start();
+        what.animate().translationY(0).alpha(1).setDuration(280).setInterpolator(new android.view.animation.OvershootInterpolator(1.2f)).start();
     }
 
-    /** Leaves it; returns whether there was one. */
+    /** One step back out of what is open; returns whether there was something. */
+    boolean retreat() {
+        if (draft == null && all) {
+            whole(false);
+            return true;
+        }
+        if (draft == null && !days.folded()) {
+            unfold(false);
+            return true;
+        }
+        return leave();
+    }
+
+    /** Leaves the plan that is written; returns whether there was one. */
     boolean leave() {
         if (draft == null) {
             return false;
         }
         draft = null;
+        day = came;
         ending = false;
+        fresh = false;
         keyboard(false);
-        days.fold(false);
-        bench.setVisibility(View.GONE);
+        for (View each : pages) {
+            each.setVisibility(View.GONE);
+        }
         list.setVisibility(View.VISIBLE);
         rise(list);
-        go(YearMonth.from(day));
+        unfold(false);
         shape = "";
         refresh();
         return true;
@@ -377,7 +572,7 @@ final class DaysPage {
         InputMethodManager keys = activity.getSystemService(InputMethodManager.class);
         if (on) {
             name.requestFocus();
-            keys.showSoftInput(name, 0);
+            name.post(() -> keys.showSoftInput(name, 0));
         } else {
             name.clearFocus();
             keys.hideSoftInputFromWindow(name.getWindowToken(), 0);
@@ -389,6 +584,9 @@ final class DaysPage {
             return;
         }
         if (draft.plan.title.isBlank()) {
+            if (page != Draft.Page.NAME) {
+                go(Draft.Page.NAME);
+            }
             // It shakes its head.
             name.performHapticFeedback(HapticFeedbackConstants.REJECT);
             name.setTranslationX(look.dp(14));
@@ -396,8 +594,9 @@ final class DaysPage {
             keyboard(true);
             return;
         }
-        if (draft.plan.day != null && !draft.plan.kind.equals(Plan.BIRTHDAY)) {
-            day = draft.plan.day;
+        // A new one is seen on its day; one that was changed was opened from the day that is seen.
+        if (draft.id == null && draft.plan.day != null && !draft.plan.kind.equals(Plan.BIRTHDAY)) {
+            came = draft.plan.day;
         }
         core.plans.put(draft.id, draft.plan);
         dial.agree();
@@ -428,35 +627,68 @@ final class DaysPage {
         } else {
             ending = true;
         }
-        days.fold(!ending);
+        unfold(ending);
         refresh();
+    }
+
+    private static void seen(View view, boolean on) {
+        view.setVisibility(on ? View.VISIBLE : View.GONE);
     }
 
     /** What the finger changes is seen at once. */
     private void fill() {
+        seen(rest, draft == null);
+        seen(bar, draft != null);
         if (draft == null) {
-            for (Key key : kinds) {
-                key.lit(false);
+            for (View each : new View[] {turning, ends, cut}) {
+                each.setVisibility(View.GONE);
             }
             return;
         }
         Plan plan = draft.plan;
+        boolean old = draft.id != null;
         for (int i = 0; i < kinds.length; i++) {
-            kinds[i].lit(plan.kind.equals(KINDS[i][0]), look.tone(KINDS[i][0]));
+            boolean own = plan.kind.equals(KINDS[i][0]);
+            // A new one is asked what it is, so nothing is chosen yet.
+            kinds[i].lit(old && own, look.tone(KINDS[i][0]));
+            if (own) {
+                kind.icon(KINDS[i][1]).ink(look.tone(plan));
+            }
         }
-        List<Draft.Turn> turns = draft.knobs();
+        boolean todo = plan.kind.equals(Plan.TODO);
+        boolean hours = todo || plan.kind.equals(Plan.EVENT);
+        seen(chips, hours);
+        seen(whens[2], todo);
+        for (int i = 0; i < whens.length; i++) {
+            whens[i].lit(draft.stood().ordinal() == i);
+        }
+        hint.setText(!hours ? "" : plan.day == null ? "It waits until there is time" : todo ? "Touch the hour on the ring,\nand a day above" : "Draw the hours on the ring,\nand touch a day above");
+        seen(hint, hours);
+        when.setText(draft.when());
+        told.setText(draft.more());
+        seen(bells, plan.day != null);
+        List<Draft.Turn> turns = draft.knobs(page);
+        seen(turning, !turns.isEmpty());
         for (int i = 0; i < knobs.length; i++) {
-            knobs[i].setVisibility(i < turns.size() ? View.VISIBLE : View.GONE);
+            seen(knobs[i], i < turns.size());
             if (i < turns.size()) {
                 Draft.Turn turn = turns.get(i);
                 knobs[i].show(draft.stands(turn), draft.count(turn), look.tone(plan), draft.icon(turn), draft.told(turn));
             }
         }
-        remove.setVisibility(draft.id != null ? View.VISIBLE : View.GONE);
-        cut.setVisibility(draft.id != null && plan.kind.equals(Plan.EVENT) && !plan.repeat.equals("never") ? View.VISIBLE : View.GONE);
-        ends.setVisibility(draft.ends() ? View.VISIBLE : View.GONE);
+        boolean aside = page == Draft.Page.MORE;
+        seen(ends, aside && draft.ends());
         ends.lit(ending || plan.last != null);
         ends.caption(plan.last == null ? "" : String.format(Locale.ROOT, "%02d.%02d", plan.last.getDayOfMonth(), plan.last.getMonthValue()));
+        seen(cut, aside && old && plan.kind.equals(Plan.EVENT) && !plan.repeat.equals("never"));
+        boolean main = page == Draft.Page.NAME;
+        seen(before, old ? !main : page != Draft.Page.WHAT);
+        seen(remove, old && main);
+        steps.setVisibility(old ? View.INVISIBLE : View.VISIBLE);
+        steps.show(Math.min(2, page.ordinal()));
+        next.icon(asks() ? "arrow_forward" : "check");
+        next.setContentDescription(asks() ? "Next" : "Save");
+        next.setVisibility(!old && page == Draft.Page.WHAT ? View.INVISIBLE : View.VISIBLE);
         dial.wake();
         months();
     }
@@ -468,6 +700,7 @@ final class DaysPage {
         if (draft != null) {
             state.putString("draft", draft.plan.write());
             state.putString("draft id", draft.id);
+            state.putInt("draft page", page.ordinal());
         }
     }
 
@@ -477,7 +710,7 @@ final class DaysPage {
         }
         Plan plan = Plan.read(state.getString("draft", ""));
         if (plan != null) {
-            open(new Draft(state.getString("draft id"), plan));
+            open(new Draft(state.getString("draft id"), plan), Draft.Page.values()[state.getInt("draft page")]);
         }
     }
 
@@ -499,81 +732,98 @@ final class DaysPage {
         if (draft != null) {
             return;
         }
+        long time = Shelf.now();
         List<Plans.Seen> schedules = core.plans.schedules(day);
-        List<Plans.Seen> some = core.plans.someday();
-        List<Plans.Seen> next = core.plans.between(today.plusDays(1), today.plusDays(AHEAD));
+        List<Plans.Seen> some = day.equals(today) ? core.plans.someday() : List.of();
+        on.removeIf(seen -> seen.plan().kind.equals(Plan.SHIFTS));
+        on.sort(java.util.Comparator.comparing(seen -> seen.plan().minute != null));
+        List<Plans.Seen> later = all ? core.plans.between(today.plusDays(1), today.plusDays(AHEAD)) : List.of();
         // The days of work are seen in the month, and are too many here.
-        next.removeIf(seen -> seen.plan().kind.equals(Plan.SHIFTS) || seen.day().equals(day) || !seen.day().isAfter(today));
-        next = next.subList(0, Math.min(MOST, next.size()));
-        StringBuilder now = new StringBuilder(day + " " + today);
-        for (List<Plans.Seen> part : List.of(on, schedules, some, next)) {
+        later = new ArrayList<>(later);
+        later.removeIf(seen -> seen.plan().kind.equals(Plan.SHIFTS) || seen.day().equals(day) || !seen.day().isAfter(today));
+        later = later.subList(0, Math.min(MOST, later.size()));
+        StringBuilder now = new StringBuilder(day + " " + today + all);
+        if (dial.focus() != null) {
+            now.append(dial.focus().seen().id());
+        }
+        for (List<Plans.Seen> part : List.of(on, schedules, some, later)) {
             now.append('|');
-            part.forEach(seen -> now.append(seen.id()).append(seen.day()).append(seen.over(Shelf.now())).append(seen.plan().write()));
+            part.forEach(seen -> now.append(seen.id()).append(seen.day()).append(seen.over(time)).append(seen.plan().write()));
         }
         if (shape.contentEquals(now)) {
             return;
         }
         shape = now.toString();
         list.removeAllViews();
-        for (Plans.Seen schedule : schedules) {
-            boolean works = !schedule.plan().starts(day, day, day).isEmpty();
-            LinearLayout row = look.row(look.icon("work", 22, works ? look.accent : look.low));
-            TextView words = look.line(schedule.plan().title, 16, works ? look.text : look.dull);
-            words.setPadding(look.dp(12), 0, 0, 0);
-            row.addView(words, Look.rest());
-            Toggle toggle = new Toggle(activity, look, false).show(works);
-            row.addView(toggle);
-            row.setContentDescription(schedule.plan().title + (works ? ", a day of work" : ", a day off"));
-            lay(row, () -> {
-                toggle.show(!works);
-                toggle.thud();
-                toggle.postDelayed(() -> {
-                    core.plans.shift(schedule.id(), day);
-                    core.planned();
-                }, 220);
-            });
-            row.setOnLongClickListener(view -> {
-                change(schedule);
-                return true;
-            });
-        }
-        on.stream().filter(seen -> !seen.plan().kind.equals(Plan.SHIFTS)).forEach(this::add);
-        if (!some.isEmpty()) {
-            head("Some day");
-            some.forEach(this::add);
-        }
-        LocalDate last = null;
-        for (Plans.Seen seen : next) {
-            if (!seen.day().equals(last)) {
-                last = seen.day();
-                head(Plan.name(last, today));
+        if (all) {
+            schedules.forEach(this::schedule);
+            on.forEach(this::add);
+            if (!some.isEmpty()) {
+                head("Some day");
+                some.forEach(this::add);
             }
-            add(seen);
+            LocalDate last = null;
+            for (Plans.Seen seen : later) {
+                if (!seen.day().equals(last)) {
+                    last = seen.day();
+                    head(Plan.name(last, today));
+                }
+                add(seen);
+            }
+            more.icon("arrow_back").word("Back");
+            return;
         }
-        if (list.getChildCount() == 0) {
-            TextView hint = look.words("Draw on the ring, or take a key", 13, look.dull);
-            hint.setGravity(Gravity.CENTER);
-            list.addView(hint, look.wide(20));
-        }
+        // What is still to come or to be done, without what the ring tells already.
+        List<Plans.Seen> open = new ArrayList<>(on);
+        open.addAll(some);
+        int count = open.size();
+        open.removeIf(seen -> seen.over(time) || dial.focus() != null && !seen.plan().kind.equals(Plan.TODO) && dial.focus().seen().equals(seen));
+        boolean told = dial.focus() != null && !dial.focus().seen().plan().kind.equals(Plan.TODO) && !dial.focus().seen().plan().kind.equals(Plan.SHIFTS);
+        open = open.subList(0, Math.min(FEW, open.size()));
+        open.forEach(this::add);
+        int left = count - open.size() - (told ? 1 : 0);
+        more.icon("expand_more").word(left > 0 ? left + " more" : "More");
+    }
+
+    /** The switch of a day of work. */
+    private void schedule(Plans.Seen schedule) {
+        boolean works = !schedule.plan().starts(day, day, day).isEmpty();
+        LinearLayout row = look.row(look.icon("work", 22, works ? look.accent : look.low));
+        TextView words = look.line(schedule.plan().title + (works ? ", a day of work" : ", a day off"), 16, works ? look.text : look.dull);
+        words.setPadding(look.dp(16), 0, 0, 0);
+        row.addView(words, Look.rest());
+        Toggle toggle = new Toggle(activity, look, false).show(works);
+        row.addView(toggle);
+        lay(row, () -> {
+            toggle.show(!works);
+            toggle.thud();
+            toggle.postDelayed(() -> {
+                core.plans.shift(schedule.id(), day);
+                core.planned();
+            }, 220);
+        });
+        row.setOnLongClickListener(view -> {
+            change(schedule);
+            return true;
+        });
     }
 
     private void head(String words) {
-        list.addView(look.line(words, 13, look.accent), look.wide(16));
+        list.addView(look.line(words, 14, look.accent), look.wide(18));
     }
 
     private void lay(LinearLayout row, Runnable action) {
-        row.setPadding(look.dp(14), look.dp(6), look.dp(14), look.dp(6));
+        row.setPadding(look.dp(8), look.dp(4), look.dp(8), look.dp(4));
         row.setMinimumHeight(look.dp(56));
-        row.setBackground(look.plate());
         look.sinks(row).setOnClickListener(view -> action.run());
-        list.addView(row, look.wide(8));
+        list.addView(row, look.wide(2));
     }
 
     private void add(Plans.Seen seen) {
         Plan plan = seen.plan();
         boolean over = seen.over(Shelf.now());
         LinearLayout words = look.column();
-        words.setPadding(look.dp(12), 0, 0, 0);
+        words.setPadding(look.dp(16), 0, 0, 0);
         words.addView(look.line(plan.told(seen.day()), 16, over ? look.dull : look.text));
         words.addView(look.line(plan.about(), 13, look.dull));
         LinearLayout row = look.row();
@@ -582,7 +832,7 @@ final class DaysPage {
             box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
             box.setContentDescription(plan.done != null ? "Not done" : "Done");
             FrameLayout wide = new FrameLayout(activity);
-            wide.addView(box, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+            wide.addView(box, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL | Gravity.START));
             wide.setOnClickListener(view -> {
                 box.show(plan.done == null);
                 box.thud();
@@ -592,8 +842,8 @@ final class DaysPage {
                     core.planned();
                 }, 260);
             });
-            row.addView(wide, look.sized(40, 44));
-            words.setPadding(look.dp(6), 0, 0, 0);
+            row.addView(wide, look.sized(34, 48));
+            words.setPadding(look.dp(4), 0, 0, 0);
         } else {
             row.addView(look.icon(plan.kind.equals(Plan.BIRTHDAY) ? "cake" : "alarm", 22, over ? look.low : look.tone(plan)));
         }

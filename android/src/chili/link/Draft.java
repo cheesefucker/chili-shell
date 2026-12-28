@@ -6,6 +6,12 @@ import java.util.List;
 
 /** A plan that is made or changed, and what the ring and the knobs do with it. The same as parts/plans.rs of the shell. */
 final class Draft {
+    /** One question after the other. The last one is a side way of the name. */
+    enum Page { WHAT, WHEN, NAME, MORE }
+
+    /** With an hour, for the whole day, or for some day. */
+    enum When { HOUR, WHOLE, SOME }
+
     enum Turn { AGAIN, BELLS, YEAR, ON, OFF }
 
     /** The finger draws in quarters of an hour. */
@@ -126,25 +132,39 @@ final class Draft {
         plan.minute = to;
     }
 
-    /** With an hour, for the whole day, and some day. */
-    void middle(LocalDate at) {
-        if (plan.kind.equals(Plan.BIRTHDAY)) {
-            return;
-        }
+    void set(When when, LocalDate at) {
         when(() -> {
-            boolean todo = plan.kind.equals(Plan.TODO);
-            if (plan.minute != null) {
+            if (when == When.SOME) {
+                plan.day = null;
                 plan.minute = null;
                 plan.length = 0;
-            } else if (todo && plan.day != null) {
-                plan.day = null;
-            } else {
-                plan.day = plan.day == null ? at : plan.day;
+                return;
+            }
+            plan.day = plan.day == null ? at : plan.day;
+            if (when == When.WHOLE) {
+                plan.minute = null;
+                plan.length = 0;
+            } else if (plan.minute == null) {
                 plan.days = 1;
                 plan.minute = 12 * 60;
-                plan.length = todo ? 0 : 60;
+                plan.length = plan.kind.equals(Plan.TODO) ? 0 : 60;
             }
         });
+    }
+
+    When stood() {
+        return plan.day == null ? When.SOME : plan.minute == null ? When.WHOLE : When.HOUR;
+    }
+
+    /** The middle of the ring goes from one to the next. */
+    void middle(LocalDate at) {
+        if (plan.kind.equals(Plan.EVENT) || plan.kind.equals(Plan.TODO)) {
+            set(switch (stood()) {
+                case HOUR -> When.WHOLE;
+                case WHOLE -> plan.kind.equals(Plan.TODO) ? When.SOME : When.HOUR;
+                case SOME -> When.HOUR;
+            }, at);
+        }
     }
 
     // The days.
@@ -177,13 +197,14 @@ final class Draft {
 
     // The knobs.
 
-    List<Turn> knobs() {
-        return switch (plan.kind) {
-            case Plan.EVENT -> List.of(Turn.AGAIN, Turn.BELLS);
-            case Plan.BIRTHDAY -> List.of(Turn.YEAR, Turn.BELLS);
-            case Plan.SHIFTS -> List.of(Turn.ON, Turn.OFF, Turn.BELLS);
-            default -> plan.day == null ? List.of() : List.of(Turn.BELLS);
-        };
+    List<Turn> knobs(Page page) {
+        if (page == Page.WHEN) {
+            return plan.kind.equals(Plan.BIRTHDAY) ? List.of(Turn.YEAR) : plan.kind.equals(Plan.SHIFTS) ? List.of(Turn.ON, Turn.OFF) : List.of();
+        }
+        if (page == Page.MORE) {
+            return plan.kind.equals(Plan.EVENT) ? List.of(Turn.AGAIN, Turn.BELLS) : plan.day == null ? List.of() : List.of(Turn.BELLS);
+        }
+        return List.of();
     }
 
     /** The choices of the reminders; an own one is among them. */
@@ -265,6 +286,37 @@ final class Draft {
     }
 
     // The words.
+
+    private static String brief(LocalDate day) {
+        return day.getDayOfMonth() + " " + Plan.month(day).substring(0, 3);
+    }
+
+    /** When it is, in a line. */
+    String when() {
+        if (plan.day == null) {
+            return "Some day";
+        }
+        String day = brief(plan.day);
+        String week = Plan.weekday(plan.day.getDayOfWeek()).substring(0, 3);
+        if (plan.kind.equals(Plan.BIRTHDAY)) {
+            return plan.yearless ? day : day + " " + plan.day.getYear();
+        }
+        if (plan.kind.equals(Plan.SHIFTS)) {
+            return plan.on + "/" + plan.off + " from " + day;
+        }
+        if (plan.minute == null && plan.days > 1) {
+            return day + " - " + brief(plan.day.plusDays(plan.days - 1L));
+        }
+        return week + " " + day + ", " + (plan.minute == null ? "all day" : plan.hours());
+    }
+
+    /** How often it comes and when it tells of itself, in a line. */
+    String more() {
+        String before = String.join(", ", plan.remind.stream().filter(b -> b != 0).map(Plan::before).toList());
+        boolean start = plan.remind.contains(0);
+        String bells = before.isEmpty() ? start ? "at the start" : "no reminder" : before + (start ? " before, at start" : " before");
+        return plan.repeat.equals("never") ? bells : "every " + told(Turn.AGAIN) + ", " + bells;
+    }
 
     /** `doctor @ Main street`. */
     void read(String text) {

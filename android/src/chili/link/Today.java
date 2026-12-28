@@ -19,6 +19,8 @@ public final class Today extends AppWidgetProvider {
     /** How tall the head is and a row, as in the layouts. */
     private static final int HEAD = 54;
     private static final int ROW = 26;
+    /** More lines are not read at a glance. */
+    private static final int FEW = 4;
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
@@ -57,11 +59,10 @@ public final class Today extends AppWidgetProvider {
         all.addAll(core.plans.someday());
         all.addAll(core.plans.between(today.plusDays(1), today.plusDays(14)));
         all.removeIf(seen -> seen.over(now));
-        int rows = 0;
-        for (Plans.Seen seen : all) {
-            if (rows++ == most) {
-                break;
-            }
+        int few = Math.min(most, FEW);
+        // The last line tells of those that do not fit.
+        int fits = all.size() > few ? Math.max(1, few - 1) : all.size();
+        for (Plans.Seen seen : all.subList(0, fits)) {
             Plan plan = seen.plan();
             RemoteViews row = new RemoteViews(context.getPackageName(), R.layout.today_row);
             String hour = plan.minute == null ? "" : Plan.hour(plan.minute);
@@ -72,6 +73,11 @@ public final class Today extends AppWidgetProvider {
             }
             row.setTextViewText(R.id.hour, hour);
             row.setTextViewText(R.id.words, plan.told(seen.day()));
+            view.addView(R.id.list, row);
+        }
+        if (fits < all.size() && few > 1) {
+            RemoteViews row = new RemoteViews(context.getPackageName(), R.layout.today_row);
+            row.setTextViewText(R.id.hour, (all.size() - fits) + " more");
             view.addView(R.id.list, row);
         }
         if (all.isEmpty()) {

@@ -179,7 +179,7 @@ public final class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        if (page != 0 || !days.leave()) {
+        if (page != 0 || !days.retreat()) {
             super.onBackPressed();
         }
     }
