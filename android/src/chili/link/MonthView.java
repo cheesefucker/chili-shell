@@ -163,6 +163,11 @@ final class MonthView extends Live {
         wake();
     }
 
+    /** How high the week is once it lies, with its hours or without. */
+    int lying(boolean small) {
+        return look.dp(HEAD + (small ? ROW : TALL));
+    }
+
     /** It is folded, and does not move any more. */
     boolean lies() {
         return fold.value == 1 && rows.value == rows.target() && hours.value == hours.target() && folded();

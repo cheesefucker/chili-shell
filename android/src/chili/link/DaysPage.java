@@ -97,6 +97,8 @@ final class DaysPage {
     /** The keyboard leaves it only so much. */
     private final int tight;
     private boolean typing;
+    /** How high the page is without the keyboard. */
+    private int high;
 
     DaysPage(Activity activity, Core core, Look look) {
         this.activity = activity;
@@ -315,6 +317,13 @@ final class DaysPage {
             if (free != room && draft == null && days().lies()) {
                 room = free;
                 list.post(this::refresh);
+            }
+        });
+
+        scroll.addOnLayoutChangeListener((view, left, top, right, bottom, l, t, r, b) -> {
+            if (!typing && high != bottom - top) {
+                high = bottom - top;
+                scroll.post(this::fill);
             }
         });
 
@@ -667,10 +676,24 @@ final class DaysPage {
         }
     }
 
+    /** The ring leaves room for what is under it: a line of the list, or the four kinds of a plan. */
+    private int wide() {
+        if (typing) {
+            return tight;
+        }
+        int most = draft == null ? large : small;
+        if (high == 0) {
+            return most;
+        }
+        int under = draft == null ? 60 : 2 * 66 + Look.NEAR;
+        int rest = high - look.dp(Look.HEAD + 2 * Look.NEAR + 3 * Look.GAP + under) - days.lying(draft != null);
+        return Math.max(tight, Math.min(most, rest));
+    }
+
     /** What the finger changes is seen at once. */
     private void fill() {
         // It keeps its size under the finger.
-        int wide = draft == null ? large : typing ? tight : small;
+        int wide = wide();
         if (round.width != wide && !dial.held()) {
             round.width = round.height = wide;
             dial.requestLayout();
@@ -827,7 +850,8 @@ final class DaysPage {
         }
         int count = open.size();
         open.removeIf(seen -> seen.over(time));
-        open = open.subList(0, Math.min(FEW, open.size()));
+        int lines = Math.max(1, Math.min(FEW, room / look.dp(60)));
+        open = open.subList(0, Math.min(lines, open.size()));
         open.forEach(this::add);
         int free = room - open.size() * look.dp(60);
         LocalDate head = null;

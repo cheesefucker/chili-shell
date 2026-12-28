@@ -321,7 +321,13 @@ final class Dial extends Dots {
         paint.setTextSize(paint.getTextSize() * Math.min(1, room / paint.measureText(words)));
     }
 
+    /** Words that are a little too long become smaller, and only longer ones are cut. */
     private String fit(String words, float room) {
+        // The letters are whole pixels wide, so it is tried and not counted.
+        float least = paint.getTextSize() * 0.8f;
+        while (paint.measureText(words) > room && paint.getTextSize() - 1 >= least) {
+            paint.setTextSize(paint.getTextSize() - 1);
+        }
         int fits = paint.breakText(words, true, room, null);
         return fits < words.length() ? words.substring(0, Math.max(0, fits - 1)) + "…" : words;
     }
