@@ -1008,13 +1008,13 @@ impl Core {
 
     async fn reach(self: &Rc<Self>, id: &str, hello: &Hello, fresh: bool) -> Result<TcpStream> {
         let node = self.node(|n| n.id == id, fresh).await?.context("it is not in the network")?;
-        ensure!(node.near, "it is turned off");
         let me = self.me()?;
         let socket = socket(me)?;
         socket.bind(SocketAddr::new(me, 0))?;
+        // Tailscale calls those turned off that its server has lost, and they may answer all the same.
         let mut stream = timeout(REACH, socket.connect(SocketAddr::new(node.address, PORT)))
             .await
-            .context("it does not answer")?
+            .context(if node.near { "it does not answer" } else { "it is turned off" })?
             .context("chili-shell does not answer there")?;
         stream.set_nodelay(true)?;
         wire::write(&mut stream, hello).await?;
@@ -2308,8 +2308,12 @@ impl Core {
         let title = format!("{} sends a file", self.name(from));
         let body = format!("{name}, {}", files::measure(size));
         if files::ask(&title, &body, &[("take", "Save"), ("no", "No")]).await?.as_deref() == Some("take") {
-            self.awaited.borrow_mut().insert(id.clone(), (from.to_owned(), name, size));
-            self.word(from, Word::Take { id })?;
+            self.awaited.borrow_mut().insert(id.clone(), (from.to_owned(), name.clone(), size));
+            if let Err(error) = self.word(from, Word::Take { id: id.clone() }) {
+                self.awaited.borrow_mut().remove(&id);
+                self.say(&format!("{name} did not come"), &format!("{error:#}"), true);
+                return Err(error);
+            }
         }
         Ok(())
     }
