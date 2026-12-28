@@ -45,12 +45,12 @@ const DAY: i32 = 24 * 60;
 /// The hand draws in quarters of an hour.
 const SNAP: i32 = 15;
 /// The ring: its middle, and how far its edge is from there.
-const MIDDLE: [f32; 2] = [SIZE[0] / 2.0, HEAD + 126.0];
-const FAR: f32 = 118.0;
+const MIDDLE: [f32; 2] = [SIZE[0] / 2.0, HEAD + 130.0];
+const FAR: f32 = 110.0;
 /// So much of it are the hours.
 const WIDE: f32 = 36.0;
 /// What is under the ring begins here.
-const UNDER: f32 = MIDDLE[1] + FAR + 8.0;
+const UNDER: f32 = MIDDLE[1] + FAR + 16.0;
 const KEY: f32 = 40.0;
 /// The keys below begin here.
 const BAR: f32 = SIZE[1] - KEY - 12.0;
@@ -1072,12 +1072,13 @@ impl Face {
             }
             self.hits.rects.push((Hit::Middle, rect));
         }
-        paint.centered(&big, Font::mono(32.0), [rect[0], rect[1] + 2.0, rect[2], 42.0], tone);
+        paint.centered(&big, Font::mono(26.0), [rect[0], rect[1] + 2.0, rect[2], 42.0], tone);
         let small = paint.elided(&small, Font::mono(SMALL), 2.0 * half + 14.0);
         paint.centered(&small, Font::mono(SMALL), [rect[0], rect[1] + 42.0, rect[2], 20.0], theme.dull());
     }
 
-    /// What is on now, or what comes next and in how long.
+    /// How long it still is until the next one, or until the end of this one. Its name is the first
+    /// line under the ring, where there is room for it.
     fn next(&mut self, shell: &Shell, paint: &mut Paint, event: &Event, on: bool) {
         let theme = &shell.theme;
         let now = Timestamp::now().as_second();
@@ -1088,17 +1089,15 @@ impl Face {
         let left = left_told(if on { event.end } else { event.start } - now);
         let (big, small) = if on { (left, format!("left, to {}", clock(event.end))) } else { (format!("in {left}"), format!("at {}", clock(event.start))) };
         let half = FAR - WIDE - 8.0;
-        let rect = [MIDDLE[0] - half, MIDDLE[1] - 42.0, 2.0 * half, 84.0];
+        let rect = [MIDDLE[0] - half, MIDDLE[1] - 32.0, 2.0 * half, 64.0];
         if event.plan.is_some() {
             self.hits.rects.push((Hit::Middle, rect));
             if self.hits.under() == Some(Hit::Middle) {
                 agenda::lit(paint, theme, rect);
             }
         }
-        let title = paint.elided(&event.title.replace('\n', " "), Font::mono(LETTERS), rect[2] - 6.0);
-        paint.centered(&title, Font::mono(LETTERS), [rect[0], rect[1], rect[2], 24.0], theme.text);
-        paint.centered(&big, Font::mono(28.0), [rect[0], rect[1] + 23.0, rect[2], 38.0], agenda::colour(theme, event));
-        paint.centered(&small, Font::mono(SMALL), [rect[0], rect[1] + 61.0, rect[2], 20.0], theme.dull());
+        paint.centered(&big, Font::mono(27.0), [rect[0], rect[1] + 2.0, rect[2], 38.0], agenda::colour(theme, event));
+        paint.centered(&small, Font::mono(SMALL), [rect[0], rect[1] + 40.0, rect[2], 20.0], theme.dull());
     }
 
     /// What a key without words means, while the hand is over it, or what the hand has to do now.
@@ -1146,20 +1145,20 @@ impl Face {
         });
     }
 
-    /// What is still to come or to be done, without what the ring tells already, and all else.
+    /// What is still to come or to be done, first what the ring tells of, and all else.
     fn sorted(&self, shell: &Shell, events: Vec<Event>) -> [Vec<Event>; 2] {
         let now = Timestamp::now().as_second();
         let main = self.focus.as_ref().map(|(e, _)| (e.start, e.title.clone()));
-        let mut list: Vec<Event> = events.into_iter().filter(|e| e.plan.as_ref().is_none_or(|p| p.kind != Kind::Shifts)).collect();
-        list.sort_by_key(|e| (!e.whole, e.start));
+        let main = |e: &Event| main.as_ref().is_some_and(|(start, title)| *start == e.start && *title == e.title);
+        let mut list: Vec<Event> = events.into_iter().filter(|e| main(e) || e.plan.as_ref().is_none_or(|p| p.kind != Kind::Shifts)).collect();
+        list.sort_by_key(|e| (!main(e), !e.whole, e.start));
         if self.day == today() {
             list.extend(someday(shell));
         }
         let (open, over) = list.into_iter().partition(|e| {
             let done = e.plan.as_ref().is_some_and(|p| p.done);
             let todo = e.plan.as_ref().is_some_and(|p| p.kind == Kind::Todo);
-            let told = !todo && main.as_ref().is_some_and(|(start, title)| *start == e.start && *title == e.title);
-            !(done || told || !todo && !e.whole && e.end < now)
+            !(done || !todo && !e.whole && e.end < now)
         });
         [open, over]
     }
@@ -1172,6 +1171,11 @@ impl Face {
         let more = open.len().saturating_sub(FEW) + over.len();
         open.truncate(FEW);
         let area = [0.0, UNDER + rise, w, BAR - UNDER - 6.0];
+        if let Some((event, _)) = &self.focus {
+            let tone = crate::ui::theme::alpha(agenda::colour(&shell.theme, event), 0.16);
+            paint.rect([SIDE - 8.0, area[1] - 2.0, w - 2.0 * SIDE + 16.0, agenda::ROW - 2.0], tone, RADIUS);
+        }
+        self.list.first = self.focus.is_some();
         self.list.list(shell, paint, area, &[(String::new(), open)]);
         if more > 0 || self.shift.is_some() {
             let text = if more > 0 { format!("{more} more") } else { "More".into() };
@@ -1207,6 +1211,7 @@ impl Face {
             days.push(("Some day".to_owned(), someday(shell)));
             days.retain(|(_, events)| !events.is_empty());
         }
+        self.list.first = false;
         self.list.list(shell, paint, [0.0, top, w, BAR - 8.0 - top], &days);
         self.quiet(shell, paint, "Back", [SIDE, BAR + rise, 120.0, KEY]);
         self.add(shell, paint, w, rise);

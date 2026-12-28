@@ -31,7 +31,7 @@ use crate::{
 const HEAD: f32 = 46.0;
 const SIDE: f32 = 18.0;
 const SMALL: f32 = 13.0;
-const ROW: f32 = 48.0;
+pub const ROW: f32 = 48.0;
 const GROUP: f32 = 28.0;
 const JOIN: f32 = 62.0;
 pub const SIZE: [f32; 2] = [375.0, 322.0];
@@ -58,6 +58,14 @@ pub fn of(theme: &Theme, kind: Kind) -> Color {
         Kind::Todo => theme.text,
         Kind::Shifts => theme.text_dim,
     }
+}
+
+/// A name in two lines, if it does not fit in one: broken between words.
+fn broken(name: &str, mut fits: impl FnMut(&str) -> bool) -> (&str, &str) {
+    if fits(name) {
+        return (name, "");
+    }
+    name.rmatch_indices(' ').find(|(at, _)| fits(&name[..*at])).map_or((name, ""), |(at, _)| (&name[..at], &name[at + 1..]))
 }
 
 /// A thing to do has its box instead.
@@ -108,6 +116,8 @@ pub struct Listing {
     plans: Vec<Planned>,
     scroll: f32,
     more: f32,
+    /// The first one is told of elsewhere: a long name takes the line of its hours.
+    pub first: bool,
 }
 
 impl Listing {
@@ -204,8 +214,15 @@ impl Listing {
         }
         let [x, w] = [row[0] + boxed, row[2] - boxed];
         let room = w - 14.0 - if event.call.is_some() { JOIN + 10.0 } else { 0.0 };
-        let title = paint.elided(&event.title.replace('\n', " "), Font::mono(LETTERS), room);
+        let whole = event.title.replace('\n', " ");
+        let (line, rest) = if self.first && y <= area[1] { broken(&whole, |part| paint.measure(part, Font::mono(LETTERS))[0] <= room) } else { (whole.as_str(), "") };
+        let title = paint.elided(line, Font::mono(LETTERS), room);
         paint.label(&title, Font::mono(LETTERS), x + 14.0, y + 2.0, if over { theme.dull() } else if on { theme.accent } else { theme.text });
+        if !rest.is_empty() {
+            let rest = paint.elided(rest, Font::mono(LETTERS), room);
+            paint.label(&rest, Font::mono(LETTERS), x + 14.0, y + 22.0, theme.text);
+            return;
+        }
         let place = event.place.lines().next().unwrap_or_default();
         // A link is on the button already.
         let place = if place.is_empty() || place.contains("://") { String::new() } else { format!("  {place}") };
@@ -343,6 +360,14 @@ pub fn lit(paint: &mut Paint, theme: &Theme, rect: [f32; 4]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_name_is_broken_between_words() {
+        let fits = |part: &str| part.chars().count() <= 9;
+        assert_eq!(broken("врач", fits), ("врач", ""));
+        assert_eq!(broken("забрать посылку", fits), ("забрать", "посылку"));
+        assert_eq!(broken("длинноеслово", fits), ("длинноеслово", ""));
+    }
 
     #[test]
     fn events_stand_under_their_days() {

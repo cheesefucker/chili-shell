@@ -35,6 +35,9 @@ const MONTH: f32 = TOP + 6.0 * STEP[1] + 52.0;
 pub const SIZE: [f32; 2] = [WIDE, WEEK - HEAD + plans::SIZE[1]];
 const STEP: [f32; 2] = [48.0, 56.0];
 const CELL: [f32; 2] = [44.0, 52.0];
+/// So far two fingers go for a page, and so long a wheel waits between two.
+const SWIPE: f32 = 180.0;
+const SPIN: std::time::Duration = std::time::Duration::from_millis(140);
 const ROLLER: [f32; 4] = [18.0, TOP + 6.0 * STEP[1] + 8.0, WIDE - 36.0, 32.0];
 
 /// Days since 1970-01-01 of a date of the Gregorian calendar.
@@ -93,6 +96,8 @@ pub struct Calendar {
     /// The first day of the one that is written, as it was seen.
     written: Option<Date>,
     rest: f32,
+    /// When the wheel turned a page; one that spins on does not run through the year.
+    spun: Option<std::time::Instant>,
 }
 
 /// The key that unfolds the month.
@@ -128,6 +133,7 @@ impl Calendar {
             pull: None,
             written: None,
             rest: 0.0,
+            spun: None,
         }
     }
 
@@ -348,9 +354,20 @@ impl Calendar {
             }
             Input::Leave => self.pull = None,
             Input::Scroll { dy, fingers } => {
-                self.rest += dy * if fingers { FINGER / 60.0 } else { 1.0 };
-                let steps = self.rest.trunc();
+                if self.rest * dy < 0.0 {
+                    self.rest = 0.0;
+                }
+                self.rest += dy * if fingers { FINGER / SWIPE } else { 1.0 };
+                let mut steps = self.rest.trunc();
                 self.rest -= steps;
+                if steps != 0.0 {
+                    if self.spun.is_some_and(|at| at.elapsed() < SPIN) {
+                        steps = 0.0;
+                    } else {
+                        steps = steps.signum();
+                        self.spun = Some(std::time::Instant::now());
+                    }
+                }
                 if self.open {
                     self.turn(self.at + steps as i32);
                 } else if steps != 0.0 {

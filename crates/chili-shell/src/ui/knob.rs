@@ -11,6 +11,9 @@ use super::{
 /// The way of the hand from one position to the next, up or to the right.
 const STEP: f32 = 13.0;
 
+/// The same for a page of a roller: its ribs go about as far as the hand.
+const PAGE: f32 = 130.0;
+
 /// A knob. Its positions are counted from 0; a click goes to the next one.
 pub struct Knob {
     turn: Spring,
@@ -153,7 +156,7 @@ impl Roller {
                 let (from, stood) = self.held?;
                 let way = from[0] - p[0];
                 self.moved |= way.abs() > 5.0;
-                let to = stood + (way / 46.0).round() as i32;
+                let to = stood + (way / PAGE).round() as i32;
                 (to != now).then_some(to)
             }
             Input::Leave => {
