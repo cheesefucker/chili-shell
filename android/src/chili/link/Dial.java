@@ -206,8 +206,13 @@ final class Dial extends Dots {
             float hour = at * 24;
             int whole = Math.round(hour);
             boolean quarter = whole % 6 == 0;
-            if (r < low - 2 && r > low - (quarter ? 6 : 4) && Math.abs(hour - whole) / 24 * arc < 0.6f) {
-                cell = quarter ? look.text : look.low;
+            // The face of a clock: a line at every hour, longer where its number is, and a dot at every half.
+            if (r < low - 2 && r > low - (quarter ? 7 : whole % 2 == 0 ? 5 : 4) && Math.abs(hour - whole) / 24 * arc < (whole % 3 == 0 ? 0.6f : 0.75f)) {
+                cell = quarter ? look.text : whole % 2 == 0 ? look.dull : look.low;
+            }
+            float between = (float) Math.floor(hour) + 0.5f;
+            if (r < low - 2 && r > low - 3.2f && Math.abs(hour - between) / 24 * arc < 0.6f) {
+                cell = look.low;
             }
             if (touched >= 0 && ring && apart(at, touched) * arc < 0.6f) {
                 cell = look.dull;
@@ -259,19 +264,17 @@ final class Dial extends Dots {
         // On a small ring the words are small too.
         float size = Math.min(1, getWidth() / (float) look.dp(270));
         float low = (far() * 0.76f - 18) * dot;
-        paint.setTextSize(size * look.dp(12));
-        paint.setColor(look.dull);
-        String[] hours = {"0", "6", "12", "18"};
-        float half = (paint.ascent() + paint.descent()) / 2;
-        // The hours are told when there is something to draw.
-        boolean few = draft == null && near < 0;
-        for (int i = 0; i < 4; i++) {
-            if (few && (focus != null || i % 2 == 1)) {
-                continue;
-            }
-            double way = i * Math.PI / 2;
-            canvas.drawText(hours[i], cx - (float) Math.sin(way) * low, cy + (float) Math.cos(way) * low - half, paint);
+        // Where it is narrow only the quarters have their numbers.
+        for (int hour = 0; hour < 24; hour += size < 0.85f ? 6 : 2) {
+            boolean quarter = hour % 6 == 0;
+            paint.setTextSize(size * look.dp(quarter ? 13 : 10.5f));
+            paint.setColor(quarter ? look.text : look.dull);
+            double way = hour * Math.PI / 12;
+            float half = (paint.ascent() + paint.descent()) / 2;
+            canvas.drawText(String.valueOf(hour), cx - (float) Math.sin(way) * low, cy + (float) Math.cos(way) * low - half, paint);
         }
+        // What is told in the middle stays between the numbers.
+        float room = 2 * low - size * look.dp(30);
         LocalTime clock = LocalTime.now();
         String big;
         String small;
@@ -296,7 +299,7 @@ final class Dial extends Dots {
             big = Plan.hour(near);
             small = under == null ? "draw" : under.plan().title;
         } else if (focus != null) {
-            next(canvas, cx, cy, size);
+            next(canvas, cx, cy, size, room);
             return;
         } else if (day.equals(LocalDate.now())) {
             big = Plan.hour(clock.getHour() * 60 + clock.getMinute());
@@ -306,11 +309,16 @@ final class Dial extends Dots {
             small = Plan.weekday(day.getDayOfWeek()).toLowerCase(java.util.Locale.ROOT);
         }
         paint.setColor(tone);
-        paint.setTextSize(size * look.dp(34));
+        large(big, size, room);
         canvas.drawText(big, cx, cy + size * look.dp(8), paint);
         paint.setColor(look.dull);
         paint.setTextSize(size * look.dp(12.5f));
-        canvas.drawText(fit(small, 1.6f * low), cx, cy + size * look.dp(27), paint);
+        canvas.drawText(fit(small, room), cx, cy + size * look.dp(27), paint);
+    }
+
+    private void large(String words, float size, float room) {
+        paint.setTextSize(size * look.dp(34));
+        paint.setTextSize(paint.getTextSize() * Math.min(1, room / paint.measureText(words)));
     }
 
     private String fit(String words, float room) {
@@ -319,15 +327,16 @@ final class Dial extends Dots {
     }
 
     /** How long it still is until the next one, or until the end of this one. Its name is the first line under the ring, where there is room for it. */
-    private void next(Canvas canvas, float cx, float cy, float size) {
+    private void next(Canvas canvas, float cx, float cy, float size, float room) {
         Plan plan = focus.seen().plan();
         String left = focus.left(Shelf.now());
-        paint.setTextSize(size * look.dp(34));
+        String big = focus.on() ? left : "in " + left;
+        large(big, size, room);
         paint.setColor(look.tone(plan));
-        canvas.drawText(focus.on() ? left : "in " + left, cx, cy + size * look.dp(6), paint);
+        canvas.drawText(big, cx, cy + size * look.dp(6), paint);
         paint.setTextSize(size * look.dp(13));
         paint.setColor(look.dull);
-        canvas.drawText(focus.on() ? "left, to " + Plan.hour(plan.minute + plan.length) : "at " + Plan.hour(plan.minute), cx, cy + size * look.dp(28), paint);
+        canvas.drawText(fit(focus.on() ? "left, to " + Plan.hour(plan.minute + plan.length) : "at " + Plan.hour(plan.minute), room), cx, cy + size * look.dp(28), paint);
     }
 
     Plans.Focus focus() {

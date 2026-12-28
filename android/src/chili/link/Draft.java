@@ -211,7 +211,7 @@ final class Draft {
     private List<List<Integer>> bells() {
         List<List<Integer>> all = new ArrayList<>();
         for (int[] each : BELLS[plan.minute == null ? 1 : 0]) {
-            all.add(java.util.Arrays.stream(each).boxed().toList());
+            all.add(java.util.Arrays.stream(each).boxed().collect(java.util.stream.Collectors.toList()));
         }
         if (!all.contains(plan.remind)) {
             all.add(plan.remind);
@@ -276,7 +276,7 @@ final class Draft {
                 if (plan.remind.isEmpty()) {
                     yield "silent";
                 }
-                List<String> all = plan.remind.stream().map(b -> b == 0 ? "start" : Plan.before(b)).toList();
+                List<String> all = plan.remind.stream().map(b -> b == 0 ? "start" : Plan.before(b)).collect(java.util.stream.Collectors.toList());
                 yield all.equals(List.of("start")) ? "at start" : String.join(" ", all);
             }
             case YEAR -> plan.yearless ? "no year" : String.valueOf(plan.day.getYear());
@@ -312,7 +312,7 @@ final class Draft {
 
     /** How often it comes and when it tells of itself, in a line. */
     String more() {
-        String before = String.join(", ", plan.remind.stream().filter(b -> b != 0).map(Plan::before).toList());
+        String before = String.join(", ", plan.remind.stream().filter(b -> b != 0).map(Plan::before).collect(java.util.stream.Collectors.toList()));
         boolean start = plan.remind.contains(0);
         String bells = before.isEmpty() ? start ? "at the start" : "no reminder" : before + (start ? " before, at start" : " before");
         return plan.repeat.equals("never") ? bells : "every " + told(Turn.AGAIN) + ", " + bells;

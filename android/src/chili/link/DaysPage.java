@@ -199,7 +199,7 @@ final class DaysPage {
         FrameLayout around = new FrameLayout(activity);
         android.util.DisplayMetrics screen = activity.getResources().getDisplayMetrics();
         small = Math.min(look.dp(300), Math.round(screen.widthPixels * 0.76f));
-        large = Math.max(small, Math.min(Math.round(screen.widthPixels * 0.8f), Math.round(screen.heightPixels * 0.38f)));
+        large = Math.max(small, Math.min(Math.round(screen.widthPixels * 0.8f), Math.round(screen.heightPixels * 0.35f)));
         tight = Math.min(small, look.dp(200));
         round = new FrameLayout.LayoutParams(large, large, Gravity.CENTER);
         around.addView(dial, round);
@@ -441,6 +441,7 @@ final class DaysPage {
         title.setTextColor(asks != null ? look.accent : look.text);
         boolean here = draft != null || day.equals(LocalDate.now()) && month.equals(YearMonth.now());
         back.setVisibility(here ? View.INVISIBLE : View.VISIBLE);
+        days.small(draft != null);
         days.show(month, day, from, to);
     }
 

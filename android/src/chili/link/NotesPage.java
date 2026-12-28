@@ -108,7 +108,7 @@ final class NotesPage {
             list.addView(look.words("Notes that you write here or on a computer are the same on both. The secret ones stay on the computer.", 14, look.dull), look.wide(Look.NEAR));
         }
         for (Shelf.Item note : notes) {
-            List<String> lines = note.text().lines().map(String::strip).filter(line -> !line.isEmpty()).limit(4).toList();
+            List<String> lines = note.text().lines().map(String::strip).filter(line -> !line.isEmpty()).limit(4).collect(java.util.stream.Collectors.toList());
             LinearLayout plate = look.column();
             int room = look.dp(16);
             plate.setPadding(room, look.dp(13), room, look.dp(13));
