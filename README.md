@@ -115,7 +115,15 @@ All is kept in `~/.local/state/chili-shell/dashboard.json`. At every start, and 
 
 A clock of another city comes in two sizes, "World clock" and "Small clock". The weather has two widgets: "Weather" shows it now and in the next hours, "Forecast" the week. Until you choose a city they take the one of your time zone. The weather is from [Open-Meteo](https://open-meteo.com), which needs no account. It is read every 15 minutes, only while such a widget is seen, and the service is told only where the city is, or its name if chili-shell does not know the place.
 
-The calendar is a planner of your own too: events, birthdays, shifts and things to do. Its plus, or the one on a day, opens a line, and under it stands what was understood of it:
+The calendar is a planner of your own too: events, birthdays, shifts and things to do. On the left is the month and on the right the chosen day as a ring of 24 hours, with noon above:
+
+- Draw on the ring to make an event of these hours. Pull its ends or all of it to change them, and turn the wheel over the ring to move it by quarters of an hour. The middle makes it a plan for the whole day, and a thing to do one for some day
+- Pull over the days of the month to make a plan of all of them. While a plan is open, a click on a day moves it there
+- The keys below are the four kinds. The knobs are how often it comes again, its reminders, the year of a birthday, and the days of work and of rest. Turn them with the wheel or by a pull; a click is the next position
+- The flag chooses the last day, the scissors take one day out, and the bin has to be held
+- The roller under the month turns months, and so do the wheel and two fingers. A bar under the days is work, and the dots are the rest. The switch on a day takes a day of work off or adds one
+
+The name is the only thing to write, though hours, days and a place in it are understood too. The launcher takes such a line as well:
 
 | Write | What it is |
 | --- | --- |
@@ -125,7 +133,7 @@ The calendar is a planner of your own too: events, birthdays, shifts and things 
 | `Work 2/2 05.01 09:00-21:00` | shifts, two days of work and two of rest from that day |
 | `[] pay the rent friday`, `buy a cable` | a thing to do; without a day it waits under "Some day" |
 
-`!1w !2h` are the reminders and `!-` is for none, before the place, and the buttons under the line choose them too. In a month a line over the number is a day of work and the marks under it are the rest. Click on a day to see it, and on a plan to change it or throw it away. A button there takes a day of work off or adds one; a new schedule with the same name takes the place of the old one from its first day. A thing that was not done goes on to the next day. The widget "Today" has what is on today and tomorrow and what is to be done, with boxes to tick. The launcher takes such a line too: with a date in it "Add" is among the results, and after a `+` it is the only one. The plans are in `~/.local/state/chili-shell/plans.json`, are the same on all your computers and the phone, and "Save them as a file" in the settings makes an `.ics` of them for any other calendar.
+`!1w !2h` are the reminders and `!-` is for none, before the place. In the launcher "Add" is among the results if there is a date in the line, and after a `+` it is the only one. A new schedule with the same name takes the place of the old one from its first day. A thing that was not done goes on to the next day. The widget "Today" is the ring of this day alone. The plans are in `~/.local/state/chili-shell/plans.json`, are the same on all your computers and the phone, and "Save them as a file" in the settings makes an `.ics` of them for any other calendar.
 
 Other calendars are shown there as well. The calendar marks the days that have events, and a click on a day shows them. "Events" shows what is on now and what comes next, with a button that joins the call. The calendars are added in the settings on the page "Calendar": links to iCal files, `.ics` files, or folders of them as `vdirsyncer` keeps. For Google Calendar take the "Secret address in iCal format" from the settings of the calendar. A link is read every 15 minutes and a file every minute; the shell only reads, so events are changed where they are. A notification comes 10 minutes before an event, or as you choose there. The links are secrets, so they are not in the config but in `~/.local/state/chili-shell/calendars.json`, which only you can read.
 
@@ -228,10 +236,10 @@ The sound also goes alone, without the screen. "Listen" in the widget, or `chili
 The app Chili Link, for Android 12 and later, links a phone with the same computers. It needs Tailscale with the same account on the phone too. `android/build.sh` builds it with the Android SDK and a JDK 17 and puts it into `dist`. Press "Pair" at the phone on the page "Devices", or type the name of the computer in the app, and agree on the code on both.
 
 - What is copied on the computer can be pasted on the phone. Android lets no app read the clipboard in the background, so the other way it takes a press: "Clipboard" in the app, the tile "Clipboard to PC" in the quick settings, or "Send the clipboard" in the notification
-- Pictures go to the clipboard of the computer too: one that was copied goes in the same way, "Copy a picture" in the app takes one from the phone, and "Clipboard of the computer" is in the list where a program shares a picture. It becomes PNG, and a very large photo becomes smaller
+- Pictures go to the clipboard of the computer too: one that was copied goes in the same way, "Picture" in the app takes one from the phone, and "Clipboard of the computer" is in the list where a program shares a picture. It becomes PNG, and a very large photo becomes smaller
 - Share files, links and texts from any app with "To the computer". A link is opened there, a text goes to the clipboard, and a file is saved once it is accepted. `chili send FILE --to PHONE` offers a file to the phone, which saves it in the downloads
-- The app shows the load of the computer, its battery and what plays, and locks it or puts it to sleep
-- The calendar and the notes are the same on the phone, each on a page of its own. All of it works without a computer near, and what was changed meanwhile goes over when both are there again. The secret notes stay on their computer
+- The app shows the load of the computer, its battery and what plays, and locks it or, if the key is held, puts it to sleep
+- The calendar and the notes are the same on the phone, each on a page of its own: the ring, the knobs and the roller are there too, a long touch and a pull over the days takes all of them, and a note is pulled to the side to delete it. All of it works without a computer near, and what was changed meanwhile goes over when both are there again. The secret notes stay on their computer
 - The phone reminds of the plans itself, so the computers may be off. What is closed or done on one device is gone from the others. The widget "Today" is for the home screen
 - The notifications of the computers come to the phone, and what is closed on one is gone on the other. Every program has a switch of its own in the settings of the phone, under the notifications of Chili Link; "Its notifications are seen here" in the app is for all of them
 - "Touchpad" makes the phone a touchpad of the computer with its gestures, and a keyboard. It needs "Its mouse, keys and pen work here" on the computer
