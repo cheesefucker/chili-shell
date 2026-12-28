@@ -45,15 +45,15 @@ const DAY: i32 = 24 * 60;
 /// The hand draws in quarters of an hour.
 const SNAP: i32 = 15;
 /// The ring: its middle, and how far its edge is from there.
-const MIDDLE: [f32; 2] = [SIZE[0] / 2.0, HEAD + 130.0];
-const FAR: f32 = 110.0;
+const MIDDLE: [f32; 2] = [SIZE[0] / 2.0, HEAD + 126.0];
+const FAR: f32 = 104.0;
 /// So much of it are the hours.
 const WIDE: f32 = 36.0;
 /// What is under the ring begins here.
-const UNDER: f32 = MIDDLE[1] + FAR + 16.0;
+const UNDER: f32 = MIDDLE[1] + FAR + 24.0;
 const KEY: f32 = 40.0;
 /// The keys below begin here.
-const BAR: f32 = SIZE[1] - KEY - 12.0;
+const BAR: f32 = SIZE[1] - KEY - 16.0;
 /// So many lines are seen at once; more are a click away.
 const FEW: usize = 3;
 /// How long the key that throws away has to be held.
@@ -922,6 +922,10 @@ impl Face {
                 shell.agenda.borrow_mut().plan(|plans| plans.done(&plan.id, !plan.done));
             } else {
                 self.change(shell, &plan.id);
+                // One of the next days is opened on its own day.
+                if plan.day > self.day {
+                    self.day = plan.day;
+                }
             }
             return;
         }
@@ -1031,7 +1035,7 @@ impl Face {
         let few = self.draft.is_none() && at.is_none();
         for (hour, at) in [("0", 0.0_f32), ("6", 0.25), ("12", 0.5), ("18", 0.75)].into_iter().filter(|(_, at)| !few || self.focus.is_none() && (*at == 0.0 || *at == 0.5)) {
             let turn = at * std::f32::consts::TAU;
-            let far = FAR - WIDE - 22.0;
+            let far = FAR - WIDE - 18.0;
             let [x, y] = [MIDDLE[0] - turn.sin() * far, MIDDLE[1] + turn.cos() * far];
             paint.centered(hour, Font::mono(SMALL), [x - 14.0, y - 10.0, 28.0, 20.0], if few { theme.edge() } else { theme.dull() });
         }
@@ -1072,7 +1076,7 @@ impl Face {
             }
             self.hits.rects.push((Hit::Middle, rect));
         }
-        paint.centered(&big, Font::mono(26.0), [rect[0], rect[1] + 2.0, rect[2], 42.0], tone);
+        paint.centered(&big, Font::mono(23.0), [rect[0], rect[1] + 2.0, rect[2], 42.0], tone);
         let small = paint.elided(&small, Font::mono(SMALL), 2.0 * half + 14.0);
         paint.centered(&small, Font::mono(SMALL), [rect[0], rect[1] + 42.0, rect[2], 20.0], theme.dull());
     }
@@ -1096,7 +1100,7 @@ impl Face {
                 agenda::lit(paint, theme, rect);
             }
         }
-        paint.centered(&big, Font::mono(27.0), [rect[0], rect[1] + 2.0, rect[2], 38.0], agenda::colour(theme, event));
+        paint.centered(&big, Font::mono(25.0), [rect[0], rect[1] + 2.0, rect[2], 38.0], agenda::colour(theme, event));
         paint.centered(&small, Font::mono(SMALL), [rect[0], rect[1] + 40.0, rect[2], 20.0], theme.dull());
     }
 
@@ -1173,13 +1177,18 @@ impl Face {
         let area = [0.0, UNDER + rise, w, BAR - UNDER - 6.0];
         if let Some((event, _)) = &self.focus {
             let tone = crate::ui::theme::alpha(agenda::colour(&shell.theme, event), 0.16);
-            paint.rect([SIDE - 8.0, area[1] - 2.0, w - 2.0 * SIDE + 16.0, agenda::ROW - 2.0], tone, RADIUS);
+            paint.rect([SIDE, area[1] - 2.0, w - 2.0 * SIDE, agenda::ROW - 2.0], tone, RADIUS);
         }
         self.list.first = self.focus.is_some();
-        self.list.list(shell, paint, area, &[(String::new(), open)]);
+        self.list.column = true;
+        // The day itself is short, so what comes after it is seen too, as far as there is room.
+        let next = agenda::after(shell, self.day, area[3] - open.len() as f32 * agenda::ROW);
+        let mut days = vec![(String::new(), open)];
+        days.extend(next);
+        self.list.list(shell, paint, area, &days);
         if more > 0 || self.shift.is_some() {
             let text = if more > 0 { format!("{more} more") } else { "More".into() };
-            self.quiet(shell, paint, &text, [SIDE, BAR + rise, 120.0, KEY]);
+            self.quiet(shell, paint, &text, [SIDE, BAR + rise, 140.0, KEY]);
         }
         self.add(shell, paint, w, rise);
     }
@@ -1190,16 +1199,16 @@ impl Face {
         self.turned.clear();
         let mut top = HEAD + 10.0 + rise;
         if let Some((_, title, works)) = self.shift.clone() {
-            let row = [SIDE - 8.0, top, w - 2.0 * SIDE + 16.0, 40.0];
+            let row = [SIDE, top, w - 2.0 * SIDE, 40.0];
             if self.hits.pointer.over(row) {
                 agenda::lit(paint, theme, row);
             }
-            paint.centered("work", Font::icons(20.0), [SIDE, top, 22.0, 40.0], if works { theme.accent } else { theme.low });
+            paint.centered("work", Font::icons(20.0), [SIDE, top, agenda::CELL, 40.0], if works { theme.accent } else { theme.low });
             let told = format!("{title}, {}", if works { "a day of work" } else { "a day off" });
-            let name = paint.elided(&told, Font::mono(LETTERS), w - 2.0 * SIDE - 100.0);
+            let name = paint.elided(&told, Font::mono(LETTERS), w - 2.0 * SIDE - 120.0);
             let tall = paint.measure("A", Font::mono(LETTERS))[1];
-            paint.label(&name, Font::mono(LETTERS), SIDE + 32.0, top + (40.0 - tall) / 2.0, if works { theme.text } else { theme.dull() });
-            self.toggle.draw(paint, theme, [w - SIDE - toggle::SIZE[0], top + 10.0], works, self.hits.pointer.pressed(row), 1.0);
+            paint.label(&name, Font::mono(LETTERS), SIDE + agenda::CELL + 8.0, top + (40.0 - tall) / 2.0, if works { theme.text } else { theme.dull() });
+            self.toggle.draw(paint, theme, [w - SIDE - 8.0 - toggle::SIZE[0], top + 10.0], works, self.hits.pointer.pressed(row), 1.0);
             self.hits.rects.push((Hit::Shift, row));
             top += 48.0;
         }
@@ -1213,7 +1222,7 @@ impl Face {
         }
         self.list.first = false;
         self.list.list(shell, paint, [0.0, top, w, BAR - 8.0 - top], &days);
-        self.quiet(shell, paint, "Back", [SIDE, BAR + rise, 120.0, KEY]);
+        self.quiet(shell, paint, "Back", [SIDE, BAR + rise, 140.0, KEY]);
         self.add(shell, paint, w, rise);
     }
 
@@ -1226,9 +1235,9 @@ impl Face {
             agenda::lit(paint, theme, rect);
         }
         let icon = if self.all { "arrow_back" } else { "expand_more" };
-        paint.centered(icon, Font::icons(20.0), [rect[0], rect[1], 28.0, rect[3]], theme.dull());
+        paint.centered(icon, Font::icons(20.0), [rect[0], rect[1], agenda::CELL, rect[3]], theme.dull());
         let tall = paint.measure("A", Font::mono(LETTERS))[1];
-        paint.label(text, Font::mono(LETTERS), rect[0] + 34.0, rect[1] + (rect[3] - tall) / 2.0, if over { theme.text } else { theme.dull() });
+        paint.label(text, Font::mono(LETTERS), rect[0] + agenda::CELL + 8.0, rect[1] + (rect[3] - tall) / 2.0, if over { theme.text } else { theme.dull() });
     }
 
     fn add(&mut self, shell: &Shell, paint: &mut Paint, w: f32, rise: f32) {
@@ -1285,16 +1294,17 @@ impl Face {
         for (i, (when, name)) in choices.iter().enumerate() {
             let mut button = Button::words(name);
             button.active = stood == *when;
-            self.hits.button(shell, paint, button, Hit::When(*when), [SIDE + i as f32 * (one + 8.0), top + 10.0, one, 46.0], true);
+            button.tone = Some(theme.accent);
+            self.hits.button(shell, paint, button, Hit::When(*when), [SIDE + i as f32 * (one + 8.0), top + 2.0, one, 46.0], true);
         }
         let hint = match stood {
             When::Some => "It waits until there is time",
             _ if kind == Kind::Todo => "Touch the hour on the ring",
             _ => "Draw the hours on the ring",
         };
-        paint.centered(hint, Font::mono(SMALL), [SIDE, top + 70.0, w - 2.0 * SIDE, 24.0], theme.dull());
+        paint.centered(hint, Font::mono(SMALL), [SIDE, top + 62.0, w - 2.0 * SIDE, 24.0], theme.dull());
         if self.month && stood != When::Some {
-            paint.centered("and take a day above", Font::mono(SMALL), [SIDE, top + 92.0, w - 2.0 * SIDE, 24.0], theme.dull());
+            paint.centered("and take a day above", Font::mono(SMALL), [SIDE, top + 84.0, w - 2.0 * SIDE, 24.0], theme.dull());
         }
     }
 

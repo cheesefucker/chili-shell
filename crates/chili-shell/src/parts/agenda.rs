@@ -33,6 +33,8 @@ const SIDE: f32 = 18.0;
 const SMALL: f32 = 13.0;
 pub const ROW: f32 = 48.0;
 const GROUP: f32 = 28.0;
+/// So wide is the place of an icon beside words.
+pub const CELL: f32 = 42.0;
 const JOIN: f32 = 62.0;
 pub const SIZE: [f32; 2] = [375.0, 322.0];
 /// More than these are far away.
@@ -118,6 +120,8 @@ pub struct Listing {
     more: f32,
     /// The first one is told of elsewhere: a long name takes the line of its hours.
     pub first: bool,
+    /// Icons stand under the keys of the calendar, and words under its field.
+    pub column: bool,
 }
 
 impl Listing {
@@ -191,26 +195,31 @@ impl Listing {
         let done = plan.is_some_and(|p| p.done);
         let (over, on) = (done || plan.is_none_or(|p| p.kind != Kind::Todo) && event.end <= now && event.start < now, !event.whole && event.start <= now && event.end > now);
         let row = [x, y, w, h];
+        let boxed = match () {
+            () if self.column => CELL + 8.0 - 14.0,
+            () if plan.is_some() => 14.0,
+            () => 0.0,
+        };
+        let mark = if self.column { x + (CELL - 28.0) / 2.0 } else { x - 6.0 };
         // Only what is seen can be clicked.
         let top = y.max(area[1]);
         let seen = [x, top, w, ((y + h).min(area[1] + area[3]) - top).max(0.0)];
         if let Some(plan) = plan {
             if self.hits.pointer.at.is_some_and(|p| inside(seen, p)) {
-                lit(paint, theme, [x - 8.0, y - 2.0, w + 16.0, h - 2.0]);
+                lit(paint, theme, if self.column { [x, y - 2.0, w, h - 2.0] } else { [x - 8.0, y - 2.0, w + 16.0, h - 2.0] });
             }
             if plan.kind == Kind::Todo {
                 let icon = if done { "check_box" } else { "check_box_outline_blank" };
-                paint.centered(icon, Font::icons(22.0), [x - 6.0, y, 28.0, h - 6.0], if done { theme.low } else { theme.accent });
-                self.hits.rects.push((Hit::Check(self.plans.len()), [seen[0] - 8.0, seen[1], 36.0, seen[3]]));
+                paint.centered(icon, Font::icons(22.0), [mark, y, 28.0, h - 6.0], if done { theme.low } else { theme.accent });
+                self.hits.rects.push((Hit::Check(self.plans.len()), [seen[0] - 8.0, seen[1], boxed + 22.0, seen[3]]));
             }
             self.hits.rects.push((Hit::Plan(self.plans.len()), seen));
             self.plans.push(plan.clone());
         }
-        let boxed = if plan.is_some() { 14.0 } else { 0.0 };
         if let Some(icon) = plan.and_then(|p| icon(p.kind)) {
-            paint.centered(icon, Font::icons(20.0), [x - 6.0, y, 28.0, h - 6.0], if over { theme.low } else { colour(theme, event) });
-        } else if boxed == 0.0 {
-            paint.rect([x, y + 5.0, 3.0, h - 12.0], if over { theme.low } else { colour(theme, event) }, 0.0);
+            paint.centered(icon, Font::icons(20.0), [mark, y, 28.0, h - 6.0], if over { theme.low } else { colour(theme, event) });
+        } else if plan.is_none() {
+            paint.rect([if self.column { x + (CELL - 3.0) / 2.0 } else { x }, y + 5.0, 3.0, h - 12.0], if over { theme.low } else { colour(theme, event) }, 0.0);
         }
         let [x, w] = [row[0] + boxed, row[2] - boxed];
         let room = w - 14.0 - if event.call.is_some() { JOIN + 10.0 } else { 0.0 };
@@ -294,6 +303,24 @@ fn by_days(events: impl Iterator<Item = Event>, today: Date, day_of: impl Fn(i64
         }
     }
     days.into_iter().map(|(day, events)| (name(day, today), events)).collect()
+}
+
+/// What comes after a day, as far as it fits into the height.
+pub fn after(shell: &Shell, day: Date, mut free: f32) -> Vec<(String, Vec<Event>)> {
+    let from = tomorrow(day.max(today()));
+    let agenda = shell.agenda.borrow();
+    let start = midnight(from);
+    let events = agenda.between(start, midnight(from.saturating_add(30.days()))).filter(|e| e.start >= start && e.plan.as_ref().is_none_or(|p| p.kind != Kind::Shifts && !p.done)).cloned();
+    let mut days = by_days(events, today(), |at| Timestamp::from_second(at).map_or(from, |t| t.to_zoned_datetime(TimeZone::system()).date()));
+    for (_, events) in &mut days {
+        free -= GROUP;
+        let fits = (free / ROW).floor().max(0.0) as usize;
+        // One day that does not fit is the end of it.
+        free = if fits < events.len() { 0.0 } else { free - events.len() as f32 * ROW };
+        events.truncate(fits);
+    }
+    days.retain(|(_, events)| !events.is_empty());
+    days
 }
 
 impl Part for Ahead {
