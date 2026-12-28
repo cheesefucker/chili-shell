@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -29,7 +30,7 @@ import java.util.Set;
 
 import org.json.JSONObject;
 
-/** The computers: how they are, and what can be done with them. */
+/** The calendar, the notes, and the computers: how they are, and what can be done with them. */
 public final class MainActivity extends Activity {
     private static final int PICK = 1;
     private static final int PICTURE = 2;
@@ -55,6 +56,12 @@ public final class MainActivity extends Activity {
     private String sure = "";
     private String picking;
     private boolean calling;
+    /** The pages, and which one is seen. */
+    private final View[] pages = new View[3];
+    private final TextView[] tabs = new TextView[3];
+    private DaysPage days;
+    private NotesPage notes;
+    private int page;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -112,15 +119,33 @@ public final class MainActivity extends Activity {
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setClipToPadding(false);
         scroll.addView(all);
-        scroll.setOnApplyWindowInsetsListener((view, insets) -> {
+        days = new DaysPage(this, core, look);
+        notes = new NotesPage(this, core, look);
+        pages[0] = days.view;
+        pages[1] = notes.view;
+        pages[2] = scroll;
+        FrameLayout middle = new FrameLayout(this);
+        for (View each : pages) {
+            middle.addView(each);
+        }
+        tabs[0] = tab(0, "calendar_month", "Calendar");
+        tabs[1] = tab(1, "edit_note", "Notes");
+        tabs[2] = tab(2, "computer", "Computers");
+        LinearLayout foot = look.even(tabs);
+        foot.setPadding(look.dp(16), look.dp(8), look.dp(16), look.dp(8));
+        LinearLayout whole = look.column();
+        whole.addView(middle, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        whole.addView(foot);
+        whole.setOnApplyWindowInsetsListener((view, insets) -> {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return WindowInsets.CONSUMED;
         });
         getWindow().setDecorFitsSystemWindows(false);
-        setContentView(scroll);
+        setContentView(whole);
+        turn(state != null ? state.getInt("page") : getPreferences(MODE_PRIVATE).getInt("page", core.lanes().isEmpty() ? 2 : 0));
+        follow(getIntent());
 
         if (core.enabled()) {
             LinkService.start(this);
@@ -134,6 +159,41 @@ public final class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putString("picking", picking);
+        state.putInt("page", page);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        follow(intent);
+    }
+
+    /** A reminder and the widget open their day. */
+    private void follow(Intent intent) {
+        String day = intent.getStringExtra("day");
+        if (day != null) {
+            days.show(java.time.LocalDate.parse(day));
+            turn(0);
+            intent.removeExtra("day");
+        }
+    }
+
+    private TextView tab(int number, String icon, String meaning) {
+        TextView tab = look.key(icon, meaning, () -> turn(number));
+        tab.setTooltipText(meaning);
+        return tab;
+    }
+
+    private void turn(int to) {
+        page = to;
+        getPreferences(MODE_PRIVATE).edit().putInt("page", to).apply();
+        for (int i = 0; i < pages.length; i++) {
+            pages[i].setVisibility(i == to ? View.VISIBLE : View.GONE);
+            tabs[i].setTextColor(i == to ? look.accent : look.dull);
+            tabs[i].setSelected(i == to);
+        }
+        getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(pages[to].getWindowToken(), 0);
+        refresh();
     }
 
     @Override
@@ -186,6 +246,8 @@ public final class MainActivity extends Activity {
     // The list. It is made anew only when there is something else in it, so that a tap is not lost.
 
     private void refresh() {
+        days.refresh();
+        notes.refresh();
         Core.Pairing pairing = core.pairing;
         List<Lane> lanes = core.lanes();
         boolean rests = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());

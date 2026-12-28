@@ -7,6 +7,9 @@ final class Friend {
     /** What it may do here, as it is kept and as it is shown. */
     static final String[][] RIGHTS = {
         {"clipboard", "What is copied there comes here"},
+        {"plans", "The calendar is the same on both"},
+        {"notes", "The notes are the same on both"},
+        {"notices", "Its notifications are seen here"},
         {"files", "It can offer files"},
         {"links", "Its links open here"},
         {"look", "It sees the battery"},

@@ -8,7 +8,10 @@ import android.content.Intent;
 public final class Boot extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (Core.get(context).enabled()) {
+        Core core = Core.get(context);
+        Bells.ring(core);
+        Today.draw(core);
+        if (core.enabled()) {
             LinkService.start(context);
         }
     }

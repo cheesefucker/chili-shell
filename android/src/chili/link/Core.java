@@ -100,6 +100,8 @@ final class Core {
     final Context context;
     final Handler main = new Handler(Looper.getMainLooper());
     final Notices notices;
+    final Shelf notes;
+    final Plans plans;
     volatile Pairing pairing;
     volatile String trouble = "";
     /** A window of the app is seen, so that it can open others. */
@@ -125,6 +127,13 @@ final class Core {
         this.context = context;
         notices = new Notices(context);
         kept = context.getSharedPreferences("link", Context.MODE_PRIVATE);
+        String me = kept.getString("me", null);
+        if (me == null) {
+            me = Wire.random().substring(0, 16);
+            kept.edit().putString("me", me).apply();
+        }
+        notes = new Shelf(context, "notes.json", me, true);
+        plans = new Plans(new Shelf(context, "plans.json", me, false));
         try {
             JSONArray friends = new JSONArray(kept.getString("friends", "[]"));
             for (int i = 0; i < friends.length(); i++) {
@@ -232,6 +241,81 @@ final class Core {
         });
     }
 
+    // The notes and the plans, which are the same everywhere.
+
+    /** A computer has just come: it hears of everything, and is asked for the same. */
+    void linked(Lane lane) {
+        if (lane.friend.may("notes")) {
+            tell(lane, "notes", notes.all());
+            lane.say(Wire.of("word", "notes", "notes", new JSONArray()));
+        }
+        if (lane.friend.may("plans")) {
+            tell(lane, "plans", plans.shelf.all());
+            lane.say(Wire.of("word", "plans", "plans", new JSONArray()));
+            java.util.Set<String> closed = Bells.closed(this);
+            if (!closed.isEmpty()) {
+                lane.say(Wire.of("word", "seen", "keys", new JSONArray(closed)));
+            }
+        }
+    }
+
+    /** As many at once as fit in one word. */
+    private static void tell(Lane lane, String word, List<Shelf.Item> items) {
+        JSONArray some = new JSONArray();
+        int size = 0;
+        for (Shelf.Item item : items) {
+            if (size > 0 && size + item.text().length() > TEXT) {
+                lane.say(Wire.of("word", word, word, some));
+                some = new JSONArray();
+                size = 0;
+            }
+            some.put(item.write());
+            size += item.text().length() + 256;
+        }
+        if (some.length() > 0) {
+            lane.say(Wire.of("word", word, word, some));
+        }
+    }
+
+    private void tellNews(String word, Shelf shelf) {
+        List<Shelf.Item> news = shelf.news();
+        for (Lane lane : online()) {
+            if (!news.isEmpty() && lane.friend.may(word)) {
+                tell(lane, word, news);
+            }
+        }
+    }
+
+    /** Something has changed in the notes. */
+    void noted() {
+        tellNews("notes", notes);
+        changed();
+    }
+
+    /** Something has changed in the plans. */
+    void planned() {
+        tellNews("plans", plans.shelf);
+        Bells.ring(this);
+        Today.draw(this);
+        changed();
+    }
+
+    void sayAll(String right, JSONObject word) {
+        for (Lane lane : online()) {
+            if (lane.friend.may(right)) {
+                lane.say(word);
+            }
+        }
+    }
+
+    /** A notification of a computer was swiped away here. */
+    void away(String from, long id, long came) {
+        Lane lane = lane(from);
+        if (lane != null) {
+            lane.say(Wire.of("word", "deed", "mark", Wire.of("id", id, "came", came), "done", Wire.of("deed", "close")));
+        }
+    }
+
     // The computers.
 
     private void save() {
@@ -256,6 +340,12 @@ final class Core {
     void allow(Friend friend, String right, boolean on) {
         friend.allow(right, on);
         save();
+        Lane lane = lanes.get(friend.address);
+        if (right.equals("notices") && !on) {
+            notices.living(friend, new JSONArray());
+        } else if (on && lane != null && lane.online) {
+            linked(lane);
+        }
         changed();
     }
 
@@ -488,6 +578,30 @@ final class Core {
                     background(() -> give(id, file));
                 }
             }
+            case "notes" -> {
+                if (friend.may("notes")) {
+                    notes.receive(array(word, "notes"));
+                    noted();
+                }
+            }
+            case "plans" -> {
+                if (friend.may("plans")) {
+                    plans.shelf.receive(array(word, "plans"));
+                    planned();
+                }
+            }
+            case "seen" -> {
+                if (friend.may("plans")) {
+                    Bells.seen(this, array(word, "keys"));
+                }
+            }
+            case "notice" -> {
+                JSONObject notice = word.optJSONObject("notice");
+                if (friend.may("notices") && notice != null) {
+                    notices.mirror(friend, notice);
+                }
+            }
+            case "living" -> notices.living(friend, array(word, "living"));
             case "act" -> {
                 if (friend.may("control")) {
                     act(word.optString("act"));
@@ -503,6 +617,11 @@ final class Core {
             }
             default -> { }
         }
+    }
+
+    private static JSONArray array(JSONObject word, String name) {
+        JSONArray array = word.optJSONArray(name);
+        return array == null ? new JSONArray() : array;
     }
 
     private JSONObject health() {

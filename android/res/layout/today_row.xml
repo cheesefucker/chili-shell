@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/row"
+    android:layout_width="match_parent"
+    android:layout_height="26dp"
+    android:gravity="center_vertical">
+    <TextView
+        android:id="@+id/hour"
+        android:layout_width="56dp"
+        android:layout_height="wrap_content"
+        android:fontFamily="monospace"
+        android:maxLines="1"
+        android:textColor="@android:color/system_neutral2_400"
+        android:textSize="13sp" />
+    <TextView
+        android:id="@+id/words"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:fontFamily="monospace"
+        android:maxLines="1"
+        android:textColor="@android:color/system_neutral1_50"
+        android:textSize="14sp" />
+</LinearLayout>

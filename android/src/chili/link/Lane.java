@@ -112,6 +112,7 @@ final class Lane extends Thread {
         words.clear();
         trouble = "";
         online = true;
+        core.linked(this);
         core.changed();
         // An empty word is never said, and tells that this very line is over.
         JSONObject over = new JSONObject();

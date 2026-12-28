@@ -10,6 +10,7 @@ import android.content.res.ColorStateList;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -23,6 +24,8 @@ final class Look {
     final int text;
     final int dull;
     final int accent;
+    /** Another one, for birthdays. */
+    final int warm;
     final int error = Color.rgb(255, 110, 100);
 
     private static Typeface mono;
@@ -40,6 +43,7 @@ final class Look {
         text = context.getColor(android.R.color.system_neutral1_50);
         dull = context.getColor(android.R.color.system_neutral2_400);
         accent = context.getColor(android.R.color.system_accent1_200);
+        warm = context.getColor(android.R.color.system_accent3_200);
         if (mono == null) {
             mono = Typeface.createFromAsset(context.getAssets(), "ChiliMono.ttf");
             icons = Typeface.createFromAsset(context.getAssets(), "ChiliIcons.ttf");
@@ -110,6 +114,20 @@ final class Look {
         view.setBackground(touched(null));
         view.setOnClickListener(v -> action.run());
         return view;
+    }
+
+    /** A line to write in. */
+    EditText field(String hint) {
+        EditText field = new EditText(context);
+        field.setTypeface(mono);
+        field.setTextSize(15);
+        field.setTextColor(text);
+        field.setHint(hint);
+        field.setHintTextColor(dull);
+        field.setBackground(box(surface, edge));
+        field.setPadding(dp(12), dp(8), dp(12), dp(8));
+        field.setMinHeight(dp(46));
+        return field;
     }
 
     void burn(TextView button, boolean on) {
