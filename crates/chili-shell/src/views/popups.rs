@@ -981,6 +981,11 @@ impl Popups {
         hears.into_iter().any(|p| p.part.key(shell, key)) || self.turn_by_key(shell, key)
     }
 
+    /// Escape ends what is written in a popup, before it closes them all.
+    pub fn escape(&mut self, shell: &Shell) -> bool {
+        self.list.iter_mut().filter(|p| p.block.started).any(|p| p.part.escape(shell))
+    }
+
     /// The arrows and Tab go through the themes.
     fn turn_by_key(&self, shell: &Shell, key: &crate::ui::input::Key) -> bool {
         use crate::ui::input::Keysym;

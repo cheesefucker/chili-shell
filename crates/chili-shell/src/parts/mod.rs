@@ -111,6 +111,11 @@ pub trait Part {
         false
     }
 
+    /// Escape was pressed; returns whether it only ended what is written here, so all stays open.
+    fn escape(&mut self, _shell: &Shell) -> bool {
+        false
+    }
+
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, passes: &mut Vec<Pass>, size: [f32; 2]);
 
     /// It begins to leave.

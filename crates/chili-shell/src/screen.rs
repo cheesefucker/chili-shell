@@ -696,7 +696,9 @@ impl Screen {
         } else if self.overview.open() {
             self.overview.key(shell, &self.name, key)
         } else if key.sym == crate::ui::input::Keysym::Escape {
-            shell.panels.borrow_mut().escape();
+            if !self.popups.escape(shell) {
+                shell.panels.borrow_mut().escape();
+            }
             true
         } else if self.radial.ringed() {
             self.radial.key(shell, &self.name, key)

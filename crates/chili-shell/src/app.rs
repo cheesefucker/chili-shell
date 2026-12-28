@@ -569,7 +569,7 @@ impl App {
             post(Message::Notes(Told::Note(Box::new(note))));
         }
         let over = shell.timers.borrow_mut().due(now.as_millisecond());
-        for (id, minutes) in over {
+        for (id, seconds) in over {
             let (name, loud) = {
                 let dash = &shell.panels.borrow().dash;
                 (dash.setting(&id, "name"), dash.setting(&id, "sound") != "false")
@@ -578,7 +578,7 @@ impl App {
                 let _ = shell.sound.send(crate::system::audio::Ask::Chime);
             }
             let title = if name.is_empty() { "Time is up".to_owned() } else { name };
-            let note = Note::own("Timer", "alarm-clock", title, format!("{minutes} min are over"), Vec::new(), 60);
+            let note = Note::own("Timer", "alarm-clock", title, format!("{} are over", crate::parts::timer::span(seconds)), Vec::new(), 60);
             post(Message::Notes(Told::Note(Box::new(note))));
         }
     }
