@@ -2,14 +2,13 @@
 
 use std::{
     collections::HashMap,
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use tokio::{
     fs,
-    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     process::Command,
 };
 use zbus::{Connection, MatchRule, MessageStream, Variant as Value, message::Type};
@@ -32,50 +31,6 @@ pub async fn downloads() -> Result<PathBuf> {
     let dir = told.unwrap_or_else(|| home.join("Downloads"));
     fs::create_dir_all(&dir).await?;
     Ok(dir)
-}
-
-/// Takes a name that nobody has yet.
-async fn reserve(dir: &Path, name: &str) -> Result<PathBuf> {
-    let (stem, end) = match name.rsplit_once('.') {
-        Some((stem, end)) if !stem.is_empty() => (stem, format!(".{end}")),
-        _ => (name, String::new()),
-    };
-    for count in 0..1000 {
-        let path = dir.join(if count == 0 { name.to_owned() } else { format!("{stem} ({count}){end}") });
-        match fs::OpenOptions::new().write(true).create_new(true).open(&path).await {
-            Ok(_) => return Ok(path),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error).context("cannot save the file"),
-        }
-    }
-    anyhow::bail!("there are too many files with this name")
-}
-
-/// Saves so many bytes, all or nothing.
-pub async fn save(from: &mut (impl AsyncRead + Unpin), name: &str, size: u64) -> Result<PathBuf> {
-    save_in(&downloads().await?, from, name, size).await
-}
-
-async fn save_in(dir: &Path, from: &mut (impl AsyncRead + Unpin), name: &str, size: u64) -> Result<PathBuf> {
-    let path = reserve(dir, name).await?;
-    let mut part = path.clone().into_os_string();
-    part.push(".part");
-    let part = PathBuf::from(part);
-    let write = async {
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&part).await?;
-        let got = tokio::io::copy(&mut from.take(size), &mut file).await?;
-        ensure!(got == size, "the file was cut off");
-        file.flush().await?;
-        file.sync_all().await?;
-        fs::rename(&part, &path).await?;
-        anyhow::Ok(())
-    };
-    if let Err(error) = write.await {
-        let _ = fs::remove_file(&part).await;
-        let _ = fs::remove_file(&path).await;
-        return Err(error);
-    }
-    Ok(path)
 }
 
 pub fn measure(size: u64) -> String {
@@ -130,15 +85,15 @@ pub async fn ask(title: &str, body: &str, actions: &[(&str, &str)]) -> Result<Op
     Ok(None)
 }
 
-/// Lets a file be chosen with the dialog of the desktop.
-pub async fn pick(title: &str) -> Result<Option<PathBuf>> {
+/// Lets a file or a folder be chosen with the dialog of the desktop.
+pub async fn pick(title: &str, folder: bool) -> Result<Option<PathBuf>> {
     let bus = Connection::session().await?;
     let sender = bus.unique_name().context("no name on the bus")?.trim_start_matches(':').replace('.', "_");
     let token = format!("chili{}", std::process::id());
     let path = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
     let rule = MatchRule::builder().msg_type(Type::Signal).path(path.as_str()).interface("org.freedesktop.portal.Request").build()?;
     let mut answers = MessageStream::for_match_rule(rule, &bus, None).await?;
-    let options: HashMap<&str, Value> = HashMap::from([("handle_token", Value::from(token.as_str()))]);
+    let options: HashMap<&str, Value> = HashMap::from([("handle_token", Value::from(token.as_str())), ("directory", Value::from(folder))]);
     bus.call_method(
         Some("org.freedesktop.portal.Desktop"),
         "/org/freedesktop/portal/desktop",
@@ -194,18 +149,5 @@ mod tests {
         assert!(plain(&"я".repeat(300)).len() <= 180);
         assert_eq!(decode("/a%20b/%D1%8F%"), PathBuf::from("/a b/я%"));
         assert_eq!((measure(12), measure(2_500_000)), ("12 B".into(), "2.5 MB".into()));
-    }
-
-    #[tokio::test]
-    async fn a_file_is_saved_whole_or_not_at_all() {
-        let dir = std::env::temp_dir().join(format!("chili-link-{}", std::process::id()));
-        fs::create_dir_all(&dir).await.unwrap();
-        let first = save_in(&dir, &mut &b"abcd"[..], "a.txt", 3).await.unwrap();
-        let second = save_in(&dir, &mut &b"xyz"[..], "a.txt", 3).await.unwrap();
-        assert_eq!((first, second), (dir.join("a.txt"), dir.join("a (1).txt")));
-        assert_eq!(fs::read(dir.join("a.txt")).await.unwrap(), b"abc");
-        assert!(save_in(&dir, &mut &b"xy"[..], "b.txt", 3).await.is_err());
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
-        fs::remove_dir_all(dir).await.unwrap();
     }
 }

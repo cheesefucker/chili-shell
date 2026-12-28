@@ -409,6 +409,35 @@ impl Links {
     }
 }
 
+/// A file that another computer or a phone sends here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Parcel {
+    pub id: String,
+    /// The name of the one who sends it.
+    pub from: String,
+    pub name: String,
+    pub size: u64,
+    /// Where it lies, or is going to lie.
+    pub path: String,
+    /// The folder it was asked to be saved in.
+    pub to: Option<String>,
+    pub stage: Stage,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "stage", rename_all = "lowercase")]
+pub enum Stage {
+    /// Nobody has said yet whether it is wanted.
+    Offered,
+    /// So much of it is here, from 0 to 1.
+    Coming { part: f32 },
+    /// It is here, but in no folder of the person.
+    Here,
+    Saved,
+    /// Why it did not come.
+    Failed { why: String },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum LinkAsk {
@@ -480,6 +509,18 @@ pub enum LinkAsk {
     Dropped,
     /// No program has taken these files, so they go to the downloads.
     Keep { id: String },
+    /// A file that was offered may come. It is saved in this folder, or waits for one.
+    Take {
+        id: String,
+        #[serde(default)]
+        to: Option<String>,
+    },
+    /// The same for some of them, and the folder is chosen with a dialog, or is that of the downloads.
+    Save { ids: Vec<String>, choose: bool },
+    /// It is not wanted, also when it is on the way.
+    Refuse { id: String },
+    /// A program has it, so nothing more is to be done with it.
+    Release { id: String },
     /// The hands come back.
     Home,
     /// These notes have changed. Without an id they go to all who share them.
@@ -549,6 +590,10 @@ pub enum LinkEvent {
     Loaded { id: String, part: f32 },
     /// The files do not come.
     Lost { id: String },
+    /// A file is offered, or it is different with one that was.
+    Parcel { parcel: Parcel },
+    /// Nothing is known of it any more.
+    Forgotten { id: String },
     /// The button that holds the load was let go: it falls here, or it has left with the hands.
     Drop { here: bool },
     /// Something to say for a moment.

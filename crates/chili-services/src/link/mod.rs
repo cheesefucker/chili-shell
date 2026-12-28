@@ -25,7 +25,7 @@ use std::{
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use chili_ipc::{
     Event,
-    link::{Act, Away, Health, LinkAsk, LinkEvent, Links, Load, Machine, Note, Pairing, RIM, Right, Rights, Screen, Side, Sound, Stream, Thing, Told, View, Watcher},
+    link::{Act, Away, Health, LinkAsk, LinkEvent, Links, Load, Machine, Note, Pairing, Parcel, RIM, Right, Rights, Screen, Side, Sound, Stage, Stream, Thing, Told, View, Watcher},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -61,6 +61,10 @@ const PING: Duration = Duration::from_secs(15);
 const SILENCE: Duration = Duration::from_secs(50);
 const RETRY: Duration = Duration::from_secs(5);
 const RETRY_MOST: Duration = Duration::from_secs(120);
+/// A file that was agreed to begins to come within this time.
+const BEGINS: Duration = Duration::from_secs(20);
+/// So many files wait to be saved at most.
+const PARCELS: usize = 200;
 const PAIRING: Duration = Duration::from_secs(120);
 /// The clipboard as it is when the watching begins is not a copy.
 const BEFORE: Duration = Duration::from_millis(700);
@@ -388,6 +392,18 @@ struct Offer {
     name: String,
 }
 
+/// A file that is sent here.
+struct Arrival {
+    from: String,
+    told: Parcel,
+    things: Vec<Thing>,
+    dir: PathBuf,
+    /// Its bytes have begun to come.
+    begun: bool,
+    /// It is not wanted any more.
+    stop: Rc<Notify>,
+}
+
 struct Core {
     hub: Arc<Hub>,
     monitor: Monitor,
@@ -403,8 +419,7 @@ struct Core {
     /// Those who look at this computer now.
     lookers: RefCell<HashSet<String>>,
     offers: RefCell<HashMap<String, Offer>>,
-    /// Files that were agreed to: from whom, the name and the size.
-    awaited: RefCell<HashMap<String, (String, String, u64)>>,
+    parcels: RefCell<HashMap<String, Arrival>>,
     coming: RefCell<Option<Coming>>,
     given: RefCell<HashMap<String, Given>>,
     arriving: RefCell<HashMap<String, Arriving>>,
@@ -477,7 +492,7 @@ impl Core {
             strangers: Cell::default(),
             lookers: RefCell::default(),
             offers: RefCell::default(),
-            awaited: RefCell::default(),
+            parcels: RefCell::default(),
             mark: Cell::default(),
             later: RefCell::default(),
             watchers: RefCell::default(),
@@ -549,7 +564,7 @@ impl Core {
         self.pairing.take();
         self.lookers.borrow_mut().clear();
         self.offers.borrow_mut().clear();
-        self.awaited.borrow_mut().clear();
+        self.drop_parcels(|_| true);
         self.coming.take();
         self.given.borrow_mut().clear();
         self.arriving.borrow_mut().clear();
@@ -879,12 +894,7 @@ impl Core {
             }
             Word::Offer { id: offer, name, size } => {
                 ensure!(offer.len() == 64, "a wrong offer");
-                let (core, from) = (self.clone(), id.to_owned());
-                self.spawn(async move {
-                    if let Err(error) = core.offered(&from, offer, &name, size).await {
-                        log::warn!("an offered file: {error:#}");
-                    }
-                });
+                self.offered(id, offer, &name, size)?;
             }
             Word::Take { id: offer } => {
                 let known = self.offers.borrow().get(&offer).is_some_and(|o| o.to == id);
@@ -1186,7 +1196,7 @@ impl Core {
         self.guest.borrow_mut().take_if(|g| g.id == id);
         self.copies.borrow_mut().retain(|(of, _), _| of != id);
         self.offers.borrow_mut().retain(|_, o| o.to != id);
-        self.awaited.borrow_mut().retain(|_, (from, ..)| from != id);
+        self.drop_parcels(|p| p.from == id);
         self.publish();
         Ok(())
     }
@@ -2303,19 +2313,149 @@ impl Core {
         Ok(())
     }
 
-    async fn offered(&self, from: &str, id: String, name: &str, size: u64) -> Result<()> {
+    /// The shell asks what is to be done with it.
+    fn offered(&self, from: &str, id: String, name: &str, size: u64) -> Result<()> {
         let name = files::plain(name);
-        let title = format!("{} sends a file", self.name(from));
-        let body = format!("{name}, {}", files::measure(size));
-        if files::ask(&title, &body, &[("take", "Save"), ("no", "No")]).await?.as_deref() == Some("take") {
-            self.awaited.borrow_mut().insert(id.clone(), (from.to_owned(), name.clone(), size));
-            if let Err(error) = self.word(from, Word::Take { id: id.clone() }) {
-                self.awaited.borrow_mut().remove(&id);
-                self.say(&format!("{name} did not come"), &format!("{error:#}"), true);
-                return Err(error);
+        let things = vec![Thing { name: name.clone(), size, folder: false }];
+        loads::fits(&Load { id: id.clone(), files: things.clone(), ..Load::default() })?;
+        let dir = loads::place(&id)?;
+        {
+            let mut parcels = self.parcels.borrow_mut();
+            ensure!(!parcels.contains_key(&id), "it was offered already");
+            ensure!(parcels.len() < PARCELS, "too many files are offered");
+            let path = dir.join(&name).to_string_lossy().into_owned();
+            let told = Parcel { id: id.clone(), from: self.name(from), name, size, path, to: None, stage: Stage::Offered };
+            parcels.insert(id.clone(), Arrival { from: from.to_owned(), told, things, dir, begun: false, stop: Rc::default() });
+        }
+        self.tell_parcel(&id, |_| {});
+        Ok(())
+    }
+
+    /// Changes what is known of a file, and tells it to the shell.
+    fn tell_parcel(&self, id: &str, change: impl FnOnce(&mut Arrival)) {
+        let told = self.parcels.borrow_mut().get_mut(id).map(|parcel| {
+            change(parcel);
+            parcel.told.clone()
+        });
+        if let Some(parcel) = told {
+            self.send(LinkEvent::Parcel { parcel });
+        }
+    }
+
+    fn drop_parcels(&self, which: impl Fn(&Arrival) -> bool) {
+        let mut gone = Vec::new();
+        self.parcels.borrow_mut().retain(|id, parcel| {
+            let goes = which(parcel);
+            if goes {
+                parcel.stop.notify_one();
+                gone.push(id.clone());
             }
+            !goes
+        });
+        for id in gone {
+            self.send(LinkEvent::Forgotten { id });
+        }
+    }
+
+    /// It is wanted, and is saved in this folder or waits for one.
+    fn want(self: &Rc<Self>, id: &str, to: Option<PathBuf>) -> Result<()> {
+        let stage = {
+            let mut parcels = self.parcels.borrow_mut();
+            let parcel = parcels.get_mut(id).context("it is not offered any more")?;
+            if let Some(to) = to {
+                parcel.told.to = Some(to.to_string_lossy().into_owned());
+            }
+            parcel.told.stage.clone()
+        };
+        let (core, id) = (self.clone(), id.to_owned());
+        match stage {
+            Stage::Offered | Stage::Failed { .. } => {
+                self.tell_parcel(&id, |p| {
+                    p.begun = false;
+                    p.told.stage = Stage::Coming { part: 0.0 };
+                });
+                self.spawn(async move { core.call_for(&id).await });
+            }
+            Stage::Coming { .. } => self.tell_parcel(&id, |_| {}),
+            Stage::Here => {
+                self.spawn(async move { core.put_away(&id).await });
+            }
+            Stage::Saved => {}
         }
         Ok(())
+    }
+
+    /// Tells the other one that its file may come, and waits for the first of it.
+    async fn call_for(&self, id: &str) {
+        let Some(from) = self.parcels.borrow().get(id).map(|p| p.from.clone()) else { return };
+        let since = Instant::now();
+        // The line to a phone may be made just now.
+        while let Err(error) = self.word(&from, Word::Take { id: id.to_owned() }) {
+            if since.elapsed() > REACH + RETRY {
+                self.fail(id, &format!("{error:#}"));
+                return;
+            }
+            if let Some(lane) = self.lanes.borrow().get(&from) {
+                lane.wake.notify_one();
+            }
+            sleep(Duration::from_millis(500)).await;
+        }
+        sleep(BEGINS).await;
+        let silent = self.parcels.borrow().get(id).is_some_and(|p| !p.begun && matches!(p.told.stage, Stage::Coming { .. }));
+        if silent {
+            self.fail(id, &format!("{} does not send it", self.name(&from)));
+        }
+    }
+
+    fn fail(&self, id: &str, why: &str) {
+        log::warn!("an offered file: {why}");
+        self.tell_parcel(id, |p| p.told.stage = Stage::Failed { why: why.to_owned() });
+    }
+
+    /// Moves a file that is here to the folder that was chosen.
+    async fn put_away(&self, id: &str) {
+        let Some((dir, to)) = self.parcels.borrow().get(id).and_then(|p| Some((p.dir.clone(), PathBuf::from(p.told.to.clone()?)))) else { return };
+        match loads::keep(&dir, &to).await {
+            Ok(names) => self.tell_parcel(id, |p| {
+                if let Some(path) = names.first() {
+                    p.told.path = path.to_string_lossy().into_owned();
+                }
+                p.told.stage = Stage::Saved;
+            }),
+            Err(error) => {
+                // It is still here, and another folder may do.
+                self.say("Not saved", &format!("{error:#}"), true);
+                self.tell_parcel(id, |p| {
+                    p.told.to = None;
+                    p.told.stage = Stage::Here;
+                });
+            }
+        }
+    }
+
+    /// Asks for the folder if it is to be chosen, and saves them there.
+    async fn save(self: &Rc<Self>, ids: &[String], choose: bool) -> Result<()> {
+        let to = if choose {
+            let Some(to) = files::pick("Save to", true).await? else { return Ok(()) };
+            to
+        } else {
+            files::downloads().await?
+        };
+        for id in ids {
+            self.want(id, Some(to.clone()))?;
+        }
+        Ok(())
+    }
+
+    fn refuse_parcel(&self, id: &str) {
+        let Some(parcel) = self.parcels.borrow_mut().remove(id) else { return };
+        parcel.stop.notify_one();
+        if parcel.told.stage == Stage::Here {
+            self.spawn(async move {
+                let _ = tokio::fs::remove_dir_all(&parcel.dir).await;
+            });
+        }
+        self.send(LinkEvent::Forgotten { id: id.to_owned() });
     }
 
     /// Sends the bytes of a file that was taken.
@@ -2333,26 +2473,44 @@ impl Core {
     }
 
     async fn take(&self, node: &Node, id: &str, mut stream: TcpStream) -> Result<()> {
-        let known = self.awaited.borrow().get(id).is_some_and(|(from, ..)| *from == node.id);
-        let Some((_, name, size)) = known.then(|| self.awaited.borrow_mut().remove(id)).flatten() else {
+        let known = self.parcels.borrow_mut().get_mut(id).filter(|p| p.from == node.id && !p.begun && matches!(p.told.stage, Stage::Coming { .. })).map(|p| {
+            p.begun = true;
+            (p.things.clone(), p.dir.clone(), p.stop.clone())
+        });
+        let Some((things, dir, stop)) = known else {
             return refuse(&mut stream, "Nobody waits for it").await;
         };
-        wire::write(&mut stream, &Answer::Welcome).await?;
-        let path = match files::save(&mut stream, &name, size).await {
-            Ok(path) => path,
-            Err(error) => {
-                self.say(&format!("{name} did not come"), &format!("{error:#}"), true);
-                return refuse(&mut stream, "It was not saved").await;
+        let told = Cell::new(Instant::now());
+        let tell = |part: f32| {
+            if told.get().elapsed() > Duration::from_millis(60) {
+                told.set(Instant::now());
+                self.tell_parcel(id, |p| p.told.stage = Stage::Coming { part: part.min(0.999) });
             }
         };
-        wire::write(&mut stream, &Answer::Got).await?;
-        let dir = path.parent().map(|p| p.to_owned()).unwrap_or_default();
-        let shown = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let title = format!("Saved from {}", node.name);
-        if files::ask(&title, &shown, &[("folder", "Folder")]).await?.is_some() {
-            Command::new("xdg-open").arg(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?.wait().await?;
+        let comes = async {
+            wire::write(&mut stream, &Answer::Welcome).await?;
+            loads::take(&things, &dir, &mut stream, tell).await
+        };
+        let came = tokio::select! {
+            came = comes => came,
+            () = stop.notified() => {
+                let _ = tokio::fs::remove_dir_all(&dir).await;
+                return refuse(&mut stream, "It is not wanted any more").await;
+            }
+        };
+        if let Err(error) = came {
+            let _ = tokio::fs::remove_dir_all(&dir).await;
+            self.fail(id, &format!("{error:#}"));
+            return refuse(&mut stream, "It was not saved").await;
         }
-        Ok(())
+        // It is here, whether the other one still hears that or not.
+        let heard = wire::write(&mut stream, &Answer::Got).await;
+        if self.parcels.borrow().get(id).is_some_and(|p| p.told.to.is_some()) {
+            self.put_away(id).await;
+        } else {
+            self.tell_parcel(id, |p| p.told.stage = Stage::Here);
+        }
+        heard
     }
 
     // What the pointer carries.
@@ -2582,7 +2740,7 @@ impl Core {
                 let core = self.clone();
                 self.spawn(async move {
                     let title = format!("Send to {}", core.name(&id));
-                    let sent = match files::pick(&title).await {
+                    let sent = match files::pick(&title, false).await {
                         Ok(Some(path)) => core.offer(&id, path),
                         Ok(None) => Ok(()),
                         Err(error) => Err(error),
@@ -2591,6 +2749,24 @@ impl Core {
                         core.say("Not sent", &format!("{error:#}"), true);
                     }
                 });
+            }
+            LinkAsk::Take { id, to } => self.want(&id, to.map(PathBuf::from))?,
+            LinkAsk::Save { ids, choose } => {
+                let core = self.clone();
+                self.spawn(async move {
+                    if let Err(error) = core.save(&ids, choose).await {
+                        core.say("Not saved", &format!("{error:#}"), true);
+                    }
+                    // The dialog is over, also when nothing was chosen.
+                    for id in ids {
+                        core.tell_parcel(&id, |_| {});
+                    }
+                });
+            }
+            LinkAsk::Refuse { id } => self.refuse_parcel(&id),
+            LinkAsk::Release { id } => {
+                self.parcels.borrow_mut().remove(&id);
+                self.send(LinkEvent::Forgotten { id });
             }
             LinkAsk::Tell { told } => self.tell(told),
             LinkAsk::Notice { notice } => {

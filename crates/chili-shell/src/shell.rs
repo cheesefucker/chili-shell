@@ -37,6 +37,8 @@ pub enum Message {
     Click(String, [f32; 2]),
     /// What a program drags to the edge was looked at.
     Gripped(u64, Box<chili_ipc::link::Load>),
+    /// A file that was sent here is dragged out of its window.
+    Haul(String),
     /// Time to measure the load again.
     Measure,
     /// A cover was read, by its address.
@@ -136,6 +138,8 @@ pub struct Shell {
     pub health: std::cell::RefCell<crate::settings::health::Health>,
     /// Short messages about changes in the system.
     pub briefs: std::cell::RefCell<crate::views::briefs::Briefs>,
+    /// The files that others send here.
+    pub parcels: std::cell::RefCell<crate::views::parcels::Parcels>,
     /// Pictures of windows.
     pub shots: std::cell::RefCell<crate::capture::Shots>,
     /// The other computers.
@@ -286,6 +290,7 @@ impl Shell {
             awake: Default::default(),
             health: Default::default(),
             briefs: Default::default(),
+            parcels: Default::default(),
             shots: Default::default(),
             links: chili_ipc::link::Links::default(),
             openers: Vec::new(),

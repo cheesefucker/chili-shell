@@ -12,6 +12,7 @@ pub mod block;
 pub mod board;
 pub mod alarm;
 pub mod briefs;
+pub mod parcels;
 pub mod popups;
 pub mod power;
 pub mod radial;

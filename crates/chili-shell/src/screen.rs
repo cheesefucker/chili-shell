@@ -78,6 +78,7 @@ pub struct Screen {
     popups: crate::views::popups::Popups,
     launcher: crate::views::launcher::Launcher,
     toasts: crate::views::toasts::Toasts,
+    parcels: crate::views::parcels::ParcelsView,
     tablet: crate::views::tablet::Tablet,
     splits: crate::views::splits::Splits,
     shade: crate::views::shade::Shade,
@@ -167,6 +168,7 @@ impl Screen {
             popups: crate::views::popups::Popups::new(),
             launcher: crate::views::launcher::Launcher::new(),
             toasts: crate::views::toasts::Toasts::new(),
+            parcels: crate::views::parcels::ParcelsView::new(),
             tablet: crate::views::tablet::Tablet::new(),
             splits: crate::views::splits::Splits::new(),
             shade: crate::views::shade::Shade::new(),
@@ -503,6 +505,10 @@ impl Screen {
         let covered = self.radial.open() || self.shade.open() || self.power.open() || self.pen.open() || self.settings.open() || self.overview.open() || self.launcher.open() && !shell.tablet();
         if covered || matches!(input, Input::Leave) {
             self.toasts.input(shell, Input::Leave);
+            if self.parcels.seen() {
+                self.parcels.input(shell, Input::Leave);
+                self.overlay.surface.damage_all();
+            }
         }
         if self.radial.open() {
             self.radial.input(shell, &self.name, input);
@@ -530,6 +536,20 @@ impl Screen {
         // The end of a swipe turns nothing.
         if lifted {
             return;
+        }
+        // The files that are sent here lie over everything but what covers the screen.
+        if !covered && self.parcels.seen() && !matches!(input, Input::Leave) {
+            let was = self.parcels.hovered();
+            self.parcels.input(shell, input);
+            if was || self.parcels.hovered() {
+                self.overlay.surface.damage_all();
+            }
+            if self.parcels.hovered() {
+                self.toasts.input(shell, Input::Leave);
+                let _ = self.popups.input(shell, Input::Leave);
+                let _ = self.frame.input(shell, Input::Leave);
+                return;
+            }
         }
         // Swipes from the edges of a tablet go over everything.
         if self.tablet.input(shell, &self.name, input, &self.toasts.input_region()) {
@@ -826,6 +846,7 @@ impl Screen {
             dt,
         );
         moving |= self.toasts.update(shell, &self.name, [w - right, h], self.frame.top_inset(), dt);
+        moving |= self.parcels.update(shell, &self.name, [w, h], self.frame.top_inset(), dt);
         moving |= self.shade.update(shell, &self.name, [w, h], low, dt);
         shell.panels.borrow_mut().reach = crate::panels::CARDS.map(|name| self.shade.reach(name));
         let bare = self.launcher.covers() || self.overview.seen() || shell.deserted(&self.name);
@@ -895,6 +916,7 @@ impl Screen {
                 self.levels.draw(shell, &self.name, &mut paint, &mut passes);
                 self.tray_menu.draw(shell, &mut paint, &mut passes);
                 self.toasts.draw(shell, &mut paint, &mut passes);
+                self.parcels.draw(shell, &mut paint, &mut passes);
                 self.briefs.draw(shell, &mut paint, [w - right, h], self.frame.bottom_inset().max(shell.thickness()));
                 if self.launcher.seen() && !self.launcher.tablet() {
                     let board = Self::board(&self.name, shell, [w, h]);
@@ -925,6 +947,7 @@ impl Screen {
             region.extend(self.tray_menu.input_region());
         }
         region.extend(self.toasts.input_region());
+        region.extend(self.parcels.input_region());
         if self.launcher.open() || self.power.open() || self.pen.open() || self.shade.open() || self.settings.open() || self.overview.open() || self.radial.open() {
             region = vec![[0, 0, w as i32, h as i32]];
         }
@@ -1011,6 +1034,7 @@ impl Screen {
             || self.popups.any()
             || self.launcher.open()
             || self.toasts.any()
+            || self.parcels.seen()
             || self.power.open()
             || self.pen.open()
             || self.settings.seen()
@@ -1033,6 +1057,7 @@ impl Screen {
         self.popups.free(renderer);
         self.launcher.free(renderer);
         self.toasts.free(renderer);
+        self.parcels.free(renderer);
         self.shade.free(renderer);
         self.levels.free(renderer);
         self.power.free(renderer);

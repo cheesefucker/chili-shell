@@ -14,7 +14,7 @@ use std::{
 use chili_gfx::{Output, Pass, Renderer, Scene};
 use chili_ipc::{
     Request,
-    link::{LinkAsk, Load, Side},
+    link::{LinkAsk, Load, Parcel, Side, Stage},
 };
 use smithay_client_toolkit::{
     data_device_manager::{
@@ -50,6 +50,8 @@ use crate::{
 const WAITS: Duration = Duration::from_secs(6);
 /// A program that has taken something says so within this time, or never.
 const ANSWERS: Duration = Duration::from_secs(4);
+/// A drag that goes on after it has left a program is heard of within this time.
+const SILENT: Duration = Duration::from_millis(600);
 /// The pointer that let something go at the edge does not go over it at once.
 const RESTS: Duration = Duration::from_millis(700);
 /// The program that is dragged from answers within this time.
@@ -90,6 +92,8 @@ struct Held {
     scene: Scene,
     /// Its mouse is that of another computer. Else it came back with the own one.
     guest: bool,
+    /// It is dragged out of the window with the files that are sent here, and stays there if nobody takes it.
+    parcel: bool,
     /// So much of its files is here.
     part: f32,
     /// The button was let go, and the programs were told so.
@@ -103,6 +107,12 @@ struct Held {
     asks: Vec<(String, WritePipe)>,
 }
 
+impl Held {
+    fn answers(&self) -> Duration {
+        if self.parcel && self.read { SILENT } else { ANSWERS }
+    }
+}
+
 #[derive(Default)]
 pub struct Carry {
     manager: Option<DataDeviceManagerState>,
@@ -110,6 +120,8 @@ pub struct Carry {
     count: u64,
     grip: Option<Grip>,
     held: Option<Held>,
+    /// Programs have taken these before they were here, and still wait for them.
+    late: Vec<(Load, Vec<(String, WritePipe)>)>,
     rests: Option<Instant>,
 }
 
@@ -135,7 +147,7 @@ impl Carry {
 
     pub fn deadline(&self) -> Option<Instant> {
         let held = self.held.as_ref()?;
-        held.fell.map(|at| at + ANSWERS).or(held.let_go.map(|at| at + WAITS))
+        held.fell.map(|at| at + held.answers()).or(held.let_go.map(|at| at + WAITS))
     }
 
     /// It was looked at, and goes over the edge if it is still held there.
@@ -155,8 +167,56 @@ impl Carry {
             // Only pages are opened, whatever the other computer says.
             load.link.clear();
         }
-        app.carry.forget(&mut app.renderer);
         let guest = app.shell.links.guest.is_some();
+        // A file of this computer that came back is here all the time.
+        let part = if load.files.is_empty() || !is_carried(&load) { 1.0 } else { 0.0 };
+        Self::drag(app, qh, load, guest, false, part);
+    }
+
+    /// A file that is sent here is dragged out of its window, whether it has come or not.
+    pub fn haul(app: &mut App, qh: &QueueHandle<App>, id: &str) {
+        let Some(told) = app.shell.parcels.borrow().get(id).cloned() else { return };
+        if matches!(told.stage, Stage::Offered | Stage::Failed { .. }) {
+            app.shell.ask(Request::Link { link: LinkAsk::Take { id: told.id.clone(), to: None } });
+        }
+        Self::drag(app, qh, crate::views::parcels::load(&told), false, true, come(&told.stage));
+    }
+
+    /// Something is different with a file that is sent here.
+    pub fn parcel(app: &mut App, qh: &QueueHandle<App>, told: &Parcel) {
+        if matches!(told.stage, Stage::Failed { .. }) {
+            Self::forgotten(app, &told.id);
+            return;
+        }
+        let load = crate::views::parcels::load(told);
+        let part = come(&told.stage);
+        if part >= 1.0 {
+            app.carry.late.retain_mut(|(late, asks)| {
+                let here = late.id == told.id;
+                if here {
+                    for (kind, pipe) in asks.drain(..) {
+                        write(pipe, bytes(&load, &kind));
+                    }
+                }
+                !here
+            });
+        }
+        if let Some(held) = app.carry.held.as_mut().filter(|h| h.parcel && h.load.id == told.id) {
+            held.load = load;
+            Self::loaded(app, qh, &told.id, part);
+        }
+    }
+
+    /// A file that was sent here does not come.
+    pub fn forgotten(app: &mut App, id: &str) {
+        app.carry.late.retain(|(load, _)| load.id != id);
+        if app.carry.held.as_ref().is_some_and(|h| h.parcel && h.part < 1.0 && h.load.id == id) {
+            app.carry.forget(&mut app.renderer);
+        }
+    }
+
+    fn drag(app: &mut App, qh: &QueueHandle<App>, load: Load, guest: bool, parcel: bool, part: f32) {
+        app.carry.forget(&mut app.renderer);
         let kinds = kinds(&load);
         let origin = app.edges.strip_surface().or(app.screens.first().map(|s| s.wl())).cloned();
         let (Some(manager), Some(device), Some(origin)) = (&app.carry.manager, &app.carry.device, origin) else { return };
@@ -176,9 +236,8 @@ impl Carry {
         let within = |m: &&hyprland::Monitor| at[0] >= m.x as f32 && at[1] >= m.y as f32 && at[0] < m.x as f32 + m.width as f32 / m.scale && at[1] < m.y as f32 + m.height as f32 / m.scale;
         plate.scale = app.shell.hypr.monitors.iter().find(within).map_or(1.0, |m| f64::from(m.scale));
         plate.configure(((WIDE + OFF + ROOM) as u32, (TALL + OFF + ROOM) as u32));
-        let part = if load.files.is_empty() || own { 1.0 } else { 0.0 };
         log::debug!("dragging {} files, a link: {}, a text: {}", load.files.len(), !load.link.is_empty(), !load.text.is_empty());
-        app.carry.held = Some(Held { load, source, plate, scene: Scene::default(), guest, part, let_go: None, fell: None, over: false, read: false, asks: Vec::new() });
+        app.carry.held = Some(Held { load, source, plate, scene: Scene::default(), guest, parcel, part, let_go: None, fell: None, over: false, read: false, asks: Vec::new() });
     }
 
     /// So much of the files is here.
@@ -247,7 +306,12 @@ impl Carry {
     /// Looks whether something is waited for too long.
     pub fn sync(app: &mut App) {
         let Some(held) = &app.carry.held else { return };
-        if held.fell.is_some_and(|at| at.elapsed() >= ANSWERS) {
+        if held.parcel {
+            if held.fell.is_some_and(|at| at.elapsed() >= held.answers()) {
+                let taken = held.read;
+                Self::settle(app, taken);
+            }
+        } else if held.fell.is_some_and(|at| at.elapsed() >= ANSWERS) {
             // Programs of X11 never tell.
             app.carry.forget(&mut app.renderer);
         } else if held.fell.is_none() && held.let_go.is_some_and(|at| at.elapsed() >= WAITS) {
@@ -258,6 +322,13 @@ impl Carry {
     /// It has fallen, and a program has taken it or not. What nobody wanted is not lost.
     fn settle(app: &mut App, taken: bool) {
         let Some(held) = &app.carry.held else { return };
+        if held.parcel {
+            let id = held.load.id.clone();
+            app.carry.forget(&mut app.renderer);
+            app.shell.parcels.get_mut().taken(&id, taken);
+            app.changed();
+            return;
+        }
         let load = held.load.clone();
         let late = held.part < 1.0;
         let own = !load.files.is_empty() && !is_carried(&load);
@@ -283,10 +354,20 @@ impl Carry {
     fn forget(&mut self, renderer: &mut Renderer) {
         if let Some(mut held) = self.held.take() {
             held.plate.destroy(renderer);
+            if held.parcel && held.part < 1.0 && !held.asks.is_empty() {
+                self.late.push((held.load.clone(), std::mem::take(&mut held.asks)));
+            }
             let Held { source, plate, .. } = held;
             // The compositor stops to drag it, if it still does.
             drop(source);
             plate.wl().destroy();
+        }
+    }
+
+    /// It is dragged on, and has not fallen where it was seen last.
+    fn goes_on(&mut self) {
+        if let Some(held) = self.held.as_mut().filter(|h| h.parcel) {
+            held.fell = None;
         }
     }
 
@@ -307,6 +388,15 @@ impl Carry {
         if let Some(last) = passes.last_mut() {
             held.scene = std::mem::take(&mut last.scene);
         }
+    }
+}
+
+/// How much of it is here.
+fn come(stage: &Stage) -> f32 {
+    match stage {
+        Stage::Offered | Stage::Failed { .. } => 0.0,
+        Stage::Coming { part } => *part,
+        Stage::Here | Stage::Saved => 1.0,
     }
 }
 
@@ -527,6 +617,7 @@ fn picture_file(bytes: &[u8], end: &str) -> Option<String> {
 
 impl DataDeviceHandler for App {
     fn enter(&mut self, conn: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64, surface: &WlSurface) {
+        self.carry.goes_on();
         if !self.edges.owns(surface) || self.locker.active {
             return;
         }
@@ -577,7 +668,9 @@ impl DataDeviceHandler for App {
         self.carry.grip = None;
     }
 
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {
+        self.carry.goes_on();
+    }
 
     fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
 
@@ -600,14 +693,18 @@ impl DataOfferHandler for App {
 }
 
 impl DataSourceHandler for App {
-    fn accept_mime(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: Option<String>) {}
+    fn accept_mime(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource, _: Option<String>) {
+        if self.carry.is_own(source) {
+            self.carry.goes_on();
+        }
+    }
 
     fn send_request(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource, mime: String, fd: WritePipe) {
         if !self.carry.is_own(source) {
             return;
         }
         let Some(held) = &mut self.carry.held else { return };
-        held.read |= held.fell.is_some();
+        held.read |= held.parcel || held.fell.is_some();
         // With the own mouse nobody holds the button back until the files are here.
         if held.part < 1.0 && !held.guest {
             held.asks.push((mime, fd));
@@ -640,6 +737,14 @@ impl DataSourceHandler for App {
             && let Some(held) = &self.carry.held
             && (held.fell.is_some() || !held.guest)
         {
+            if held.parcel {
+                // It has fallen, or was only held over that program, and then more is heard of it.
+                // Hyprland gives the pointer to nobody until one that has fallen is let go of.
+                if let Some(held) = &mut self.carry.held {
+                    held.fell = Some(Instant::now());
+                }
+                return;
+            }
             let taken = held.read;
             Carry::settle(self, taken);
         }

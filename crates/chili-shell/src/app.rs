@@ -350,6 +350,13 @@ impl App {
         }
     }
 
+    /// Every screen shows it at its next frame.
+    pub fn changed(&mut self) {
+        for screen in &mut self.screens {
+            screen.changed(&self.shell);
+        }
+    }
+
     /// Draws every surface that waits for a frame.
     pub fn draw(&mut self, qh: &QueueHandle<Self>) {
         {
@@ -500,6 +507,7 @@ impl App {
             .chain(self.locker.deadline())
             .chain(self.board.deadline())
             .chain(self.shell.briefs.borrow().deadline())
+            .chain(self.shell.parcels.borrow().deadline())
             .chain(self.shell.panels.borrow().silent_at())
             .chain(self.shell.agenda.borrow().deadline())
             .chain(self.shell.timers.borrow().deadline())
@@ -533,7 +541,7 @@ impl App {
             app.wake = None;
             let now = Instant::now();
             app.woke = Some(now);
-            let briefs = app.shell.briefs.borrow().deadline().is_some_and(|at| at <= now);
+            let briefs = app.shell.briefs.borrow().deadline().into_iter().chain(app.shell.parcels.borrow().deadline()).any(|at| at <= now);
             for screen in &mut app.screens {
                 screen.wake(now);
                 if briefs {
@@ -604,6 +612,11 @@ impl App {
                 shell.briefs.borrow_mut().model(shell, &text, good);
             }
             Message::Gripped(number, load) => crate::carry::Carry::gripped(self, number, *load),
+            Message::Haul(id) => {
+                if let Some(qh) = self.qh.clone() {
+                    crate::carry::Carry::haul(self, &qh, &id);
+                }
+            }
             Message::Apps(list) => self.shell.apps.get_mut().list = list,
             Message::Wallpaper(screen, path, picture) => {
                 if let Some(name) = screen.strip_prefix("lock:") {
@@ -844,13 +857,23 @@ impl App {
                 }
                 LinkEvent::Loaded { id, part } => return Carry::loaded(self, &qh, &id, part),
                 LinkEvent::Lost { id } => return Carry::lost(self, &id),
+                LinkEvent::Parcel { parcel } => {
+                    Carry::parcel(self, &qh, &parcel);
+                    self.shell.parcels.get_mut().told(parcel);
+                    return;
+                }
+                LinkEvent::Forgotten { id } => {
+                    Carry::forgotten(self, &id);
+                    self.shell.parcels.get_mut().forgotten(&id);
+                    return;
+                }
                 LinkEvent::Drop { here } => return Carry::let_go(self, &qh, here),
                 _ => {}
             }
         }
         let shell = &mut self.shell;
         match event {
-            LinkEvent::Enter { .. } | LinkEvent::Loaded { .. } | LinkEvent::Lost { .. } | LinkEvent::Drop { .. } => {}
+            LinkEvent::Enter { .. } | LinkEvent::Loaded { .. } | LinkEvent::Lost { .. } | LinkEvent::Drop { .. } | LinkEvent::Parcel { .. } | LinkEvent::Forgotten { .. } => {}
             LinkEvent::Links { links } => {
                 let shares = |m: &chili_ipc::link::Machine| m.paired && m.online && m.rights.notes;
                 let plans = |m: &chili_ipc::link::Machine| m.paired && m.online && m.rights.plans;
