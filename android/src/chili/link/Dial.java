@@ -46,6 +46,7 @@ final class Dial extends Dots {
     private final Spring pop = new Spring(1, 300, 18, 0.002f);
     private float[] radius = new float[0];
     private float[] turn = new float[0];
+    private int[] light = new int[0];
     private Draft draft;
     /** What is on now or next; only of this day. */
     private Plans.Focus focus;
@@ -126,11 +127,13 @@ final class Dial extends Dots {
         field(0, 0, wide, tall);
         radius = new float[across * down];
         turn = new float[radius.length];
+        light = new int[radius.length];
         for (int i = 0; i < radius.length; i++) {
             float x = i % across + 0.5f - across / 2f;
             float y = i / across + 0.5f - down / 2f;
             radius[i] = (float) Math.hypot(x, y);
             turn[i] = part((float) (Math.atan2(-x, y) / (2 * Math.PI)) + 1);
+            light[i] = look.light(turn[i]);
         }
     }
 
@@ -187,17 +190,17 @@ final class Dial extends Dots {
             if (ring) {
                 float sun = 0.5f - 0.5f * (float) Math.cos(at * full);
                 // What is gone of the day is dark.
-                cell = at >= now && dither(x, y, 0.04f + 0.18f * sun) ? look.low : look.surface;
+                cell = dither(x, y, at >= now ? 0.10f + 0.16f * sun : 0.05f) ? mix(look.surface, light[i], at >= now ? 0.62f : 0.4f) : look.surface;
                 if (at >= now && at < next && r > low + 2 && r < high - 2) {
                     cell = dither(x, y, 0.28f) ? waits : look.surface;
                 }
             }
             if (Math.abs(r - high) < 0.6f || Math.abs(r - low) < 0.6f) {
-                cell = look.dull;
+                cell = mix(look.surface, light[i], at >= now ? 0.8f : 0.4f);
             }
             // The teeth outside turn while a finger holds it.
             if (r > high + 1.2f && part(at * 96 + grab.value * time * 0.7f) < 0.42f) {
-                cell = mix(look.low, look.dull, 0.5f + 0.5f * grab.value);
+                cell = mix(look.surface, light[i], (at >= now ? 0.55f : 0.3f) + 0.4f * grab.value);
             }
             float hour = at * 24;
             int whole = Math.round(hour);
@@ -290,7 +293,7 @@ final class Dial extends Dots {
             big = Plan.hour(near);
             small = under == null ? "draw" : under.plan().title;
         } else if (focus != null) {
-            next(canvas, cx, cy, 1.7f * low);
+            next(canvas, cx, cy);
             return;
         } else if (day.equals(LocalDate.now())) {
             big = Plan.hour(clock.getHour() * 60 + clock.getMinute());
@@ -312,19 +315,16 @@ final class Dial extends Dots {
         return fits < words.length() ? words.substring(0, Math.max(0, fits - 1)) + "…" : words;
     }
 
-    /** What is on now, or what comes next and in how long. */
-    private void next(Canvas canvas, float cx, float cy, float room) {
+    /** How long it still is until the next one, or until the end of this one. Its name is the first line under the ring, where there is room for it. */
+    private void next(Canvas canvas, float cx, float cy) {
         Plan plan = focus.seen().plan();
         String left = focus.left(Shelf.now());
-        paint.setTextSize(look.dp(16));
-        paint.setColor(look.text);
-        canvas.drawText(fit(plan.title, room), cx, cy - look.dp(28), paint);
-        paint.setTextSize(look.dp(32));
+        paint.setTextSize(look.dp(34));
         paint.setColor(look.tone(plan));
-        canvas.drawText(focus.on() ? left : "in " + left, cx, cy + look.dp(10), paint);
+        canvas.drawText(focus.on() ? left : "in " + left, cx, cy + look.dp(6), paint);
         paint.setTextSize(look.dp(13));
         paint.setColor(look.dull);
-        canvas.drawText(focus.on() ? "left, to " + Plan.hour(plan.minute + plan.length) : "at " + Plan.hour(plan.minute), cx, cy + look.dp(34), paint);
+        canvas.drawText(focus.on() ? "left, to " + Plan.hour(plan.minute + plan.length) : "at " + Plan.hour(plan.minute), cx, cy + look.dp(28), paint);
     }
 
     Plans.Focus focus() {

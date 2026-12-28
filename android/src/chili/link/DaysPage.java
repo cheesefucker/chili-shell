@@ -660,7 +660,7 @@ final class DaysPage {
         seen(chips, hours);
         seen(whens[2], todo);
         for (int i = 0; i < whens.length; i++) {
-            whens[i].lit(draft.stood().ordinal() == i);
+            whens[i].lit(draft.stood().ordinal() == i, look.tone(plan));
         }
         hint.setText(!hours ? "" : plan.day == null ? "It waits until there is time" : todo ? "Touch the hour on the ring,\nand a day above" : "Draw the hours on the ring,\nand touch a day above");
         seen(hint, hours);
@@ -686,7 +686,7 @@ final class DaysPage {
         seen(remove, old && main);
         steps.setVisibility(old ? View.INVISIBLE : View.VISIBLE);
         steps.show(Math.min(2, page.ordinal()));
-        next.icon(asks() ? "arrow_forward" : "check");
+        next.icon(asks() ? "arrow_forward" : "check").lit(true, look.tone(plan));
         next.setContentDescription(asks() ? "Next" : "Save");
         next.setVisibility(!old && page == Draft.Page.WHAT ? View.INVISIBLE : View.VISIBLE);
         dial.wake();
@@ -776,23 +776,26 @@ final class DaysPage {
         // What is still to come or to be done, without what the ring tells already.
         List<Plans.Seen> open = new ArrayList<>(on);
         open.addAll(some);
+        if (dial.focus() != null) {
+            open.remove(dial.focus().seen());
+            open.add(0, dial.focus().seen());
+        }
         int count = open.size();
-        open.removeIf(seen -> seen.over(time) || dial.focus() != null && !seen.plan().kind.equals(Plan.TODO) && dial.focus().seen().equals(seen));
-        boolean told = dial.focus() != null && !dial.focus().seen().plan().kind.equals(Plan.TODO) && !dial.focus().seen().plan().kind.equals(Plan.SHIFTS);
+        open.removeIf(seen -> seen.over(time));
         open = open.subList(0, Math.min(FEW, open.size()));
         open.forEach(this::add);
-        int left = count - open.size() - (told ? 1 : 0);
+        int left = count - open.size();
         more.icon("expand_more").word(left > 0 ? left + " more" : "More");
     }
 
     /** The switch of a day of work. */
     private void schedule(Plans.Seen schedule) {
         boolean works = !schedule.plan().starts(day, day, day).isEmpty();
-        LinearLayout row = look.row(look.icon("work", 22, works ? look.accent : look.low));
+        LinearLayout row = look.row(look.icon("work", 22, works ? look.sun : look.low));
         TextView words = look.line(schedule.plan().title + (works ? ", a day of work" : ", a day off"), 16, works ? look.text : look.dull);
         words.setPadding(look.dp(16), 0, 0, 0);
         row.addView(words, Look.rest());
-        Toggle toggle = new Toggle(activity, look, false).show(works);
+        Toggle toggle = new Toggle(activity, look, false).tone(look.sun).show(works);
         row.addView(toggle);
         lay(row, () -> {
             toggle.show(!works);
@@ -824,11 +827,15 @@ final class DaysPage {
         boolean over = seen.over(Shelf.now());
         LinearLayout words = look.column();
         words.setPadding(look.dp(16), 0, 0, 0);
-        words.addView(look.line(plan.told(seen.day()), 16, over ? look.dull : look.text));
+        boolean main = !all && dial.focus() != null && dial.focus().seen().equals(seen);
+        TextView title = look.words(plan.told(seen.day()), 16, over ? look.dull : look.text);
+        title.setMaxLines(main ? 2 : 1);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        words.addView(title);
         words.addView(look.line(plan.about(), 13, look.dull));
         LinearLayout row = look.row();
         if (plan.kind.equals(Plan.TODO)) {
-            Toggle box = new Toggle(activity, look, true).show(plan.done != null);
+            Toggle box = new Toggle(activity, look, true).tone(look.tone(plan)).show(plan.done != null);
             box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
             box.setContentDescription(plan.done != null ? "Not done" : "Done");
             FrameLayout wide = new FrameLayout(activity);
@@ -845,9 +852,13 @@ final class DaysPage {
             row.addView(wide, look.sized(34, 48));
             words.setPadding(look.dp(4), 0, 0, 0);
         } else {
-            row.addView(look.icon(plan.kind.equals(Plan.BIRTHDAY) ? "cake" : "alarm", 22, over ? look.low : look.tone(plan)));
+            row.addView(look.icon(plan.kind.equals(Plan.BIRTHDAY) ? "cake" : plan.kind.equals(Plan.SHIFTS) ? "work" : "alarm", 22, over ? look.low : look.tone(plan)));
         }
         row.addView(words, Look.rest());
         lay(row, () -> change(seen));
+        // What the ring tells of is the first and stands out.
+        if (main) {
+            row.setBackground(look.tinted(look.tone(plan)));
+        }
     }
 }

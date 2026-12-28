@@ -54,6 +54,7 @@ public final class Today extends AppWidgetProvider {
         view.setOnClickPendingIntent(android.R.id.background, window(context, new Intent(context, MainActivity.class).putExtra("day", today.toString()), "day"));
         view.setOnClickPendingIntent(R.id.add, window(context, new Intent(context, MainActivity.class).putExtra("day", today.toString()).putExtra("add", true), "add"));
         view.removeAllViews(R.id.list);
+        Look look = new Look(context);
         long now = Shelf.now();
         List<Plans.Seen> all = new ArrayList<>(core.plans.on(today));
         all.addAll(core.plans.someday());
@@ -72,6 +73,7 @@ public final class Today extends AppWidgetProvider {
                 hour = "[ ]";
             }
             row.setTextViewText(R.id.hour, hour);
+            row.setTextColor(R.id.hour, look.tone(plan));
             row.setTextViewText(R.id.words, plan.told(seen.day()));
             view.addView(R.id.list, row);
         }

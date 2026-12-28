@@ -14,6 +14,7 @@ final class Tabs extends Live {
     private final Spring press = new Spring(0, 700, 26, 0.005f);
     private final String[] icons;
     private final IntConsumer turned;
+    private final int[] tones;
     private int at;
     private boolean held;
     private boolean moved;
@@ -22,6 +23,7 @@ final class Tabs extends Live {
     Tabs(Context context, Look look, IntConsumer turned, String... icons) {
         super(context, look);
         this.icons = icons;
+        tones = new int[] {look.sky, look.sun, look.mint};
         this.turned = turned;
         paint.setTextAlign(Paint.Align.CENTER);
         setContentDescription("Pages");
@@ -60,14 +62,16 @@ final class Tabs extends Live {
         float lag = Math.min(0.5f, Math.abs(place.target() - place.value)) * wide * 0.5f;
         float in = look.dp(5) + press.value * look.dp(1.5f);
         float x = place.value * wide;
-        paint.setColor(look.accent);
+        // Every page has its colour.
+        int from = Math.max(0, Math.min(tones.length - 2, (int) place.value));
+        paint.setColor(mix(tones[from], tones[from + 1], Math.max(0, Math.min(1, place.value - from))));
         canvas.drawRoundRect(Math.max(in, x + in - lag / 2), in, Math.min(getWidth() - in, x + wide - in + lag / 2), getHeight() - in, look.dp(10), look.dp(10), paint);
         paint.setTypeface(look.icons());
         paint.setTextSize(look.dp(25));
         float base = getHeight() / 2f - (paint.ascent() + paint.descent()) / 2;
         for (int i = 0; i < icons.length; i++) {
             float near = Math.max(0, 1 - Math.abs(place.value - i) * 1.6f);
-            paint.setColor(mix(look.dull, look.surface, near));
+            paint.setColor(mix(mix(look.dull, tones[i], 0.55f), look.surface, near));
             canvas.drawText(icons[i], (i + 0.5f) * wide, base, paint);
         }
         paint.setStyle(Paint.Style.STROKE);

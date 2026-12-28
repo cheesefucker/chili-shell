@@ -9,13 +9,20 @@ final class Toggle extends Live {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Spring knob = new Spring(0, 620, 27, 0.002f);
     private final boolean box;
+    private int tone;
     private boolean started;
 
     Toggle(Context context, Look look, boolean box) {
         super(context, look);
         this.box = box;
+        tone = look.accent;
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         paint.setTextAlign(Paint.Align.CENTER);
+    }
+
+    Toggle tone(int tone) {
+        this.tone = tone;
+        return this;
     }
 
     Toggle show(boolean on) {
@@ -49,7 +56,7 @@ final class Toggle extends Live {
             float in = look.dp(2);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(line);
-            paint.setColor(mix(look.accent, look.edge, on));
+            paint.setColor(mix(tone, look.edge, on));
             canvas.drawRoundRect(line + in, line + in, wide - in, tall - in, look.dp(6), look.dp(6), paint);
             paint.setStyle(Paint.Style.FILL);
             float half = getWidth() / 2f;
@@ -65,11 +72,11 @@ final class Toggle extends Live {
             return;
         }
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(mix(look.surface, look.accent, on));
+        paint.setColor(mix(look.surface, tone, on));
         canvas.drawRoundRect(line, line, wide, tall, tall / 2, tall / 2, paint);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(line);
-        paint.setColor(mix(look.dull, look.accent, on));
+        paint.setColor(mix(look.dull, tone, on));
         canvas.drawRoundRect(line, line, wide, tall, tall / 2, tall / 2, paint);
         paint.setStyle(Paint.Style.FILL);
         float size = tall - look.dp(9);

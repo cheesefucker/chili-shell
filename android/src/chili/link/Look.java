@@ -24,10 +24,13 @@ final class Look {
     /** Between the ground and what is dull. */
     final int low;
     /** Hands and marks that point at something. */
-    final int hot;
+    final int hot = Color.rgb(255, 104, 84);
     final int accent;
-    /** Another one, for birthdays. */
-    final int warm;
+    /** Every kind of plan has its own colour, the same with any wallpaper: it is known before it is read. */
+    final int sky = Color.rgb(122, 184, 255);
+    final int rose = Color.rgb(255, 134, 184);
+    final int mint = Color.rgb(118, 226, 160);
+    final int sun = Color.rgb(255, 190, 92);
     final int error = Color.rgb(255, 110, 100);
 
     private static Typeface mono;
@@ -45,9 +48,7 @@ final class Look {
         text = context.getColor(android.R.color.system_neutral1_50);
         dull = context.getColor(android.R.color.system_neutral2_400);
         accent = context.getColor(android.R.color.system_accent1_200);
-        warm = context.getColor(android.R.color.system_accent3_200);
         low = Live.mix(surface, dull, 0.38f);
-        hot = context.getColor(android.R.color.system_accent1_100);
         if (mono == null) {
             mono = Typeface.createFromAsset(context.getAssets(), "ChiliMono.ttf");
             icons = Typeface.createFromAsset(context.getAssets(), "ChiliIcons.ttf");
@@ -69,11 +70,26 @@ final class Look {
 
     int tone(String kind) {
         return switch (kind) {
-            case Plan.BIRTHDAY -> warm;
-            case Plan.TODO -> text;
-            case Plan.SHIFTS -> dull;
-            default -> accent;
+            case Plan.BIRTHDAY -> rose;
+            case Plan.TODO -> mint;
+            case Plan.SHIFTS -> sun;
+            default -> sky;
         };
+    }
+
+    /** A plate in a colour, so faint that words are read on it. */
+    Drawable tinted(int tone) {
+        GradientDrawable box = box(Live.mix(surface, tone, 0.16f), Live.mix(surface, tone, 0.42f));
+        box.setCornerRadius(dp(14));
+        return box;
+    }
+
+    /** The light of an hour, by its part of the day: a blue night, a rosy morning, a golden noon and a violet evening. */
+    int light(float at) {
+        int[] tones = {Color.rgb(70, 84, 190), Color.rgb(236, 120, 150), Color.rgb(246, 190, 96), Color.rgb(160, 104, 226)};
+        float part = at * 4 % 4;
+        int from = (int) part;
+        return Live.mix(tones[from], tones[(from + 1) % 4], part - from);
     }
 
     int dp(float size) {

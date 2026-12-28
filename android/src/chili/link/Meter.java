@@ -11,6 +11,7 @@ final class Meter extends Dots {
     private String name = "";
     private String told = "";
     private boolean bad;
+    private int tone;
 
     Meter(Context context, Look look) {
         super(context, look);
@@ -18,7 +19,8 @@ final class Meter extends Dots {
         paint.setTextAlign(Paint.Align.CENTER);
     }
 
-    void show(String name, int percent, String more, boolean bad) {
+    void show(String name, int percent, String more, boolean bad, int tone) {
+        this.tone = tone;
         this.name = name;
         this.bad = bad;
         told = percent + more;
@@ -47,7 +49,7 @@ final class Meter extends Dots {
     @Override
     void fill() {
         float far = across / 2f - 1;
-        int tone = bad ? look.error : look.accent;
+        int tone = bad ? look.error : this.tone;
         for (int i = 0; i < cells.length; i++) {
             float x = i % across + 0.5f - across / 2f;
             float y = i / across + 0.5f - down / 2f;

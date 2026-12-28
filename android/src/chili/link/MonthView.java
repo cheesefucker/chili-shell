@@ -132,7 +132,7 @@ final class MonthView extends Live {
                 for (int i = Math.max(0, at); i <= Math.min(last, 41); i++) {
                     // A birthday is the one that must not be missed.
                     if (all.tones[i] == 0 || plan.kind.equals(Plan.BIRTHDAY)) {
-                        all.tones[i] = plan.kind.equals(Plan.BIRTHDAY) ? look.warm : look.accent;
+                        all.tones[i] = look.tone(plan);
                     }
                 }
             }
@@ -208,7 +208,7 @@ final class MonthView extends Live {
             if (marks.work[i]) {
                 boolean before = i % 7 > 0 && marks.work[i - 1];
                 boolean after = i % 7 < 6 && marks.work[i + 1];
-                paint.setColor(mix(look.plate, look.edge, ours && !at.isBefore(today) ? 0.75f : 0.25f));
+                paint.setColor(mix(look.surface, look.sun, ours && !at.isBefore(today) ? 0.24f : 0.1f));
                 float corner = before || after ? 0 : round;
                 canvas.drawRoundRect(x + (before ? 0 : in), y + look.dp(3), x + wide - (after ? 0 : in), y + row - look.dp(3), corner, corner, paint);
             }

@@ -466,17 +466,17 @@ public final class MainActivity extends Activity {
         card.title.setText(title);
         card.artist.setText(health.optString("artist"));
         card.play.icon(health.optBoolean("playing") ? "pause" : "play_arrow").lit(health.optBoolean("playing"));
-        gauge(card.meters[0], health.isNull("temperature") ? "CPU" : "CPU " + health.optInt("temperature") + "°", health, "cpu", "", health.optInt("cpu") > 90);
-        gauge(card.meters[1], "Memory", health, "memory", "", health.optInt("memory") > 90);
-        gauge(card.meters[2], "GPU", health, "gpu", "", health.optInt("gpu") > 90);
+        gauge(card.meters[0], health.isNull("temperature") ? "CPU" : "CPU " + health.optInt("temperature") + "°", health, "cpu", "", health.optInt("cpu") > 90, look.sky);
+        gauge(card.meters[1], "Memory", health, "memory", "", health.optInt("memory") > 90, look.rose);
+        gauge(card.meters[2], "GPU", health, "gpu", "", health.optInt("gpu") > 90, look.sun);
         boolean charging = health.optBoolean("charging");
-        gauge(card.meters[3], "Battery", health, "battery", charging ? "+" : "", health.optInt("battery") < 15 && !charging);
+        gauge(card.meters[3], "Battery", health, "battery", charging ? "+" : "", health.optInt("battery") < 15 && !charging, look.mint);
     }
 
-    private static void gauge(Meter meter, String name, JSONObject health, String what, String more, boolean bad) {
+    private static void gauge(Meter meter, String name, JSONObject health, String what, String more, boolean bad, int tone) {
         meter.setVisibility(health.isNull(what) ? View.GONE : View.VISIBLE);
         if (!health.isNull(what)) {
-            meter.show(name, health.optInt(what), more, bad);
+            meter.show(name, health.optInt(what), more, bad, tone);
         }
     }
 

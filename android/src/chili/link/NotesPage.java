@@ -112,7 +112,8 @@ final class NotesPage {
             LinearLayout plate = look.column();
             int room = look.dp(16);
             plate.setPadding(room, look.dp(13), room, look.dp(13));
-            plate.setBackground(look.plate());
+            // Like paper of some colours: a note keeps its own.
+            plate.setBackground(look.tinted(new int[] {look.sun, look.sky, look.rose, look.mint}[Math.floorMod(note.id().hashCode(), 4)]));
             LinearLayout head = look.row();
             head.addView(look.line(lines.isEmpty() ? "" : lines.get(0), 16, look.text), Look.rest());
             String when = DateUtils.getRelativeTimeSpanString(note.at() * 1000, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_ALL).toString();
