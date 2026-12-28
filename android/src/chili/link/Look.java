@@ -16,6 +16,13 @@ import android.widget.TextView;
 
 /** The look of the shell: its fonts, thin lines, and the colours of the wallpaper of this phone. */
 final class Look {
+    /** What every page keeps free at its sides, and what lies between two parts of it. */
+    static final int SIDE = 18;
+    static final int GAP = 20;
+    /** The same between things of one kind, and the height of the head of a page. */
+    static final int NEAR = 10;
+    static final int HEAD = 46;
+
     final int surface;
     final int plate;
     final int edge;
@@ -173,6 +180,14 @@ final class Look {
         return view;
     }
 
+    /** Icons and boxes of lines under each other stand in one column. */
+    android.widget.FrameLayout cell(View inside) {
+        android.widget.FrameLayout cell = new android.widget.FrameLayout(context);
+        cell.addView(inside, new android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        cell.setLayoutParams(sized(28, 48));
+        return cell;
+    }
+
     /** A line to write in. */
     EditText field(String hint) {
         EditText field = new EditText(context);
@@ -183,7 +198,7 @@ final class Look {
         field.setHintTextColor(dull);
         field.setBackground(box(surface, edge));
         field.setPadding(dp(12), dp(8), dp(12), dp(8));
-        field.setMinHeight(dp(46));
+        field.setMinHeight(dp(50));
         return field;
     }
 

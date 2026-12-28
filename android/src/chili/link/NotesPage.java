@@ -35,13 +35,13 @@ final class NotesPage {
         this.core = core;
         this.look = look;
         LinearLayout all = look.column();
-        int side = look.dp(14);
-        all.setPadding(side, look.dp(10), side, look.dp(96));
+        int side = look.dp(Look.SIDE);
+        all.setPadding(side, look.dp(Look.NEAR), side, look.dp(88));
         LinearLayout head = look.row();
         head.addView(look.line("NOTES", 17, look.text), Look.rest());
         count = look.line("", 14, look.dull);
         head.addView(count);
-        head.setMinimumHeight(look.dp(42));
+        head.setMinimumHeight(look.dp(Look.HEAD));
         all.addView(head);
         list = look.column();
         all.addView(list);
@@ -51,13 +51,13 @@ final class NotesPage {
         FrameLayout whole = new FrameLayout(activity);
         whole.addView(scroll);
         undo = new Key(activity, look, "undo", "Bring it back", this::undo);
-        FrameLayout.LayoutParams left = new FrameLayout.LayoutParams(look.dp(64), look.dp(64), Gravity.BOTTOM | Gravity.START);
-        left.setMargins(look.dp(18), 0, 0, look.dp(12));
+        FrameLayout.LayoutParams left = new FrameLayout.LayoutParams(look.dp(96), look.dp(56), Gravity.BOTTOM | Gravity.START);
+        left.setMargins(side, 0, 0, look.dp(6));
         whole.addView(undo, left);
         undo.setVisibility(View.GONE);
         Key add = new Key(activity, look, "add", "New note", () -> open(null)).lit(true);
-        FrameLayout.LayoutParams right = new FrameLayout.LayoutParams(look.dp(64), look.dp(64), Gravity.BOTTOM | Gravity.END);
-        right.setMargins(0, 0, look.dp(18), look.dp(12));
+        FrameLayout.LayoutParams right = new FrameLayout.LayoutParams(look.dp(96), look.dp(56), Gravity.BOTTOM | Gravity.END);
+        right.setMargins(0, 0, side, look.dp(6));
         whole.addView(add, right);
         view = whole;
     }
@@ -105,7 +105,7 @@ final class NotesPage {
         count.setText(notes.isEmpty() ? "" : String.valueOf(notes.size()));
         list.removeAllViews();
         if (notes.isEmpty()) {
-            list.addView(look.words("Notes that you write here or on a computer are the same on both. The secret ones stay on the computer.", 14, look.dull), look.wide(16));
+            list.addView(look.words("Notes that you write here or on a computer are the same on both. The secret ones stay on the computer.", 14, look.dull), look.wide(Look.NEAR));
         }
         for (Shelf.Item note : notes) {
             List<String> lines = note.text().lines().map(String::strip).filter(line -> !line.isEmpty()).limit(4).toList();
@@ -131,7 +131,7 @@ final class NotesPage {
                 plate.addView(look.line("Written on two devices at once", 12, look.accent), look.wide(5));
             }
             look.sinks(plate).setOnClickListener(view -> open(note.id()));
-            list.addView(new Swipe(activity, look, plate, () -> remove(note.id())), look.wide(9));
+            list.addView(new Swipe(activity, look, plate, () -> remove(note.id())), look.wide(Look.NEAR));
         }
     }
 }

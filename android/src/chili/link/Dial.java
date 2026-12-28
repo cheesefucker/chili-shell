@@ -256,8 +256,10 @@ final class Dial extends Dots {
         float cy = getHeight() / 2f;
         canvas.scale(pop.value, pop.value, cx, cy);
         super.paint(canvas);
+        // On a small ring the words are small too.
+        float size = Math.min(1, getWidth() / (float) look.dp(270));
         float low = (far() * 0.76f - 18) * dot;
-        paint.setTextSize(look.dp(12));
+        paint.setTextSize(size * look.dp(12));
         paint.setColor(look.dull);
         String[] hours = {"0", "6", "12", "18"};
         float half = (paint.ascent() + paint.descent()) / 2;
@@ -294,7 +296,7 @@ final class Dial extends Dots {
             big = Plan.hour(near);
             small = under == null ? "draw" : under.plan().title;
         } else if (focus != null) {
-            next(canvas, cx, cy);
+            next(canvas, cx, cy, size);
             return;
         } else if (day.equals(LocalDate.now())) {
             big = Plan.hour(clock.getHour() * 60 + clock.getMinute());
@@ -304,11 +306,11 @@ final class Dial extends Dots {
             small = Plan.weekday(day.getDayOfWeek()).toLowerCase(java.util.Locale.ROOT);
         }
         paint.setColor(tone);
-        paint.setTextSize(look.dp(34));
-        canvas.drawText(big, cx, cy + look.dp(8), paint);
+        paint.setTextSize(size * look.dp(34));
+        canvas.drawText(big, cx, cy + size * look.dp(8), paint);
         paint.setColor(look.dull);
-        paint.setTextSize(look.dp(12.5f));
-        canvas.drawText(fit(small, 1.6f * low), cx, cy + look.dp(27), paint);
+        paint.setTextSize(size * look.dp(12.5f));
+        canvas.drawText(fit(small, 1.6f * low), cx, cy + size * look.dp(27), paint);
     }
 
     private String fit(String words, float room) {
@@ -317,15 +319,15 @@ final class Dial extends Dots {
     }
 
     /** How long it still is until the next one, or until the end of this one. Its name is the first line under the ring, where there is room for it. */
-    private void next(Canvas canvas, float cx, float cy) {
+    private void next(Canvas canvas, float cx, float cy, float size) {
         Plan plan = focus.seen().plan();
         String left = focus.left(Shelf.now());
-        paint.setTextSize(look.dp(34));
+        paint.setTextSize(size * look.dp(34));
         paint.setColor(look.tone(plan));
-        canvas.drawText(focus.on() ? left : "in " + left, cx, cy + look.dp(6), paint);
-        paint.setTextSize(look.dp(13));
+        canvas.drawText(focus.on() ? left : "in " + left, cx, cy + size * look.dp(6), paint);
+        paint.setTextSize(size * look.dp(13));
         paint.setColor(look.dull);
-        canvas.drawText(focus.on() ? "left, to " + Plan.hour(plan.minute + plan.length) : "at " + Plan.hour(plan.minute), cx, cy + look.dp(28), paint);
+        canvas.drawText(focus.on() ? "left, to " + Plan.hour(plan.minute + plan.length) : "at " + Plan.hour(plan.minute), cx, cy + size * look.dp(28), paint);
     }
 
     Plans.Focus focus() {

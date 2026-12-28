@@ -69,8 +69,8 @@ public final class MainActivity extends Activity {
         picking = state == null ? null : state.getString("picking");
 
         LinearLayout all = look.column();
-        int side = look.dp(14);
-        all.setPadding(side, look.dp(6), side, side);
+        int side = look.dp(Look.SIDE);
+        all.setPadding(side, look.dp(Look.NEAR), side, look.dp(Look.GAP));
 
         TextView mark = look.icon("chili", 26, look.accent);
         TextView name = look.line("CHILI LINK", 17, look.text);
@@ -79,8 +79,7 @@ public final class MainActivity extends Activity {
         LinearLayout head = look.row(mark);
         head.addView(name, Look.rest());
         head.addView(power);
-        head.setMinimumHeight(look.dp(48));
-        head.setPadding(look.dp(4), 0, look.dp(4), 0);
+        head.setMinimumHeight(look.dp(Look.HEAD));
         switched = head;
         look.sinks(head).setOnClickListener(view -> {
             power.thud();
@@ -90,7 +89,7 @@ public final class MainActivity extends Activity {
         all.addView(head);
 
         list = look.column();
-        all.addView(list, look.wide(8));
+        all.addView(list);
 
         adding = look.column();
         where = new EditText(this);
@@ -104,22 +103,22 @@ public final class MainActivity extends Activity {
         where.setImeOptions(EditorInfo.IME_ACTION_GO);
         where.setBackground(look.box(look.surface, look.edge));
         where.setPadding(look.dp(12), 0, look.dp(12), 0);
-        where.setMinHeight(look.dp(46));
+        where.setMinHeight(look.dp(50));
         where.setOnEditorActionListener((view, action, event) -> {
             pair();
             return true;
         });
         LinearLayout ask = look.row();
-        ask.addView(where, Look.rest());
+        ask.addView(where, new LinearLayout.LayoutParams(0, look.dp(50), 1));
         LinearLayout.LayoutParams beside = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         beside.leftMargin = look.dp(8);
         beside.width = look.dp(60);
         ask.addView(new Key(this, look, "link", "Pair", this::pair).lit(true), beside);
         failed = look.words("", 13, look.dull);
         adding.addView(look.line("ADD A COMPUTER", 13, look.dull));
-        adding.addView(ask, look.wide(8));
+        adding.addView(ask, look.wide(Look.NEAR));
         adding.addView(failed, look.wide(8));
-        all.addView(adding, look.wide(24));
+        all.addView(adding, look.wide(Look.GAP));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -135,7 +134,7 @@ public final class MainActivity extends Activity {
         }
         tabs = new Tabs(this, look, this::turn, "calendar_month", "edit_note", "computer");
         LinearLayout foot = look.column();
-        foot.setPadding(look.dp(14), look.dp(6), look.dp(14), look.dp(8));
+        foot.setPadding(side, look.dp(6), side, look.dp(Look.NEAR));
         foot.addView(tabs);
         LinearLayout whole = look.column();
         whole.addView(middle, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
@@ -144,6 +143,7 @@ public final class MainActivity extends Activity {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             // Over the keyboard there is no room for them.
+            days.typing(insets.isVisible(WindowInsets.Type.ime()));
             foot.setVisibility(insets.isVisible(WindowInsets.Type.ime()) ? View.GONE : View.VISIBLE);
             return WindowInsets.CONSUMED;
         });
@@ -302,17 +302,17 @@ public final class MainActivity extends Activity {
             list.removeAllViews();
             cards.clear();
             if (core.enabled() && !core.trouble.isEmpty()) {
-                list.addView(look.words(core.trouble, 14, look.error), look.wide(12));
+                list.addView(look.words(core.trouble, 14, look.error), look.wide(Look.NEAR));
             }
             if (pairing != null) {
-                list.addView(pairing(pairing), look.wide(12));
+                list.addView(pairing(pairing), look.wide(Look.NEAR));
             }
             for (Lane lane : lanes) {
-                list.addView(card(lane), look.wide(12));
+                list.addView(card(lane), look.wide(Look.NEAR));
             }
             if (lanes.isEmpty() && pairing == null) {
                 String help = "Press Pair at this phone in the settings of chili-shell, on the page Devices, or type the name of the computer here. Both need Tailscale with the same account.";
-                list.addView(look.words(help, 14, look.dull), look.wide(16));
+                list.addView(look.words(help, 14, look.dull), look.wide(Look.NEAR));
             }
             if (!rests && !lanes.isEmpty()) {
                 LinearLayout row = look.row(look.icon("bolt", 24, look.accent));
@@ -320,11 +320,11 @@ public final class MainActivity extends Activity {
                 words.setPadding(look.dp(12), 0, look.dp(12), 0);
                 row.addView(words, Look.rest());
                 row.addView(new Toggle(this, look, false).show(false));
-                int room = look.dp(14);
+                int room = look.dp(16);
                 row.setPadding(room, room, room, room);
                 row.setBackground(look.plate());
                 look.sinks(row).setOnClickListener(view -> unleash());
-                list.addView(row, look.wide(12));
+                list.addView(row, look.wide(Look.NEAR));
             }
             adding.setVisibility(pairing == null ? View.VISIBLE : View.GONE);
         }
@@ -342,7 +342,7 @@ public final class MainActivity extends Activity {
 
     private LinearLayout plate() {
         LinearLayout plate = look.column();
-        int room = look.dp(14);
+        int room = look.dp(16);
         plate.setPadding(room, room, room, room);
         plate.setBackground(look.plate());
         return plate;

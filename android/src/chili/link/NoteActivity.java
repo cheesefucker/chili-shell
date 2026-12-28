@@ -70,10 +70,10 @@ public final class NoteActivity extends Activity {
         head.addView(name, Look.rest());
         head.addView(remove, look.sized(52, 48));
         LinearLayout all = look.column();
-        head.setPadding(look.dp(14), look.dp(10), look.dp(14), look.dp(10));
+        head.setPadding(look.dp(Look.SIDE), look.dp(Look.NEAR), look.dp(Look.SIDE), look.dp(Look.NEAR));
         all.addView(head);
         LinearLayout.LayoutParams rest = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
-        rest.leftMargin = rest.rightMargin = rest.bottomMargin = look.dp(14);
+        rest.leftMargin = rest.rightMargin = rest.bottomMargin = look.dp(Look.SIDE);
         all.setBackground(look.ground());
         all.addView(page, rest);
         all.setOnApplyWindowInsetsListener((view, insets) -> {

@@ -108,13 +108,13 @@ public final class PadActivity extends Activity {
 
         pad.setBackground(look.clouds());
         LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
-        place.topMargin = look.dp(8);
+        place.topMargin = look.dp(Look.NEAR);
         all.addView(pad, place);
         all.addView(look.even(click("Left button", BTN_LEFT), click("Right button", BTN_RIGHT)), look.wide(8));
         all.addView(look.even(press("Esc", "Escape"), press("Tab", "Tab"), modifier("Ctrl"), modifier("Alt"), modifier("Super")), look.wide(8));
         all.addView(look.even(arrow("arrow_back", "Left"), arrow("arrow_downward", "Down"), arrow("arrow_upward", "Up"), arrow("arrow_forward", "Right"), press("Del", "Delete")), look.wide(8));
 
-        int side = look.dp(10);
+        int side = look.dp(12);
         all.setOnApplyWindowInsetsListener((view, insets) -> {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
             view.setPadding(side + bars.left, side + bars.top, side + bars.right, side + bars.bottom);

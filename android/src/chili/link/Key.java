@@ -152,7 +152,7 @@ final class Key extends Live {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(look.plate & 0xffffff | Math.round(255 * Math.min(1, Math.max(0, sink.value))) << 24);
             canvas.drawRoundRect(left, line, right, bottom, round, round, paint);
-            write(canvas, look.dull, look.dp(18), (line + bottom) / 2);
+            write(canvas, look.dull, look.dp(26), (line + bottom) / 2);
             return;
         }
         // Its side is seen under it until it is down.
@@ -202,7 +202,7 @@ final class Key extends Live {
         paint.setTextSize(look.dp(15));
         paint.setColor(quiet ? look.dull : mix(look.text, look.surface, lit.value));
         paint.setTextAlign(Paint.Align.LEFT);
-        canvas.drawText(word, x + look.dp(22), y - (paint.ascent() + paint.descent()) / 2, paint);
+        canvas.drawText(word, x + look.dp(quiet ? 26 : 22), y - (paint.ascent() + paint.descent()) / 2, paint);
         paint.setTextAlign(Paint.Align.CENTER);
     }
 

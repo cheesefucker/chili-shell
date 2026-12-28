@@ -94,25 +94,28 @@ final class DaysPage {
     /** How wide the ring is beside a plan that is written, and how wide while it is alone. */
     private final int small;
     private final int large;
+    /** The keyboard leaves it only so much. */
+    private final int tight;
+    private boolean typing;
 
     DaysPage(Activity activity, Core core, Look look) {
         this.activity = activity;
         this.core = core;
         this.look = look;
         LinearLayout all = look.column();
-        int side = look.dp(18);
-        all.setPadding(side, look.dp(10), side, look.dp(8));
+        int side = look.dp(Look.SIDE);
+        all.setPadding(side, look.dp(Look.NEAR), side, look.dp(Look.GAP));
 
         title = look.line("", 17, look.text);
         back = new Key(activity, look, "calendar_month", "To this day", () -> show(LocalDate.now()));
         unfold = new Key(activity, look, "expand_more", "Month", () -> unfold(days().folded()));
         LinearLayout head = look.row();
         head.addView(title, Look.rest());
-        LinearLayout.LayoutParams first = look.sized(48, 42);
+        LinearLayout.LayoutParams first = look.sized(48, 46);
         first.rightMargin = look.dp(8);
         head.addView(back, first);
-        head.addView(unfold, look.sized(48, 42));
-        head.setMinimumHeight(look.dp(42));
+        head.addView(unfold, look.sized(48, 46));
+        head.setMinimumHeight(look.dp(Look.HEAD));
         look.sinks(title).setOnClickListener(view -> unfold(days().folded()));
         all.addView(head);
 
@@ -144,10 +147,10 @@ final class DaysPage {
                 unfold(true);
             }
         });
-        all.addView(days, look.wide(6));
+        all.addView(days, look.wide(Look.NEAR));
         roller = new Roller(activity, look, this::turn);
         LinearLayout.LayoutParams wheel = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, look.dp(30));
-        wheel.topMargin = look.dp(6);
+        wheel.topMargin = look.dp(Look.NEAR);
         roller.setVisibility(View.GONE);
         all.addView(roller, wheel);
 
@@ -196,7 +199,8 @@ final class DaysPage {
         FrameLayout around = new FrameLayout(activity);
         android.util.DisplayMetrics screen = activity.getResources().getDisplayMetrics();
         small = Math.min(look.dp(300), Math.round(screen.widthPixels * 0.76f));
-        large = Math.max(small, Math.min(screen.widthPixels - 2 * side, Math.round(screen.heightPixels * 0.4f)));
+        large = Math.max(small, Math.min(Math.round(screen.widthPixels * 0.8f), Math.round(screen.heightPixels * 0.38f)));
+        tight = Math.min(small, look.dp(200));
         round = new FrameLayout.LayoutParams(large, large, Gravity.CENTER);
         around.addView(dial, round);
         // Where a ring leaves the corners free.
@@ -206,7 +210,7 @@ final class DaysPage {
         around.addView(cut, new FrameLayout.LayoutParams(look.dp(54), look.dp(50), Gravity.TOP | Gravity.END));
         ring = around;
         LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        place.topMargin = look.dp(12);
+        place.topMargin = place.bottomMargin = look.dp(Look.GAP);
         all.addView(around, place);
 
         // What it is.
@@ -222,7 +226,7 @@ final class DaysPage {
                 half.leftMargin = j == 0 ? 0 : look.dp(10);
                 pair.addView(kinds[i + j], half);
             }
-            what.addView(pair, look.wide(10));
+            what.addView(pair, look.wide(i == 0 ? 0 : Look.NEAR));
         }
         // When it is.
         LinearLayout moment = look.column();
@@ -237,7 +241,7 @@ final class DaysPage {
             part.leftMargin = i == 0 ? 0 : look.dp(8);
             chips.addView(whens[i], part);
         }
-        moment.addView(chips, look.wide(10));
+        moment.addView(chips);
         hint = look.words("", 14, look.dull);
         hint.setGravity(Gravity.CENTER);
         moment.addView(hint, look.wide(14));
@@ -268,14 +272,14 @@ final class DaysPage {
         });
         kind = new Key(activity, look, "alarm", "What it is", () -> go(Draft.Page.WHAT));
         LinearLayout line = look.row();
-        LinearLayout.LayoutParams small = look.sized(52, 50);
-        small.rightMargin = look.dp(8);
-        line.addView(kind, small);
-        line.addView(name, Look.rest());
-        naming.addView(line, look.wide(10));
+        LinearLayout.LayoutParams beside = look.sized(52, 50);
+        beside.rightMargin = look.dp(8);
+        line.addView(kind, beside);
+        line.addView(name, new LinearLayout.LayoutParams(0, look.dp(50), 1));
+        naming.addView(line);
         when = look.line("", 16, look.text);
         told = look.line("", 16, look.text);
-        naming.addView(leads("schedule", when, Draft.Page.WHEN), look.wide(8));
+        naming.addView(leads("schedule", when, Draft.Page.WHEN), look.wide(Look.NEAR));
         bells = leads("notifications", told, Draft.Page.MORE);
         naming.addView(bells, look.wide(0));
         // The knobs, of when it is or of how often it comes.
@@ -296,15 +300,18 @@ final class DaysPage {
             each.setVisibility(View.GONE);
             all.addView(each);
         }
-        all.addView(turning, look.wide(12));
+        all.addView(turning);
 
         list = look.column();
-        all.addView(list, look.wide(4));
+        all.addView(list);
         scroll = new ScrollView(activity);
         scroll.setVerticalScrollBarEnabled(false);
+        // What goes on below fades out instead of being cut.
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(look.dp(28));
         scroll.addView(all);
         list.addOnLayoutChangeListener((view, left, top, right, bottom, l, t, r, b) -> {
-            int free = scroll.getHeight() - top - look.dp(10);
+            int free = scroll.getHeight() - top - look.dp(Look.NEAR);
             if (free != room && draft == null && days().lies()) {
                 room = free;
                 list.post(this::refresh);
@@ -314,9 +321,9 @@ final class DaysPage {
         more = new Key(activity, look, "expand_more", "All of the day", () -> whole(!this.all)).quiet();
         Key add = new Key(activity, look, "add", "Add a plan", this::add).lit(true);
         rest = look.row();
-        rest.addView(more, look.sized(150, 54));
+        rest.addView(more, look.sized(150, 56));
         rest.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1));
-        rest.addView(add, look.sized(96, 58));
+        rest.addView(add, look.sized(96, 56));
 
         Key close = new Key(activity, look, "close", "Leave", this::leave);
         before = new Key(activity, look, "arrow_back", "Back", this::before);
@@ -325,14 +332,14 @@ final class DaysPage {
         next = new Key(activity, look, "check", "Save", this::next).lit(true);
         bar = look.row();
         for (Key each : new Key[] {close, before, remove}) {
-            LinearLayout.LayoutParams small2 = look.sized(54, 54);
+            LinearLayout.LayoutParams small2 = look.sized(54, 56);
             small2.rightMargin = look.dp(8);
             bar.addView(each, small2);
         }
-        bar.addView(steps, new LinearLayout.LayoutParams(0, look.dp(54), 1));
-        bar.addView(next, look.sized(96, 58));
+        bar.addView(steps, new LinearLayout.LayoutParams(0, look.dp(56), 1));
+        bar.addView(next, look.sized(96, 56));
         LinearLayout foot = look.column();
-        foot.setPadding(side, look.dp(6), side, look.dp(4));
+        foot.setPadding(side, look.dp(6), side, look.dp(6));
         foot.addView(rest);
         foot.addView(bar);
 
@@ -343,11 +350,11 @@ final class DaysPage {
     }
 
     private View leads(String icon, TextView words, Draft.Page to) {
-        LinearLayout row = look.row(look.icon(icon, 22, look.dull));
+        LinearLayout row = look.row(look.cell(look.icon(icon, 22, look.dull)));
         words.setPadding(look.dp(20), 0, 0, 0);
         row.addView(words, Look.rest());
         row.addView(look.icon("chevron_right", 22, look.dull));
-        row.setPadding(look.dp(14), 0, look.dp(8), 0);
+        row.setPadding(look.dp(12), 0, look.dp(8), 0);
         row.setMinimumHeight(look.dp(50));
         look.sinks(row).setOnClickListener(view -> go(to));
         return row;
@@ -651,10 +658,18 @@ final class DaysPage {
         view.setVisibility(on ? View.VISIBLE : View.GONE);
     }
 
+    /** The keyboard is there or gone. */
+    void typing(boolean on) {
+        if (typing != on) {
+            typing = on;
+            fill();
+        }
+    }
+
     /** What the finger changes is seen at once. */
     private void fill() {
         // It keeps its size under the finger.
-        int wide = draft == null ? large : small;
+        int wide = draft == null ? large : typing ? tight : small;
         if (round.width != wide && !dial.held()) {
             round.width = round.height = wide;
             dial.requestLayout();
@@ -704,7 +719,11 @@ final class DaysPage {
         ends.caption(plan.last == null ? "" : String.format(Locale.ROOT, "%02d.%02d", plan.last.getDayOfMonth(), plan.last.getMonthValue()));
         seen(cut, aside && old && plan.kind.equals(Plan.EVENT) && !plan.repeat.equals("never"));
         boolean main = page == Draft.Page.NAME;
-        seen(before, old ? !main : page != Draft.Page.WHAT);
+        seen(before, old ? !main : true);
+        // Its place is kept, or the steps would jump.
+        if (!old && page == Draft.Page.WHAT) {
+            before.setVisibility(View.INVISIBLE);
+        }
         seen(remove, old && main);
         steps.setVisibility(old ? View.INVISIBLE : View.VISIBLE);
         steps.show(Math.min(2, page.ordinal()));
@@ -779,6 +798,7 @@ final class DaysPage {
         }
         shape = now.toString();
         list.removeAllViews();
+        list.setPadding(0, all ? look.dp(Look.NEAR) : 0, 0, 0);
         if (all) {
             schedules.forEach(this::schedule);
             on.forEach(this::add);
@@ -808,11 +828,11 @@ final class DaysPage {
         open.removeIf(seen -> seen.over(time));
         open = open.subList(0, Math.min(FEW, open.size()));
         open.forEach(this::add);
-        int free = room - open.size() * look.dp(58);
+        int free = room - open.size() * look.dp(60);
         LocalDate head = null;
         for (Plans.Seen seen : later.subList(0, Math.min(FEW, later.size()))) {
             boolean other = !seen.day().equals(head);
-            free -= look.dp(58) + (other ? look.dp(40) : 0);
+            free -= look.dp(60) + (other ? look.dp(42) : 0);
             if (free < 0) {
                 break;
             }
@@ -829,9 +849,9 @@ final class DaysPage {
     /** The switch of a day of work. */
     private void schedule(Plans.Seen schedule) {
         boolean works = !schedule.plan().starts(day, day, day).isEmpty();
-        LinearLayout row = look.row(look.icon("work", 22, works ? look.sun : look.low));
+        LinearLayout row = look.row(look.cell(look.icon("work", 22, works ? look.sun : look.low)));
         TextView words = look.line(schedule.plan().title + (works ? ", a day of work" : ", a day off"), 16, works ? look.text : look.dull);
-        words.setPadding(look.dp(16), 0, 0, 0);
+        words.setPadding(look.dp(12), 0, 0, 0);
         row.addView(words, Look.rest());
         Toggle toggle = new Toggle(activity, look, false).tone(look.sun).show(works);
         row.addView(toggle);
@@ -850,21 +870,21 @@ final class DaysPage {
     }
 
     private void head(String words) {
-        list.addView(look.line(words, 14, look.accent), look.wide(18));
+        list.addView(look.line(words, 14, look.accent), look.wide(list.getChildCount() == 0 ? 0 : Look.GAP));
     }
 
     private void lay(LinearLayout row, Runnable action) {
-        row.setPadding(look.dp(8), look.dp(4), look.dp(8), look.dp(4));
+        row.setPadding(look.dp(12), look.dp(4), look.dp(12), look.dp(4));
         row.setMinimumHeight(look.dp(56));
         look.sinks(row).setOnClickListener(view -> action.run());
-        list.addView(row, look.wide(2));
+        list.addView(row, look.wide(list.getChildCount() == 0 ? 0 : 4));
     }
 
     private void add(Plans.Seen seen) {
         Plan plan = seen.plan();
         boolean over = seen.over(Shelf.now());
         LinearLayout words = look.column();
-        words.setPadding(look.dp(16), 0, 0, 0);
+        words.setPadding(look.dp(12), 0, 0, 0);
         boolean main = !all && dial.focus() != null && dial.focus().seen().equals(seen);
         TextView title = look.words(plan.told(seen.day()), 16, over ? look.dull : look.text);
         title.setMaxLines(main ? 2 : 1);
@@ -876,8 +896,7 @@ final class DaysPage {
             Toggle box = new Toggle(activity, look, true).tone(look.tone(plan)).show(plan.done != null);
             box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
             box.setContentDescription(plan.done != null ? "Not done" : "Done");
-            FrameLayout wide = new FrameLayout(activity);
-            wide.addView(box, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL | Gravity.START));
+            FrameLayout wide = look.cell(box);
             wide.setOnClickListener(view -> {
                 box.show(plan.done == null);
                 box.thud();
@@ -887,10 +906,9 @@ final class DaysPage {
                     core.planned();
                 }, 260);
             });
-            row.addView(wide, look.sized(34, 48));
-            words.setPadding(look.dp(4), 0, 0, 0);
+            row.addView(wide);
         } else {
-            row.addView(look.icon(plan.kind.equals(Plan.BIRTHDAY) ? "cake" : plan.kind.equals(Plan.SHIFTS) ? "work" : "alarm", 22, over ? look.low : look.tone(plan)));
+            row.addView(look.cell(look.icon(plan.kind.equals(Plan.BIRTHDAY) ? "cake" : plan.kind.equals(Plan.SHIFTS) ? "work" : "alarm", 22, over ? look.low : look.tone(plan))));
         }
         row.addView(words, Look.rest());
         lay(row, () -> change(seen));
