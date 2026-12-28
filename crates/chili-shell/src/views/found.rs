@@ -7,6 +7,7 @@ use crate::{
     system::{
         apps::{self, best},
         hyprland::{self, Client, Do},
+        phrase,
     },
 };
 
@@ -19,6 +20,8 @@ pub enum Act {
     Clip(String),
     /// A page of the settings.
     Settings(String),
+    /// A line that becomes a plan in the calendar.
+    Plan(String),
     /// To another computer, by its id.
     Send(String, String),
 }
@@ -384,6 +387,23 @@ fn elsewhere(shell: &Shell, query: &str) -> Vec<Found> {
         .collect()
 }
 
+/// A plan written into the search. With a plus before it, it is nothing else.
+fn plan(query: &str) -> Option<(Found, bool)> {
+    let (line, sure) = query.trim().strip_prefix('+').map_or((query.trim(), false), |rest| (rest.trim(), true));
+    let plan = phrase::read(line, crate::parts::agenda::today(), None);
+    let whole = !plan.title.is_empty() && (sure || plan.day.is_some());
+    whole.then(|| {
+        let found = Found {
+            title: format!("Add {}", plan.title),
+            detail: phrase::tell(&plan)[0].clone(),
+            icon: "calendar_month".into(),
+            open: Some(Act::Plan(line.to_owned())),
+            ..Found::default()
+        };
+        (found, sure)
+    })
+}
+
 /// What a tab shows for a query.
 pub fn list(shell: &Shell, tab: &str, query: &str) -> Vec<Found> {
     match tab {
@@ -401,6 +421,10 @@ pub fn list(shell: &Shell, tab: &str, query: &str) -> Vec<Found> {
         return all;
     }
     let wanted = query.trim().to_lowercase();
+    let plan = plan(query);
+    if let Some((plan, true)) = plan {
+        return vec![plan];
+    }
     let mut found: Vec<Found> = apps(shell, query, LIMIT);
     found.extend(settings(shell, query).into_iter().take(2));
     found.extend(projects(shell, query).into_iter().take(3));
@@ -415,6 +439,10 @@ pub fn list(shell: &Shell, tab: &str, query: &str) -> Vec<Found> {
     rated.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut rest = folders(shell, query);
     rest.truncate(2);
+    // After the programs: a date may be in the name of something else.
+    if let Some((plan, _)) = plan {
+        rest.insert(0, plan);
+    }
     rest.extend(commands(shell, query).into_iter().take(2));
     let mut all = calculation(query);
     all.extend(elsewhere(shell, query));
@@ -477,6 +505,10 @@ pub fn start(shell: &Shell, act: &Act) {
         }
         Act::Run(commands, directory) => apps::run(commands, directory.as_deref()),
         Act::Start(command) => apps::start(command, None),
+        Act::Plan(line) => {
+            let plan = phrase::read(line, crate::parts::agenda::today(), None);
+            shell.agenda.borrow_mut().plan(|plans| plans.put(None, plan));
+        }
         Act::Clip(id) => shell.ask(chili_ipc::Request::Clipboard {
             action: chili_ipc::ClipboardAction::Copy,
             id: id.clone(),

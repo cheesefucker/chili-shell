@@ -360,12 +360,29 @@ pub fn pages() -> Vec<Page> {
                         |shell, next| shell.agenda.borrow_mut().set_calendars(names(&next)),
                     ),
             ]),
+            section("Your plans", vec![
+                Row::new(Kind::Button("arrow_downward", |shell| {
+                    let asked = std::process::Command::new("xdg-user-dir").arg("DOWNLOAD").output();
+                    let folder = asked.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned()).ok().filter(|f| !f.is_empty());
+                    let folder = folder.or_else(|| std::env::var("HOME").ok()).unwrap_or_default();
+                    let path = std::path::Path::new(&folder).join(format!("plans-{}.ics", crate::parts::agenda::today()));
+                    match std::fs::write(&path, shell.agenda.borrow().plans.ics()) {
+                        Ok(()) => {
+                            shell.panels.borrow_mut().close();
+                            crate::system::apps::start(&["xdg-open".into(), folder], None);
+                        }
+                        Err(error) => log::error!("{}: {error}", path.display()),
+                    }
+                }), "Save them as a file")
+                    .detail("An .ics file in the downloads, for any other calendar")
+                    .words("export ics ical backup"),
+            ]),
             section("Reminders", vec![
                 Row::new(
                     Kind::Choice(&[("never", "Never"), ("0", "At once"), ("5", "5 min"), ("10", "10 min"), ("15", "15 min"), ("30", "30 min")]),
                     "Before an event",
                 )
-                .detail("A notification, with a button to join the call")
+                .detail("Of the calendars above, with a button to join the call. Your own plans have reminders of their own")
                 .own(
                     |shell| Value::String(shell.agenda.borrow().remind().map_or_else(|| "never".into(), |m| m.to_string())),
                     |shell, next| shell.agenda.borrow_mut().set_remind(next.as_str().and_then(|t| t.parse().ok())),

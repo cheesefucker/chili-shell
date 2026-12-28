@@ -95,6 +95,8 @@ struct Reader {
     today: Date,
     /// The year of the day was written.
     year: bool,
+    /// And that of the last one.
+    last: bool,
     minded: bool,
     todo: bool,
 }
@@ -134,6 +136,8 @@ impl Reader {
             let away = (of - i32::from(today.weekday().to_monday_zero_offset())).rem_euclid(7);
             today.saturating_add((if away == 0 { 7 } else { away }).days())
         };
+        // What comes every week may begin today.
+        let weekly = |of: i32| if of == i32::from(today.weekday().to_monday_zero_offset()) { today } else { ahead(of) };
         if matches!(first, "every" | "each") || form(first, "кажд", 3) {
             let repeat = match word(1) {
                 "day" | "день" => Repeat::Daily,
@@ -142,7 +146,7 @@ impl Reader {
                 "year" | "год" => Repeat::Yearly,
                 name => match weekday(name) {
                     Some(of) => {
-                        self.day(ahead(of), true);
+                        self.day(weekly(of), true);
                         Repeat::Weekly
                     }
                     None => return 0,
@@ -163,8 +167,9 @@ impl Reader {
             return 1;
         }
         if matches!(first, "до" | "until" | "till" | "по") {
-            if let Some((day, _)) = date(word(1), today) {
+            if let Some((day, year)) = date(word(1), today) {
                 self.plan.last = Some(day);
+                self.last = year;
                 return 2;
             }
             if let Some(minute) = clock(word(1)).filter(|_| self.plan.minute.is_some()) {
@@ -257,7 +262,7 @@ impl Reader {
             }
         }
         if let Some(of) = weekday(first) {
-            self.day(ahead(of), true);
+            self.day(if self.plan.repeat == Repeat::Weekly { weekly(of) } else { ahead(of) }, true);
             return 1;
         }
         // `2 часа` is how long it is.
@@ -281,7 +286,7 @@ pub fn read(line: &str, today: Date, of: Option<Date>) -> Plan {
     let line = line.trim();
     let box_ = ["[]", "[ ]"].into_iter().find_map(|b| line.strip_prefix(b));
     let words: Vec<&str> = box_.unwrap_or(line).split_whitespace().collect();
-    let mut reader = Reader { plan: Plan { place: place.trim().to_owned(), ..Plan::default() }, today, year: false, minded: false, todo: box_.is_some() };
+    let mut reader = Reader { plan: Plan { place: place.trim().to_owned(), ..Plan::default() }, today, year: false, last: true, minded: false, todo: box_.is_some() };
     let mut title: Vec<&str> = Vec::new();
     let mut at = 0;
     while at < words.len() {
@@ -293,7 +298,7 @@ pub fn read(line: &str, today: Date, of: Option<Date>) -> Plan {
             taken => at += taken,
         }
     }
-    let Reader { mut plan, year, minded, todo, .. } = reader;
+    let Reader { mut plan, year, last, minded, todo, .. } = reader;
     plan.title = title.join(" ");
     match plan.kind {
         Kind::Birthday => {
@@ -302,7 +307,15 @@ pub fn read(line: &str, today: Date, of: Option<Date>) -> Plan {
             (plan.minute, plan.long, plan.repeat, plan.last, plan.days) = (None, 0, Repeat::Never, None, 1);
             plan.day = plan.day.or(of).or(Some(today));
         }
-        Kind::Shifts => plan.day = plan.day.or(of).or(Some(today)),
+        Kind::Shifts => {
+            // A schedule may go already, so without a year the nearest day is meant.
+            let near = |day: Date| {
+                let away = day.duration_since(today).as_hours() / 24;
+                let years: i64 = if away > 182 { -1 } else { i64::from(away < -182) };
+                if year { day } else { day.saturating_add(years.years()) }
+            };
+            plan.day = plan.day.map(near).or(of).or(Some(today));
+        }
         _ => {
             let timed = plan.minute.is_some() || plan.repeat != Repeat::Never;
             if plan.day.is_none() {
@@ -317,6 +330,12 @@ pub fn read(line: &str, today: Date, of: Option<Date>) -> Plan {
                 plan.day = day.checked_add(1.year()).ok();
             }
         }
+    }
+    if let (Some(first), Some(end)) = (plan.day, plan.last)
+        && !last
+        && end < first
+    {
+        plan.last = end.checked_add(1.year()).ok();
     }
     if !minded {
         plan.remind = plan.usual();
@@ -490,5 +509,25 @@ mod tests {
             let first = plan(line);
             assert_eq!(plan(&write(&first)), first, "{line}: {}", write(&first));
         }
+    }
+
+    /// What the README shows.
+    #[test]
+    fn the_examples_are_read() {
+        let of = |line: &str| {
+            let p = read(line, day("2026-12-28"), None);
+            (p.kind, p.title, p.day.map(|d| d.to_string()).unwrap_or_default(), p.minute, p.long, p.place)
+        };
+        let is = |kind, title: &str, day: &str, minute, long, place: &str| (kind, title.to_owned(), day.to_owned(), minute, long, place.to_owned());
+        assert_eq!(of("doctor 14 january 15:00 @ Main street 5"), is(Kind::Event, "doctor", "2027-01-14", Some(900), 0, "Main street 5"));
+        assert_eq!(of("врач 14 января 15:00"), is(Kind::Event, "врач", "2027-01-14", Some(900), 0, ""));
+        assert_eq!(of("gym every week monday 19:00-20:30 until 01.06"), is(Kind::Event, "gym", "2026-12-28", Some(1140), 90, ""));
+        assert_eq!(of("bday Masha 03.05.1995"), is(Kind::Birthday, "Masha", "1995-05-03", None, 0, ""));
+        assert_eq!(of("Work 2/2 05.01 09:00-21:00"), is(Kind::Shifts, "Work", "2027-01-05", Some(540), 720, ""));
+        assert_eq!(of("[] pay the rent friday"), is(Kind::Todo, "pay the rent", "2027-01-01", None, 0, ""));
+        assert_eq!(of("buy a cable"), is(Kind::Todo, "buy a cable", "", None, 0, ""));
+        let gym = read("gym every week monday 19:00-20:30 until 01.06", day("2026-12-28"), None);
+        assert_eq!((gym.repeat, gym.last), (Repeat::Weekly, Some(day("2027-06-01"))));
+        assert_eq!(read("Work 2/2 27.12", day("2027-01-03"), None).day, Some(day("2026-12-27")));
     }
 }

@@ -2499,6 +2499,11 @@ impl Core {
     // What is asked here.
 
     fn ask(self: &Rc<Self>, ask: LinkAsk) -> Result<()> {
+        // Those who come later hear all of it anyway.
+        let news = matches!(ask, LinkAsk::Notes { .. } | LinkAsk::Plans { .. } | LinkAsk::Seen { .. });
+        if news && !self.enabled.get() {
+            return Ok(());
+        }
         ensure!(self.enabled.get(), "the links are turned off in the settings");
         match ask {
             LinkAsk::Find => {

@@ -227,6 +227,30 @@ impl Plan {
         }
     }
 
+    /// One entry of a file for other calendars.
+    fn entry<'a>(&self, lines: &mut Vec<String>, id: &str, day: Date, rule: &str, skip: impl Iterator<Item = &'a Date>) {
+        let words = |text: &str| text.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace(['\r', '\n'], " ");
+        // The hours have no zone: they are the same wherever the user is.
+        let at = |day: Date| match self.minute {
+            Some(minute) => format!(":{}T{:02}{:02}00", day.strftime("%Y%m%d"), minute / 60, minute % 60),
+            None => format!(";VALUE=DATE:{}", day.strftime("%Y%m%d")),
+        };
+        lines.push("BEGIN:VEVENT".into());
+        lines.push(format!("UID:{id}@chili-shell"));
+        lines.push(format!("DTSTAMP:{}", Timestamp::now().strftime("%Y%m%dT%H%M%SZ")));
+        lines.push(format!("DTSTART{}", at(day)));
+        lines.push(if self.minute.is_some() { format!("DURATION:PT{}M", self.long.max(0)) } else { format!("DURATION:P{}D", self.days.max(1)) });
+        lines.push(format!("SUMMARY:{}", words(&self.title)));
+        if !self.place.is_empty() {
+            lines.push(format!("LOCATION:{}", words(&self.place)));
+        }
+        if !rule.is_empty() {
+            lines.push(format!("RRULE:{rule}"));
+        }
+        lines.extend(skip.map(|day| format!("EXDATE{}", at(*day))));
+        lines.push("END:VEVENT".into());
+    }
+
     /// The title as it is seen on this day.
     pub fn told(&self, day: Date) -> String {
         match (self.kind, self.day) {
@@ -336,6 +360,48 @@ impl Plans {
 
     fn live(&self) -> impl Iterator<Item = (&str, &Plan)> {
         self.list.iter().filter(|k| !k.note.gone).map(|k| (k.note.id.as_str(), &k.plan))
+    }
+
+    /// All of them for another calendar, as iCalendar has it. What has no day stays here.
+    pub fn ics(&self) -> String {
+        let mut lines = vec!["BEGIN:VCALENDAR".to_owned(), "VERSION:2.0".into(), "PRODID:-//chili-shell//plans//EN".into()];
+        for (id, plan) in self.live() {
+            let Some(first) = plan.day.filter(|_| plan.done.is_none()) else { continue };
+            let until = plan.last.map(|l| format!(";UNTIL={}{}", l.strftime("%Y%m%d"), if plan.minute.is_some() { "T235959" } else { "" })).unwrap_or_default();
+            // The last day of a month is another one every time.
+            let late = |days: i8| (28..=days).map(|d| d.to_string()).collect::<Vec<_>>().join(",");
+            let end = (first.day() > 28).then(|| format!(";BYMONTHDAY={};BYSETPOS=-1", late(first.day()))).unwrap_or_default();
+            let leap = first.month() == 2 && first.day() == 29;
+            let yearly = format!("FREQ=YEARLY{}{until}", if leap { ";BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1" } else { "" });
+            match plan.kind {
+                Kind::Shifts => {
+                    let turn = plan.on + plan.off;
+                    for number in 0..plan.on {
+                        let day = first.saturating_add(i64::from(number).days());
+                        // Only the days of this row can be left out of it.
+                        let skip = plan.skip.iter().filter(|d| **d >= day && days_between(day, **d) % turn == 0);
+                        plan.entry(&mut lines, &format!("{id}-{number}"), day, &format!("FREQ=DAILY;INTERVAL={turn}{until}"), skip);
+                    }
+                    for day in &plan.extra {
+                        plan.entry(&mut lines, &format!("{id}-{day}"), *day, "", [].iter());
+                    }
+                }
+                Kind::Todo => plan.entry(&mut lines, id, first, "", [].iter()),
+                Kind::Birthday => plan.entry(&mut lines, id, first, &yearly, plan.skip.iter()),
+                Kind::Event => {
+                    let rule = match plan.repeat {
+                        Repeat::Never => String::new(),
+                        Repeat::Daily => format!("FREQ=DAILY{until}"),
+                        Repeat::Weekly => format!("FREQ=WEEKLY{until}"),
+                        Repeat::Monthly => format!("FREQ=MONTHLY{end}{until}"),
+                        Repeat::Yearly => yearly,
+                    };
+                    plan.entry(&mut lines, id, first, &rule, plan.skip.iter());
+                }
+            }
+        }
+        lines.push("END:VCALENDAR\r\n".into());
+        lines.join("\r\n")
     }
 
     pub fn is_empty(&self) -> bool {
@@ -641,6 +707,26 @@ mod tests {
         plans.list[0].note.edited = moment(day, 600);
         assert!(plans.due(moment(day, 601)).is_empty());
         assert_eq!(plans.next(moment(day, 601)), Some(moment(day, 780)));
+    }
+
+    #[test]
+    fn another_calendar_reads_the_same_days() {
+        let mut plans = plans();
+        let day = |text| Some(date(text));
+        plans.put(None, Plan { kind: Kind::Shifts, title: "Work, hard".into(), day: day("2027-01-05"), on: 2, off: 2, minute: Some(540), long: 720, last: day("2027-02-20"), skip: [date("2027-01-06")].into(), extra: [date("2027-01-07")].into(), ..Plan::default() });
+        plans.put(None, Plan { title: "Rent".into(), day: day("2026-10-31"), repeat: Repeat::Monthly, ..Plan::default() });
+        plans.put(None, Plan { kind: Kind::Birthday, title: "M".into(), day: day("1996-02-29"), yearless: true, ..Plan::default() });
+        plans.put(None, Plan { title: "Doctor".into(), place: "Here; there".into(), day: day("2027-01-14"), minute: Some(900), ..Plan::default() });
+        let (from, to) = (date("2027-01-01"), date("2028-12-31"));
+        // What ends at the first moment is not of these days.
+        let seconds = [moment(from, 0) + 1, moment(to, DAY)];
+        let read = crate::system::ics::read(&plans.ics(), 0, seconds).unwrap();
+        let plain = |events: Vec<Event>| {
+            let mut all: Vec<_> = events.into_iter().map(|e| (e.start, e.end, e.title, e.place, e.whole)).collect();
+            all.sort();
+            all
+        };
+        assert_eq!(plain(read), plain(plans.events(from, to, date("2027-01-01"))));
     }
 
     #[test]
