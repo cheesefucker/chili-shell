@@ -3,167 +3,351 @@ package chili.link;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.view.GestureDetector;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
-import android.view.View;
+import android.view.VelocityTracker;
+import android.view.ViewConfiguration;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
-import java.util.function.Consumer;
+import java.util.Map;
 
-/** A month as the shell draws it: marks under the days that have something, and a line over those of work. */
-final class MonthView extends View {
-    private static final String[] LETTERS = {"M", "T", "W", "T", "F", "S", "S"};
+/** The months as pages that go with the finger. Folded, only the week of the chosen day is left. A long touch and a pull over the days takes all of them. */
+final class MonthView extends Live {
+    interface Hand {
+        void chosen(LocalDate day);
 
-    private final Look look;
+        /** So many months further. */
+        void turned(int months);
+
+        void span(LocalDate from, LocalDate to);
+    }
+
+    private static final String[] NAMES = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
+    private static final int HEAD = 24;
+    private static final int ROW = 46;
+
+    /** What is on the six weeks of a month. */
+    private static final class Marks {
+        final List<List<Integer>> tones = new ArrayList<>();
+        final boolean[] work = new boolean[42];
+    }
+
     private final Plans plans;
-    private final Consumer<LocalDate> chosen;
-    private final Consumer<Integer> turned;
+    private final Hand hand;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final GestureDetector hand;
-    private final List<List<Integer>> marks = new ArrayList<>();
-    private final boolean[] work = new boolean[31];
-    private YearMonth month = YearMonth.now();
+    private final Map<YearMonth, Marks> marks = new HashMap<>();
+    /** The pages are counted from this month. */
+    private final YearMonth base = YearMonth.now();
+    private final Spring page = new Spring(0, 210, 27, 0.001f);
+    private final Spring rows = new Spring(6, 260, 27, 0.002f);
+    private final Spring fold = new Spring(0, 230, 26, 0.001f);
+    private final Spring frameX = new Spring(0, 480, 28, 0.002f);
+    private final Spring frameY = new Spring(0, 480, 28, 0.002f);
+    private final Runnable longer = this::hold;
+    private YearMonth month = base;
     private LocalDate day = LocalDate.now();
+    private LocalDate from;
+    private LocalDate to;
+    private LocalDate pulled;
+    private VelocityTracker speed;
+    private float downX;
+    private float downY;
+    private float stood;
+    private boolean pages;
+    private boolean down;
+    private boolean fresh = true;
+    private int tall;
 
-    MonthView(Context context, Look look, Plans plans, Consumer<LocalDate> chosen, Consumer<Integer> turned) {
-        super(context);
-        this.look = look;
+    MonthView(Context context, Look look, Plans plans, Hand hand) {
+        super(context, look);
         this.plans = plans;
-        this.chosen = chosen;
-        this.turned = turned;
-        paint.setTypeface(look.words("", 15, look.text).getTypeface());
+        this.hand = hand;
+        paint.setTypeface(look.mono());
         paint.setTextAlign(Paint.Align.CENTER);
-        hand = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
-            @Override
-            public boolean onDown(MotionEvent event) {
-                return true;
-            }
-
-            @Override
-            public boolean onSingleTapUp(MotionEvent event) {
-                int index = (int) (event.getY() / tall() - 1) * 7 + Math.min(6, (int) (event.getX() * 7 / getWidth()));
-                int number = index - before() + 1;
-                if (event.getY() >= tall() && number >= 1 && number <= month.lengthOfMonth()) {
-                    performClick();
-                    chosen.accept(month.atDay(number));
-                }
-                return true;
-            }
-
-            @Override
-            public boolean onFling(MotionEvent from, MotionEvent to, float x, float y) {
-                if (Math.abs(x) > Math.abs(y) * 1.5f) {
-                    turned.accept(x < 0 ? 1 : -1);
-                    return true;
-                }
-                return false;
-            }
-        });
         setContentDescription("Month");
     }
 
-    void show(YearMonth month, LocalDate day) {
+    /** `from` and `to` are the days of the plan that is written. */
+    void show(YearMonth month, LocalDate day, LocalDate from, LocalDate to) {
         this.month = month;
         this.day = day;
+        this.from = from;
+        this.to = to;
         marks.clear();
-        java.util.Arrays.fill(work, false);
-        for (int i = 0; i < month.lengthOfMonth(); i++) {
-            marks.add(new ArrayList<>());
+        int cell = cell(YearMonth.from(day), day);
+        page.to(ChronoUnit.MONTHS.between(base, month));
+        rows.to((before(month) + month.lengthOfMonth() + 6) / 7);
+        frameX.to(cell % 7);
+        frameY.to(cell / 7);
+        if (fresh) {
+            fresh = false;
+            page.jump(page.target());
+            rows.jump(rows.target());
+            frameX.jump(frameX.target());
+            frameY.jump(frameY.target());
         }
-        for (Plans.Seen seen : plans.between(month.atDay(1), month.atEndOfMonth())) {
-            int first = (int) ChronoUnit.DAYS.between(month.atDay(1), seen.day());
-            if (seen.plan().kind.equals(Plan.SHIFTS)) {
-                if (first >= 0) {
-                    work[first] = true;
-                }
-                continue;
-            }
-            int tone = tone(look, seen.plan());
-            int last = seen.plan().minute == null ? first + seen.plan().days - 1 : first;
-            for (int i = Math.max(0, first); i <= Math.min(last, marks.size() - 1); i++) {
-                if (!marks.get(i).contains(tone)) {
-                    marks.get(i).add(tone);
-                }
-            }
-        }
-        invalidate();
+        wake();
     }
 
-    static int tone(Look look, Plan plan) {
-        return switch (plan.kind) {
-            case Plan.BIRTHDAY -> look.warm;
-            case Plan.TODO -> look.text;
-            case Plan.SHIFTS -> look.dull;
-            default -> look.accent;
-        };
+    void fold(boolean on) {
+        fold.to(on ? 1 : 0);
+        wake();
     }
 
-    private int before() {
+    boolean folded() {
+        return fold.target() == 1;
+    }
+
+    private static int before(YearMonth month) {
         return month.atDay(1).getDayOfWeek().getValue() - 1;
     }
 
-    private float tall() {
-        return look.dp(46);
+    private static int cell(YearMonth month, LocalDate day) {
+        return (int) ChronoUnit.DAYS.between(month.atDay(1), day) + before(month);
+    }
+
+    private Marks marks(YearMonth of) {
+        return marks.computeIfAbsent(of, month -> {
+            Marks all = new Marks();
+            LocalDate first = month.atDay(1).minusDays(before(month));
+            for (int i = 0; i < 42; i++) {
+                all.tones.add(new ArrayList<>());
+            }
+            for (Plans.Seen seen : plans.between(first, first.plusDays(41))) {
+                Plan plan = seen.plan();
+                int at = (int) ChronoUnit.DAYS.between(first, seen.day());
+                if (plan.kind.equals(Plan.SHIFTS)) {
+                    if (at >= 0) {
+                        all.work[at] = true;
+                    }
+                    continue;
+                }
+                int tone = look.tone(plan);
+                int last = plan.minute == null ? at + plan.days - 1 : at;
+                for (int i = Math.max(0, at); i <= Math.min(last, 41); i++) {
+                    if (!all.tones.get(i).contains(tone)) {
+                        all.tones.get(i).add(tone);
+                    }
+                }
+            }
+            return all;
+        });
+    }
+
+    private int height() {
+        return look.dp(HEAD) + Math.round(look.dp(ROW) * between(rows.value, 1, fold.value));
     }
 
     @Override
     protected void onMeasure(int width, int height) {
-        setMeasuredDimension(MeasureSpec.getSize(width), (int) (tall() * 7));
+        tall = height();
+        setMeasuredDimension(MeasureSpec.getSize(width), tall);
     }
+
+    @Override
+    boolean step(float time) {
+        boolean moves = page.step(time) | rows.step(time) | fold.step(time) | frameX.step(time) | frameY.step(time);
+        if (height() != tall) {
+            post(this::requestLayout);
+        }
+        return moves;
+    }
+
+    @Override
+    void paint(Canvas canvas) {
+        float wide = getWidth() / 7f;
+        paint.setTextSize(look.dp(12));
+        for (int i = 0; i < 7; i++) {
+            paint.setColor(i >= 5 ? look.accent : look.dull);
+            canvas.drawText(NAMES[i], wide * (i + 0.5f), look.dp(15), paint);
+        }
+        canvas.save();
+        canvas.clipRect(0, look.dp(HEAD), getWidth(), getHeight());
+        canvas.translate(0, look.dp(HEAD));
+        int low = (int) Math.floor(page.value);
+        for (int at = low; at <= low + 1; at++) {
+            float shift = at - page.value;
+            if (Math.abs(shift) < 1) {
+                canvas.save();
+                canvas.translate(shift * getWidth(), 0);
+                days(canvas, base.plusMonths(at), wide);
+                canvas.restore();
+            }
+        }
+        canvas.restore();
+    }
+
+    private void days(Canvas canvas, YearMonth of, float wide) {
+        float row = look.dp(ROW);
+        LocalDate today = LocalDate.now();
+        LocalDate first = of.atDay(1).minusDays(before(of));
+        boolean own = YearMonth.from(day).equals(of);
+        // Folded, the week of the day comes up to the first line.
+        int chosen = cell(of, day);
+        float up = chosen >= 0 && chosen < 42 ? fold.value * (own ? frameY.value : chosen / 7) * row : 0;
+        LocalDate left = pulled != null ? pulled.isBefore(to) ? pulled : to : from;
+        LocalDate right = pulled != null ? pulled.isBefore(to) ? to : pulled : to;
+        float in = look.dp(2);
+        float round = look.dp(9);
+        Marks marks = marks(of);
+        for (int i = 0; i < 42; i++) {
+            LocalDate at = first.plusDays(i);
+            float x = wide * (i % 7);
+            float y = row * (i / 7) - up;
+            if (y + row <= 0 || y >= getHeight()) {
+                continue;
+            }
+            boolean ours = YearMonth.from(at).equals(of);
+            if (left != null && !at.isBefore(left) && !at.isAfter(right)) {
+                paint.setColor(look.accent & 0xffffff | 0x48000000);
+                float a = at.equals(left) || i % 7 == 0 ? in : 0;
+                float b = at.equals(right) || i % 7 == 6 ? in : 0;
+                canvas.drawRoundRect(x + a, y + in, x + wide - b, y + row - in, a > 0 && b > 0 ? round : 0, a > 0 && b > 0 ? round : 0, paint);
+            }
+            boolean now = at.equals(today);
+            boolean faint = !ours || at.isBefore(today);
+            float middle = x + wide / 2;
+            if (now) {
+                paint.setColor(look.accent);
+                canvas.drawRoundRect(middle - look.dp(17), y + look.dp(5), middle + look.dp(17), y + look.dp(28), look.dp(7), look.dp(7), paint);
+            }
+            paint.setTextSize(look.dp(16));
+            paint.setColor(now ? look.surface : !ours ? look.edge : at.isBefore(today) ? look.dull : i % 7 >= 5 ? look.accent : look.text);
+            canvas.drawText(String.valueOf(at.getDayOfMonth()), middle, y + look.dp(22), paint);
+            List<Integer> tones = marks.tones.get(i);
+            int count = Math.min(3, tones.size());
+            for (int j = 0; j < count; j++) {
+                paint.setColor(faint ? look.low : tones.get(j));
+                canvas.drawCircle(middle + (j - (count - 1) / 2f) * look.dp(8), y + look.dp(33), look.dp(2.4f), paint);
+            }
+            // The days of work that follow each other are one bar.
+            if (marks.work[i]) {
+                boolean before = i % 7 > 0 && marks.work[i - 1];
+                boolean after = i % 7 < 6 && marks.work[i + 1];
+                paint.setColor(faint ? look.low : look.dull);
+                canvas.drawRect(x + (before ? 0 : look.dp(8)), y + row - look.dp(8), x + wide - (after ? 0 : look.dp(8)), y + row - look.dp(5), paint);
+            }
+        }
+        if (own) {
+            float x = frameX.value * wide;
+            float y = frameY.value * row - up;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(look.dp(1.6f));
+            paint.setColor(look.text);
+            canvas.drawRoundRect(x + in, y + in, x + wide - in, y + row - in, round, round, paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
+    }
+
+    // The finger.
+
+    private LocalDate under(MotionEvent event) {
+        float row = look.dp(ROW);
+        int column = Math.max(0, Math.min(6, (int) (event.getX() * 7 / Math.max(1, getWidth()))));
+        int line = (int) Math.floor((event.getY() - look.dp(HEAD)) / row);
+        if (folded()) {
+            line = cell(month, day) / 7;
+        }
+        return month.atDay(1).plusDays(Math.max(0, Math.min(5, line)) * 7L + column - before(month));
+    }
+
+    private void hold() {
+        if (down && !pages && !folded()) {
+            pulled = to = held;
+            claim(true);
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            wake();
+        }
+    }
+
+    private LocalDate held;
 
     @Override
     @SuppressWarnings("ClickableViewAccessibility")
     public boolean onTouchEvent(MotionEvent event) {
-        return hand.onTouchEvent(event) || super.onTouchEvent(event);
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN -> {
+                down = true;
+                pages = false;
+                downX = event.getX();
+                downY = event.getY();
+                stood = page.value;
+                held = under(event);
+                speed = VelocityTracker.obtain();
+                speed.addMovement(event);
+                postDelayed(longer, ViewConfiguration.getLongPressTimeout());
+            }
+            case MotionEvent.ACTION_MOVE -> {
+                speed.addMovement(event);
+                float way = event.getX() - downX;
+                if (pulled != null) {
+                    LocalDate now = under(event);
+                    if (!now.equals(to)) {
+                        to = now;
+                        tick();
+                    }
+                } else if (!pages && Math.hypot(way, event.getY() - downY) > look.dp(9)) {
+                    removeCallbacks(longer);
+                    pages = Math.abs(way) > Math.abs(event.getY() - downY);
+                    down = pages;
+                    claim(pages);
+                }
+                if (pages && !folded()) {
+                    // One swipe is one page, and past it there is only a little.
+                    float to = Math.max(-1.12f, Math.min(1.12f, -way / getWidth()));
+                    page.jump(stood + to);
+                }
+            }
+            case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> up(event);
+            default -> { }
+        }
+        wake();
+        return true;
+    }
+
+    private void up(MotionEvent event) {
+        removeCallbacks(longer);
+        claim(false);
+        boolean ends = event.getActionMasked() == MotionEvent.ACTION_UP;
+        if (pulled != null) {
+            LocalDate a = pulled.isBefore(to) ? pulled : to;
+            LocalDate b = pulled.isBefore(to) ? to : pulled;
+            pulled = null;
+            from = to = null;
+            if (ends) {
+                hand.span(a, b);
+            }
+        } else if (pages) {
+            speed.computeCurrentVelocity(1000);
+            float way = (downX - event.getX() - speed.getXVelocity() * 0.18f) / getWidth();
+            int by = !ends ? 0 : way > 0.35f ? 1 : way < -0.35f ? -1 : 0;
+            page.to(ChronoUnit.MONTHS.between(base, month));
+            if (by != 0) {
+                tick();
+                if (folded()) {
+                    hand.chosen(day.plusWeeks(by));
+                } else {
+                    hand.turned(by);
+                }
+            }
+        } else if (down && ends && event.getY() > look.dp(HEAD)) {
+            performClick();
+            thud();
+            hand.chosen(held);
+        }
+        down = false;
+        pages = false;
+        speed.recycle();
+        speed = null;
     }
 
     @Override
-    protected void onDraw(Canvas canvas) {
-        float wide = getWidth() / 7f;
-        float tall = tall();
-        LocalDate today = LocalDate.now();
-        paint.setTextSize(look.dp(15));
-        float base = tall / 2 - (paint.ascent() + paint.descent()) / 2;
-        for (int i = 0; i < 7; i++) {
-            paint.setColor(i >= 5 ? look.accent : look.dull);
-            canvas.drawText(LETTERS[i], wide * (i + 0.5f), base, paint);
-        }
-        for (int number = 1; number <= month.lengthOfMonth(); number++) {
-            LocalDate at = month.atDay(number);
-            int index = before() + number - 1;
-            float x = wide * (index % 7);
-            float y = tall * (index / 7 + 1);
-            boolean now = at.equals(today);
-            float in = look.dp(2);
-            if (now) {
-                paint.setColor(look.accent);
-                canvas.drawRoundRect(x + in, y + in, x + wide - in, y + tall - in, look.dp(8), look.dp(8), paint);
-            }
-            if (at.equals(day)) {
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(look.dp(1.5f));
-                paint.setColor(look.text);
-                canvas.drawRoundRect(x + in, y + in, x + wide - in, y + tall - in, look.dp(8), look.dp(8), paint);
-                paint.setStyle(Paint.Style.FILL);
-            }
-            boolean past = at.isBefore(today);
-            paint.setColor(now ? look.surface : past ? look.edge : index % 7 >= 5 ? look.dull : look.text);
-            canvas.drawText(String.valueOf(number), x + wide / 2, y + base, paint);
-            if (work[number - 1]) {
-                paint.setColor(now ? look.surface : past ? look.edge : look.dull);
-                canvas.drawRect(x + wide * 0.28f, y + look.dp(7), x + wide * 0.72f, y + look.dp(9), paint);
-            }
-            List<Integer> tones = marks.size() < number ? List.of() : marks.get(number - 1);
-            int count = Math.min(3, tones.size());
-            float left = x + wide / 2 - (count * look.dp(7) - look.dp(3)) / 2f;
-            for (int i = 0; i < count; i++) {
-                paint.setColor(now ? look.surface : past ? look.edge : tones.get(i));
-                canvas.drawRect(left + i * look.dp(7), y + tall - look.dp(10), left + i * look.dp(7) + look.dp(4), y + tall - look.dp(7), paint);
-            }
-        }
+    public boolean performClick() {
+        return super.performClick();
     }
 }

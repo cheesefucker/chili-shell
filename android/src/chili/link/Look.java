@@ -14,8 +14,6 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.util.Locale;
-
 /** The look of the shell: its fonts, thin lines, and the colours of the wallpaper of this phone. */
 final class Look {
     final int surface;
@@ -23,6 +21,10 @@ final class Look {
     final int edge;
     final int text;
     final int dull;
+    /** Between the ground and what is dull. */
+    final int low;
+    /** Hands and marks that point at something. */
+    final int hot;
     final int accent;
     /** Another one, for birthdays. */
     final int warm;
@@ -44,10 +46,34 @@ final class Look {
         dull = context.getColor(android.R.color.system_neutral2_400);
         accent = context.getColor(android.R.color.system_accent1_200);
         warm = context.getColor(android.R.color.system_accent3_200);
+        low = Live.mix(surface, dull, 0.38f);
+        hot = context.getColor(android.R.color.system_accent1_100);
         if (mono == null) {
             mono = Typeface.createFromAsset(context.getAssets(), "ChiliMono.ttf");
             icons = Typeface.createFromAsset(context.getAssets(), "ChiliIcons.ttf");
         }
+    }
+
+    Typeface mono() {
+        return mono;
+    }
+
+    Typeface icons() {
+        return icons;
+    }
+
+    /** The colour of what a plan is. */
+    int tone(Plan plan) {
+        return tone(plan.kind);
+    }
+
+    int tone(String kind) {
+        return switch (kind) {
+            case Plan.BIRTHDAY -> warm;
+            case Plan.TODO -> text;
+            case Plan.SHIFTS -> dull;
+            default -> accent;
+        };
     }
 
     int dp(float size) {
@@ -60,6 +86,35 @@ final class Look {
         box.setCornerRadius(dp(9));
         box.setStroke(Math.max(1, dp(1)), line);
         return box;
+    }
+
+    /** The plate of the shell: clouds of dots behind a thin line. */
+    Drawable plate() {
+        return new Plate(this, true);
+    }
+
+    /** What the pages lie on. */
+    Drawable ground() {
+        return new Plate(this, false);
+    }
+
+    /** What lies here gives way under the finger. Made here, as a new sort of resources would give other numbers to the old ones, and the icon of a notification is known by its number over an update. */
+    <T extends View> T sinks(T view) {
+        android.animation.StateListAnimator all = new android.animation.StateListAnimator();
+        all.addState(new int[] {android.R.attr.state_pressed}, scale(0.965f, 70));
+        all.addState(new int[0], scale(1, 280));
+        view.setStateListAnimator(all);
+        return view;
+    }
+
+    private static android.animation.Animator scale(float to, long time) {
+        android.animation.ObjectAnimator both = android.animation.ObjectAnimator.ofPropertyValuesHolder((Object) null,
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, to), android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, to));
+        both.setDuration(time);
+        if (to == 1) {
+            both.setInterpolator(new android.view.animation.OvershootInterpolator(2.4f));
+        }
+        return both;
     }
 
     Drawable touched(Drawable under) {
@@ -95,27 +150,6 @@ final class Look {
         return view;
     }
 
-    TextView button(String words, Runnable action) {
-        TextView view = line(words.toUpperCase(Locale.ROOT), 13, text);
-        view.setGravity(Gravity.CENTER);
-        view.setPadding(dp(12), 0, dp(12), 0);
-        view.setMinHeight(dp(46));
-        view.setBackground(touched(box(surface, edge)));
-        view.setOnClickListener(v -> action.run());
-        return view;
-    }
-
-    TextView key(String icon, String meaning, Runnable action) {
-        TextView view = icon(icon, 24, text);
-        view.setMinWidth(dp(46));
-        view.setMinHeight(dp(46));
-        view.setContentDescription(meaning);
-        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        view.setBackground(touched(null));
-        view.setOnClickListener(v -> action.run());
-        return view;
-    }
-
     /** A line to write in. */
     EditText field(String hint) {
         EditText field = new EditText(context);
@@ -128,11 +162,6 @@ final class Look {
         field.setPadding(dp(12), dp(8), dp(12), dp(8));
         field.setMinHeight(dp(46));
         return field;
-    }
-
-    void burn(TextView button, boolean on) {
-        button.setTextColor(on ? surface : text);
-        button.setBackground(touched(box(on ? accent : surface, on ? accent : edge)));
     }
 
     LinearLayout row(View... views) {
@@ -165,6 +194,10 @@ final class Look {
         LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         place.topMargin = dp(above);
         return place;
+    }
+
+    LinearLayout.LayoutParams sized(float wide, float tall) {
+        return new LinearLayout.LayoutParams(dp(wide), dp(tall));
     }
 
     static LinearLayout.LayoutParams rest() {

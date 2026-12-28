@@ -9,7 +9,6 @@ import android.graphics.Paint;
 import android.os.Bundle;
 import android.text.InputType;
 import android.util.DisplayMetrics;
-import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -61,7 +60,7 @@ public final class PadActivity extends Activity {
     private static final int LOST = 3_000;
 
     private final LinkedBlockingQueue<byte[]> moves = new LinkedBlockingQueue<>();
-    private final Map<String, TextView> held = new LinkedHashMap<>();
+    private final Map<String, Key> held = new LinkedHashMap<>();
     private Core core;
     private Look look;
     private Lane lane;
@@ -85,16 +84,18 @@ public final class PadActivity extends Activity {
         getWindow().setDecorFitsSystemWindows(false);
 
         LinearLayout all = look.column();
-        all.setBackgroundColor(look.surface);
+        all.setBackground(look.ground());
         state = look.line("", 13, look.dull);
         TextView name = look.line(lane.friend.name.toUpperCase(java.util.Locale.ROOT), 16, look.text);
         LinearLayout names = look.column();
         names.addView(name);
         names.addView(state);
-        LinearLayout head = look.row(look.key("arrow_back", "Back", this::finish));
+        names.setPadding(look.dp(14), 0, 0, 0);
+        LinearLayout head = look.row();
+        head.addView(new Key(this, look, "arrow_back", "Back", this::finish), look.sized(52, 48));
         head.addView(names, Look.rest());
         pad = new Pad(this);
-        head.addView(look.key("keyboard", "Keyboard", () -> {
+        head.addView(new Key(this, look, "keyboard", "Keyboard", () -> {
             pad.requestFocus();
             WindowInsets now = pad.getRootWindowInsets();
             if (now != null && now.isVisible(WindowInsets.Type.ime())) {
@@ -102,16 +103,16 @@ public final class PadActivity extends Activity {
             } else {
                 getSystemService(InputMethodManager.class).showSoftInput(pad, 0);
             }
-        }));
+        }), look.sized(52, 48));
         all.addView(head);
 
-        pad.setBackground(look.box(look.plate, look.edge));
+        pad.setBackground(look.plate());
         LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
         place.topMargin = look.dp(8);
         all.addView(pad, place);
-        all.addView(look.even(click("Left", BTN_LEFT), click("Right", BTN_RIGHT)), look.wide(8));
+        all.addView(look.even(click("Left button", BTN_LEFT), click("Right button", BTN_RIGHT)), look.wide(8));
         all.addView(look.even(press("Esc", "Escape"), press("Tab", "Tab"), modifier("Ctrl"), modifier("Alt"), modifier("Super")), look.wide(8));
-        all.addView(look.even(press("←", "Left"), press("↓", "Down"), press("↑", "Up"), press("→", "Right"), press("Del", "Delete")), look.wide(8));
+        all.addView(look.even(arrow("arrow_back", "Left"), arrow("arrow_downward", "Down"), arrow("arrow_upward", "Up"), arrow("arrow_forward", "Right"), press("Del", "Delete")), look.wide(8));
 
         int side = look.dp(10);
         all.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -256,45 +257,33 @@ public final class PadActivity extends Activity {
         moves.offer(bytes.array());
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private TextView click(String words, int button) {
-        TextView view = look.button(words, () -> { });
-        view.setOnTouchListener((v, event) -> {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                v.setPressed(true);
-                play(List.of(new int[] {KEY, button, 1}));
-            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                v.setPressed(false);
-                play(List.of(new int[] {KEY, button, 0}));
-            }
-            return true;
-        });
-        return view;
+    /** A button of the touchpad is held as long as the finger is on it. */
+    private Key click(String meaning, int button) {
+        return new Key(this, look, "", meaning, () -> { }).presses(down -> play(List.of(new int[] {KEY, button, down ? 1 : 0})));
     }
 
     // The keys.
 
-    private TextView press(String words, String key) {
-        TextView view = look.button(words, () -> type(List.of(key)));
-        view.setPadding(0, 0, 0, 0);
-        return view;
+    private Key press(String words, String key) {
+        return new Key(this, look, words, key, () -> type(List.of(key))).letters();
+    }
+
+    private Key arrow(String icon, String key) {
+        return new Key(this, look, icon, key, () -> type(List.of(key)));
     }
 
     /** It is held for the next key. */
-    private TextView modifier(String words) {
+    private Key modifier(String words) {
         String name = words.toLowerCase(java.util.Locale.ROOT);
-        TextView[] view = new TextView[1];
-        view[0] = look.button(words, () -> {
+        Key[] key = new Key[1];
+        key[0] = new Key(this, look, words, words, () -> {
             boolean on = held.remove(name) == null;
             if (on) {
-                held.put(name, view[0]);
+                held.put(name, key[0]);
             }
-            look.burn(view[0], on);
-        });
-        view[0].setPadding(0, 0, 0, 0);
-        return view[0];
+            key[0].lit(on);
+        }).letters();
+        return key[0];
     }
 
     private void type(List<String> keys) {
@@ -304,9 +293,7 @@ public final class PadActivity extends Activity {
         JSONArray all = new JSONArray();
         for (String key : keys) {
             all.put(Wire.of("key", key, "action", "tap", "mods", new JSONArray(held.keySet())));
-            for (TextView view : held.values()) {
-                look.burn(view, false);
-            }
+            held.values().forEach(each -> each.lit(false));
             held.clear();
         }
         if (!lane.say(Wire.of("word", "keys", "keys", all))) {

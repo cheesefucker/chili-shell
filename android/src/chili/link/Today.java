@@ -50,7 +50,7 @@ public final class Today extends AppWidgetProvider {
         RemoteViews view = new RemoteViews(context.getPackageName(), R.layout.today);
         view.setTextViewText(R.id.title, Plan.weekday(today.getDayOfWeek()).toUpperCase(java.util.Locale.ROOT) + ", " + today.getDayOfMonth() + " " + Plan.month(today).toUpperCase(java.util.Locale.ROOT));
         view.setOnClickPendingIntent(android.R.id.background, window(context, new Intent(context, MainActivity.class).putExtra("day", today.toString()), "day"));
-        view.setOnClickPendingIntent(R.id.add, window(context, new Intent(context, PlanActivity.class), "add"));
+        view.setOnClickPendingIntent(R.id.add, window(context, new Intent(context, MainActivity.class).putExtra("day", today.toString()).putExtra("add", true), "add"));
         view.removeAllViews(R.id.list);
         long now = Shelf.now();
         List<Plans.Seen> all = new ArrayList<>(core.plans.on(today));

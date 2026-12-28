@@ -35,11 +35,9 @@ public final class MainActivity extends Activity {
     private static final int PICK = 1;
     private static final int PICTURE = 2;
     private static final long LOOK = 3_000;
-    /** A second tap has to come in this time. */
-    private static final long SURE = 4_000;
 
     /** What changes in a card without a new one. */
-    private record Card(String address, TextView state, LinearLayout health, TextView title, TextView artist, TextView play, View player) {}
+    private record Card(String address, TextView state, LinearLayout health, Meter[] meters, TextView title, TextView artist, Key play, View player) {}
 
     private final Runnable watcher = this::refresh;
     private final Runnable looks = this::look;
@@ -51,14 +49,14 @@ public final class MainActivity extends Activity {
     private LinearLayout adding;
     private EditText where;
     private TextView failed;
-    private TextView power;
+    private Toggle power;
+    private View switched;
     private String shape = "";
-    private String sure = "";
     private String picking;
     private boolean calling;
     /** The pages, and which one is seen. */
     private final View[] pages = new View[3];
-    private final TextView[] tabs = new TextView[3];
+    private Tabs tabs;
     private DaysPage days;
     private NotesPage notes;
     private int page;
@@ -71,19 +69,24 @@ public final class MainActivity extends Activity {
         picking = state == null ? null : state.getString("picking");
 
         LinearLayout all = look.column();
-        int side = look.dp(16);
-        all.setPadding(side, side, side, side);
+        int side = look.dp(14);
+        all.setPadding(side, look.dp(6), side, side);
 
         TextView mark = look.icon("chili", 26, look.accent);
         TextView name = look.line("CHILI LINK", 17, look.text);
         name.setPadding(look.dp(10), 0, 0, 0);
-        power = look.button("", () -> {
-            core.enable(!core.enabled());
-            refresh();
-        });
+        power = new Toggle(this, look, false);
         LinearLayout head = look.row(mark);
         head.addView(name, Look.rest());
         head.addView(power);
+        head.setMinimumHeight(look.dp(48));
+        head.setPadding(look.dp(4), 0, look.dp(4), 0);
+        switched = head;
+        look.sinks(head).setOnClickListener(view -> {
+            power.thud();
+            core.enable(!core.enabled());
+            refresh();
+        });
         all.addView(head);
 
         list = look.column();
@@ -110,7 +113,8 @@ public final class MainActivity extends Activity {
         ask.addView(where, Look.rest());
         LinearLayout.LayoutParams beside = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         beside.leftMargin = look.dp(8);
-        ask.addView(look.button("Pair", this::pair), beside);
+        beside.width = look.dp(60);
+        ask.addView(new Key(this, look, "link", "Pair", this::pair).lit(true), beside);
         failed = look.words("", 13, look.dull);
         adding.addView(look.line("ADD A COMPUTER", 13, look.dull));
         adding.addView(ask, look.wide(8));
@@ -129,22 +133,31 @@ public final class MainActivity extends Activity {
         for (View each : pages) {
             middle.addView(each);
         }
-        tabs[0] = tab(0, "calendar_month", "Calendar");
-        tabs[1] = tab(1, "edit_note", "Notes");
-        tabs[2] = tab(2, "computer", "Computers");
-        LinearLayout foot = look.even(tabs);
-        foot.setPadding(look.dp(16), look.dp(8), look.dp(16), look.dp(8));
+        tabs = new Tabs(this, look, this::turn, "calendar_month", "edit_note", "computer");
+        LinearLayout foot = look.column();
+        foot.setPadding(look.dp(14), look.dp(6), look.dp(14), look.dp(8));
+        foot.addView(tabs);
         LinearLayout whole = look.column();
         whole.addView(middle, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         whole.addView(foot);
         whole.setOnApplyWindowInsetsListener((view, insets) -> {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            // Over the keyboard there is no room for them.
+            foot.setVisibility(insets.isVisible(WindowInsets.Type.ime()) ? View.GONE : View.VISIBLE);
             return WindowInsets.CONSUMED;
         });
         getWindow().setDecorFitsSystemWindows(false);
         setContentView(whole);
-        turn(state != null ? state.getInt("page") : getPreferences(MODE_PRIVATE).getInt("page", core.lanes().isEmpty() ? 2 : 0));
+        whole.setBackground(look.ground());
+        page = state != null ? state.getInt("page") : getPreferences(MODE_PRIVATE).getInt("page", core.lanes().isEmpty() ? 2 : 0);
+        for (int i = 0; i < pages.length; i++) {
+            pages[i].setVisibility(i == page ? View.VISIBLE : View.GONE);
+        }
+        tabs.show(page, true);
+        if (state != null) {
+            days.restore(state);
+        }
         follow(getIntent());
 
         if (core.enabled()) {
@@ -160,6 +173,15 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(state);
         state.putString("picking", picking);
         state.putInt("page", page);
+        days.keep(state);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (page != 0 || !days.leave()) {
+            super.onBackPressed();
+        }
     }
 
     @Override
@@ -172,27 +194,41 @@ public final class MainActivity extends Activity {
     private void follow(Intent intent) {
         String day = intent.getStringExtra("day");
         if (day != null) {
+            days.leave();
             days.show(java.time.LocalDate.parse(day));
             turn(0);
+            if (intent.getBooleanExtra("add", false)) {
+                days.add();
+            }
             intent.removeExtra("day");
         }
     }
 
-    private TextView tab(int number, String icon, String meaning) {
-        TextView tab = look.key(icon, meaning, () -> turn(number));
-        tab.setTooltipText(meaning);
-        return tab;
-    }
-
+    /** The pages lie side by side, and come from there. */
     private void turn(int to) {
+        if (to == page) {
+            return;
+        }
+        View old = pages[page];
+        View next = pages[to];
+        float way = Math.signum(to - page) * Math.max(1, old.getWidth());
         page = to;
         getPreferences(MODE_PRIVATE).edit().putInt("page", to).apply();
-        for (int i = 0; i < pages.length; i++) {
-            pages[i].setVisibility(i == to ? View.VISIBLE : View.GONE);
-            tabs[i].setTextColor(i == to ? look.accent : look.dull);
-            tabs[i].setSelected(i == to);
+        for (View each : pages) {
+            each.animate().cancel();
+            each.setVisibility(each == old || each == next ? View.VISIBLE : View.GONE);
         }
-        getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(pages[to].getWindowToken(), 0);
+        next.setTranslationX(way);
+        next.setAlpha(1);
+        next.animate().translationX(0).setDuration(330).setInterpolator(new android.view.animation.OvershootInterpolator(0.7f)).withEndAction(null).start();
+        old.animate().translationX(-way).setDuration(230).withEndAction(() -> {
+            if (old != pages[page]) {
+                old.setVisibility(View.GONE);
+            }
+            old.setTranslationX(0);
+        }).start();
+        tabs.show(to, false);
+        getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(next.getWindowToken(), 0);
         refresh();
     }
 
@@ -213,6 +249,7 @@ public final class MainActivity extends Activity {
         core.seen = false;
         core.unwatch(watcher);
         core.main.removeCallbacks(looks);
+        notes.settle();
     }
 
     private void look() {
@@ -251,7 +288,7 @@ public final class MainActivity extends Activity {
         Core.Pairing pairing = core.pairing;
         List<Lane> lanes = core.lanes();
         boolean rests = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
-        StringBuilder now = new StringBuilder().append(core.enabled()).append(core.trouble).append(rests).append(sure).append(open);
+        StringBuilder now = new StringBuilder().append(core.enabled()).append(core.trouble).append(rests).append(open);
         if (pairing != null) {
             now.append(pairing.code).append(pairing.agreed);
         }
@@ -260,8 +297,8 @@ public final class MainActivity extends Activity {
         }
         if (!shape.contentEquals(now)) {
             shape = now.toString();
-            power.setText(core.enabled() ? "ON" : "OFF");
-            look.burn(power, core.enabled());
+            power.show(core.enabled());
+            switched.setContentDescription(core.enabled() ? "The link is on" : "The link is off");
             list.removeAllViews();
             cards.clear();
             if (core.enabled() && !core.trouble.isEmpty()) {
@@ -278,7 +315,16 @@ public final class MainActivity extends Activity {
                 list.addView(look.words(help, 14, look.dull), look.wide(16));
             }
             if (!rests && !lanes.isEmpty()) {
-                list.addView(look.button("Let it work in the background", this::unleash), look.wide(12));
+                LinearLayout row = look.row(look.icon("bolt", 24, look.accent));
+                TextView words = look.words("The phone puts the link to sleep. Let it work in the background", 13, look.text);
+                words.setPadding(look.dp(12), 0, look.dp(12), 0);
+                row.addView(words, Look.rest());
+                row.addView(new Toggle(this, look, false).show(false));
+                int room = look.dp(14);
+                row.setPadding(room, room, room, room);
+                row.setBackground(look.plate());
+                look.sinks(row).setOnClickListener(view -> unleash());
+                list.addView(row, look.wide(12));
             }
             adding.setVisibility(pairing == null ? View.VISIBLE : View.GONE);
         }
@@ -298,7 +344,7 @@ public final class MainActivity extends Activity {
         LinearLayout plate = look.column();
         int room = look.dp(14);
         plate.setPadding(room, room, room, room);
-        plate.setBackground(look.box(look.plate, look.edge));
+        plate.setBackground(look.plate());
         return plate;
     }
 
@@ -308,9 +354,8 @@ public final class MainActivity extends Activity {
         plate.addView(look.words(pairing.agreed ? "Agree on the computer too" : "Is the same code on both screens?", 13, look.dull), look.wide(4));
         plate.addView(look.line(pairing.code, 40, look.accent), look.wide(8));
         if (!pairing.agreed) {
-            TextView yes = look.button("Same", () -> pairing.decide(true));
-            look.burn(yes, true);
-            plate.addView(look.even(yes, look.button("No", () -> pairing.decide(false))), look.wide(8));
+            Key yes = new Key(this, look, "check", "The same", () -> pairing.decide(true)).lit(true);
+            plate.addView(look.even(new Key(this, look, "close", "Another one", () -> pairing.decide(false)), yes), look.wide(12));
         }
         return plate;
     }
@@ -326,83 +371,69 @@ public final class MainActivity extends Activity {
         boolean more = open.contains(friend.address);
         LinearLayout head = look.row(look.icon("computer", 28, lane.online ? look.accent : look.dull));
         head.addView(names, Look.rest());
-        head.addView(look.key(more ? "expand_less" : "expand_more", "What it may do", () -> {
+        head.addView(new Key(this, look, "tune", "What it may do", () -> {
             if (!open.remove(friend.address)) {
                 open.add(friend.address);
             }
             refresh();
-        }));
+        }).lit(more), look.sized(50, 46));
         plate.addView(head);
 
-        LinearLayout health = look.column();
-        plate.addView(health);
-        TextView title = look.line("", 14, look.text);
+        Meter[] meters = new Meter[4];
+        LinearLayout health = look.row();
+        for (int i = 0; i < meters.length; i++) {
+            meters[i] = new Meter(this, look);
+            meters[i].setVisibility(View.GONE);
+            health.addView(meters[i], Look.rest());
+        }
+        plate.addView(health, look.wide(14));
+        TextView title = look.line("", 15, look.text);
         TextView artist = look.line("", 13, look.dull);
         LinearLayout song = look.column();
         song.addView(title);
         song.addView(artist);
-        TextView play = look.key("pause", "Play or pause", () -> act(friend, "play"));
         LinearLayout player = look.row();
         player.addView(song, Look.rest());
-        player.addView(look.key("skip_previous", "Previous", () -> act(friend, "previous")));
-        player.addView(play);
-        player.addView(look.key("skip_next", "Next", () -> act(friend, "next")));
+        Key play = new Key(this, look, "pause", "Play or pause", () -> act(friend, "play"));
+        Key[] keys = {new Key(this, look, "skip_previous", "Previous", () -> act(friend, "previous")), play, new Key(this, look, "skip_next", "Next", () -> act(friend, "next"))};
+        for (Key key : keys) {
+            LinearLayout.LayoutParams place = look.sized(48, 48);
+            place.leftMargin = look.dp(6);
+            player.addView(key, place);
+        }
         player.setVisibility(View.GONE);
-        plate.addView(player, look.wide(10));
+        plate.addView(player, look.wide(12));
 
         if (lane.online) {
             plate.addView(look.even(
-                look.button("Touchpad", () -> startActivity(new Intent(this, PadActivity.class).putExtra("to", friend.address))),
-                look.button("Send a file", () -> pick(friend))), look.wide(12));
+                new Key(this, look, "touch_app", "Touchpad", () -> startActivity(new Intent(this, PadActivity.class).putExtra("to", friend.address))).caption("Touchpad"),
+                new Key(this, look, "upload", "Send a file", () -> pick(friend)).caption("File"),
+                new Key(this, look, "content_paste", "Clipboard to it", () -> startActivity(new Intent(this, SendActivity.class).setAction(SendActivity.CLIPBOARD).putExtra("to", friend.address))).caption("Clipboard"),
+                new Key(this, look, "image", "A picture to its clipboard", () -> pickPicture(friend)).caption("Picture")), look.wide(14));
             plate.addView(look.even(
-                look.button("Clipboard", () -> startActivity(new Intent(this, SendActivity.class).setAction(SendActivity.CLIPBOARD).putExtra("to", friend.address))),
-                look.button("Copy a picture", () -> pickPicture(friend))), look.wide(8));
-            plate.addView(look.even(
-                look.button("Lock", () -> act(friend, "lock")),
-                risky("Sleep", friend, () -> act(friend, "sleep"))), look.wide(8));
+                new Key(this, look, "lock", "Lock", () -> act(friend, "lock")).caption("Lock"),
+                new Key(this, look, "bedtime", "Sleep", () -> act(friend, "sleep")).holds().caption("Hold: sleep")), look.wide(8));
         }
         if (more) {
             for (String[] right : Friend.RIGHTS) {
                 boolean on = friend.may(right[0]);
-                TextView words = look.words(right[1], 14, on ? look.text : look.dull);
                 LinearLayout row = look.row();
-                row.addView(words, Look.rest());
-                row.addView(look.icon(on ? "check_box" : "check_box_outline_blank", 24, on ? look.accent : look.dull));
-                row.setMinimumHeight(look.dp(46));
+                row.addView(look.words(right[1], 14, on ? look.text : look.dull), Look.rest());
+                Toggle toggle = new Toggle(this, look, false).show(on);
+                row.addView(toggle);
+                row.setMinimumHeight(look.dp(48));
                 row.setContentDescription(right[1] + (on ? ", on" : ", off"));
-                row.setBackground(look.touched(null));
-                row.setOnClickListener(view -> core.allow(friend, right[0], !on));
-                plate.addView(row, look.wide(plate.getChildCount() == 0 ? 0 : 2));
+                look.sinks(row).setOnClickListener(view -> {
+                    toggle.show(!on);
+                    toggle.thud();
+                    toggle.postDelayed(() -> core.allow(friend, right[0], !on), 220);
+                });
+                plate.addView(row, look.wide(4));
             }
-            plate.addView(risky("Forget", friend, () -> core.forget(friend)), look.wide(8));
+            plate.addView(new Key(this, look, "delete", "Forget this computer", () -> core.forget(friend)).holds().caption("Hold: forget this computer"), look.wide(10));
         }
-        cards.add(new Card(friend.address, state, health, title, artist, play, player));
+        cards.add(new Card(friend.address, state, health, meters, title, artist, play, player));
         return plate;
-    }
-
-    /** A button that wants a second tap. */
-    private TextView risky(String words, Friend friend, Runnable action) {
-        String key = words + friend.address;
-        boolean ready = sure.equals(key);
-        TextView button = look.button(ready ? "Sure?" : words, () -> {
-            if (sure.equals(key)) {
-                sure = "";
-                action.run();
-            } else {
-                sure = key;
-                core.main.postDelayed(() -> {
-                    if (sure.equals(key)) {
-                        sure = "";
-                        refresh();
-                    }
-                }, SURE);
-            }
-            refresh();
-        });
-        if (ready) {
-            button.setTextColor(look.error);
-        }
-        return button;
     }
 
     private void act(Friend friend, String act) {
@@ -426,7 +457,7 @@ public final class MainActivity extends Activity {
             state = lane.trouble.isEmpty() ? "Calling it..." : lane.trouble;
         }
         card.state.setText(state);
-        card.health.removeAllViews();
+        card.health.setVisibility(health == null ? View.GONE : View.VISIBLE);
         String title = health == null ? "" : health.optString("title");
         card.player.setVisibility(title.isEmpty() ? View.GONE : View.VISIBLE);
         if (health == null) {
@@ -434,34 +465,19 @@ public final class MainActivity extends Activity {
         }
         card.title.setText(title);
         card.artist.setText(health.optString("artist"));
-        card.play.setText(health.optBoolean("playing") ? "pause" : "play_arrow");
-        List<View> cells = new ArrayList<>();
-        cells.add(cell(health.isNull("temperature") ? "CPU" : "CPU " + health.optInt("temperature") + "°", health.optInt("cpu"), health.optInt("cpu") > 90, ""));
-        cells.add(cell("Memory", health.optInt("memory"), health.optInt("memory") > 90, ""));
-        if (!health.isNull("gpu")) {
-            cells.add(cell("GPU", health.optInt("gpu"), health.optInt("gpu") > 90, ""));
-        }
-        if (!health.isNull("battery")) {
-            boolean charging = health.optBoolean("charging");
-            cells.add(cell("Battery", health.optInt("battery"), health.optInt("battery") < 15 && !charging, charging ? "+" : ""));
-        }
-        card.health.addView(look.even(cells.toArray(new View[0])), look.wide(12));
+        card.play.icon(health.optBoolean("playing") ? "pause" : "play_arrow").lit(health.optBoolean("playing"));
+        gauge(card.meters[0], health.isNull("temperature") ? "CPU" : "CPU " + health.optInt("temperature") + "°", health, "cpu", "", health.optInt("cpu") > 90);
+        gauge(card.meters[1], "Memory", health, "memory", "", health.optInt("memory") > 90);
+        gauge(card.meters[2], "GPU", health, "gpu", "", health.optInt("gpu") > 90);
+        boolean charging = health.optBoolean("charging");
+        gauge(card.meters[3], "Battery", health, "battery", charging ? "+" : "", health.optInt("battery") < 15 && !charging);
     }
 
-    private View cell(String name, int percent, boolean bad, String more) {
-        LinearLayout cell = look.column();
-        cell.addView(look.line(name, 12, look.dull));
-        cell.addView(look.line(percent + "%" + more, 18, bad ? look.error : look.text));
-        LinearLayout meter = new LinearLayout(this);
-        View full = new View(this);
-        full.setBackgroundColor(bad ? look.error : look.accent);
-        View rest = new View(this);
-        rest.setBackgroundColor(look.edge);
-        int part = Math.max(0, Math.min(100, percent));
-        meter.addView(full, new LinearLayout.LayoutParams(0, look.dp(3), part));
-        meter.addView(rest, new LinearLayout.LayoutParams(0, look.dp(3), 100 - part));
-        cell.addView(meter, look.wide(4));
-        return cell;
+    private static void gauge(Meter meter, String name, JSONObject health, String what, String more, boolean bad) {
+        meter.setVisibility(health.isNull(what) ? View.GONE : View.VISIBLE);
+        if (!health.isNull(what)) {
+            meter.show(name, health.optInt(what), more, bad);
+        }
     }
 
     // Files.

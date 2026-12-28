@@ -15,17 +15,14 @@ import android.widget.TextView;
 /** The page of a note. What is written is kept a moment later. */
 public final class NoteActivity extends Activity {
     private static final long SAVES = 1_000;
-    private static final long SURE = 4_000;
 
     private final Runnable watcher = this::follow;
     private final Runnable saves = this::save;
     private Core core;
     private EditText page;
-    private TextView remove;
     private String id;
     /** The words as they are kept. */
     private String base = "";
-    private boolean sure;
     private boolean gone;
 
     @Override
@@ -38,7 +35,8 @@ public final class NoteActivity extends Activity {
         base = note == null ? "" : note.text();
 
         page = look.field("Write");
-        page.setBackground(null);
+        page.setBackground(look.plate());
+        page.setPadding(look.dp(16), look.dp(14), look.dp(16), look.dp(14));
         page.setGravity(Gravity.TOP);
         page.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         // The page keeps what was not saved over a turn of the phone.
@@ -57,31 +55,26 @@ public final class NoteActivity extends Activity {
                 core.main.postDelayed(saves, SAVES);
             }
         });
-        remove = look.button("Delete", () -> {
-            if (sure) {
-                gone = true;
-                if (id != null) {
-                    core.notes.remove(id);
-                    core.noted();
-                }
-                finish();
-            } else {
-                sure = true;
-                remove.setText("SURE?");
-                core.main.postDelayed(() -> {
-                    sure = false;
-                    remove.setText("DELETE");
-                }, SURE);
+        Key remove = new Key(this, look, "delete", "Delete", () -> {
+            gone = true;
+            if (id != null) {
+                core.notes.remove(id);
+                core.noted();
             }
-        });
-        LinearLayout head = look.row(look.key("arrow_back", "Back", this::finish));
-        head.addView(look.line("NOTE", 17, look.text), Look.rest());
-        head.addView(remove);
+            finish();
+        }).holds();
+        LinearLayout head = look.row();
+        head.addView(new Key(this, look, "arrow_back", "Back", this::finish), look.sized(52, 48));
+        TextView name = look.line("NOTE", 17, look.text);
+        name.setPadding(look.dp(14), 0, 0, 0);
+        head.addView(name, Look.rest());
+        head.addView(remove, look.sized(52, 48));
         LinearLayout all = look.column();
-        head.setPadding(look.dp(8), look.dp(8), look.dp(16), look.dp(4));
+        head.setPadding(look.dp(14), look.dp(10), look.dp(14), look.dp(10));
         all.addView(head);
         LinearLayout.LayoutParams rest = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
-        rest.leftMargin = rest.rightMargin = look.dp(8);
+        rest.leftMargin = rest.rightMargin = rest.bottomMargin = look.dp(14);
+        all.setBackground(look.ground());
         all.addView(page, rest);
         all.setOnApplyWindowInsetsListener((view, insets) -> {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
