@@ -615,7 +615,7 @@ fn spare_file() -> PathBuf {
 }
 
 /// A number that no other note has.
-fn new_number() -> String {
+pub fn new_number() -> String {
     let mut bytes = [0; 12];
     if getrandom::fill(&mut bytes).is_err() {
         let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
@@ -625,7 +625,7 @@ fn new_number() -> String {
 }
 
 /// The number of this computer. It is not in the file, which may be copied to another one.
-fn me() -> String {
+pub fn me() -> String {
     let machine = std::fs::read_to_string("/etc/machine-id").unwrap_or_default();
     shared::number(&["chili-shell notes", machine.trim(), &state_dir().to_string_lossy()])
 }

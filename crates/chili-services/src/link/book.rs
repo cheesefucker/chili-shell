@@ -59,10 +59,22 @@ pub fn save_stream(stream: Stream) -> Result<()> {
 
 pub fn load() -> Result<Vec<Friend>> {
     match fs::read(path()?) {
-        Ok(bytes) => serde_json::from_slice(&bytes).context("links.json"),
+        Ok(bytes) => read(&bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(error) => Err(error).context("links.json"),
     }
+}
+
+fn read(bytes: &[u8]) -> Result<Vec<Friend>> {
+    let mut all: Vec<serde_json::Value> = serde_json::from_slice(bytes).context("links.json")?;
+    for friend in &mut all {
+        // The app had no notes before it had plans, so nobody has said no to them.
+        let phone = friend["phone"].as_bool().unwrap_or(false);
+        if let Some(rights) = friend.get_mut("rights").and_then(|r| r.as_object_mut()).filter(|r| phone && !r.contains_key("plans")) {
+            rights.insert("notes".into(), true.into());
+        }
+    }
+    serde_json::from_value(all.into()).context("links.json")
 }
 
 pub fn save(friends: &[Friend]) -> Result<()> {

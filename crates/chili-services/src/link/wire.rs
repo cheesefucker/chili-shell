@@ -66,6 +66,8 @@ pub enum Word {
     Health { health: Health },
     Clip { picture: bool, data: String },
     Notes { notes: Vec<Note> },
+    Plans { plans: Vec<Note> },
+    Seen { keys: Vec<String> },
     Open { url: String },
     Offer { id: String, name: String, size: u64 },
     Take { id: String },

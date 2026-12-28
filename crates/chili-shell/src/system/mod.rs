@@ -1,4 +1,6 @@
 pub mod agenda;
+pub mod plans;
+pub mod phrase;
 pub mod cities;
 mod ics;
 pub mod timers;

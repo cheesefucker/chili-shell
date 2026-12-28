@@ -408,6 +408,29 @@ impl Shell {
         }
     }
 
+    /// The other devices hear what is new in the plans, and which reminders were closed here.
+    pub fn tell_plans(&mut self) {
+        let (closed, done) = {
+            let notes = self.notes.get_mut();
+            (std::mem::take(&mut notes.closed), std::mem::take(&mut notes.done))
+        };
+        let agenda = self.agenda.get_mut();
+        for id in done {
+            agenda.plan(|plans| plans.done(&id, true));
+        }
+        if !closed.is_empty() {
+            agenda.plans.seen(&closed);
+        }
+        agenda.follow();
+        let plans = agenda.plans.news();
+        if !plans.is_empty() {
+            self.ask(Request::Link { link: chili_ipc::link::LinkAsk::Plans { id: None, plans } });
+        }
+        if !closed.is_empty() {
+            self.ask(Request::Link { link: chili_ipc::link::LinkAsk::Seen { id: None, keys: closed } });
+        }
+    }
+
     pub fn ask(&self, request: Request) {
         let sender = self.sender.clone();
         self.services.ask(request, move |event| {

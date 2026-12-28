@@ -14,6 +14,8 @@ pub enum Right {
     Clipboard,
     /// The notes are the same on both, but for the secret ones.
     Notes,
+    /// The plans of the calendar are the same on both.
+    Plans,
     /// Its links open here.
     Links,
     /// It offers files.
@@ -35,6 +37,7 @@ pub enum Right {
 pub struct Rights {
     pub clipboard: bool,
     pub notes: bool,
+    pub plans: bool,
     pub links: bool,
     pub files: bool,
     pub look: bool,
@@ -46,14 +49,14 @@ pub struct Rights {
 
 impl Default for Rights {
     fn default() -> Self {
-        Self { clipboard: true, notes: true, links: true, files: true, look: true, control: true, hands: false, screen: false, notices: true }
+        Self { clipboard: true, notes: true, plans: true, links: true, files: true, look: true, control: true, hands: false, screen: false, notices: true }
     }
 }
 
 impl Rights {
-    pub const ALL: [Right; 9] = [Right::Clipboard, Right::Notices, Right::Notes, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands, Right::Screen];
-    /// A phone has no notes, and does not tell its notifications.
-    pub const PHONE: [Right; 6] = [Right::Clipboard, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands];
+    pub const ALL: [Right; 10] = [Right::Clipboard, Right::Notices, Right::Notes, Right::Plans, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands, Right::Screen];
+    /// A phone hears the notifications, and does not tell its own.
+    pub const PHONE: [Right; 9] = [Right::Clipboard, Right::Notices, Right::Notes, Right::Plans, Right::Links, Right::Files, Right::Look, Right::Control, Right::Hands];
 
     /// What is asked about a computer or a phone.
     pub fn of(phone: bool) -> &'static [Right] {
@@ -64,6 +67,7 @@ impl Rights {
         match right {
             Right::Clipboard => self.clipboard,
             Right::Notes => self.notes,
+            Right::Plans => self.plans,
             Right::Links => self.links,
             Right::Files => self.files,
             Right::Look => self.look,
@@ -78,6 +82,7 @@ impl Rights {
         *match right {
             Right::Clipboard => &mut self.clipboard,
             Right::Notes => &mut self.notes,
+            Right::Plans => &mut self.plans,
             Right::Links => &mut self.links,
             Right::Files => &mut self.files,
             Right::Look => &mut self.look,
@@ -483,6 +488,18 @@ pub enum LinkAsk {
         id: Option<String>,
         notes: Vec<Note>,
     },
+    /// The same for the plans of the calendar, each written as a note.
+    Plans {
+        #[serde(default)]
+        id: Option<String>,
+        plans: Vec<Note>,
+    },
+    /// These reminders were closed by hand, so nobody else has to show them.
+    Seen {
+        #[serde(default)]
+        id: Option<String>,
+        keys: Vec<String>,
+    },
     /// The shell tells how its computer is.
     Tell { told: Told },
     /// A notification came here. All who share them see it.
@@ -511,6 +528,10 @@ pub enum LinkEvent {
     Keys { keys: Vec<Key> },
     /// Another computer has these.
     Notes { notes: Vec<Note> },
+    /// The same for the plans.
+    Plans { plans: Vec<Note> },
+    /// These reminders were closed there.
+    Seen { keys: Vec<String> },
     /// A notification of another computer.
     Notice { id: String, name: String, notice: Notice },
     /// Only these of its notifications are still there.

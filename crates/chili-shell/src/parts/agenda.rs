@@ -15,11 +15,13 @@ use crate::{
     shell::Shell,
     system::{
         agenda::{self, Event},
-        apps, time,
+        apps,
+        plans::{Kind, Planned},
+        time,
     },
     ui::{
         button::Button,
-        input::{Input, inside, scrolled},
+        input::{Input, Key, inside, scrolled},
         paint::Paint,
         text::Font,
         theme::{Color, LETTERS, RADIUS, Theme},
@@ -39,6 +41,17 @@ const MOST: usize = 60;
 /// Every calendar has a colour, and they come again after some.
 pub fn tone(theme: &Theme, of: usize) -> Color {
     [theme.accent, theme.text, theme.pick_color(), theme.text_dim][of % 4]
+}
+
+/// The plans of the user have the colour of their kind.
+pub fn colour(theme: &Theme, event: &Event) -> Color {
+    match event.plan.as_ref().map(|p| p.kind) {
+        None => tone(theme, event.of),
+        Some(Kind::Event) => theme.accent,
+        Some(Kind::Birthday) => theme.pick_color(),
+        Some(Kind::Todo) => theme.text,
+        Some(Kind::Shifts) => theme.text_dim,
+    }
 }
 
 pub fn midnight(date: Date) -> i64 {
@@ -66,6 +79,9 @@ fn settings(shell: &Shell) {
 enum Hit {
     Join(usize),
     Settings,
+    /// A plan, and its box.
+    Plan(usize),
+    Check(usize),
 }
 
 /// Events under each other, by their days if these have names.
@@ -73,6 +89,7 @@ enum Hit {
 pub struct Listing {
     hits: Hits<Hit>,
     calls: Vec<String>,
+    plans: Vec<Planned>,
     scroll: f32,
     more: f32,
 }
@@ -86,7 +103,8 @@ impl Listing {
         self.scroll = 0.0;
     }
 
-    pub fn input(&mut self, shell: &Shell, input: Input) {
+    /// Returns the plan that was clicked, and whether its box was.
+    pub fn input(&mut self, shell: &Shell, input: Input) -> Option<(Planned, bool)> {
         if let Input::Scroll { dy, fingers } = input {
             self.scroll = (self.scroll + scrolled(dy, fingers, 40.0)).clamp(0.0, self.more.max(0.0));
         }
@@ -98,20 +116,27 @@ impl Listing {
                 }
             }
             Some(Hit::Settings) => settings(shell),
+            Some(Hit::Plan(at)) => return self.plans.get(at).cloned().map(|p| (p, false)),
+            Some(Hit::Check(at)) => return self.plans.get(at).cloned().map(|p| (p, true)),
             None => {}
         }
+        None
     }
 
     pub fn draw(&mut self, shell: &Shell, paint: &mut Paint, area: [f32; 4], days: &[(String, Vec<Event>)]) {
+        self.list(shell, paint, area, days);
+        if days.iter().all(|(_, events)| events.is_empty()) {
+            self.empty(shell, paint, area);
+        }
+    }
+
+    /// The same, and nothing is said when there is nothing.
+    pub fn list(&mut self, shell: &Shell, paint: &mut Paint, area: [f32; 4], days: &[(String, Vec<Event>)]) {
         let theme = &shell.theme;
         self.hits.rects.clear();
         self.calls.clear();
+        self.plans.clear();
         let [x, y, w, h] = area;
-        if days.iter().all(|(_, events)| events.is_empty()) {
-            self.more = 0.0;
-            self.empty(shell, paint, area);
-            return;
-        }
         let now = Timestamp::now().as_second();
         let height = |(name, events): &(String, Vec<Event>)| events.len() as f32 * ROW + if name.is_empty() { 0.0 } else { GROUP };
         self.more = days.iter().map(height).sum::<f32>() - h;
@@ -136,15 +161,37 @@ impl Listing {
 
     fn row(&mut self, shell: &Shell, paint: &mut Paint, event: &Event, [x, y, w, h]: [f32; 4], area: [f32; 4], now: i64) {
         let theme = &shell.theme;
-        let (over, on) = (event.end <= now && event.start < now, !event.whole && event.start <= now && event.end > now);
-        paint.rect([x, y + 5.0, 3.0, h - 12.0], if over { theme.low } else { tone(theme, event.of) }, 0.0);
+        let plan = event.plan.as_ref();
+        let done = plan.is_some_and(|p| p.done);
+        let (over, on) = (done || plan.is_none_or(|p| p.kind != Kind::Todo) && event.end <= now && event.start < now, !event.whole && event.start <= now && event.end > now);
+        let row = [x, y, w, h];
+        // Only what is seen can be clicked.
+        let top = y.max(area[1]);
+        let seen = [x, top, w, ((y + h).min(area[1] + area[3]) - top).max(0.0)];
+        if let Some(plan) = plan {
+            if self.hits.pointer.at.is_some_and(|p| inside(seen, p)) {
+                lit(paint, theme, [x - 8.0, y - 2.0, w + 16.0, h - 2.0]);
+            }
+            if plan.kind == Kind::Todo {
+                let icon = if done { "check_box" } else { "check_box_outline_blank" };
+                paint.centered(icon, Font::icons(22.0), [x - 6.0, y, 28.0, h - 6.0], if done { theme.low } else { theme.accent });
+                self.hits.rects.push((Hit::Check(self.plans.len()), [seen[0] - 8.0, seen[1], 36.0, seen[3]]));
+            }
+            self.hits.rects.push((Hit::Plan(self.plans.len()), seen));
+            self.plans.push(plan.clone());
+        }
+        let boxed = if plan.is_some_and(|p| p.kind == Kind::Todo) { 14.0 } else { 0.0 };
+        if boxed == 0.0 {
+            paint.rect([x, y + 5.0, 3.0, h - 12.0], if over { theme.low } else { colour(theme, event) }, 0.0);
+        }
+        let [x, w] = [row[0] + boxed, row[2] - boxed];
         let room = w - 14.0 - if event.call.is_some() { JOIN + 10.0 } else { 0.0 };
         let title = paint.elided(&event.title.replace('\n', " "), Font::mono(LETTERS), room);
         paint.label(&title, Font::mono(LETTERS), x + 14.0, y + 2.0, if over { theme.dull() } else if on { theme.accent } else { theme.text });
         let place = event.place.lines().next().unwrap_or_default();
         // A link is on the button already.
         let place = if place.is_empty() || place.contains("://") { String::new() } else { format!("  {place}") };
-        let detail = paint.elided(&format!("{}{place}", agenda::hours(event)), Font::mono(SMALL), room);
+        let detail = paint.elided(&format!("{}{place}", about(event)), Font::mono(SMALL), room);
         paint.label(&detail, Font::mono(SMALL), x + 14.0, y + 24.0, theme.dull());
         if let Some(link) = &event.call {
             let rect = [x + w - JOIN, y + 6.0, JOIN, 32.0];
@@ -161,7 +208,7 @@ impl Listing {
         let theme = &shell.theme;
         let agenda = shell.agenda.borrow();
         let font = Font::mono(LETTERS);
-        if agenda.calendars().is_empty() {
+        if agenda.calendars().is_empty() && agenda.plans.is_empty() {
             let middle = y + h / 2.0;
             paint.centered("No calendars yet", font, [x, middle - 44.0, w, 30.0], theme.dull());
             self.hits.button(shell, paint, Button::words("Add a calendar"), Hit::Settings, [x + w / 2.0 - 90.0, middle, 180.0, 34.0], true);
@@ -175,10 +222,21 @@ impl Listing {
     }
 }
 
+/// Under the title.
+fn about(event: &Event) -> String {
+    match event.plan.as_ref().map(|p| (p.kind, p.done)) {
+        Some((Kind::Birthday, _)) => "Birthday".into(),
+        Some((Kind::Todo, true)) => "Done".into(),
+        Some((Kind::Todo, _)) if event.whole => "To do".into(),
+        _ => agenda::hours(event),
+    }
+}
+
 /// What is on now and what comes, by days.
 #[derive(Default)]
 pub struct Ahead {
     list: Listing,
+    desk: super::plans::Desk,
 }
 
 fn name(day: Date, today: Date) -> String {
@@ -207,19 +265,48 @@ fn by_days(events: impl Iterator<Item = Event>, today: Date, day_of: impl Fn(i64
 impl Part for Ahead {
     fn deadline(&self) -> Option<Instant> {
         let past = Timestamp::now().as_millisecond().rem_euclid(60_000) as u64;
-        Some(Instant::now() + Duration::from_millis(60_010 - past))
+        let minute = Instant::now() + Duration::from_millis(60_010 - past);
+        Some(self.desk.deadline().map_or(minute, |blink| blink.min(minute)))
+    }
+
+    fn update(&mut self, shell: &Shell, _dt: f32) -> bool {
+        self.desk.update(shell)
+    }
+
+    fn typing(&self) -> bool {
+        self.desk.is_open()
+    }
+
+    fn key(&mut self, shell: &Shell, key: &Key) -> bool {
+        self.desk.key(shell, key)
+    }
+
+    fn escape(&mut self, shell: &Shell) -> bool {
+        self.desk.close(shell)
+    }
+
+    fn close(&mut self, _shell: &Shell) {
+        self.desk = super::plans::Desk::default();
     }
 
     fn scrolls(&self) -> bool {
-        self.list.scrolls()
+        !self.desk.is_open() && self.list.scrolls()
     }
 
     fn input(&mut self, shell: &Shell, input: Input) -> bool {
-        self.list.input(shell, input);
+        if self.desk.is_open() {
+            self.desk.input(shell, input);
+        } else if let Some((plan, checked)) = self.list.input(shell, input) {
+            super::plans::tapped(shell, &mut self.desk, &plan, checked);
+        }
         true
     }
 
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, _passes: &mut Vec<Pass>, [w, h]: [f32; 2]) {
+        if self.desk.is_open() {
+            self.desk.draw(shell, paint, [w, h]);
+            return;
+        }
         let theme = &shell.theme;
         let now = Timestamp::now().as_second();
         let zone = TimeZone::system();
@@ -265,7 +352,7 @@ mod tests {
     #[test]
     fn events_stand_under_their_days() {
         let day = |at: i64| Timestamp::from_second(at).unwrap().to_zoned_datetime(TimeZone::UTC).date();
-        let event = |start: i64| Event { title: String::new(), place: String::new(), call: None, start, end: start + 60, whole: false, of: 0 };
+        let event = |start: i64| Event { title: String::new(), place: String::new(), call: None, start, end: start + 60, whole: false, of: 0, plan: None };
         let today = Date::new(1970, 1, 3).unwrap();
         let days = by_days([0, 2 * 86400, 3 * 86400, 5 * 86400].into_iter().map(event), today, day);
         let seen: Vec<(&str, usize)> = days.iter().map(|(name, events)| (name.as_str(), events.len())).collect();

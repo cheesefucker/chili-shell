@@ -422,6 +422,7 @@ impl App {
             self.text.forget();
         }
         self.shell.tell_notes();
+        self.shell.tell_plans();
         self.inhibit(qh);
         crate::capture::Captures::start(self, qh);
         // They are needed until the overview is gone, and not only until it is told to go.
@@ -556,7 +557,7 @@ impl App {
 
     /// Tells about the events that are near and the timers that are over.
     fn remind(&mut self) {
-        use crate::system::{agenda, notifications::{Note, OPEN, Told}};
+        use crate::system::{agenda, notifications::{DONE, Note, OPEN, Told}, plans::Kind};
         let shell = &self.shell;
         let post = shell.post();
         let now = jiff::Timestamp::now();
@@ -566,6 +567,17 @@ impl App {
             let told: Vec<String> = [when, agenda::hours(&event), event.place.lines().next().unwrap_or_default().to_owned()].into_iter().filter(|t| !t.is_empty()).collect();
             let join = event.call.map(|link| (format!("{OPEN}{link}"), "Join".to_owned()));
             let note = Note::own("Calendar", "x-office-calendar", event.title, told.join(" \u{b7} "), join.into_iter().collect(), 60);
+            post(Message::Notes(Told::Note(Box::new(note))));
+        }
+        let bells = shell.agenda.borrow_mut().bells(now.as_second());
+        for bell in bells {
+            let event = bell.event;
+            let Some(plan) = &event.plan else { continue };
+            let words = [agenda::when(&event, now.as_second()), event.place.clone()];
+            let told: Vec<String> = words.into_iter().filter(|t| !t.is_empty()).collect();
+            let done = (plan.kind == Kind::Todo).then(|| (format!("{DONE}{}", plan.id), "Done".to_owned()));
+            let mut note = Note::own("Calendar", "x-office-calendar", event.title.clone(), told.join(" \u{b7} "), done.into_iter().collect(), 60);
+            note.bell = bell.key;
             post(Message::Notes(Told::Note(Box::new(note))));
         }
         let over = shell.timers.borrow_mut().due(now.as_millisecond());
@@ -841,14 +853,30 @@ impl App {
             LinkEvent::Enter { .. } | LinkEvent::Loaded { .. } | LinkEvent::Lost { .. } | LinkEvent::Drop { .. } => {}
             LinkEvent::Links { links } => {
                 let shares = |m: &chili_ipc::link::Machine| m.paired && m.online && m.rights.notes;
+                let plans = |m: &chili_ipc::link::Machine| m.paired && m.online && m.rights.plans;
+                let hears = |m: &chili_ipc::link::Machine| m.paired && m.online && m.rights.notices;
                 let old = std::mem::replace(&mut shell.links, links);
                 let mates = |m: &chili_ipc::link::Machine| m.paired && m.rights.notices && !m.phone;
                 let machines = &shell.links.machines;
                 shell.notes.get_mut().forget(|mate| !machines.iter().any(|m| m.id == mate.id && mates(m)));
-                for machine in machines.iter().filter(|m| m.online && mates(m)) {
+                for machine in machines.iter().filter(|m| hears(m)) {
                     // What was closed while it was away is not kept there.
-                    if !old.machines.iter().any(|o| o.id == machine.id && o.online && mates(o)) {
+                    if !old.machines.iter().any(|o| o.id == machine.id && hears(o)) {
                         shell.notes.borrow().tell_living(Some(machine.id.clone()));
+                    }
+                }
+                for machine in shell.links.machines.iter().filter(|m| plans(m)) {
+                    if !old.machines.iter().any(|o| o.id == machine.id && plans(o)) {
+                        let (all, keys) = {
+                            let agenda = shell.agenda.borrow();
+                            (agenda.plans.all(), agenda.plans.closed())
+                        };
+                        for plans in [all, Vec::new()] {
+                            shell.ask(chili_ipc::Request::Link { link: LinkAsk::Plans { id: Some(machine.id.clone()), plans } });
+                        }
+                        if !keys.is_empty() {
+                            shell.ask(chili_ipc::Request::Link { link: LinkAsk::Seen { id: Some(machine.id.clone()), keys } });
+                        }
                     }
                 }
                 // Whoever has just come hears of everything.
@@ -860,6 +888,20 @@ impl App {
                             shell.ask(chili_ipc::Request::Link { link: LinkAsk::Notes { id: Some(machine.id.clone()), notes } });
                         }
                     }
+                }
+            }
+            LinkEvent::Plans { plans } => {
+                shell.agenda.get_mut().plan(|all| all.receive(plans));
+                shell.tell_plans();
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
+            LinkEvent::Seen { keys } => {
+                shell.agenda.get_mut().plans.seen(&keys);
+                shell.notes.get_mut().seen(&keys);
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
                 }
             }
             LinkEvent::Notes { notes } => {

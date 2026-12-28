@@ -70,6 +70,7 @@ pub const KINDS: &[Kind] = &[
     kind("Time", "world", "World clock", "public", "The time in a city you choose", Column::Right),
     kind("Time", "town", "Small clock", "schedule", "A city in a small block", Column::Right),
     kind("Time", "calendar", "Calendar", "calendar_month", "A month, and what is on its days", Column::Right),
+    kind("Time", "plans", "Today", "check_box", "Your plans and things to do", Column::Right),
     kind("Time", "agenda", "Events", "schedule", "What comes next in your calendars", Column::Right),
     kind("Time", "timer", "Timer", "timer", "Rings with the dashboard closed too", Column::Right),
     kind("Time", "passed", "Time passed", "hourglass_bottom", "Day, week, month and year", Column::Left),

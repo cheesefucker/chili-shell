@@ -4,13 +4,13 @@
 use chili_gfx::Pass;
 use jiff::{ToSpan, civil::Date};
 
-use super::{Part, agenda::{self, Listing}, rule, words, words_width};
+use super::{Part, agenda::{self, Listing}, plans::{Desk, tapped}, rule, words, words_width};
 use crate::{
     shell::Shell,
-    system::time,
+    system::{plans::Kind, time},
     ui::{
         button::Button,
-        input::{Input, LEFT, Pointer, Stroke, inside},
+        input::{Input, Key, LEFT, Pointer, Stroke, inside},
         leaf::Leaf,
         paint::Paint,
         text::Font,
@@ -52,6 +52,9 @@ enum Hit {
     /// From a day to its month.
     Month,
     Day(u32),
+    Add,
+    /// A day of work becomes one of rest, or the other way.
+    Shift(usize),
 }
 
 /// The place of a day among the six weeks of a month.
@@ -72,6 +75,16 @@ pub struct Calendar {
     /// The day that is seen instead of the month.
     day: Option<Date>,
     list: Listing,
+    desk: Desk,
+    /// The schedules of the day that is seen.
+    shifts: Vec<String>,
+}
+
+/// What a month shows of a day.
+#[derive(Clone, Default)]
+struct Marked {
+    tones: Vec<Color>,
+    work: bool,
 }
 
 impl Calendar {
@@ -88,6 +101,8 @@ impl Calendar {
             pressed: None,
             day: None,
             list: Listing::default(),
+            desk: Desk::default(),
+            shifts: Vec::new(),
         }
     }
 
@@ -106,7 +121,7 @@ impl Calendar {
         (1..=length(year, month)).find(|day| inside(cell((before + day - 1) as usize), at))
     }
 
-    fn act(&mut self, hit: Hit) {
+    fn act(&mut self, shell: &Shell, hit: Hit) {
         let step = match hit {
             Hit::Back => -1,
             Hit::Forward => 1,
@@ -117,6 +132,12 @@ impl Calendar {
                 let (year, month) = (self.at.div_euclid(12), self.at.rem_euclid(12) + 1);
                 self.day = Date::new(year as i16, month as i8, day as i8).ok();
                 self.list.top();
+            }
+            Hit::Add => self.desk.begin(shell, self.day),
+            Hit::Shift(at) => {
+                if let (Some(day), Some(id)) = (self.day, self.shifts.get(at)) {
+                    shell.agenda.borrow_mut().plan(|plans| plans.shift(id, day));
+                }
             }
             Hit::Month => {
                 self.day = None;
@@ -139,21 +160,24 @@ impl Calendar {
         }
     }
 
-    /// The colours of the calendars that have something on each day of a month.
-    fn marked(shell: &Shell, year: i32, month: u32) -> Vec<Vec<Color>> {
+    /// The colours of what is on each day of a month. The days of work are apart: they are many.
+    fn marked(shell: &Shell, year: i32, month: u32) -> Vec<Marked> {
         let agenda = shell.agenda.borrow();
         let Some(first) = Date::new(year as i16, month as i8, 1).ok().filter(|_| !agenda.events.is_empty()) else { return Vec::new() };
         let starts: Vec<i64> = (0..=i64::from(length(year, month))).map(|day| agenda::midnight(first.saturating_add(day.days()))).collect();
-        let mut seen: Vec<Vec<usize>> = vec![Vec::new(); starts.len() - 1];
+        let mut seen = vec![Marked::default(); starts.len() - 1];
         for event in agenda.between(starts[0], starts[starts.len() - 1]) {
             for (day, pair) in starts.windows(2).enumerate() {
                 let on = event.start < pair[1] && (event.end > pair[0] || event.start >= pair[0]);
-                if on && !seen[day].contains(&event.of) {
-                    seen[day].push(event.of);
+                let tone = agenda::colour(&shell.theme, event);
+                match event.plan.as_ref().map(|p| p.kind) {
+                    Some(Kind::Shifts) => seen[day].work |= event.start >= pair[0] && event.start < pair[1],
+                    _ if on && !seen[day].tones.contains(&tone) => seen[day].tones.push(tone),
+                    _ => {}
                 }
             }
         }
-        seen.into_iter().map(|day| day.into_iter().map(|of| agenda::tone(&shell.theme, of)).collect()).collect()
+        seen
     }
 
     fn draw_day(&mut self, shell: &Shell, paint: &mut Paint, day: Date, [w, h]: [f32; 2]) {
@@ -162,8 +186,8 @@ impl Calendar {
         let tall = paint.measure("A", Font::mono(LETTERS))[1];
         words(paint, &title, LETTERS, 18.0, 13.0 + (33.0 - tall) / 2.0, if day == agenda::today() { theme.text } else { theme.accent });
         let mut hits = vec![(Hit::Title, [18.0, 13.0, words_width(paint, &title, LETTERS), 33.0])];
-        for (i, (hit, mut button)) in [(Hit::Month, Button::icon("calendar_month")), (Hit::Back, Button::words("<")), (Hit::Forward, Button::words(">"))].into_iter().enumerate() {
-            let rect = [w - 148.0 + i as f32 * 45.0, 13.0, 35.0, 30.0];
+        for (i, (hit, mut button)) in [(Hit::Add, Button::icon("add")), (Hit::Month, Button::icon("calendar_month")), (Hit::Back, Button::words("<")), (Hit::Forward, Button::words(">"))].into_iter().enumerate() {
+            let rect = [w - 183.0 + i as f32 * 42.0, 13.0, 35.0, 30.0];
             button.hovered = self.pointer.over(rect);
             button.pressed = button.hovered && self.pressed == Some(hit);
             button.draw(paint, theme, rect);
@@ -172,7 +196,21 @@ impl Calendar {
         rule(paint, theme, 0.0, 52.0, w, false);
         let span = [agenda::midnight(day), agenda::midnight(agenda::tomorrow(day))];
         let events: Vec<_> = shell.agenda.borrow().between(span[0], span[1]).cloned().collect();
-        self.list.draw(shell, paint, [0.0, 58.0, w, h - 66.0], &[(String::new(), events)]);
+        let shifts = shell.agenda.borrow().plans.schedules(day);
+        let foot = if shifts.is_empty() { 0.0 } else { 46.0 };
+        self.list.draw(shell, paint, [0.0, 58.0, w, h - 66.0 - foot], &[(String::new(), events)]);
+        self.shifts = shifts.iter().map(|(id, ..)| id.clone()).collect();
+        let one = (w - 36.0 + 8.0) / shifts.len().max(1) as f32 - 8.0;
+        for (i, (_, title, works)) in shifts.iter().enumerate() {
+            let text = format!("{title}: {}", if *works { "take the day off" } else { "work this day" });
+            let text = paint.elided(&text, Font::mono(LETTERS), one - 16.0);
+            let rect = [18.0 + i as f32 * (one + 8.0), h - 48.0, one, 34.0];
+            let mut button = Button::words(&text);
+            button.hovered = self.pointer.over(rect);
+            button.pressed = button.hovered && self.pressed == Some(Hit::Shift(i));
+            button.draw(paint, theme, rect);
+            hits.push((Hit::Shift(i), rect));
+        }
         self.hits = hits;
     }
 
@@ -236,9 +274,13 @@ impl Calendar {
                 theme.text
             };
             paint.centered(&text, font, cell(i), color);
-            if let Some(tones) = marked.get(day as usize - 1).filter(|t| !t.is_empty()) {
+            if let Some(marked) = marked.get(day as usize - 1) {
                 let one = if today == Some(i) { Some(theme.surface) } else { past.then_some(theme.low) };
-                let tones: Vec<Color> = tones.iter().map(|tone| one.unwrap_or(*tone)).collect();
+                if marked.work {
+                    let [x, y, w, _] = cell(i);
+                    paint.rect([x + 9.0, y + 3.0, w - 18.0, 2.0], one.unwrap_or(theme.text_dim), 0.0);
+                }
+                let tones: Vec<Color> = marked.tones.iter().map(|tone| one.unwrap_or(*tone)).collect();
                 agenda::marks(paint, &tones, cell(i));
             }
         }
@@ -246,16 +288,37 @@ impl Calendar {
 }
 
 impl Part for Calendar {
-    fn update(&mut self, _shell: &Shell, dt: f32) -> bool {
+    fn update(&mut self, shell: &Shell, dt: f32) -> bool {
+        let pasted = self.desk.update(shell);
         let moving = self.leaf.step(self.at - self.base, dt);
         let popping = self.wave < 1.1;
         self.wave = (self.wave + dt).min(1.1);
-        moving || popping
+        moving || popping || pasted
+    }
+
+    fn deadline(&self) -> Option<std::time::Instant> {
+        self.desk.deadline()
+    }
+
+    fn typing(&self) -> bool {
+        self.desk.is_open()
+    }
+
+    fn key(&mut self, shell: &Shell, key: &Key) -> bool {
+        self.desk.key(shell, key)
+    }
+
+    fn escape(&mut self, shell: &Shell) -> bool {
+        self.desk.close(shell)
+    }
+
+    fn close(&mut self, _shell: &Shell) {
+        self.desk = Desk::default();
     }
 
     /// The months are pages, to the sides and up and down.
     fn fingers(&mut self, _shell: &Shell, stroke: Stroke) -> bool {
-        if self.day.is_some() {
+        if self.day.is_some() || self.desk.is_open() {
             return false;
         }
         if let Some(at) = self.leaf.stroke(stroke) {
@@ -265,13 +328,20 @@ impl Part for Calendar {
     }
 
     fn scrolls(&self) -> bool {
-        self.day.is_some() && self.list.scrolls()
+        self.day.is_some() && !self.desk.is_open() && self.list.scrolls()
     }
 
     fn input(&mut self, shell: &Shell, input: Input) -> bool {
         self.pointer.feed(input);
-        if self.day.is_some() {
-            self.list.input(shell, input);
+        if self.desk.is_open() {
+            self.desk.input(shell, input);
+            return true;
+        }
+        if self.day.is_some()
+            && let Some((plan, checked)) = self.list.input(shell, input)
+        {
+            tapped(shell, &mut self.desk, &plan, checked);
+            return true;
         }
         let over = self.pointer.at.and_then(|p| self.hits.iter().find(|(_, r)| inside(*r, p))).map(|(h, _)| *h);
         let over = over.or_else(|| self.under().map(Hit::Day));
@@ -280,7 +350,7 @@ impl Part for Calendar {
             Input::Release(LEFT) => {
                 let pressed = self.pressed.take();
                 if let Some(hit) = over.filter(|_| pressed == over) {
-                    self.act(hit);
+                    self.act(shell, hit);
                 }
             }
             Input::Leave => self.pressed = None,
@@ -296,6 +366,10 @@ impl Part for Calendar {
     fn draw(&mut self, shell: &Shell, paint: &mut Paint, _passes: &mut Vec<Pass>, size: [f32; 2]) {
         let theme = &shell.theme;
         let [w, h] = size;
+        if self.desk.is_open() {
+            self.desk.draw(shell, paint, size);
+            return;
+        }
         if let Some(day) = self.day {
             self.draw_day(shell, paint, day, size);
             return;
@@ -308,9 +382,8 @@ impl Part for Calendar {
         words(paint, &title, LETTERS, 18.0, 13.0 + (33.0 - th) / 2.0, if current { theme.text } else { theme.accent });
         let mut hits = vec![(Hit::Title, [18.0, 13.0, words_width(paint, &title, LETTERS), 33.0])];
         let over = self.pointer.at.and_then(|p| hits.iter().chain(self.hits.iter()).find(|(_, r)| inside(*r, p))).map(|(h, _)| *h);
-        for (i, (hit, text)) in [(Hit::Back, "<"), (Hit::Forward, ">")].into_iter().enumerate() {
-            let rect = [w - 103.0 + i as f32 * 45.0, 13.0, 35.0, 30.0];
-            let mut button = Button::words(text);
+        for (i, (hit, mut button)) in [(Hit::Add, Button::icon("add")), (Hit::Back, Button::words("<")), (Hit::Forward, Button::words(">"))].into_iter().enumerate() {
+            let rect = [w - 148.0 + i as f32 * 45.0, 13.0, 35.0, 30.0];
             button.hovered = over == Some(hit);
             button.pressed = button.hovered && self.pressed == Some(hit);
             button.draw(paint, theme, rect);

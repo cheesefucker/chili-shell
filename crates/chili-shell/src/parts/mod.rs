@@ -26,6 +26,7 @@ pub mod network;
 pub mod processes;
 pub mod processor;
 pub mod storage;
+pub mod plans;
 pub mod player;
 pub mod rates;
 pub mod sound;
@@ -145,6 +146,7 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
         "player" => Some((Box::new(player::Player::new()), [530.0, 342.0])),
         "calendar" => Some((Box::new(calendar::Calendar::new()), [375.0, 322.0])),
         "agenda" => Some((Box::new(agenda::Ahead::default()), agenda::SIZE)),
+        "plans" => Some((Box::new(plans::Today::default()), plans::SIZE)),
         "timer" => Some((Box::new(timer::Timer::new(name)), timer::SIZE)),
         "passed" => Some((Box::new(passed::Passed::new()), [530.0, 210.0])),
         // The two have a page for themselves, under the themes.

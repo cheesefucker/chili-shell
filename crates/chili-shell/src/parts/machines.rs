@@ -186,6 +186,7 @@ fn about(right: Right) -> &'static str {
     match right {
         Right::Clipboard => "Share the clipboard",
         Right::Notes => "Share the notes, not the secret ones",
+        Right::Plans => "Share the calendar",
         Right::Links => "Its links open here",
         Right::Files => "It can offer files",
         Right::Look => "It sees how this one is",
@@ -199,6 +200,7 @@ fn about(right: Right) -> &'static str {
 fn about_phone(right: Right) -> &'static str {
     match right {
         Right::Control => "It locks this one, plays and pauses",
+        Right::Notices => "It shows the notifications",
         Right::Hands => "It is a touchpad and a keyboard here",
         _ => about(right),
     }

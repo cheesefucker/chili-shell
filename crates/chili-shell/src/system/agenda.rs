@@ -12,11 +12,15 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use jiff::Timestamp;
+use jiff::{Timestamp, ToSpan, civil::Date};
 use serde::{Deserialize, Serialize};
 
 pub use super::ics::Event;
-use super::{ics, time};
+use super::{
+    ics,
+    plans::{Bell, Plans, day_of},
+    time,
+};
 use crate::ui::theme::{read_state, state_dir, write_state};
 
 /// The links are secrets, so they are not in the config, which some people publish.
@@ -58,7 +62,13 @@ pub struct Found {
 #[derive(Default)]
 pub struct Agenda {
     saved: Saved,
+    /// All of them: what was read, and the plans of the user.
     pub events: Vec<Event>,
+    /// Only what was read.
+    read: Vec<Event>,
+    pub plans: Plans,
+    /// The turn of the plans and the day that the events are of.
+    merged: Option<(u64, Date)>,
     pub troubles: Vec<(String, String)>,
     /// The first answer has come.
     pub ready: bool,
@@ -79,7 +89,9 @@ impl Agenda {
         let saved: Saved = read_state(FILE).unwrap_or_default();
         let reader = spawn(tell);
         let _ = reader.send(saved.calendars.clone());
-        Self { saved, reader: Some(reader), ..Self::default() }
+        let mut agenda = Self { saved, reader: Some(reader), plans: Plans::load(), ..Self::default() };
+        agenda.follow();
+        agenda
     }
 
     fn save(&self) {
@@ -110,9 +122,32 @@ impl Agenda {
     }
 
     pub fn found(&mut self, found: Found) {
-        self.events = found.events;
+        self.read = found.events;
+        self.merged = None;
+        self.follow();
         self.troubles = found.troubles;
         self.ready = true;
+    }
+
+    /// Puts the plans among the events, if something has changed or it is another day.
+    pub fn follow(&mut self) -> bool {
+        let today = day_of(Timestamp::now().as_second());
+        let now = Some((self.plans.turn, today));
+        if self.merged == now {
+            return false;
+        }
+        self.merged = now;
+        self.events.clone_from(&self.read);
+        let far = |days: i64| today.saturating_add(days.days());
+        self.events.extend(self.plans.events(far(-SPAN[0] / DAY), far(SPAN[1] / DAY), today));
+        self.events.sort_by(|a, b| (a.start, !a.whole, &a.title).cmp(&(b.start, !b.whole, &b.title)));
+        true
+    }
+
+    /// Changes the plans, and is seen at once.
+    pub fn plan(&mut self, change: impl FnOnce(&mut Plans)) {
+        change(&mut self.plans);
+        self.follow();
     }
 
     /// What touches a day, by its first second and that of the next one.
@@ -131,7 +166,7 @@ impl Agenda {
         before.into_iter().flat_map(move |before| {
             self.events
                 .iter()
-                .filter(move |e| !e.whole && e.start + LATE > now && !self.told.contains(&(e.title.clone(), e.start)))
+                .filter(move |e| e.plan.is_none() && !e.whole && e.start + LATE > now && !self.told.contains(&(e.title.clone(), e.start)))
                 .map(move |e| (e.start - before, e))
         })
     }
@@ -139,8 +174,13 @@ impl Agenda {
     /// Looks again within a minute: the clock of the timer stands while the computer sleeps.
     pub fn deadline(&self) -> Option<Instant> {
         let now = Timestamp::now().as_second();
-        let next = self.waiting(now).map(|(at, _)| at).min()?;
+        let next = self.waiting(now).map(|(at, _)| at).chain(self.plans.next(now)).min()?;
         Some(Instant::now() + Duration::from_secs((next - now).clamp(0, 60) as u64))
+    }
+
+    /// The plans it is time to remind of.
+    pub fn bells(&mut self, now: i64) -> Vec<Bell> {
+        self.plans.due(now)
     }
 
     /// Those it is time to tell. Each is told once.
@@ -167,6 +207,19 @@ pub fn hours(event: &Event) -> String {
         format!("{}:{}", at.hours(), at.minutes())
     };
     if event.end > event.start { format!("{} - {}", clock(event.start), clock(event.end)) } else { clock(event.start) }
+}
+
+/// `Tomorrow, 15:00`, as a reminder says it.
+pub fn when(event: &Event, now: i64) -> String {
+    let (day, today) = (day_of(event.start), day_of(now));
+    let away = day.duration_since(today).as_hours() / 24;
+    let name = match away {
+        0 => "Today".to_owned(),
+        1 => "Tomorrow".to_owned(),
+        2..=6 => time::WEEKDAYS[day.weekday().to_monday_zero_offset() as usize].to_owned(),
+        _ => format!("{} {}", day.day(), time::MONTHS[day.month() as usize - 1]),
+    };
+    if event.whole { name } else { format!("{name}, {}", hours(event)) }
 }
 
 struct Source {
@@ -311,7 +364,7 @@ mod tests {
     use super::*;
 
     fn event(title: &str, start: i64, whole: bool) -> Event {
-        Event { title: title.into(), place: String::new(), call: None, start, end: start + 1800, whole, of: 0 }
+        Event { title: title.into(), place: String::new(), call: None, start, end: start + 1800, whole, of: 0, plan: None }
     }
 
     #[test]

@@ -59,6 +59,8 @@ pub struct Note {
     pub reply: Option<String>,
     /// It came to another computer, and is only seen here too.
     pub mate: Option<Mate>,
+    /// It reminds of a plan. Every device does that itself, and knows it by this key.
+    pub bell: String,
 }
 
 /// The computer that a notification came to.
@@ -75,6 +77,8 @@ pub struct Mate {
 const OWN: u32 = 1 << 30;
 /// An action of the shell itself that opens a link, with the link after it.
 pub const OPEN: &str = "open:";
+/// And one that tells that a plan was done, with its id after it.
+pub const DONE: &str = "done:";
 
 /// The key of the action that takes a written answer.
 pub const REPLY: &str = "inline-reply";
@@ -101,7 +105,7 @@ impl Note {
             arrived: SystemTime::now(),
             replaced: false,
             reply: None,
-            mate: None,
+            mate: None, bell: String::new(),
         }
     }
 
@@ -261,7 +265,7 @@ impl Server {
             if hint.is_empty() { "Reply".to_owned() } else { hint }
         });
         let note = Note {
-            mate: None,
+            mate: None, bell: String::new(),
             reply,
             id,
             app: app_name,
@@ -389,7 +393,7 @@ mod tests {
         Told::Note(Box::new(Note {
             id, app: "mail".into(), icon: String::new(), summary: title.into(), body: String::new(), actions, urgency: Urgency::Normal, timeout: -1,
             desktop: String::new(), pid: None, transient: false, resident: false, image: None, image_path: String::new(), arrived: SystemTime::now(),
-            replaced: false, reply: None, mate: None,
+            replaced: false, reply: None, mate: None, bell: String::new(),
         }))
     }
 
@@ -459,6 +463,9 @@ pub struct Notes {
     afar: std::sync::mpsc::Sender<Afar>,
     /// The number of the next one from there. Those of this computer never get so far.
     next: u32,
+    /// The reminders that were closed by hand, and the plans that were done with them.
+    pub closed: Vec<String>,
+    pub done: Vec<String>,
 }
 
 /// The same words on two computers within this time are one notification.
@@ -478,6 +485,8 @@ impl Notes {
             reply,
             afar,
             next: MATES,
+            closed: Vec::new(),
+            done: Vec::new(),
         }
     }
 
@@ -494,7 +503,7 @@ impl Notes {
                     self.remove(id, 3);
                 }
                 // What the shell says is about its own computer.
-                if note.app != "chili-shell" {
+                if note.app != "chili-shell" && note.bell.is_empty() {
                     let _ = self.afar.send(Afar::Note(note.clone()));
                 }
                 self.put(*note);
@@ -548,6 +557,7 @@ impl Notes {
             replaced: notice.again,
             reply: notice.reply,
             mate: Some(Mate { id: machine, name, mark: notice.mark }),
+            bell: String::new(),
         };
         if !self.list.iter().any(|n| n.mate.is_none() && n.twin(&note)) {
             self.put(note);
@@ -613,9 +623,17 @@ impl Notes {
         }
     }
 
+    /// These reminders were closed on another device.
+    pub fn seen(&mut self, keys: &[String]) {
+        for id in self.list.iter().filter(|n| keys.contains(&n.bell)).map(|n| n.id).collect::<Vec<_>>() {
+            self.remove(id, 3);
+        }
+    }
+
     /// The hand took it away.
     pub fn dismiss(&mut self, id: u32) {
         if !self.away(id, Deed::Close) {
+            self.closed.extend(self.get(id).map(|n| n.bell.clone()).filter(|b| !b.is_empty()));
             self.remove(id, 2);
         }
     }
@@ -641,6 +659,9 @@ impl Notes {
         if self.get(id).is_some_and(Note::is_own) {
             if let Some(link) = key.strip_prefix(OPEN) {
                 super::apps::start(&["xdg-open".into(), link.into()], None);
+            }
+            if let Some(plan) = key.strip_prefix(DONE) {
+                self.done.push(plan.to_owned());
             }
             self.dismiss(id);
             return;

@@ -665,10 +665,15 @@ impl Core {
         node.or_else(|| self.friend(id).map(|f| f.name)).unwrap_or_default()
     }
 
-    /// The computers that are there and see the notifications of this one.
+    /// The computers and phones that are there and see the notifications of this one.
     fn sharers(&self) -> Vec<String> {
-        let phone = |id: &str| self.friend(id).is_some_and(|f| f.phone);
-        self.lanes.borrow().iter().filter(|(id, l)| l.online && self.may(id, Right::Notices) && !phone(id)).map(|(id, _)| id.clone()).collect()
+        self.those(None, Right::Notices)
+    }
+
+    /// Those that are there and have this right, or only the one that is meant.
+    fn those(&self, id: Option<&str>, right: Right) -> Vec<String> {
+        let lanes = self.lanes.borrow();
+        lanes.iter().filter(|(to, l)| l.online && id.is_none_or(|id| id == *to) && self.may(to, right)).map(|(to, _)| to.clone()).collect()
     }
 
     /// Speaks to a computer that is there.
@@ -818,6 +823,7 @@ impl Core {
             Word::Look => Some(Right::Look),
             Word::Clip { .. } => Some(Right::Clipboard),
             Word::Notes { .. } => Some(Right::Notes),
+            Word::Plans { .. } | Word::Seen { .. } => Some(Right::Plans),
             Word::Open { .. } => Some(Right::Links),
             Word::Offer { .. } => Some(Right::Files),
             Word::Act { .. } | Word::Play => Some(Right::Control),
@@ -851,6 +857,8 @@ impl Core {
                 }
             }
             Word::Notes { notes } => self.send(LinkEvent::Notes { notes }),
+            Word::Plans { plans } => self.send(LinkEvent::Plans { plans }),
+            Word::Seen { keys } => self.send(LinkEvent::Seen { keys }),
             Word::Notice { .. } if self.friend(id).is_some_and(|f| f.muted) => {}
             Word::Notice { notice } => self.send(LinkEvent::Notice { id: id.to_owned(), name: self.name(id), notice }),
             Word::Play => {
@@ -1120,7 +1128,7 @@ impl Core {
         {
             let mut friends = self.friends.borrow_mut();
             let old = friends.iter().find(|f| f.id == node.id);
-            let (rights, muted, side) = old.map_or_else(|| (Rights { notes: !node.phone, ..Rights::default() }, false, None), |f| (f.rights, f.muted, f.side));
+            let (rights, muted, side) = old.map_or_else(|| (Rights::default(), false, None), |f| (f.rights, f.muted, f.side));
             friends.retain(|f| f.id != node.id);
             friends.push(Friend { id: node.id.clone(), name: node.name.clone(), phone: node.phone, token, rights, muted, side });
             book::save(&friends)?;
@@ -2588,13 +2596,22 @@ impl Core {
             }
             LinkAsk::Deed { id, mark, done } => self.word(&id, Word::Deed { mark, done })?,
             LinkAsk::Notes { id, notes } => {
-                let lanes = self.lanes.borrow();
-                let to: Vec<String> = lanes.iter().filter(|(to, l)| l.online && id.as_ref().is_none_or(|id| id == *to)).map(|(to, _)| to.clone()).collect();
-                drop(lanes);
-                for to in to.iter().filter(|to| self.may(to, Right::Notes)) {
+                for to in self.those(id.as_deref(), Right::Notes) {
                     for notes in handfuls(&notes) {
-                        self.word(to, Word::Notes { notes })?;
+                        self.word(&to, Word::Notes { notes })?;
                     }
+                }
+            }
+            LinkAsk::Plans { id, plans } => {
+                for to in self.those(id.as_deref(), Right::Plans) {
+                    for plans in handfuls(&plans) {
+                        self.word(&to, Word::Plans { plans })?;
+                    }
+                }
+            }
+            LinkAsk::Seen { id, keys } => {
+                for to in self.those(id.as_deref(), Right::Plans) {
+                    self.word(&to, Word::Seen { keys: keys.clone() })?;
                 }
             }
             LinkAsk::Place { id, side } => {

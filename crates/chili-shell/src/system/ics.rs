@@ -22,6 +22,8 @@ pub struct Event {
     pub whole: bool,
     /// Which calendar it is of.
     pub of: usize,
+    /// It is one of the user's own, and can be changed here.
+    pub plan: Option<super::plans::Planned>,
 }
 
 /// More times than this are not looked for in one repetition.
@@ -457,6 +459,7 @@ pub fn read(text: &str, of: usize, [from, to]: [i64; 2]) -> Result<Vec<Event>, S
                 end,
                 whole: entry.start.as_ref().is_some_and(|s| s.whole),
                 of,
+                plan: None,
             });
         }
     }
