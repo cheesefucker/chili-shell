@@ -153,18 +153,32 @@ fn initial(word: &str) -> bool {
     word.ends_with('.') && word.split_terminator('.').all(|part| part.chars().count() == 1 && part.chars().all(char::is_alphabetic))
 }
 
+fn full(part: &str) -> String {
+    part.split(' ').filter(|word| !initial(word)).collect::<Vec<_>>().join(" ")
+}
+
+fn parts(place: &str) -> Vec<String> {
+    let clean: String = place.chars().map(|c| if "«»\"“”„()".contains(c) { ' ' } else { c }).collect();
+    clean.split([',', ';']).map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|p| !p.is_empty()).collect()
+}
+
+/// The name of the house, if more is said than that.
+fn name(place: &str) -> Option<String> {
+    let parts = parts(place);
+    let name = full(parts.first()?);
+    (parts.len() > 1 && name.chars().filter(|c| c.is_alphabetic()).count() > 3).then_some(name)
+}
+
 /// What to look for: all of it, then without initials, which the map writes out, and then without the names of the house, which it may not know.
 fn questions(place: &str) -> Vec<String> {
-    let clean: String = place.chars().map(|c| if "«»\"“”„()".contains(c) { ' ' } else { c }).collect();
-    let parts: Vec<String> = clean.split([',', ';']).map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|p| !p.is_empty()).collect();
+    let parts = parts(place);
     let mut all = Vec::new();
     for from in 0..parts.len().min(4) {
         if from == 0 || parts.len() - from >= 2 {
             all.push(parts[from..].join(", "));
         }
         if from == 0 {
-            let full = |part: &String| part.split(' ').filter(|word| !initial(word)).collect::<Vec<_>>().join(" ");
-            let full = parts.iter().map(full).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ");
+            let full = parts.iter().map(|part| full(part)).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ");
             if !full.is_empty() && full != all[0] {
                 all.push(full);
             }
@@ -174,11 +188,17 @@ fn questions(place: &str) -> Vec<String> {
 }
 
 fn find(place: &str) -> Result<Option<[i32; 2]>> {
-    for (i, question) in questions(place).into_iter().enumerate() {
+    let mut all: Vec<_> = questions(place).into_iter().map(|question| (question, None)).collect();
+    // The words behind the name may be wrong. Alone it is only looked for in the own country, since others have such a house too.
+    if let (Some(name), Some(country)) = (name(place), super::cities::country()) {
+        all.push((name, Some(country)));
+    }
+    for (i, (question, country)) in all.into_iter().enumerate() {
         if i > 0 {
             std::thread::sleep(PAUSE);
         }
-        let url = format!("url = \"https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q={}\"\n", coded(&question));
+        let near = country.map(|country| format!("&countrycodes={country}")).unwrap_or_default();
+        let url = format!("url = \"https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1{near}&q={}\"\n", coded(&question));
         let answer = web::quiet(&["-A", NAME, "--max-time", "20", "--max-filesize", "1000000"], &url)?;
         if let Some(point) = point_of(&serde_json::from_slice(&answer)?, i > 0) {
             return Ok(Some(point));
@@ -310,6 +330,8 @@ mod tests {
     fn initials_are_left_out_at_the_second_try() {
         assert_eq!(questions("SANATORIO O. MAGURNO"), ["SANATORIO O. MAGURNO", "SANATORIO MAGURNO"]);
         assert_eq!(questions("Hall J.R. Smith, Main st. 5"), ["Hall J.R. Smith, Main st. 5", "Hall Smith, Main st. 5"]);
+        assert_eq!(name("Sanatorio O. Magurno, Castro Vidal, Guzman").as_deref(), Some("Sanatorio Magurno"));
+        assert_eq!((name("Moscow"), name("12, Main street")), (None, None));
         assert_eq!(questions("O."), ["O."]);
         assert_eq!(questions("Main street 5."), ["Main street 5."]);
     }

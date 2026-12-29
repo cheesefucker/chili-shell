@@ -221,6 +221,8 @@ pub struct Calendar {
     pub reader: String,
     /// The name of the model there. Empty for the first one that sees pictures.
     pub model: String,
+    /// The language of what is read, such as "Russian". Empty for that of the picture.
+    pub language: String,
     /// Look for the places on OpenStreetMap and show them on a map.
     pub maps: bool,
 }
@@ -444,7 +446,7 @@ impl Default for Clipboard {
 
 impl Default for Calendar {
     fn default() -> Self {
-        Self { reader: "http://127.0.0.1:8080".into(), model: String::new(), maps: true }
+        Self { reader: "http://127.0.0.1:8080".into(), model: String::new(), language: String::new(), maps: true }
     }
 }
 

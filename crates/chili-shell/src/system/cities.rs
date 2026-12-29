@@ -311,6 +311,14 @@ fn zone_place(table: &str, zone: &str) -> Option<[f32; 2]> {
     Some([read(north, 2)?, read(east, 3)?])
 }
 
+/// The country by whose clock the computer is set, in two small letters.
+pub fn country() -> Option<String> {
+    let system = TimeZone::system();
+    let table = std::fs::read_to_string("/usr/share/zoneinfo/zone.tab").ok()?;
+    let line = table.lines().find(|line| !line.starts_with('#') && line.split('\t').nth(2) == system.iana_name())?;
+    Some(line.split('\t').next()?.to_lowercase())
+}
+
 /// The city by which the clock of the computer is set, if it names one.
 pub fn home() -> Option<&'static City> {
     static HOME: OnceLock<Option<City>> = OnceLock::new();

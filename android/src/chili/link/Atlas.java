@@ -79,8 +79,11 @@ final class Atlas {
         }
     }
 
-    /** What to look for: all of it, then without initials, which the map writes out, and then without the names of the house, which the map may not know. */
-    static List<String> questions(String place) {
+    private static String full(String part) {
+        return part.replaceAll("(?<!\\S)(\\p{L}\\.)+(?!\\S)", " ").strip().replaceAll("\\s+", " ");
+    }
+
+    private static List<String> parts(String place) {
         List<String> parts = new ArrayList<>();
         for (String part : place.replaceAll("[«»\"“”„()]", " ").split("[,;]")) {
             String clean = part.strip().replaceAll("\\s+", " ");
@@ -88,6 +91,29 @@ final class Atlas {
                 parts.add(clean);
             }
         }
+        return parts;
+    }
+
+    /** The name of the house, if more is said than that. */
+    static String name(String place) {
+        List<String> parts = parts(place);
+        String name = parts.isEmpty() ? "" : full(parts.get(0));
+        return parts.size() > 1 && name.codePoints().filter(Character::isLetter).count() > 3 ? name : null;
+    }
+
+    /** The country by whose clock the phone is set. */
+    private static String country() {
+        try {
+            String region = android.icu.util.TimeZone.getRegion(java.util.TimeZone.getDefault().getID());
+            return region.matches("[A-Z]{2}") ? region.toLowerCase(java.util.Locale.ROOT) : null;
+        } catch (IllegalArgumentException error) {
+            return null;
+        }
+    }
+
+    /** What to look for: all of it, then without initials, which the map writes out, and then without the names of the house, which the map may not know. */
+    static List<String> questions(String place) {
+        List<String> parts = parts(place);
         List<String> all = new ArrayList<>();
         for (int from = 0; from < Math.min(4, parts.size()); from++) {
             if (from == 0 || parts.size() - from >= 2) {
@@ -96,7 +122,7 @@ final class Atlas {
             if (from == 0) {
                 List<String> full = new ArrayList<>();
                 for (String part : parts) {
-                    String clean = part.replaceAll("(?<!\\S)(\\p{L}\\.)+(?!\\S)", " ").strip().replaceAll("\\s+", " ");
+                    String clean = full(part);
                     if (!clean.isEmpty()) {
                         full.add(clean);
                     }
@@ -113,12 +139,22 @@ final class Atlas {
     /** Degrees to the north and to the east in parts of a hundred thousand, or nothing. Not on the main thread. */
     static int[] find(String place) throws IOException {
         boolean part = false;
-        for (String question : questions(place)) {
+        List<String> all = questions(place);
+        int alone = all.size();
+        String name = name(place);
+        String country = country();
+        // The words behind the name may be wrong. Alone it is only looked for in the own country, since others have such a house too.
+        if (name != null && country != null) {
+            all.add(name);
+        }
+        for (int i = 0; i < all.size(); i++) {
+            String question = all.get(i);
+            String near = i == alone ? "&countrycodes=" + country : "";
             try {
                 if (part) {
                     Thread.sleep(PAUSE);
                 }
-                byte[] answer = get("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + Uri.encode(question));
+                byte[] answer = get("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1" + near + "&q=" + Uri.encode(question));
                 JSONObject first = new JSONArray(new String(answer, StandardCharsets.UTF_8)).optJSONObject(0);
                 // A part of the words may only lead to a street or a house, not to a whole city.
                 if (first != null && (!part || first.optInt("place_rank") >= STREET)) {

@@ -112,6 +112,8 @@ forget = true
 reader = "http://127.0.0.1:8080"
 # Its name there; empty for the first one that sees pictures.
 model = ""
+# The language in which the names and the notes of the plans are written, such as "Russian"; empty for that of the picture.
+language = ""
 # Show the place of a plan on a map. The place is looked for on OpenStreetMap, when the plan is opened.
 maps = true
 

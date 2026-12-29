@@ -380,6 +380,7 @@ pub fn pages() -> Vec<Page> {
             section("Pictures and maps", vec![
                 text("calendar.reader", "Server of the model", "It reads plans from pictures, and speaks as OpenAI does: llama.cpp or Ollama. A computer without one asks a paired computer", "http://127.0.0.1:8080").words("ai llm neural network vision screenshot photo import"),
                 text("calendar.model", "Model", "Its name there. Without one it is the first that sees pictures", "The first that sees").words("ai llm neural network vision"),
+                text("calendar.language", "Language of the plans", "Names and notes are translated into it, such as Russian. Without one they stay as they are in the picture", "That of the picture").words("ai translate translation russian english"),
                 switch("calendar.maps", "Maps of the places", "The place of a plan that is opened is looked for on OpenStreetMap").words("map osm address location geo"),
             ]),
             section("Reminders", vec![
