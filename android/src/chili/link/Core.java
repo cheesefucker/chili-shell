@@ -69,6 +69,9 @@ final class Core {
     private static final double PIXELS = 12_000_000;
     private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
     private static final long PAIRING = 120_000;
+    /** The longest side of a picture that plans are read from, and the time a computer has for it. */
+    private static final int SIDE = 1800;
+    private static final long READS = 330_000;
     /** Connections of those who are not known yet. */
     private static final int STRANGERS = 8;
 
@@ -91,6 +94,9 @@ final class Core {
         }
     }
 
+    /** A picture on its way to a computer, and those that were asked already. */
+    private record Reading(String number, String data, List<String> asked) {}
+
     /** A file that a computer has offered. */
     private record Offered(Friend from, String name, long size) {}
 
@@ -104,6 +110,8 @@ final class Core {
     final Plans plans;
     volatile Pairing pairing;
     volatile String trouble = "";
+    /** The picture that a computer reads plans from now. */
+    private volatile Reading reading;
     /** A window of the app is seen, so that it can open others. */
     volatile boolean seen;
 
@@ -590,6 +598,12 @@ final class Core {
                     planned();
                 }
             }
+            case "found" -> {
+                JSONObject found = word.optJSONObject("found");
+                if (friend.may("plans") && found != null) {
+                    found(friend, found);
+                }
+            }
             case "seen" -> {
                 if (friend.may("plans")) {
                     Bells.seen(this, array(word, "keys"));
@@ -973,6 +987,108 @@ final class Core {
             Log.w(TAG, "the picture is not sent", error);
             return "Not sent, the picture can not be read";
         }
+    }
+
+    // Plans out of a picture. A computer has the model, and the plans come from there as all of them do.
+
+    boolean reads() {
+        return reading != null;
+    }
+
+    /** Sends it to a computer to be read, and tells how it went. Not on the main thread. */
+    String read(Uri uri) {
+        if (reads()) {
+            return "The last picture is still read";
+        }
+        try {
+            Bitmap picture = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.getContentResolver(), uri), (decoder, info, source) -> {
+                int width = info.getSize().getWidth();
+                int height = info.getSize().getHeight();
+                double scale = (double) SIDE / Math.max(width, height);
+                if (scale < 1) {
+                    decoder.setTargetSize(Math.max(1, (int) (width * scale)), Math.max(1, (int) (height * scale)));
+                }
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
+            });
+            // What is clear is white, as on paper.
+            Bitmap plain = Bitmap.createBitmap(picture.getWidth(), picture.getHeight(), Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas = new android.graphics.Canvas(plain);
+            canvas.drawColor(0xffffffff);
+            canvas.drawBitmap(picture, 0, 0, null);
+            ByteArrayOutputStream to = new ByteArrayOutputStream();
+            if (!plain.compress(Bitmap.CompressFormat.JPEG, 90, to)) {
+                throw new IOException("it does not become JPEG");
+            }
+            return ask(Base64.encodeToString(to.toByteArray(), Base64.NO_WRAP), List.of());
+        } catch (IOException | RuntimeException | OutOfMemoryError error) {
+            Log.w(TAG, "the picture is not read", error);
+            return "The picture can not be read";
+        }
+    }
+
+    private synchronized String ask(String data, List<String> before) {
+        for (Lane lane : online()) {
+            String address = lane.friend.address;
+            if (before.contains(address) || !lane.friend.may("plans")) {
+                continue;
+            }
+            List<String> asked = new ArrayList<>(before);
+            asked.add(address);
+            Reading now = new Reading(Wire.random(), data, asked);
+            reading = now;
+            if (lane.say(Wire.of("word", "read", "number", now.number, "data", data))) {
+                main.postDelayed(() -> {
+                    if (reading == now) {
+                        reading = null;
+                        notices.say("The picture is not read", "The computer does not answer");
+                        changed();
+                    }
+                }, READS);
+                changed();
+                return lane.friend.name + " reads the picture...";
+            }
+        }
+        reading = null;
+        changed();
+        return before.isEmpty() ? "No computer is there to read it" : "No computer has a model that sees pictures";
+    }
+
+    private void found(Friend friend, JSONObject found) {
+        Reading was = reading;
+        if (was == null || !was.number.equals(found.optString("number")) || !was.asked.get(was.asked.size() - 1).equals(friend.address)) {
+            return;
+        }
+        reading = null;
+        if (found.optBoolean("blind")) {
+            String told = ask(was.data, was.asked);
+            if (!reads()) {
+                notices.say("The picture is not read", told);
+            }
+            return;
+        }
+        String trouble = found.isNull("trouble") ? "" : found.optString("trouble");
+        List<String> ids = new ArrayList<>();
+        JSONArray all = array(found, "plans");
+        for (int i = 0; i < all.length(); i++) {
+            if (plans.get(all.optString(i)) != null) {
+                ids.add(all.optString(i));
+            }
+        }
+        if (!trouble.isEmpty()) {
+            notices.say("The picture is not read", trouble.length() > 200 ? trouble.substring(0, 200) : trouble);
+        } else if (ids.isEmpty()) {
+            notices.say("Nothing to plan", "No event was found in the picture");
+        } else {
+            main.post(() -> {
+                if (seen && ids.size() == 1) {
+                    context.startActivity(new Intent(context, EventActivity.class).putExtra("plan", ids.get(0)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } else {
+                    ids.forEach(notices::planned);
+                }
+            });
+        }
+        changed();
     }
 
     /** The computers take only PNG. One that fits goes as it is, and everything else is made anew. */

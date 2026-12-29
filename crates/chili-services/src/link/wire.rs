@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use chili_ipc::{
     Key,
-    link::{Act, Deed, Health, Load, Mark, Note, Notice, Side, Stream},
+    link::{Act, Deed, Found, Health, Load, Mark, Note, Notice, Side, Stream},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use super::steer::Shape;
@@ -68,6 +68,9 @@ pub enum Word {
     Notes { notes: Vec<Note> },
     Plans { plans: Vec<Note> },
     Seen { keys: Vec<String> },
+    /// A picture to read plans from, in letters, and the answer.
+    Read { number: String, data: String },
+    Found { found: Found },
     Open { url: String },
     Offer { id: String, name: String, size: u64 },
     Take { id: String },

@@ -569,7 +569,7 @@ impl Part for Workshop {
             Some(Sheet::Page(_)) => "Page".to_owned(),
             Some(Sheet::Layouts(_)) => "Layouts".to_owned(),
             Some(Sheet::Widget(id)) => shell.panels.borrow().dash.title(id),
-            None => return,
+            Some(Sheet::Plan(..)) | None => return,
         };
         words(paint, &title, LETTERS, SIDE, 13.0, theme.text);
         self.button(shell, paint, Button::icon("close"), Hit::Close, [size[0] - 44.0, 6.0, 34.0, 34.0]);
@@ -579,7 +579,7 @@ impl Part for Workshop {
             Some(Sheet::Page(id)) => self.page(shell, paint, &id, size),
             Some(Sheet::Layouts(_)) => self.layouts(shell, paint, size),
             Some(Sheet::Widget(id)) => self.widget(shell, paint, &id, size),
-            None => {}
+            Some(Sheet::Plan(..)) | None => {}
         }
     }
 }

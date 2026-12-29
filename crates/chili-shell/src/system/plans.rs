@@ -85,6 +85,12 @@ pub struct Plan {
     pub kind: Kind,
     pub title: String,
     pub place: String,
+    /// Where the place is: degrees to the north and to the east, in parts of a hundred thousand.
+    pub point: Option<[i32; 2]>,
+    /// Of many lines.
+    pub notes: String,
+    /// A page: the tickets, or a call.
+    pub link: String,
     /// The first day. Only a thing to do may be without one.
     #[serde(with = "dates")]
     pub day: Option<Date>,
@@ -121,6 +127,9 @@ impl Default for Plan {
             kind: Kind::Event,
             title: String::new(),
             place: String::new(),
+            point: None,
+            notes: String::new(),
+            link: String::new(),
             day: None,
             minute: None,
             long: 0,
@@ -243,6 +252,16 @@ impl Plan {
         lines.push(format!("SUMMARY:{}", words(&self.title)));
         if !self.place.is_empty() {
             lines.push(format!("LOCATION:{}", words(&self.place)));
+        }
+        if !self.notes.is_empty() {
+            let notes: Vec<String> = self.notes.lines().map(words).collect();
+            lines.push(format!("DESCRIPTION:{}", notes.join("\\n")));
+        }
+        if !self.link.is_empty() {
+            lines.push(format!("URL:{}", self.link));
+        }
+        if let Some([north, east]) = self.point {
+            lines.push(format!("GEO:{:.5};{:.5}", f64::from(north) / 1e5, f64::from(east) / 1e5));
         }
         if !rule.is_empty() {
             lines.push(format!("RRULE:{rule}"));
@@ -408,8 +427,17 @@ impl Plans {
         self.live().next().is_none()
     }
 
-    /// Writes a plan, a new one without an id.
-    pub fn put(&mut self, id: Option<&str>, plan: Plan) {
+    /// Writes one that was read from a picture, and tells its id. The same picture may be read twice.
+    pub fn add(&mut self, plan: Plan) -> String {
+        let same = |p: &Plan| p.kind == plan.kind && p.day == plan.day && p.minute == plan.minute && p.title.to_lowercase() == plan.title.to_lowercase();
+        if let Some(id) = self.live().find(|(_, p)| same(p)).map(|(id, _)| id.to_owned()) {
+            return id;
+        }
+        self.put(None, plan)
+    }
+
+    /// Writes a plan, a new one without an id, and tells its id.
+    pub fn put(&mut self, id: Option<&str>, plan: Plan) -> String {
         // A new schedule takes the place of the old one from its first day.
         if let (None, Kind::Shifts, Some(day)) = (id, plan.kind, plan.day) {
             let same = |p: &Plan| p.kind == Kind::Shifts && p.title.to_lowercase() == plan.title.to_lowercase() && p.day.is_some_and(|d| d < day) && p.last.is_none_or(|l| l >= day);
@@ -423,6 +451,7 @@ impl Plans {
         let id = id.map_or_else(new_number, str::to_owned);
         self.write(&id, plan);
         self.save();
+        id
     }
 
     pub fn change(&mut self, id: &str, change: impl FnOnce(&mut Plan)) {
@@ -604,6 +633,12 @@ impl Plans {
     }
 }
 
+/// Whether it is the address of a page, and nothing else that a program would open.
+pub fn is_page(text: &str) -> bool {
+    let rest = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://"));
+    rest.is_some_and(|rest| !rest.is_empty()) && !text.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 /// It may come from another device, so no number is taken on trust.
 fn read(text: &str) -> Option<Plan> {
     let mut plan: Plan = serde_json::from_str(text).ok()?;
@@ -613,6 +648,7 @@ fn read(text: &str) -> Option<Plan> {
     (plan.on, plan.off) = (plan.on.clamp(0, TURN), plan.off.clamp(0, TURN));
     plan.remind.retain(|m| (0..=60 * DAY).contains(m));
     plan.remind.truncate(8);
+    plan.point = plan.point.filter(|[north, east]| north.abs() <= 85 * 100_000 && east.abs() <= 180 * 100_000);
     (plan.day.is_some() || plan.kind == Kind::Todo).then_some(plan)
 }
 
@@ -727,6 +763,26 @@ mod tests {
             all
         };
         assert_eq!(plain(read), plain(plans.events(from, to, date("2027-01-01"))));
+    }
+
+    #[test]
+    fn a_picture_that_is_read_twice_makes_one_plan() {
+        let mut plans = plans();
+        let plan = Plan { title: "Concert".into(), day: Some(date("2027-01-16")), minute: Some(1170), notes: "a\nb".into(), ..Plan::default() };
+        let id = plans.add(plan.clone());
+        assert_eq!(plans.add(Plan { title: "CONCERT".into(), ..plan.clone() }), id);
+        assert_ne!(plans.add(Plan { minute: Some(60), ..plan }), id);
+        assert_eq!(plans.live().count(), 2);
+        assert!(plans.ics().contains("DESCRIPTION:a\\nb\r\n"));
+    }
+
+    #[test]
+    fn a_plan_of_an_older_version_is_read_and_a_wrong_point_is_not() {
+        let old = read(r#"{"kind":"event","title":"Old","place":"Here","day":"2027-01-14","minute":900}"#).unwrap();
+        assert_eq!((old.place.as_str(), old.notes.as_str(), old.point), ("Here", "", None));
+        let wrong = read(r#"{"title":"A","day":"2027-01-14","point":[99999999,0]}"#).unwrap();
+        assert_eq!(wrong.point, None);
+        assert!(is_page("https://a.b/c") && !is_page("file:///etc") && !is_page("https://") && !is_page("https://a b"));
     }
 
     #[test]

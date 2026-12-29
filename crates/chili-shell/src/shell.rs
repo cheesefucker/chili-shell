@@ -69,6 +69,12 @@ pub enum Message {
     Opened,
     /// The shell ends; the script that started it starts it again.
     Quit,
+    /// How far a picture with plans is.
+    Vision(crate::system::vision::Told),
+    /// A map was made, or could not be.
+    Map(crate::system::map::Want, Option<crate::system::icons::Picture>),
+    /// The place of this plan was looked for.
+    Place(String, String, Option<[i32; 2]>),
     /// What the probe of health printed.
     Health(String),
     /// An installation ended: its code and its last lines.
@@ -119,6 +125,9 @@ pub struct Shell {
     pub rates: std::cell::RefCell<crate::system::kept::Kept<Vec<crate::system::rates::Quote>>>,
     /// The events of the calendars of the user.
     pub agenda: std::cell::RefCell<crate::system::agenda::Agenda>,
+    /// The pictures that plans are read from.
+    pub vision: std::cell::RefCell<crate::system::vision::Vision>,
+    pub maps: std::cell::RefCell<crate::system::map::Maps>,
     /// The timers of the dashboard.
     pub timers: std::cell::RefCell<crate::system::timers::Timers>,
     pub audio: crate::system::audio::Audio,
@@ -279,6 +288,8 @@ impl Shell {
                 crate::system::mpris::spawn(&runtime, move |all| post(Message::Players(all)))
             },
             covers: Default::default(),
+            vision: Default::default(),
+            maps: Default::default(),
             listeners: Default::default(),
             load: Default::default(),
             polkit: if greets { tokio::sync::mpsc::unbounded_channel().0 } else {

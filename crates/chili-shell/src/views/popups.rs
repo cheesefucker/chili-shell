@@ -982,13 +982,14 @@ impl Popups {
     pub fn key(&mut self, shell: &Shell, key: &crate::ui::input::Key) -> bool {
         let editing = shell.panels.borrow().editing;
         let mut hears: Vec<&mut Popup> = self.list.iter_mut().rev().filter(|p| p.block.started && !(editing && p.widget)).collect();
-        hears.sort_by_key(|p| p.name != self.chosen);
+        // What lies over the others hears first.
+        hears.sort_by_key(|p| (p.name != "sheet", p.name != self.chosen));
         hears.into_iter().any(|p| p.part.key(shell, key)) || self.turn_by_key(shell, key)
     }
 
     /// Escape ends what is written in a popup, before it closes them all.
     pub fn escape(&mut self, shell: &Shell) -> bool {
-        self.list.iter_mut().filter(|p| p.block.started).any(|p| p.part.escape(shell))
+        self.list.iter_mut().rev().filter(|p| p.block.started).any(|p| p.part.escape(shell))
     }
 
     /// The arrows and Tab go through the themes.

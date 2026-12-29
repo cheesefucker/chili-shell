@@ -28,6 +28,12 @@ final class Plan {
     String kind = EVENT;
     String title = "";
     String place = "";
+    /** Where the place is: degrees to the north and to the east, in parts of a hundred thousand. */
+    int[] point;
+    /** Of many lines. */
+    String notes = "";
+    /** A page: the tickets, or a call. */
+    String link = "";
     /** Only a thing to do may be without a day. */
     LocalDate day;
     /** Since midnight; nothing for the whole day. */
@@ -56,6 +62,12 @@ final class Plan {
             plan.kind = from.optString("kind", EVENT);
             plan.title = from.optString("title");
             plan.place = from.optString("place");
+            plan.notes = from.optString("notes");
+            plan.link = from.optString("link");
+            JSONArray point = from.optJSONArray("point");
+            if (point != null && point.length() == 2 && Math.abs(point.getInt(0)) <= 85 * 100_000 && Math.abs(point.getInt(1)) <= 180 * 100_000) {
+                plan.point = new int[] {point.getInt(0), point.getInt(1)};
+            }
             plan.day = date(from, "day");
             plan.minute = from.isNull("minute") ? null : Math.floorMod(from.getInt("minute"), DAY);
             plan.length = within(from.optInt("long"), 0, 7 * DAY);
@@ -76,6 +88,11 @@ final class Plan {
         } catch (JSONException | java.time.DateTimeException error) {
             return null;
         }
+    }
+
+    /** Whether it is the address of a page, and nothing else that a program would open. */
+    static boolean isPage(String text) {
+        return text.matches("https?://[^\\s\\p{Cntrl}]+");
     }
 
     private static int within(int number, int least, int most) {
@@ -104,7 +121,7 @@ final class Plan {
 
     String write() {
         return Wire.of(
-            "kind", kind, "title", title, "place", place, "day", text(day), "minute", minute == null ? JSONObject.NULL : minute, "long", length, "days", days,
+            "kind", kind, "title", title, "place", place, "point", point == null ? JSONObject.NULL : new JSONArray(List.of(point[0], point[1])), "notes", notes, "link", link, "day", text(day), "minute", minute == null ? JSONObject.NULL : minute, "long", length, "days", days,
             "repeat", repeat, "last", text(last), "yearless", yearless, "on", on, "off", off, "skip", texts(skip), "extra", texts(extra),
             "remind", new JSONArray(remind), "done", text(done)).toString();
     }

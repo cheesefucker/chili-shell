@@ -34,6 +34,8 @@ pub enum Sheet {
     Widget(String),
     /// All the layouts, and the name of the one with this number, which is seen.
     Layouts(u64),
+    /// All that is known of a plan, and the day it was opened on. It is no part of the edit mode.
+    Plan(String, jiff::civil::Date),
 }
 
 /// A swipe of fingers over the touchpad: it pulls a panel out, or takes away the one open.

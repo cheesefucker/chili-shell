@@ -37,6 +37,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".EventActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+
+        <activity
             android:name=".PadActivity"
             android:exported="false"
             android:screenOrientation="portrait"
@@ -66,6 +71,18 @@
             android:name=".PictureToClipboard"
             android:exported="true"
             android:label="Clipboard of the computer"
+            android:targetActivity=".SendActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".PictureToCalendar"
+            android:exported="true"
+            android:label="Add to the calendar"
             android:targetActivity=".SendActivity">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

@@ -113,6 +113,11 @@ impl Briefs {
         self.show(shell, Some(kind), key, icon, title, on_off(on), false);
     }
 
+    /// What came of a picture with plans.
+    pub fn plan(&mut self, shell: &Shell, title: &str, detail: &str, wrong: bool) {
+        self.show(shell, None, "plan", if wrong { "warning" } else { "calendar_month" }, title, detail, wrong);
+    }
+
     /// A failure that the services told about.
     pub fn error(&mut self, shell: &Shell, message: &str) {
         self.show(shell, None, "error", "warning", "Error", message, true);

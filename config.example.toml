@@ -106,6 +106,15 @@ history = true
 # Clear the history when the screen is locked, before sleep and between the sessions.
 forget = true
 
+[calendar]
+# A model that sees pictures reads plans from them: a server that speaks as OpenAI does, such as
+# llama.cpp or Ollama. A computer without one asks a paired computer.
+reader = "http://127.0.0.1:8080"
+# Its name there; empty for the first one that sees pictures.
+model = ""
+# Show the place of a plan on a map. The place is looked for on OpenStreetMap, when the plan is opened.
+maps = true
+
 [link]
 # Be there for your other computers with chili-shell and for phones with Chili Link, in the network
 # of Tailscale. They are paired in the settings, on the page "Devices".

@@ -50,6 +50,7 @@ final class DaysPage {
     // The keys below: those of the day, and those of the plan that is written.
     private final LinearLayout rest;
     private final Key more;
+    private final Key photo;
     private final LinearLayout bar;
     private final Key before;
     private final Key remove;
@@ -100,7 +101,7 @@ final class DaysPage {
     /** How high the page is without the keyboard. */
     private int high;
 
-    DaysPage(Activity activity, Core core, Look look) {
+    DaysPage(Activity activity, Core core, Look look, Runnable picture) {
         this.activity = activity;
         this.core = core;
         this.look = look;
@@ -176,7 +177,7 @@ final class DaysPage {
 
             @Override
             public void picked(Plans.Seen seen) {
-                change(seen);
+                look(seen);
             }
 
             @Override
@@ -194,7 +195,7 @@ final class DaysPage {
                     draft.middle(day);
                     refresh();
                 } else if (dial().focus() != null) {
-                    change(dial().focus().seen());
+                    look(dial().focus().seen());
                 }
             }
         });
@@ -332,6 +333,14 @@ final class DaysPage {
         rest = look.row();
         rest.addView(more, look.sized(150, 56));
         rest.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1));
+        photo = new Key(activity, look, "image", "From a picture", () -> {
+            if (!core.reads()) {
+                picture.run();
+            }
+        });
+        LinearLayout.LayoutParams first2 = look.sized(56, 56);
+        first2.rightMargin = look.dp(8);
+        rest.addView(photo, first2);
         rest.addView(add, look.sized(96, 56));
 
         Key close = new Key(activity, look, "close", "Leave", this::leave);
@@ -485,13 +494,19 @@ final class DaysPage {
         return draft != null && draft.id == null && page == Draft.Page.WHEN && draft.plan.kind.equals(Plan.BIRTHDAY) && !days.folded();
     }
 
-    private void change(Plans.Seen seen) {
-        Plan plan = core.plans.get(seen.id());
+    /** All that is known of a plan has a page of its own. */
+    private void look(Plans.Seen seen) {
+        activity.startActivity(new android.content.Intent(activity, EventActivity.class).putExtra("plan", seen.id()).putExtra("day", seen.day().toString()));
+    }
+
+    /** Changes when it is and how it is called. */
+    void change(String id, LocalDate at) {
+        Plan plan = core.plans.get(id);
         if (plan != null) {
             LocalDate from = day;
-            day = seen.day();
+            day = at;
             go(YearMonth.from(day));
-            open(new Draft(seen.id(), plan), Draft.Page.NAME);
+            open(new Draft(id, plan), Draft.Page.NAME);
             came = from;
         }
     }
@@ -699,6 +714,7 @@ final class DaysPage {
             dial.requestLayout();
         }
         seen(rest, draft == null);
+        photo.icon(core.reads() ? "hourglass_top" : "image");
         seen(bar, draft != null);
         if (draft == null) {
             for (View each : new View[] {turning, ends, cut}) {
@@ -889,7 +905,7 @@ final class DaysPage {
             }, 220);
         });
         row.setOnLongClickListener(view -> {
-            change(schedule);
+            look(schedule);
             return true;
         });
     }
@@ -936,7 +952,7 @@ final class DaysPage {
             row.addView(look.cell(look.icon(plan.kind.equals(Plan.BIRTHDAY) ? "cake" : plan.kind.equals(Plan.SHIFTS) ? "work" : "alarm", 22, over ? look.low : look.tone(plan))));
         }
         row.addView(words, Look.rest());
-        lay(row, () -> change(seen));
+        lay(row, () -> look(seen));
         // What the ring tells of is the first and stands out.
         if (main) {
             row.setBackground(look.tinted(look.tone(plan)));

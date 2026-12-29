@@ -507,7 +507,9 @@ pub fn start(shell: &Shell, act: &Act) {
         Act::Start(command) => apps::start(command, None),
         Act::Plan(line) => {
             let plan = phrase::read(line, crate::parts::agenda::today(), None);
-            shell.agenda.borrow_mut().plan(|plans| plans.put(None, plan));
+            shell.agenda.borrow_mut().plan(|plans| {
+                plans.put(None, plan);
+            });
         }
         Act::Clip(id) => shell.ask(chili_ipc::Request::Clipboard {
             action: chili_ipc::ClipboardAction::Copy,

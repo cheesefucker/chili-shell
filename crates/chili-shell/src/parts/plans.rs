@@ -5,7 +5,7 @@
 use std::time::{Duration, Instant};
 
 use chili_gfx::Pass;
-use chili_ipc::{Request, Visibility};
+use chili_ipc::{Request, Source, Visibility};
 use jiff::{Timestamp, civil::Date};
 
 use super::{
@@ -15,12 +15,13 @@ use super::{
     rule, words,
 };
 use crate::{
+    panels::Sheet,
     shell::Shell,
     system::{
         agenda::Event,
         phrase,
         plans::{Kind, Plan, Planned, Repeat},
-        time,
+        time, vision,
     },
     ui::{
         button::Button,
@@ -61,6 +62,8 @@ const HOLD: f32 = 0.7;
 const ARCS: usize = 14;
 const KINDS: [(Kind, &str, &str); 4] =
     [(Kind::Event, "alarm", "Event"), (Kind::Todo, "check_box", "To do"), (Kind::Birthday, "cake", "Birthday"), (Kind::Shifts, "work", "Work")];
+/// Where a picture with plans can be.
+const PHOTOS: [(&str, &str); 3] = [("content_paste", "From the clipboard"), ("screenshot_region", "A part of the screen"), ("folder_open", "A file")];
 /// Reminders to choose from, with an hour and without one.
 const BELLS: [&[&[i32]]; 2] = [
     &[&[], &[0], &[15], &[30], &[60], &[120], &[DAY], &[DAY, 120], &[7 * DAY, DAY]],
@@ -76,6 +79,9 @@ enum Hit {
     New,
     /// Shows all of the day, or only the ring again.
     All,
+    /// Asks for a picture to read plans from, or not any more, and where it is.
+    Photo,
+    From(usize),
     Go(Page),
     /// With an hour, for the whole day, or for some day.
     When(When),
@@ -156,6 +162,8 @@ pub struct Face {
     page: Page,
     /// All of the day is listed instead of the ring.
     all: bool,
+    /// It is asked where the picture is.
+    photo: bool,
     /// What is on now or next, and whether it is on.
     focus: Option<(Event, bool)>,
     drag: Option<Drag>,
@@ -438,7 +446,10 @@ impl Draft {
             self.plan.remind = read.remind;
         }
         self.plan.title = read.title;
-        self.plan.place = read.place;
+        if self.plan.place != read.place {
+            self.plan.point = None;
+            self.plan.place = read.place;
+        }
         self.wanted = false;
     }
 
@@ -468,6 +479,7 @@ impl Face {
             draft: None,
             page: Page::Name,
             all: false,
+            photo: false,
             focus: None,
             drag: None,
             fresh: false,
@@ -571,7 +583,7 @@ impl Face {
             self.came = self.day;
         }
         self.page = page;
-        self.all = false;
+        (self.all, self.photo) = (false, false);
         if let (Some(from), Some(to)) = (draft.plan.minute, draft.end()) {
             self.ends[0].jump(from as f32);
             self.ends[1].jump(to as f32);
@@ -586,6 +598,11 @@ impl Face {
         self.rise.jump(0.0);
         self.rise.set(1.0);
         self.knobs.iter_mut().for_each(Knob::hide);
+    }
+
+    /// Shows all that is known of a plan.
+    fn show(&self, shell: &Shell, id: &str, day: Date) {
+        shell.panels.borrow_mut().show_sheet(Sheet::Plan(id.to_owned(), day));
     }
 
     pub fn change(&mut self, shell: &Shell, id: &str) {
@@ -622,7 +639,9 @@ impl Face {
         {
             self.came = day;
         }
-        shell.agenda.borrow_mut().plan(|plans| plans.put(id.as_deref(), plan));
+        shell.agenda.borrow_mut().plan(|plans| {
+            plans.put(id.as_deref(), plan);
+        });
         self.close(shell);
     }
 
@@ -636,6 +655,15 @@ impl Face {
                 self.all = !self.all;
                 self.list.top();
                 self.appear();
+            }
+            Hit::Photo => {
+                self.photo = !self.photo;
+                self.appear();
+            }
+            Hit::From(at) => {
+                self.photo = false;
+                self.appear();
+                vision::take(shell, [Source::Clipboard, Source::Region, Source::Choose][at].clone());
             }
             Hit::Go(page) => self.turn(shell, page),
             Hit::Kind(at) => {
@@ -654,8 +682,8 @@ impl Face {
             Hit::Middle => {
                 let day = self.day;
                 let Some(draft) = &mut self.draft else {
-                    if let Some(id) = self.focus.as_ref().and_then(|(e, _)| e.plan.as_ref()).map(|p| p.id.clone()) {
-                        self.change(shell, &id);
+                    if let Some(plan) = self.focus.as_ref().and_then(|(e, _)| e.plan.as_ref()) {
+                        self.show(shell, &plan.id, plan.day);
                     }
                     return;
                 };
@@ -760,8 +788,8 @@ impl Face {
             return false;
         }
         if let Some(arc) = self.arc(p) {
-            if let Some(id) = arc.plan.as_ref().map(|p| p.id.clone()) {
-                self.change(shell, &id);
+            if let Some(plan) = &arc.plan {
+                self.show(shell, &plan.id, plan.day);
             } else if let Some(link) = arc.event.call.clone() {
                 crate::system::apps::start(&["xdg-open".into(), link], None);
                 shell.panels.borrow_mut().close();
@@ -876,7 +904,14 @@ impl Face {
     }
 
     pub fn key(&mut self, shell: &Shell, key: &Key) -> bool {
-        let Some(draft) = &mut self.draft else { return false };
+        let Some(draft) = &mut self.draft else {
+            // Nothing is written, so it can only be a picture.
+            let pastes = shortcut(key, 'v');
+            if pastes {
+                vision::take(shell, Source::Clipboard);
+            }
+            return pastes;
+        };
         if key.sym == Keysym::Escape {
             return self.close(shell);
         }
@@ -915,17 +950,15 @@ impl Face {
             }
         }
         let hit = self.hits.feed(input);
+        // The choices of a picture stand where the list was.
         if self.draft.is_none()
+            && (self.all || !self.photo)
             && let Some((plan, checked)) = self.list.input(shell, input)
         {
             if checked {
                 shell.agenda.borrow_mut().plan(|plans| plans.done(&plan.id, !plan.done));
             } else {
-                self.change(shell, &plan.id);
-                // One of the next days is opened on its own day.
-                if plan.day > self.day {
-                    self.day = plan.day;
-                }
+                self.show(shell, &plan.id, plan.day);
             }
             return;
         }
@@ -1111,6 +1144,7 @@ impl Face {
         }
         Some(match self.hits.under()? {
             Hit::New => "Add a plan",
+            Hit::Photo => "From a picture",
             Hit::Save => "Save",
             Hit::Leave => "Leave",
             Hit::Remove => "Hold to delete",
@@ -1143,6 +1177,8 @@ impl Face {
         paint.with_clip([0.0, UNDER - 4.0, w, h - UNDER + 2.0], |paint| {
             if self.draft.is_some() {
                 self.bench(shell, paint, w, rise);
+            } else if self.photo {
+                self.photos(shell, paint, w, rise);
             } else {
                 self.rest_of(shell, paint, w, rise, events);
             }
@@ -1245,6 +1281,26 @@ impl Face {
         add.active = true;
         add.tone = Some(shell.theme.accent);
         self.hits.button(shell, paint, add, Hit::New, [w - SIDE - 84.0, BAR + rise, 84.0, KEY], true);
+        let busy = shell.vision.borrow().busy();
+        self.hits.button(shell, paint, Button::icon(if busy { "hourglass_top" } else { "image" }), Hit::Photo, [w - SIDE - 84.0 - 54.0, BAR + rise, 46.0, KEY], !busy);
+    }
+
+    /// Where the picture is that plans are read from.
+    fn photos(&mut self, shell: &Shell, paint: &mut Paint, w: f32, rise: f32) {
+        let theme = &shell.theme;
+        self.turned.clear();
+        self.knobs.iter_mut().for_each(Knob::hide);
+        let tall = paint.measure("A", Font::mono(LETTERS))[1];
+        for (i, (icon, name)) in PHOTOS.into_iter().enumerate() {
+            let rect = [SIDE, UNDER + rise + 2.0 + i as f32 * 48.0, w - 2.0 * SIDE, 42.0];
+            self.hits.button(shell, paint, Button::words(""), Hit::From(i), rect, true);
+            let pressed = self.hits.pressed(Hit::From(i));
+            paint.centered(icon, Font::icons(20.0), [rect[0] + 8.0, rect[1], 32.0, rect[3]], if pressed { theme.surface } else { theme.accent });
+            paint.label(name, Font::mono(LETTERS), rect[0] + 50.0, rect[1] + (rect[3] - tall) / 2.0, if pressed { theme.surface } else { theme.text });
+        }
+        self.hits.button(shell, paint, Button::icon("close"), Hit::Photo, [SIDE, BAR + rise, 46.0, KEY], true);
+        let hint = Font::mono(SMALL);
+        paint.label("A poster, a ticket, a chat", hint, SIDE + 60.0, BAR + rise + 12.0, theme.dull());
     }
 
     /// The question that is asked now, and the keys to go on and back.

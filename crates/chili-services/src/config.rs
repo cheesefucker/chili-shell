@@ -20,6 +20,7 @@ pub struct Config {
     pub rotation: Rotation,
     pub projects: Projects,
     pub clipboard: Clipboard,
+    pub calendar: Calendar,
     pub link: Link,
     pub wallpaper: Wallpaper,
     pub lock: Lock,
@@ -211,6 +212,17 @@ pub struct Clipboard {
     pub history: bool,
     /// The history is cleared with the lock, with sleep and between the sessions.
     pub forget: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Calendar {
+    /// The server of the model that reads plans from pictures, as OpenAI and llama.cpp speak.
+    pub reader: String,
+    /// The name of the model there. Empty for the first one that sees pictures.
+    pub model: String,
+    /// Look for the places on OpenStreetMap and show them on a map.
+    pub maps: bool,
 }
 
 /// The other computers of the same person.
@@ -427,6 +439,12 @@ impl Default for Projects {
 impl Default for Clipboard {
     fn default() -> Self {
         Self { history: true, forget: true }
+    }
+}
+
+impl Default for Calendar {
+    fn default() -> Self {
+        Self { reader: "http://127.0.0.1:8080".into(), model: String::new(), maps: true }
     }
 }
 

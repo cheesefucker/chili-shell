@@ -68,6 +68,10 @@ final class Plans {
         return live;
     }
 
+    static Plan of(android.content.Context context, String id) {
+        return Core.get(context).plans.get(id);
+    }
+
     /** One of its own to change. */
     Plan get(String id) {
         Shelf.Item item = shelf.get(id);

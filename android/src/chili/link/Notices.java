@@ -84,6 +84,17 @@ final class Notices {
         manager.notify(next.getAndIncrement(), event(title, text).setContentIntent(home()).build());
     }
 
+    /** A plan that was read from a picture. */
+    void planned(String id) {
+        Plan plan = Plans.of(context, id);
+        if (plan == null) {
+            return;
+        }
+        int notice = next.getAndIncrement();
+        Intent open = new Intent(context, EventActivity.class).putExtra("plan", id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        manager.notify(notice, event(plan.title, new Draft(id, plan).when()).setContentIntent(window(notice, open)).build());
+    }
+
     void link(String from, String url) {
         int id = next.getAndIncrement();
         Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

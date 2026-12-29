@@ -66,8 +66,6 @@ pub struct Agenda {
     pub events: Vec<Event>,
     /// Only what was read.
     read: Vec<Event>,
-    /// One that the calendar has to open, and its day.
-    pub wanted: Option<(String, jiff::civil::Date)>,
     pub plans: Plans,
     /// The turn of the plans and the day that the events are of.
     merged: Option<(u64, Date)>,

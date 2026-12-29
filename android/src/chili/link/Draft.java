@@ -322,7 +322,11 @@ final class Draft {
     void read(String text) {
         int at = text.startsWith("@") ? 0 : text.indexOf(" @");
         plan.title = (at < 0 ? text : text.substring(0, at)).strip();
-        plan.place = at < 0 ? "" : text.substring(text.indexOf('@', at) + 1).strip();
+        String place = at < 0 ? "" : text.substring(text.indexOf('@', at) + 1).strip();
+        if (!place.equals(plan.place)) {
+            plan.place = place;
+            plan.point = null;
+        }
     }
 
     String words() {

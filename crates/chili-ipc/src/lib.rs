@@ -124,6 +124,19 @@ pub enum Area {
     Region,
 }
 
+/// Where a picture with plans comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    Clipboard,
+    /// A part of the screen, taken by hand.
+    Region,
+    /// A file that is chosen in a dialog.
+    Choose,
+    /// An absolute path.
+    File(String),
+}
+
 /// What the shell cannot find by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -241,6 +254,10 @@ pub enum Request {
     /// Take a screenshot and open it for drawing.
     Screenshot {
         area: Area,
+    },
+    /// Read plans for the calendar from a picture.
+    Plan {
+        from: Source,
     },
     /// Set the wallpaper to an image with an absolute path.
     Wallpaper {
@@ -437,6 +454,9 @@ pub enum Event<C> {
     },
     Screenshot {
         area: Area,
+    },
+    Plan {
+        from: Source,
     },
     Results {
         kind: SearchKind,

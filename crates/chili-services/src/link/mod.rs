@@ -50,7 +50,7 @@ use self::{
 use crate::{hub::Hub, hyprland::Shown, stats::Monitor};
 
 pub use self::{
-    files::{decode, measure},
+    files::{decode, measure, pick},
     loads::cache as shelf,
 };
 
@@ -840,7 +840,7 @@ impl Core {
             Word::Look => Some(Right::Look),
             Word::Clip { .. } => Some(Right::Clipboard),
             Word::Notes { .. } => Some(Right::Notes),
-            Word::Plans { .. } | Word::Seen { .. } => Some(Right::Plans),
+            Word::Plans { .. } | Word::Seen { .. } | Word::Read { .. } | Word::Found { .. } => Some(Right::Plans),
             Word::Open { .. } => Some(Right::Links),
             Word::Offer { .. } => Some(Right::Files),
             Word::Act { .. } | Word::Play => Some(Right::Control),
@@ -876,6 +876,8 @@ impl Core {
             Word::Notes { notes } => self.send(LinkEvent::Notes { notes }),
             Word::Plans { plans } => self.send(LinkEvent::Plans { plans }),
             Word::Seen { keys } => self.send(LinkEvent::Seen { keys }),
+            Word::Read { number, data } => self.send(LinkEvent::Read { id: id.to_owned(), number, data }),
+            Word::Found { found } => self.send(LinkEvent::Found { id: id.to_owned(), found }),
             Word::Notice { .. } if self.friend(id).is_some_and(|f| f.muted) => {}
             Word::Notice { notice } => self.send(LinkEvent::Notice { id: id.to_owned(), name: self.name(id), notice }),
             Word::Play => {
@@ -2806,6 +2808,8 @@ impl Core {
                     self.word(&to, Word::Seen { keys: keys.clone() })?;
                 }
             }
+            LinkAsk::Read { id, number, data } => self.word(&id, Word::Read { number, data })?,
+            LinkAsk::Found { id, found } => self.word(&id, Word::Found { found })?,
             LinkAsk::Place { id, side } => {
                 self.word(&id, Word::Place { side })?;
                 self.place(&id, side)?;

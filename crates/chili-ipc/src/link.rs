@@ -173,6 +173,21 @@ pub struct Note {
     pub twin: bool,
 }
 
+/// What was read from a picture. The plans themselves come before it, as all of them do.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Found {
+    /// Of the one who has asked, to know which picture it was.
+    pub number: String,
+    pub plans: Vec<String>,
+    /// The name of the first one.
+    pub title: String,
+    /// Why there are none.
+    pub trouble: Option<String>,
+    /// There is no model there, so another computer may be asked.
+    pub blind: bool,
+}
+
 /// What the pointer carries from one computer to another: what a program has given to be dragged.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -535,6 +550,10 @@ pub enum LinkAsk {
         id: Option<String>,
         plans: Vec<Note>,
     },
+    /// Another computer has a model that may read plans from this picture. It is in letters.
+    Read { id: String, number: String, data: String },
+    /// What was read from the picture of another device.
+    Found { id: String, found: Found },
     /// These reminders were closed by hand, so nobody else has to show them.
     Seen {
         #[serde(default)]
@@ -571,6 +590,10 @@ pub enum LinkEvent {
     Notes { notes: Vec<Note> },
     /// The same for the plans.
     Plans { plans: Vec<Note> },
+    /// Another device wants to have plans read from this picture.
+    Read { id: String, number: String, data: String },
+    /// What another computer has read from a picture of this one.
+    Found { id: String, found: Found },
     /// These reminders were closed there.
     Seen { keys: Vec<String> },
     /// A notification of another computer.

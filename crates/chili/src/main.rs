@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use chili_ipc::{
-    Area, Choice, Event, Mode, ModeRequest, Opener, Panel, Request, RotationRequest, State, Switch,
+    Area, Choice, Event, Mode, ModeRequest, Opener, Panel, Request, RotationRequest, Source, State, Switch,
     Visibility, link::{LinkAsk, Quality, Screen, Sound}, socket_path,
 };
 use clap::{Parser, Subcommand, ValueEnum};
@@ -153,6 +153,15 @@ enum Command {
         /// Its name, if there are some
         #[arg(long)]
         to: Option<String>,
+    },
+    /// Read plans for the calendar from a picture: a poster, a ticket, a chat. Without a file it is
+    /// the one in the clipboard
+    Plan {
+        #[arg(conflicts_with = "region")]
+        image: Option<PathBuf>,
+        /// Take a part of the screen
+        #[arg(long)]
+        region: bool,
     },
     /// Read the config file again
     Reload,
@@ -369,6 +378,13 @@ fn main() -> Result<()> {
                 .into_string()
                 .map_err(|path| anyhow::anyhow!("{} is not UTF-8", path.display()))?,
         },
+        Command::Plan { region: true, .. } => Request::Plan { from: Source::Region },
+        Command::Plan { image: None, .. } => Request::Plan { from: Source::Clipboard },
+        Command::Plan { image: Some(image), .. } => {
+            let path = std::fs::canonicalize(&image).with_context(|| image.display().to_string())?;
+            let path = path.into_os_string().into_string().map_err(|path| anyhow::anyhow!("{} is not UTF-8", path.display()))?;
+            Request::Plan { from: Source::File(path) }
+        }
         Command::Brightness { percent } => Request::Brightness {
             percent: brightness(&percent)?,
         },

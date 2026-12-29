@@ -18,6 +18,8 @@ public final class SendActivity extends Activity {
     static final String CLIPBOARD = "chili.link.CLIPBOARD";
     /** The other name of this window in the manifest: what is shared goes to the clipboard and not as a file. */
     private static final String PICTURE = "chili.link.PictureToClipboard";
+    /** So is this one: a computer reads plans from the picture. */
+    private static final String PLAN = "chili.link.PictureToCalendar";
     /** The line may have to be made first. */
     private static final long WAITS = 6_000;
 
@@ -68,7 +70,8 @@ public final class SendActivity extends Activity {
         }
         begun = true;
         core.main.removeCallbacks(late);
-        if (online.size() == 1) {
+        // Whoever can read it does.
+        if (online.size() == 1 || named(PLAN)) {
             send(online.get(0));
             return;
         }
@@ -120,7 +123,14 @@ public final class SendActivity extends Activity {
             end(text != null && core.text(lane, text.toString()) ? "Sent to " + name : "Not sent");
             return;
         }
-        if (intent.getComponent() != null && intent.getComponent().getClassName().equals(PICTURE)) {
+        if (named(PLAN)) {
+            Core.background(() -> {
+                String told = core.read(files.get(0));
+                core.main.post(() -> end(told));
+            });
+            return;
+        }
+        if (named(PICTURE)) {
             picture(lane, files.get(0));
             return;
         }
@@ -136,6 +146,10 @@ public final class SendActivity extends Activity {
             String text = told;
             core.main.post(() -> end(text));
         });
+    }
+
+    private boolean named(String name) {
+        return getIntent().getComponent() != null && getIntent().getComponent().getClassName().equals(name);
     }
 
     /** The window stays until it is read: the right to read it ends with the window. */

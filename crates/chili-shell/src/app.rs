@@ -772,6 +772,31 @@ impl App {
                     screen.changed(&self.shell);
                 }
             }
+            Message::Vision(told) => {
+                crate::system::vision::told(&mut self.shell, told);
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
+            Message::Map(want, picture) => {
+                let texture = picture.and_then(|p| {
+                    let texture = self.renderer.texture(p.width, p.height, chili_gfx::renderer::FORMAT, false).ok()?;
+                    self.renderer.write(texture, [0, 0, p.width, p.height], &p.pixels).ok()?;
+                    Some(texture)
+                });
+                if let Some(old) = self.shell.maps.get_mut().arrived(want, texture) {
+                    self.renderer.remove(old);
+                }
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
+            Message::Place(id, place, point) => {
+                crate::system::map::placed(&mut self.shell, &id, place, point);
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
             Message::Pasted(text) => {
                 let panels = self.shell.panels.get_mut();
                 if std::mem::take(&mut panels.awaits) {
@@ -941,6 +966,13 @@ impl App {
                     screen.changed(&self.shell);
                 }
             }
+            LinkEvent::Read { id, number, data } => crate::system::vision::asked(shell, id, number, data),
+            LinkEvent::Found { id, found } => {
+                crate::system::vision::found(shell, &id, found);
+                for screen in &mut self.screens {
+                    screen.changed(&self.shell);
+                }
+            }
             LinkEvent::Seen { keys } => {
                 shell.agenda.get_mut().plans.seen(&keys);
                 shell.notes.get_mut().seen(&keys);
@@ -1085,6 +1117,7 @@ impl App {
                 self.shell.panels.get_mut().close();
                 crate::system::tools::screenshot(area, self.shell.focused_screen());
             }
+            Event::Plan { from } => crate::system::vision::take(&self.shell, from),
             Event::Lock { locked } => {
                 if let Some(qh) = self.qh.clone() {
                     if locked {

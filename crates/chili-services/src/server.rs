@@ -253,6 +253,10 @@ impl Services {
                 hub.send(&Event::Screenshot { area })?;
                 hub.state()
             }
+            Request::Plan { from } => {
+                hub.send(&Event::Plan { from })?;
+                hub.state()
+            }
             Request::Shown { shown } => hub.set_panel_shown(shown),
             Request::Panels { launcher, dashboard } => hub.set_panels(launcher, dashboard),
             Request::Locked { locked } => {

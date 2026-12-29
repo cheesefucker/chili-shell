@@ -11,6 +11,7 @@ pub mod news;
 pub mod battery;
 pub mod calendar;
 pub mod devices;
+pub mod event;
 pub mod effects;
 pub mod host;
 pub mod pad;
@@ -20,6 +21,7 @@ pub mod graphics;
 pub mod custom;
 pub mod memo;
 pub mod shared;
+mod sheet;
 pub mod memory;
 pub mod mixer;
 pub mod network;
@@ -135,7 +137,7 @@ pub fn make(shell: &Shell, name: &str, width: f32, tall: f32) -> Option<(Box<dyn
     // The lists share the width of the drawer.
     let drawer = 475.0_f32.min(width - 60.0);
     match kind_of(name) {
-        "sheet" => Some((Box::new(workshop::Workshop::default()), [660.0, 600.0_f32.min(tall)])),
+        "sheet" => Some((Box::new(sheet::Over::default()), [660.0, 600.0_f32.min(tall)])),
         "world" => Some((Box::new(world::World::new(name, false)), [375.0, 148.0])),
         "town" => Some((Box::new(world::World::new(name, true)), world::SMALL)),
         "weather" => Some((Box::new(weather::Weather::new(name, false)), weather::NOW)),

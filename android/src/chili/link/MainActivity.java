@@ -34,6 +34,7 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity {
     private static final int PICK = 1;
     private static final int PICTURE = 2;
+    private static final int PLAN = 3;
     private static final long LOOK = 3_000;
 
     /** What changes in a card without a new one. */
@@ -123,7 +124,7 @@ public final class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(all);
-        days = new DaysPage(this, core, look);
+        days = new DaysPage(this, core, look, this::pickPlan);
         notes = new NotesPage(this, core, look);
         pages[0] = days.view;
         pages[1] = notes.view;
@@ -199,6 +200,11 @@ public final class MainActivity extends Activity {
             turn(0);
             if (intent.getBooleanExtra("add", false)) {
                 days.add();
+            }
+            String change = intent.getStringExtra("change");
+            if (change != null) {
+                days.change(change, java.time.LocalDate.parse(day));
+                intent.removeExtra("change");
             }
             intent.removeExtra("day");
         }
@@ -494,8 +500,23 @@ public final class MainActivity extends Activity {
         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICTURE);
     }
 
+    /** A picture that a computer reads plans from. */
+    private void pickPlan() {
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PLAN);
+    }
+
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
+        if (request == PLAN) {
+            Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+            if (uri != null) {
+                Core.background(() -> {
+                    String told = core.read(uri);
+                    core.main.post(() -> Toast.makeText(core.context, told, Toast.LENGTH_LONG).show());
+                });
+            }
+            return;
+        }
         Lane lane = core.lane(picking);
         if (result != RESULT_OK || data == null || lane == null) {
             return;

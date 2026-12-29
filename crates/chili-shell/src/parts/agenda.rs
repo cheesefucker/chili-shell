@@ -12,6 +12,7 @@ use jiff::{
 
 use super::{Part, memo::Hits, rule, words, words_right};
 use crate::{
+    panels::Sheet,
     shell::Shell,
     system::{
         agenda::{self, Event},
@@ -342,13 +343,7 @@ impl Part for Ahead {
             if checked {
                 shell.agenda.borrow_mut().plan(|plans| plans.done(&plan.id, !plan.done));
             } else {
-                // The calendar opens it, here or on another page.
-                let mut panels = shell.panels.borrow_mut();
-                let near = if panels.current_theme().has("calendar") { None } else { panels.themes().find(|t| t.has("calendar")).map(|t| t.id.clone()) };
-                if let Some(page) = near {
-                    panels.choose(&page);
-                }
-                shell.agenda.borrow_mut().wanted = Some((plan.id, plan.day));
+                shell.panels.borrow_mut().show_sheet(Sheet::Plan(plan.id, plan.day));
             }
         }
         true

@@ -328,6 +328,16 @@ impl Calendar {
         }
     }
 
+    /// Opens a plan to change when it is.
+    pub fn change(&mut self, shell: &Shell, id: &str, day: Date) {
+        self.choose(day);
+        self.face.change(shell, id);
+    }
+
+    pub fn writes(&self) -> bool {
+        self.face.writes()
+    }
+
     /// The hand over the month.
     fn month(&mut self, input: Input) {
         self.pointer.feed(input);
@@ -385,12 +395,6 @@ impl Part for Calendar {
     }
 
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
-        let wanted = shell.agenda.borrow_mut().wanted.take();
-        if let Some((id, day)) = wanted {
-            self.face.close(shell);
-            self.choose(day);
-            self.face.change(shell, &id);
-        }
         let mut moves = self.face.update(shell, dt) | self.leaf.step(self.at - self.base, dt) | self.roller.step(dt);
         // The month goes to the day that was written.
         let written = self.face.days().map(|d| d[0]);
