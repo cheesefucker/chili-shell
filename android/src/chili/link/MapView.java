@@ -37,6 +37,7 @@ final class MapView extends View {
         if (!Arrays.equals(point, at)) {
             point = at;
             map = null;
+            made = "";
         }
         told = words;
         make();
