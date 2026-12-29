@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use chili_ipc::{
-    Area, Choice, Event, Mode, ModeRequest, Opener, Panel, Request, RotationRequest, State,
+    Area, Choice, Event, Mode, ModeRequest, Opener, Panel, Request, RotationRequest, State, Switch,
     Visibility, link::{LinkAsk, Quality, Screen, Sound}, socket_path,
 };
 use clap::{Parser, Subcommand, ValueEnum};
@@ -77,6 +77,11 @@ enum Command {
         /// Wait for the shell to start, for use at login
         #[arg(long)]
         wait: bool,
+    },
+    /// Turn the screens off and draw nothing, while the programs work on. Any key ends it too
+    Server {
+        #[arg(value_enum, default_value = "toggle")]
+        action: SwitchArg,
     },
     /// Take a screenshot and draw on it
     Screenshot {
@@ -196,6 +201,13 @@ enum VisibilityArg {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum SwitchArg {
+    On,
+    Off,
+    Toggle,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum AreaArg {
     Screen,
     Region,
@@ -212,7 +224,7 @@ enum PanelArg {
     Emoji,
     /// Volume, brightness, modes and notifications
     Control,
-    /// Sleep, log out, restart and shut down
+    /// Sleep, server mode, log out, restart and shut down
     Power,
     /// All workspaces and windows
     Overview,
@@ -338,6 +350,13 @@ fn main() -> Result<()> {
             }
             Request::Lock
         }
+        Command::Server { action } => Request::Server {
+            server: match action {
+                SwitchArg::On => Switch::On,
+                SwitchArg::Off => Switch::Off,
+                SwitchArg::Toggle => Switch::Toggle,
+            },
+        },
         Command::Screenshot { area } => Request::Screenshot {
             area: match area {
                 AreaArg::Screen => Area::Screen,
@@ -569,6 +588,7 @@ fn print_state(state: &State) {
     let shown = |visible: bool| if visible { "visible" } else { "hidden" };
     println!("bar:    {}", shown(state.bar_visible));
     println!("keys:   {}", shown(state.keyboard_visible));
+    println!("server: {}", if state.server { "on" } else { "off" });
     println!(
         "rotate: {}° ({})",
         u16::from(state.transform) * 90,

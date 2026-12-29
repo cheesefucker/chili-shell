@@ -61,6 +61,7 @@ chili toggle clock|calendar|player|hardware|model
 chili close                              # whatever is open
 chili brightness 60|+10|-10
 chili lock                               # --wait at login, until the shell starts
+chili server on|off|toggle               # the screens are off and nothing is drawn; any key ends it too
 chili wallpaper image.jpg
 chili screenshot region|screen           # opens in satty or swappy
 chili default [browser [firefox]]         # which programs open what, --reset takes it back
@@ -340,6 +341,8 @@ Below 5% without the charger a red plate stands at the top of every screen, also
 `chili lock`, `loginctl lock-session`, sleep and the idle timer lock the screen. The password is checked through PAM with `crates/chili-shell/pam/password`. The first time keep another TTY logged in. The lock clicks when it shuts and when it opens; `lock.sound` is how loud, and 0 turns it off. It shuts silently when nobody has been here for a while.
 
 There is only the time over the wallpaper and one line for the password, which tells too when it was wrong. The battery and the network are in one corner, and sleep, restart and off in the other; restart and off are pressed twice. A program that wants to be root asks on a small card with the same line.
+
+The server mode, "Server" in the power menu or `chili server`, turns the screens off and draws nothing, while all programs work on. The computer does not fall asleep by the idle timer meanwhile, and a push of the mouse does not light it up. Any key brings everything back as it was, and no program gets that key; over SSH `chili server off` does it. The session is locked as usual when nobody is here. Somebody who begins to see this screen from another computer ends the mode. A program that computes on the graphics card, such as a language model, goes on with it, and what the programs hold in its memory stays there.
 
 The power button of the computer locks the screen and puts it to sleep, in any mode, as on a phone; the next press wakes it. `power.button` makes it only lock, open the power menu, or do what logind says. It needs the group `input`. While the shell does not run, logind has the button, and by default it turns the computer off. Held for some seconds the button always turns the computer off, for that is not up to the system.
 

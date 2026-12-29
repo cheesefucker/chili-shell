@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{Result, ensure};
-use chili_ipc::{link::LinkEvent, Event, Mode, ModeRequest, Panels, RotationRequest, State, TextField, Visibility};
+use chili_ipc::{link::LinkEvent, Event, Mode, ModeRequest, Panels, RotationRequest, State, Switch, TextField, Visibility};
 use tokio::sync::watch;
 
 use crate::{config::Config, leds::Locks};
@@ -51,6 +51,7 @@ struct Inner {
     transform: u8,
     brightness: Option<u8>,
     locked: bool,
+    server: bool,
     pen: bool,
     locks: Locks,
     wallpaper: Option<String>,
@@ -86,6 +87,7 @@ impl Hub {
             transform: config.rotation.laptop as u8,
             brightness: None,
             locked: false,
+            server: false,
             pen: false,
             locks: Locks::default(),
             wallpaper: None,
@@ -262,6 +264,16 @@ impl Hub {
         self.update(|inner| inner.locked = locked)
     }
 
+    pub fn request_server(&self, request: Switch) -> State {
+        self.update(|inner| {
+            inner.server = match request {
+                Switch::On => true,
+                Switch::Off => false,
+                Switch::Toggle => !inner.server,
+            };
+        })
+    }
+
     pub fn set_pen(&self, used: bool) -> State {
         self.update(|inner| inner.pen = used)
     }
@@ -382,6 +394,7 @@ impl Inner {
             transform: self.transform,
             brightness: self.brightness,
             locked: self.locked,
+            server: self.server,
             pen: self.pen,
             caps_lock: self.locks.caps,
             num_lock: self.locks.num,
@@ -473,6 +486,16 @@ mod tests {
         let mut config = Config::default();
         config.keyboard.auto = true;
         Hub::new(config)
+    }
+
+    #[test]
+    fn the_server_mode_is_switched() {
+        let hub = Hub::new(Config::default());
+        assert!(!hub.state().server);
+        assert!(hub.request_server(Switch::Toggle).server);
+        assert!(hub.request_server(Switch::On).server);
+        assert!(!hub.request_server(Switch::Off).server);
+        assert!(!hub.request_server(Switch::Off).server);
     }
 
     #[test]

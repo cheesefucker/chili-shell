@@ -248,6 +248,7 @@ impl Services {
                 hub.send(&Event::Lock { locked: true })?;
                 hub.state()
             }
+            Request::Server { server } => hub.request_server(server),
             Request::Screenshot { area } => {
                 hub.send(&Event::Screenshot { area })?;
                 hub.state()

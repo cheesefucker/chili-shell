@@ -125,6 +125,7 @@ pub struct App {
     pub carry: crate::carry::Carry,
     pub board: crate::keyboard::Keyboard,
     pub idle_watch: crate::idle::Idle,
+    pub serving: crate::serving::Serving,
     /// When the clock of moving things last ticked, and the degauss last stepped.
     pub look_at: Instant,
     /// When the timer went off last.
@@ -303,6 +304,7 @@ impl App {
             carry: crate::carry::Carry::new(globals, qh),
             board: crate::keyboard::Keyboard::new(),
             idle_watch: crate::idle::Idle::new(globals.bind(qh, 1..=2, Ignore).ok()),
+            serving: Default::default(),
             locker: crate::lock::Locker::new(smithay_client_toolkit::session_lock::SessionLockState::new(globals, qh)),
         })
     }
@@ -359,6 +361,15 @@ impl App {
 
     /// Draws every surface that waits for a frame.
     pub fn draw(&mut self, qh: &QueueHandle<Self>) {
+        if self.serving.dark {
+            // The compositor waits for the first picture of the lock before it gives it the keys.
+            self.locker.draw(&self.shell, &mut self.text, &mut self.renderer, self.display, qh);
+            crate::idle::Idle::sync(self, qh);
+            self.shell.tell_notes();
+            self.shell.tell_plans();
+            self.schedule();
+            return;
+        }
         {
             // What this computer has decides which parts there are.
             let shell = &mut self.shell;
@@ -500,7 +511,9 @@ impl App {
     fn schedule(&mut self) {
         let look = self.ticking().map(|every| self.look_at + every);
         let degauss = (self.shell.look.degauss > 0.0).then(|| Instant::now() + std::time::Duration::from_millis(16));
-        let next = self
+        let dark = self.serving.dark;
+        // What is only seen waits until the screens are on.
+        let seen = self
             .screens
             .iter()
             .filter_map(|s| s.deadline())
@@ -509,8 +522,6 @@ impl App {
             .chain(self.shell.briefs.borrow().deadline())
             .chain(self.shell.parcels.borrow().deadline())
             .chain(self.shell.panels.borrow().silent_at())
-            .chain(self.shell.agenda.borrow().deadline())
-            .chain(self.shell.timers.borrow().deadline())
             .chain(self.dresser.due)
             .chain(self.trail.deadline())
             .chain(self.edges.deadline())
@@ -518,6 +529,10 @@ impl App {
             .chain(self.captures.deadline())
             .chain(look)
             .chain(degauss)
+            .filter(|_| !dark);
+        let next = seen
+            .chain(self.shell.agenda.borrow().deadline())
+            .chain(self.shell.timers.borrow().deadline())
             .min()
             // What waits for a frame stays due as long as the output gives none, as when it is off.
             .map(|at| self.woke.map_or(at, |woke| at.max(woke + Duration::from_millis(8))));
@@ -651,6 +666,9 @@ impl App {
                         post(Message::Quit);
                     });
                 } else if opens && self.locker.active {
+                    if self.serving.on() {
+                        self.shell.ask(chili_ipc::Request::Server { server: chili_ipc::Switch::Off });
+                    }
                     if let Some(goes) = self.locker.open() {
                         let post = self.shell.post();
                         std::thread::spawn(move || {
@@ -1000,6 +1018,7 @@ impl App {
                         self.ink();
                     }
                 }
+                crate::serving::Serving::sync(self, state.server);
                 let tablet = self.shell.tablet();
                 if state.keyboard_visible != self.shell.state.keyboard_visible {
                     hyprland::look_again();
@@ -1155,6 +1174,7 @@ impl OutputHandler for App {
             self.screens.push(screen);
         }
         crate::lock::Locker::cover(self, qh, &output);
+        crate::serving::Serving::arrived(self, qh);
     }
 
     /// Hyprland has no event for a screen that was turned.
@@ -1180,6 +1200,7 @@ impl LayerShellHandler for App {
             self.trail.close(&mut self.renderer);
         }
         self.edges.closed(layer.wl_surface(), &mut self.renderer);
+        self.serving.closed(layer.wl_surface());
     }
 
     fn configure(
@@ -1190,7 +1211,9 @@ impl LayerShellHandler for App {
         configure: LayerSurfaceConfigure,
         _: u32,
     ) {
-        if self.locker.owns(layer.wl_surface()) {
+        if self.serving.owns(layer.wl_surface()) {
+            crate::serving::Serving::configure(self);
+        } else if self.locker.owns(layer.wl_surface()) {
             self.locker.configure(layer.wl_surface(), configure.new_size);
         } else if self.asker.owns(layer.wl_surface()) {
             self.asker.configure(layer.wl_surface(), configure.new_size);
@@ -1290,6 +1313,9 @@ impl SeatHandler for App {
 impl App {
     /// A key went down or repeats: it goes to the screen that has the keyboard.
     fn key(&mut self, event: KeyEvent) {
+        if crate::serving::Serving::key(self) {
+            return;
+        }
         let Some(focus) = self.keyboard_focus.clone() else {
             return;
         };

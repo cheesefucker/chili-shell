@@ -90,6 +90,8 @@ const DONE: f32 = f32::NEG_INFINITY;
 const OWN: f32 = -1.0;
 /// The old window of a screen is still there while the new one opens.
 const OVERLAP: Duration = Duration::from_millis(700);
+/// The screens are lit this long after the server mode has ended.
+const LIGHTS: Duration = Duration::from_millis(1500);
 /// Who sees this screen again so soon has only changed how.
 const ANEW: Duration = Duration::from_secs(3);
 /// No piece of a video is so large.
@@ -2124,6 +2126,11 @@ impl Core {
         }
         if let Err(error) = screen::can_show() {
             return refuse(&mut stream, &format!("{error:#}")).await;
+        }
+        if self.hub.state().server {
+            // Screens that are off can not be filmed, and take a moment to light up.
+            self.hub.request_server(chili_ipc::Switch::Off);
+            sleep(LIGHTS).await;
         }
         self.silence(&node.id).await;
         let number = self.sights.get() + 1;

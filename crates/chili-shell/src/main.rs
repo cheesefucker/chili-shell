@@ -16,6 +16,7 @@ mod pen;
 mod protocols;
 mod rim;
 mod screen;
+mod serving;
 mod settings;
 mod shell;
 mod surface;
@@ -145,6 +146,9 @@ fn main() -> Result<()> {
     } else if lock::was_locked() {
         log::warn!("the last shell fell while the session was locked: locking again");
         app.shell.ask(chili_ipc::Request::Lock);
+    }
+    if !greets {
+        serving::Serving::resume(&app);
     }
     app.loop_handle = Some(event_loop.handle());
     let quit_after = std::env::var("CHILI_QUIT_AFTER")

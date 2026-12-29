@@ -21,9 +21,10 @@ use crate::{
 
 type Action = (&'static str, &'static str, &'static str);
 
-const POWER: [Action; 5] = [
+const POWER: [Action; 6] = [
     ("lock", "lock", "Lock"),
     ("sleep", "bedtime", "Sleep"),
+    ("server", "dns", "Server"),
     ("logout", "logout", "Log out"),
     ("reboot", "restart_alt", "Restart"),
     ("poweroff", "power_settings_new", "Off"),
@@ -44,6 +45,8 @@ pub struct Power {
     name: &'static str,
     actions: &'static [Action],
     spacing: f32,
+    /// The side of a tile: less than usual on a narrow screen.
+    side: f32,
     tube: Tube,
     progress: Spring,
     open: bool,
@@ -68,6 +71,7 @@ impl Power {
             name,
             actions: if pen { &PEN } else { &POWER },
             spacing: if pen { 2.0 } else { SPACING },
+            side: TILE,
             tube: Tube::new(),
             progress: Spring::new(0.0, 420.0, 40.0).precision(0.002),
             open: false,
@@ -114,8 +118,10 @@ impl Power {
         let mut busy = self.progress.step(dt);
         let p = self.progress.value.max(0.0);
         let n = self.actions.len() as f32;
-        let w = n * TILE + (n - 1.0) * self.spacing + 24.0;
-        let h = TILE + 24.0;
+        let around = (n - 1.0) * self.spacing + 24.0;
+        self.side = TILE.min(((area[0] - 24.0 - around) / n).floor()).max(1.0);
+        let w = n * self.side + around;
+        let h = self.side + 24.0;
         let gap = 24.0 + bottom;
         self.rect = [
             ((area[0] - w) / 4.0).round() * 2.0,
@@ -131,12 +137,12 @@ impl Power {
     }
 
     fn tile_rect(&self, i: usize) -> [f32; 4] {
-        [self.rect[0] + 12.0 + i as f32 * (TILE + self.spacing), self.rect[1] + 12.0, TILE, TILE]
+        [self.rect[0] + 12.0 + i as f32 * (self.side + self.spacing), self.rect[1] + 12.0, self.side, self.side]
     }
 
     fn press(&mut self, shell: &Shell, i: usize) {
         let (action, _, _) = self.actions[i];
-        let twice = self.name == "power" && !matches!(action, "lock" | "sleep");
+        let twice = self.name == "power" && !matches!(action, "lock" | "sleep" | "server");
         if twice && self.armed.map(|a| a.0) != Some(i) {
             self.armed = Some((i, Instant::now()));
             return;
@@ -152,6 +158,7 @@ impl Power {
         match action {
             "lock" => shell.ask(Request::Lock),
             "sleep" => systemctl("suspend"),
+            "server" => shell.ask(Request::Server { server: chili_ipc::Switch::On }),
             "logout" => hyprland::run(hyprland::Do::Exit),
             "reboot" => systemctl("reboot"),
             "poweroff" => systemctl("poweroff"),
@@ -208,7 +215,7 @@ impl Power {
         let rect = self.rect;
         let current = self.current;
         let armed = self.armed;
-        let (actions, spacing) = (self.actions, self.spacing);
+        let (actions, spacing, side) = (self.actions, self.spacing, self.side);
         // One of the tiles of the pen is a switch: what is lit is what is on.
         let (pen, only) = (self.name == "pen", shell.config.pen.only);
         let blink = armed.is_some_and(|(_, at)| (at.elapsed().as_millis() / 600) % 2 == 1);
@@ -228,7 +235,7 @@ impl Power {
                     paint,
                     theme,
                     shell.look.drift,
-                    [12.0 + i as f32 * (TILE + spacing), 12.0, TILE, TILE],
+                    [12.0 + i as f32 * (side + spacing), 12.0, side, side],
                 );
             }
         });

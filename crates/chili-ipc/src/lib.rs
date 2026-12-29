@@ -27,6 +27,15 @@ pub enum ModeRequest {
     Toggle,
 }
 
+/// What to do with something that is on or off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Switch {
+    On,
+    Off,
+    Toggle,
+}
+
 /// What to do with a shell element that can be shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -225,6 +234,10 @@ pub enum Request {
     Locked {
         locked: bool,
     },
+    /// The screens are off and nothing is drawn, while the programs work on.
+    Server {
+        server: Switch,
+    },
     /// Take a screenshot and open it for drawing.
     Screenshot {
         area: Area,
@@ -373,6 +386,9 @@ pub struct State {
     /// Percent; `None` without a backlight.
     pub brightness: Option<u8>,
     pub locked: bool,
+    /// The screens are off and nothing is drawn, until somebody comes back.
+    #[serde(default)]
+    pub server: bool,
     /// A pen is in use.
     pub pen: bool,
     pub caps_lock: bool,
@@ -474,7 +490,7 @@ mod tests {
         });
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
-            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null,"locked":false,"pen":false,"caps_lock":false,"num_lock":false,"wallpaper":null,"scheme":null,"scheme_count":0,"panel_launcher":false,"panel_dashboard":false}"#
+            r#"{"type":"state","mode":"laptop","forced":null,"switch":"laptop","bar_visible":true,"keyboard_visible":false,"text_field":null,"rotation_locked":false,"transform":0,"brightness":null,"locked":false,"server":false,"pen":false,"caps_lock":false,"num_lock":false,"wallpaper":null,"scheme":null,"scheme_count":0,"panel_launcher":false,"panel_dashboard":false}"#
         );
     }
 }

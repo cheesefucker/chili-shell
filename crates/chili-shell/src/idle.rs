@@ -48,6 +48,11 @@ impl Idle {
         Self { notifier, ..Self::default() }
     }
 
+    /// The screens are on again, whoever put them out.
+    pub fn lit(&mut self) {
+        self.dark = false;
+    }
+
     /// Follows the timeouts of the config and the battery.
     pub fn sync(app: &mut App, qh: &QueueHandle<App>) {
         let config = &app.shell.config.idle;
@@ -117,6 +122,8 @@ impl smithay_client_toolkit::dispatch2::Dispatch2<ExtIdleNotificationV1, App> fo
                 app.locker.quiet = !app.locker.active;
                 app.shell.ask(Request::Lock);
             }
+            // A server neither sleeps nor lights up when somebody pushes the mouse.
+            Kind::Screens | Kind::Sleep if app.serving.on() => {}
             Kind::Screens => {
                 if idle != app.idle_watch.dark {
                     app.idle_watch.dark = idle;
