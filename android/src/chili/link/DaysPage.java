@@ -64,6 +64,13 @@ final class DaysPage {
     private final TextView hint;
     private final LinearLayout turning;
     private final Knob[] knobs = new Knob[2];
+    // How often it comes, and the reminders.
+    private final TextView often;
+    private final LinearLayout agains;
+    private final Key[] again = new Key[Draft.AGAIN_TOLD.length];
+    private final LinearLayout grid;
+    private final List<Integer> laid = new ArrayList<>();
+    private final EditText own;
     private final Key kind;
     private final EditText name;
     private final TextView when;
@@ -208,9 +215,9 @@ final class DaysPage {
         around.addView(dial, round);
         // Where a ring leaves the corners free.
         ends = new Key(activity, look, "flag", "Its last day", this::end);
-        cut = new Key(activity, look, "content_cut", "Not on this day", this::cut);
+        cut = new Key(activity, look, "content_cut", "Not on this day", this::cut).caption("skip");
         around.addView(ends, new FrameLayout.LayoutParams(look.dp(54), look.dp(68), Gravity.TOP | Gravity.START));
-        around.addView(cut, new FrameLayout.LayoutParams(look.dp(54), look.dp(50), Gravity.TOP | Gravity.END));
+        around.addView(cut, new FrameLayout.LayoutParams(look.dp(54), look.dp(68), Gravity.TOP | Gravity.END));
         ring = around;
         LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         place.topMargin = place.bottomMargin = look.dp(Look.GAP);
@@ -298,7 +305,46 @@ final class DaysPage {
         pages[Draft.Page.WHAT.ordinal()] = what;
         pages[Draft.Page.WHEN.ordinal()] = moment;
         pages[Draft.Page.NAME.ordinal()] = naming;
-        pages[Draft.Page.MORE.ordinal()] = look.column();
+        LinearLayout further = look.column();
+        often = look.words("Comes again", 14, look.dull);
+        further.addView(often);
+        agains = look.row();
+        for (int i = 0; i < again.length; i++) {
+            int to = i;
+            again[i] = new Key(activity, look, Draft.AGAIN_TOLD[i], Draft.AGAIN_TOLD[i], () -> {
+                draft.again(to);
+                fill();
+            }).letters();
+            LinearLayout.LayoutParams part = new LinearLayout.LayoutParams(0, look.dp(50), 1);
+            part.leftMargin = i == 0 ? 0 : look.dp(6);
+            agains.addView(again[i], part);
+        }
+        further.addView(agains, look.wide(8));
+        further.addView(look.words("Reminders", 14, look.dull), look.wide(Look.GAP));
+        own = look.field("");
+        own.setSingleLine(true);
+        own.setInputType(InputType.TYPE_CLASS_NUMBER);
+        own.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(4)});
+        own.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        own.setSaveEnabled(false);
+        own.setOnEditorActionListener((view, action, event) -> {
+            bell(1);
+            return true;
+        });
+        LinearLayout other = look.row();
+        other.addView(own, new LinearLayout.LayoutParams(0, look.dp(50), 1));
+        String[] units = {"min", "hours", "days"};
+        int[] long1 = {1, 60, Plan.DAY};
+        for (int i = 0; i < units.length; i++) {
+            int unit = long1[i];
+            LinearLayout.LayoutParams part = new LinearLayout.LayoutParams(0, look.dp(50), 1);
+            part.leftMargin = look.dp(6);
+            other.addView(new Key(activity, look, "+ " + units[i], "Remind so many " + units[i] + " before", () -> bell(unit)).letters(), part);
+        }
+        further.addView(other, look.wide(8));
+        grid = look.column();
+        further.addView(grid, look.wide(8));
+        pages[Draft.Page.MORE.ordinal()] = further;
         for (View each : pages) {
             each.setVisibility(View.GONE);
             all.addView(each);
@@ -494,19 +540,75 @@ final class DaysPage {
         return draft != null && draft.id == null && page == Draft.Page.WHEN && draft.plan.kind.equals(Plan.BIRTHDAY) && !days.folded();
     }
 
+    /** The written number becomes a reminder. */
+    private void bell(int unit) {
+        String text = own.getText().toString();
+        int before = text.isEmpty() ? -1 : Integer.parseInt(text) * unit;
+        if (before >= 0 && (draft.plan.remind.contains(before) || draft.bell(before))) {
+            own.setText("");
+            fill();
+            return;
+        }
+        // Without a number it is asked for one.
+        own.performHapticFeedback(HapticFeedbackConstants.REJECT);
+        own.setTranslationX(look.dp(14));
+        own.animate().translationX(0).setDuration(420).setInterpolator(new android.view.animation.BounceInterpolator()).start();
+        own.requestFocus();
+        activity.getSystemService(InputMethodManager.class).showSoftInput(own, 0);
+    }
+
+    /** The reminders that are set, each with a cross. */
+    private void bells() {
+        int tone = look.tone(draft.plan);
+        boolean whole = draft.plan.minute == null;
+        if (!laid.equals(draft.plan.remind) || grid.getChildCount() == 0 || !Boolean.valueOf(whole).equals(grid.getTag())) {
+            laid.clear();
+            laid.addAll(draft.plan.remind);
+            grid.setTag(whole);
+            grid.removeAllViews();
+            if (laid.isEmpty()) {
+                TextView none = look.words("None yet", 15, look.dull);
+                none.setPadding(look.dp(12), look.dp(12), 0, 0);
+                grid.addView(none);
+            }
+            for (int before : laid) {
+                LinearLayout row = look.row(look.cell(look.icon("notifications", 22, tone)));
+                TextView words = look.line(draft.bellTold(before), 16, look.text);
+                words.setPadding(look.dp(14), 0, 0, 0);
+                row.addView(words, Look.rest());
+                TextView close = look.icon("close", 22, look.dull);
+                close.setContentDescription("Take away " + draft.bellTold(before));
+                close.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+                look.sinks(close).setOnClickListener(view -> {
+                    draft.bell(before);
+                    fill();
+                });
+                row.addView(close, look.sized(52, 48));
+                row.setPadding(look.dp(12), 0, 0, 0);
+                grid.addView(row, look.wide(0));
+            }
+        }
+        boolean event = draft.plan.kind.equals(Plan.EVENT);
+        seen(often, event);
+        seen(agains, event);
+        for (int i = 0; i < again.length; i++) {
+            again[i].lit(draft.again() == i, tone);
+        }
+    }
+
     /** All that is known of a plan has a page of its own. */
     private void look(Plans.Seen seen) {
         activity.startActivity(new android.content.Intent(activity, EventActivity.class).putExtra("plan", seen.id()).putExtra("day", seen.day().toString()));
     }
 
     /** Changes when it is and how it is called. */
-    void change(String id, LocalDate at) {
+    void change(String id, LocalDate at, boolean more) {
         Plan plan = core.plans.get(id);
         if (plan != null) {
             LocalDate from = day;
             day = at;
             go(YearMonth.from(day));
-            open(new Draft(id, plan), Draft.Page.NAME);
+            open(new Draft(id, plan), more ? Draft.Page.MORE : Draft.Page.NAME);
             came = from;
         }
     }
@@ -532,6 +634,8 @@ final class DaysPage {
     private void go(Draft.Page to) {
         page = to;
         ending = false;
+        own.setText("");
+        own.clearFocus();
         for (Knob knob : knobs) {
             knob.anew();
         }
@@ -720,6 +824,7 @@ final class DaysPage {
             for (View each : new View[] {turning, ends, cut}) {
                 each.setVisibility(View.GONE);
             }
+            seen(dial, true);
             return;
         }
         Plan plan = draft.plan;
@@ -754,9 +859,14 @@ final class DaysPage {
             }
         }
         boolean aside = page == Draft.Page.MORE;
+        // The reminders need all of the room.
+        seen(dial, !aside);
+        if (aside) {
+            bells();
+        }
         seen(ends, aside && draft.ends());
         ends.lit(ending || plan.last != null);
-        ends.caption(plan.last == null ? "" : String.format(Locale.ROOT, "%02d.%02d", plan.last.getDayOfMonth(), plan.last.getMonthValue()));
+        ends.caption(plan.last == null ? "until" : String.format(Locale.ROOT, "%02d.%02d", plan.last.getDayOfMonth(), plan.last.getMonthValue()));
         seen(cut, aside && old && plan.kind.equals(Plan.EVENT) && !plan.repeat.equals("never"));
         boolean main = page == Draft.Page.NAME;
         seen(before, old ? !main : true);

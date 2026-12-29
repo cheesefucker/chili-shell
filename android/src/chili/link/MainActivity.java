@@ -203,7 +203,7 @@ public final class MainActivity extends Activity {
             }
             String change = intent.getStringExtra("change");
             if (change != null) {
-                days.change(change, java.time.LocalDate.parse(day));
+                days.change(change, java.time.LocalDate.parse(day), intent.getBooleanExtra("more", false));
                 intent.removeExtra("change");
             }
             intent.removeExtra("day");

@@ -12,18 +12,12 @@ final class Draft {
     /** With an hour, for the whole day, or for some day. */
     enum When { HOUR, WHOLE, SOME }
 
-    enum Turn { AGAIN, BELLS, YEAR, ON, OFF }
+    enum Turn { YEAR, ON, OFF }
 
     /** The finger draws in quarters of an hour. */
     static final int SNAP = 15;
     private static final String[] AGAIN = {"never", "daily", "weekly", "monthly", "yearly"};
-    private static final String[] AGAIN_TOLD = {"once", "day", "week", "month", "year"};
-    /** Reminders to choose from, with an hour and without one. */
-    private static final int[][][] BELLS = {
-        {{}, {0}, {15}, {30}, {60}, {120}, {Plan.DAY}, {Plan.DAY, 120}, {7 * Plan.DAY, Plan.DAY}},
-        {{}, {0}, {Plan.DAY}, {Plan.DAY, 0}, {3 * Plan.DAY}, {7 * Plan.DAY}, {7 * Plan.DAY, 0}, {14 * Plan.DAY, Plan.DAY}},
-    };
-
+    static final String[] AGAIN_TOLD = {"Once", "Day", "Week", "Month", "Year"};
     /** Nothing for a new one. */
     final String id;
     final Plan plan;
@@ -201,28 +195,52 @@ final class Draft {
         if (page == Page.WHEN) {
             return plan.kind.equals(Plan.BIRTHDAY) ? List.of(Turn.YEAR) : plan.kind.equals(Plan.SHIFTS) ? List.of(Turn.ON, Turn.OFF) : List.of();
         }
-        if (page == Page.MORE) {
-            return plan.kind.equals(Plan.EVENT) ? List.of(Turn.AGAIN, Turn.BELLS) : plan.day == null ? List.of() : List.of(Turn.BELLS);
-        }
         return List.of();
     }
 
-    /** The choices of the reminders; an own one is among them. */
-    private List<List<Integer>> bells() {
-        List<List<Integer>> all = new ArrayList<>();
-        for (int[] each : BELLS[plan.minute == null ? 1 : 0]) {
-            all.add(java.util.Arrays.stream(each).boxed().collect(java.util.stream.Collectors.toList()));
+    /** Reminds then too, or not any more. Returns whether it could be done. */
+    boolean bell(int before) {
+        if (plan.remind.remove((Integer) before)) {
+            return true;
         }
-        if (!all.contains(plan.remind)) {
-            all.add(plan.remind);
+        if (before < 0 || before > 60 * Plan.DAY || plan.remind.size() >= Plan.MOST) {
+            return false;
         }
-        return all;
+        plan.remind.add(before);
+        plan.remind.sort(java.util.Comparator.reverseOrder());
+        return true;
+    }
+
+    /** A reminder in words. */
+    String bellTold(int before) {
+        if (before == 0) {
+            return plan.minute == null ? "On the day" : "At start";
+        }
+        int week = 7 * Plan.DAY;
+        if (before % week == 0) {
+            return before / week + (before == week ? " week before" : " weeks before");
+        }
+        if (before % Plan.DAY == 0) {
+            return before / Plan.DAY + (before == Plan.DAY ? " day before" : " days before");
+        }
+        return before % 60 == 0 ? before / 60 + " h before" : before + " min before";
+    }
+
+    int again() {
+        return Math.max(0, List.of(AGAIN).indexOf(plan.repeat));
+    }
+
+    void again(int to) {
+        plan.repeat = AGAIN[to];
+        if (to == 0) {
+            plan.last = null;
+        } else {
+            plan.days = 1;
+        }
     }
 
     int count(Turn turn) {
         return switch (turn) {
-            case AGAIN -> AGAIN.length;
-            case BELLS -> bells().size();
             case YEAR -> 121;
             case ON -> 14;
             case OFF -> 15;
@@ -231,8 +249,6 @@ final class Draft {
 
     int stands(Turn turn) {
         return switch (turn) {
-            case AGAIN -> Math.max(0, List.of(AGAIN).indexOf(plan.repeat));
-            case BELLS -> bells().indexOf(plan.remind);
             case YEAR -> plan.yearless ? 0 : Math.max(0, Math.min(120, LocalDate.now().getYear() - plan.day.getYear() + 1));
             case ON -> plan.on - 1;
             case OFF -> plan.off;
@@ -241,15 +257,6 @@ final class Draft {
 
     void turn(Turn turn, int to) {
         switch (turn) {
-            case AGAIN -> {
-                plan.repeat = AGAIN[to];
-                if (to == 0) {
-                    plan.last = null;
-                } else {
-                    plan.days = 1;
-                }
-            }
-            case BELLS -> plan.remind = new ArrayList<>(bells().get(to));
             case YEAR -> {
                 plan.yearless = to == 0;
                 plan.day = plan.day.withYear(LocalDate.now().getYear() - Math.max(0, to - 1));
@@ -261,8 +268,6 @@ final class Draft {
 
     String icon(Turn turn) {
         return switch (turn) {
-            case AGAIN -> "repeat";
-            case BELLS -> plan.remind.isEmpty() ? "notifications_off" : "notifications";
             case YEAR -> "cake";
             case ON -> "work";
             case OFF -> "bedtime";
@@ -271,14 +276,6 @@ final class Draft {
 
     String told(Turn turn) {
         return switch (turn) {
-            case AGAIN -> AGAIN_TOLD[stands(turn)];
-            case BELLS -> {
-                if (plan.remind.isEmpty()) {
-                    yield "silent";
-                }
-                List<String> all = plan.remind.stream().map(b -> b == 0 ? "start" : Plan.before(b)).collect(java.util.stream.Collectors.toList());
-                yield all.equals(List.of("start")) ? "at start" : String.join(" ", all);
-            }
             case YEAR -> plan.yearless ? "no year" : String.valueOf(plan.day.getYear());
             case ON -> plan.on + " on";
             case OFF -> plan.off + " off";
@@ -315,7 +312,7 @@ final class Draft {
         String before = String.join(", ", plan.remind.stream().filter(b -> b != 0).map(Plan::before).collect(java.util.stream.Collectors.toList()));
         boolean start = plan.remind.contains(0);
         String bells = before.isEmpty() ? start ? "at the start" : "no reminder" : before + (start ? " before, at start" : " before");
-        return plan.repeat.equals("never") ? bells : "every " + told(Turn.AGAIN) + ", " + bells;
+        return plan.repeat.equals("never") ? bells : "every " + AGAIN_TOLD[again()].toLowerCase(java.util.Locale.ROOT) + ", " + bells;
     }
 
     /** `doctor @ Main street`. */

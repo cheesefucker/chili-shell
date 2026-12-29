@@ -46,6 +46,7 @@ public final class EventActivity extends Activity {
     private EditText title;
     private TextView when;
     private TextView told;
+    private View bells;
     private EditText place;
     private MapView map;
     private View nearer;
@@ -98,22 +99,10 @@ public final class EventActivity extends Activity {
         page.addView(title);
 
         when = look.words("", 16, look.text);
-        told = look.words("", 13, look.dull);
-        LinearLayout words = look.column();
-        words.setPadding(look.dp(14), 0, 0, 0);
-        words.addView(when);
-        words.addView(told);
-        LinearLayout row = look.row(look.cell(look.icon("schedule", 22, look.dull)));
-        row.addView(words, Look.rest());
-        row.addView(look.icon("chevron_right", 22, look.dull));
-        row.setPadding(look.dp(12), look.dp(6), look.dp(8), look.dp(6));
-        row.setMinimumHeight(look.dp(60));
-        look.sinks(row).setOnClickListener(view -> {
-            save();
-            startActivity(new Intent(this, MainActivity.class).putExtra("day", day.toString()).putExtra("change", id));
-            finish();
-        });
-        page.addView(row, look.wide(Look.NEAR));
+        page.addView(leads("schedule", when, false), look.wide(Look.NEAR));
+        told = look.words("", 16, look.text);
+        bells = leads("notifications", told, true);
+        page.addView(bells, look.wide(0));
 
         place = line("Where is it?", InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 2);
         page.addView(place, look.wide(Look.NEAR));
@@ -172,6 +161,22 @@ public final class EventActivity extends Activity {
         getWindow().setDecorFitsSystemWindows(false);
         setContentView(all);
         fill(null);
+    }
+
+    /** A line that leads to where it is changed: when it is, or how often it comes and when it reminds. */
+    private View leads(String icon, TextView words, boolean more) {
+        LinearLayout row = look.row(look.cell(look.icon(icon, 22, look.dull)));
+        words.setPadding(look.dp(14), 0, 0, 0);
+        row.addView(words, Look.rest());
+        row.addView(look.icon("chevron_right", 22, look.dull));
+        row.setPadding(look.dp(12), look.dp(4), look.dp(8), look.dp(4));
+        row.setMinimumHeight(look.dp(52));
+        look.sinks(row).setOnClickListener(view -> {
+            save();
+            startActivity(new Intent(this, MainActivity.class).putExtra("day", day.toString()).putExtra("change", id).putExtra("more", more));
+            finish();
+        });
+        return row;
     }
 
     private EditText line(String hint, int type, int most) {
@@ -267,7 +272,7 @@ public final class EventActivity extends Activity {
         Draft draft = new Draft(id, base);
         when.setText(draft.when());
         told.setText(draft.more());
-        told.setVisibility(base.day == null ? View.GONE : View.VISIBLE);
+        bells.setVisibility(base.day == null ? View.GONE : View.VISIBLE);
         place();
     }
 

@@ -52,6 +52,8 @@ final class Plan {
     final TreeSet<LocalDate> extra = new TreeSet<>();
     /** Minutes before; what has no hour counts from nine in the morning. */
     List<Integer> remind = new ArrayList<>();
+    /** So many of them a plan can have. */
+    static final int MOST = 20;
     LocalDate done;
 
     /** Nothing if it is no plan. */
@@ -80,7 +82,7 @@ final class Plan {
             dates(from.optJSONArray("skip"), plan.skip);
             dates(from.optJSONArray("extra"), plan.extra);
             JSONArray remind = from.optJSONArray("remind");
-            for (int i = 0; remind != null && i < Math.min(8, remind.length()); i++) {
+            for (int i = 0; remind != null && i < Math.min(MOST, remind.length()); i++) {
                 plan.remind.add(within(remind.getInt(i), 0, 60 * DAY));
             }
             plan.done = date(from, "done");

@@ -639,6 +639,9 @@ pub fn is_page(text: &str) -> bool {
     rest.is_some_and(|rest| !rest.is_empty()) && !text.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
+/// So many reminders a plan can have.
+pub const MOST: usize = 20;
+
 /// It may come from another device, so no number is taken on trust.
 fn read(text: &str) -> Option<Plan> {
     let mut plan: Plan = serde_json::from_str(text).ok()?;
@@ -647,7 +650,7 @@ fn read(text: &str) -> Option<Plan> {
     plan.days = plan.days.clamp(1, 366);
     (plan.on, plan.off) = (plan.on.clamp(0, TURN), plan.off.clamp(0, TURN));
     plan.remind.retain(|m| (0..=60 * DAY).contains(m));
-    plan.remind.truncate(8);
+    plan.remind.truncate(MOST);
     plan.point = plan.point.filter(|[north, east]| north.abs() <= 85 * 100_000 && east.abs() <= 180 * 100_000);
     (plan.day.is_some() || plan.kind == Kind::Todo).then_some(plan)
 }

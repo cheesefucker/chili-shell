@@ -20,7 +20,7 @@ use crate::{
     system::{
         agenda::Event,
         phrase,
-        plans::{Kind, Plan, Planned, Repeat},
+        plans::{Kind, MOST, Plan, Planned, Repeat},
         time, vision,
     },
     ui::{
@@ -64,12 +64,9 @@ const KINDS: [(Kind, &str, &str); 4] =
     [(Kind::Event, "alarm", "Event"), (Kind::Todo, "check_box", "To do"), (Kind::Birthday, "cake", "Birthday"), (Kind::Shifts, "work", "Work")];
 /// Where a picture with plans can be.
 const PHOTOS: [(&str, &str); 3] = [("content_paste", "From the clipboard"), ("screenshot_region", "A part of the screen"), ("folder_open", "A file")];
-/// Reminders to choose from, with an hour and without one.
-const BELLS: [&[&[i32]]; 2] = [
-    &[&[], &[0], &[15], &[30], &[60], &[120], &[DAY], &[DAY, 120], &[7 * DAY, DAY]],
-    &[&[], &[0], &[DAY], &[DAY, 0], &[3 * DAY], &[7 * DAY], &[7 * DAY, 0], &[14 * DAY, DAY]],
-];
-const AGAIN: [(Repeat, &str); 5] = [(Repeat::Never, "once"), (Repeat::Daily, "day"), (Repeat::Weekly, "week"), (Repeat::Monthly, "month"), (Repeat::Yearly, "year")];
+/// What a written number can be.
+const UNITS: [(i32, &str); 3] = [(1, "+ min"), (60, "+ hours"), (DAY, "+ days")];
+const AGAIN: [(Repeat, &str); 5] = [(Repeat::Never, "Once"), (Repeat::Daily, "Day"), (Repeat::Weekly, "Week"), (Repeat::Monthly, "Month"), (Repeat::Yearly, "Year")];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Hit {
@@ -93,6 +90,12 @@ enum Hit {
     Remove,
     /// Not on this day, though it comes again.
     Cut,
+    /// How often it comes, and a reminder.
+    Again(usize),
+    Bell(i32),
+    /// The number that is written, and what it is.
+    Own,
+    Unit(i32),
     /// The next day that is chosen is its last one.
     End,
     Shift,
@@ -116,8 +119,6 @@ enum When {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Turned {
-    Again,
-    Bells,
     Year,
     On,
     Off,
@@ -171,6 +172,9 @@ pub struct Face {
     fresh: bool,
     /// The ends of the drawn one run after the hand.
     ends: [Spring; 2],
+    /// The number of a reminder that is written, and whether it was no good.
+    own: Field,
+    wrong: bool,
     knobs: [Knob; 3],
     turned: Vec<Turned>,
     toggle: Toggle,
@@ -206,11 +210,16 @@ fn onward(from: i32, to: i32) -> i32 {
     (to - from).rem_euclid(DAY)
 }
 
-fn told_bells(bells: &[i32]) -> String {
-    match bells {
-        [] => "silent".into(),
-        [0] => "at start".into(),
-        bells => bells.iter().map(|b| if *b == 0 { "start".into() } else { phrase::before(*b) }).collect::<Vec<_>>().join(" "),
+/// A reminder in words.
+fn bell_told(before: i32, timed: bool) -> String {
+    let count = |n: i32, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+    match before {
+        0 if timed => "At start".into(),
+        0 => "On the day".into(),
+        m if m % (7 * DAY) == 0 => count(m / (7 * DAY), "week"),
+        m if m % DAY == 0 => count(m / DAY, "day"),
+        m if m % 60 == 0 => format!("{} h", m / 60),
+        m => format!("{m} min"),
     }
 }
 
@@ -239,13 +248,29 @@ fn long_told(minutes: i32) -> String {
 }
 
 impl Draft {
-    /// The choices of the reminders; an own one is among them.
-    fn bells(&self) -> Vec<Vec<i32>> {
-        let mut all: Vec<Vec<i32>> = BELLS[usize::from(self.plan.minute.is_none())].iter().map(|b| b.to_vec()).collect();
-        if !all.contains(&self.plan.remind) {
-            all.push(self.plan.remind.clone());
+    /// Reminds then too, or not any more. Returns whether it could be done.
+    fn bell(&mut self, before: i32) -> bool {
+        let bells = &mut self.plan.remind;
+        if let Some(at) = bells.iter().position(|b| *b == before) {
+            bells.remove(at);
+            return true;
         }
-        all
+        let fits = (0..=60 * DAY).contains(&before) && bells.len() < MOST;
+        if fits {
+            bells.push(before);
+            bells.sort_unstable_by(|a, b| b.cmp(a));
+        }
+        fits
+    }
+
+    fn again(&mut self, repeat: Repeat) {
+        let plan = &mut self.plan;
+        plan.repeat = repeat;
+        if repeat == Repeat::Never {
+            plan.last = None;
+        } else {
+            plan.days = 1;
+        }
     }
 
     /// The knobs of a page.
@@ -253,9 +278,6 @@ impl Draft {
         match (page, self.plan.kind) {
             (Page::When, Kind::Birthday) => vec![Turned::Year],
             (Page::When, Kind::Shifts) => vec![Turned::On, Turned::Off],
-            (Page::More, Kind::Event) => vec![Turned::Again, Turned::Bells],
-            (Page::More, Kind::Todo) if self.plan.day.is_none() => Vec::new(),
-            (Page::More, _) => vec![Turned::Bells],
             _ => Vec::new(),
         }
     }
@@ -288,7 +310,7 @@ impl Draft {
         };
         match self.plan.repeat {
             Repeat::Never => bells,
-            _ => format!("every {}, {bells}", self.told(Turned::Again).1),
+            repeat => format!("every {}, {bells}", AGAIN.iter().find(|(r, _)| *r == repeat).map_or("", |(_, told)| told).to_lowercase()),
         }
     }
 
@@ -322,11 +344,6 @@ impl Draft {
     fn stands(&self, knob: Turned) -> [i32; 2] {
         let plan = &self.plan;
         match knob {
-            Turned::Again => [AGAIN.iter().position(|(r, _)| *r == plan.repeat).unwrap_or(0) as i32, AGAIN.len() as i32],
-            Turned::Bells => {
-                let bells = self.bells();
-                [bells.iter().position(|b| *b == plan.remind).unwrap_or(0) as i32, bells.len() as i32]
-            }
             Turned::Year => {
                 let born = plan.day.map_or(0, |d| i32::from(today().year() - d.year()));
                 [if plan.yearless { 0 } else { (born + 1).clamp(0, 120) }, 121]
@@ -339,8 +356,6 @@ impl Draft {
     fn told(&self, knob: Turned) -> (&'static str, String) {
         let plan = &self.plan;
         match knob {
-            Turned::Again => ("repeat", AGAIN.iter().find(|(r, _)| *r == plan.repeat).map_or(String::new(), |(_, t)| (*t).to_owned())),
-            Turned::Bells => (if plan.remind.is_empty() { "notifications_off" } else { "notifications" }, told_bells(&plan.remind)),
             Turned::Year => ("cake", if plan.yearless { "no year".into() } else { plan.day.map_or(String::new(), |d| d.year().to_string()) }),
             Turned::On => ("work", format!("{} on", plan.on)),
             Turned::Off => ("bedtime", format!("{} off", plan.off)),
@@ -348,18 +363,8 @@ impl Draft {
     }
 
     fn turn(&mut self, knob: Turned, to: i32) {
-        let bells = self.bells();
         let plan = &mut self.plan;
         match knob {
-            Turned::Again => {
-                plan.repeat = AGAIN[to.clamp(0, 4) as usize].0;
-                if plan.repeat == Repeat::Never {
-                    plan.last = None;
-                } else {
-                    plan.days = 1;
-                }
-            }
-            Turned::Bells => plan.remind = bells.get(to as usize).cloned().unwrap_or_default(),
             Turned::Year => {
                 plan.yearless = to == 0;
                 let year = today().year() - (to - 1).max(0) as i16;
@@ -484,6 +489,8 @@ impl Face {
             drag: None,
             fresh: false,
             ends: [end; 2],
+            own: Field::default(),
+            wrong: false,
             knobs: Default::default(),
             turned: Vec::new(),
             toggle: Toggle::new(),
@@ -566,6 +573,8 @@ impl Face {
     }
 
     fn turn(&mut self, shell: &Shell, page: Page) {
+        self.own.clear();
+        self.wrong = false;
         if page != self.page {
             self.page = page;
             self.appear();
@@ -598,6 +607,21 @@ impl Face {
         self.rise.jump(0.0);
         self.rise.set(1.0);
         self.knobs.iter_mut().for_each(Knob::hide);
+    }
+
+    /// How often and the reminders need all of the room, so the ring is not there.
+    fn bare(&self) -> bool {
+        self.page == Page::More && self.draft.is_some()
+    }
+
+    /// The written number becomes a reminder.
+    fn ring_before(&mut self, unit: i32) {
+        let Some(draft) = &mut self.draft else { return };
+        let before = self.own.text.parse::<i32>().ok().and_then(|n| n.checked_mul(unit));
+        self.wrong = !before.is_some_and(|before| draft.plan.remind.contains(&before) || draft.bell(before));
+        if !self.wrong {
+            self.own.clear();
+        }
     }
 
     /// Shows all that is known of a plan.
@@ -709,6 +733,20 @@ impl Face {
                     draft.plain();
                 }
             }
+            Hit::Again(at) => {
+                if let Some(draft) = &mut self.draft {
+                    draft.again(AGAIN[at].0);
+                    draft.plain();
+                }
+            }
+            Hit::Bell(before) => {
+                if let Some(draft) = &mut self.draft {
+                    draft.bell(before);
+                    draft.plain();
+                }
+            }
+            Hit::Own => Self::keyboard(shell, Visibility::Show),
+            Hit::Unit(unit) => self.ring_before(unit),
             // It has to be held.
             Hit::Remove => {}
             Hit::Cut => {
@@ -754,7 +792,7 @@ impl Face {
     }
 
     fn take(&mut self, shell: &Shell, p: [f32; 2]) -> bool {
-        if self.all || !Self::on_ring(p) {
+        if self.all || self.bare() || !Self::on_ring(p) {
             return false;
         }
         let at = minute(p);
@@ -924,6 +962,28 @@ impl Face {
             super::memo::fetch(shell);
             return true;
         }
+        let digit = key.text.as_deref().is_some_and(|text| text.len() == 1 && text.as_bytes()[0].is_ascii_digit());
+        if self.page == Page::More && (digit || !self.own.text.is_empty()) {
+            // `18m`, `2h` and `1d` are understood too.
+            let unit = match key.text.as_deref() {
+                Some("m" | "м") => Some(1),
+                Some("h" | "ч") => Some(60),
+                Some("d" | "д") => Some(DAY),
+                _ => None,
+            };
+            if let Some(unit) = unit {
+                self.ring_before(unit);
+            } else if self.own.key(key) == Edit::Accepted {
+                self.ring_before(1);
+            } else {
+                self.wrong = false;
+                let digits: String = self.own.text.chars().filter(char::is_ascii_digit).take(4).collect();
+                if digits != self.own.text {
+                    self.own.set(&digits);
+                }
+            }
+            return true;
+        }
         let before = draft.field.text.clone();
         if draft.field.key(key) == Edit::Accepted {
             match self.page {
@@ -978,7 +1038,7 @@ impl Face {
                 self.drag = None;
                 return;
             }
-            Input::Scroll { dy, fingers } if !self.all && at.is_some_and(|p| away(p) < FAR + 10.0) => {
+            Input::Scroll { dy, fingers } if !self.all && !self.bare() && at.is_some_and(|p| away(p) < FAR + 10.0) => {
                 self.rest -= dy * if fingers { FINGER / 24.0 } else { 1.0 };
                 let steps = self.rest.trunc() as i32;
                 self.rest -= steps as f32;
@@ -1171,10 +1231,14 @@ impl Face {
             paint.with_clip([0.0, HEAD + 2.0, w, h - HEAD - 4.0], |paint| self.whole_day(shell, paint, w, rise, events));
             return;
         }
-        self.ring(shell, paint);
-        self.middle(shell, paint);
+        let bare = self.bare();
+        if !bare {
+            self.ring(shell, paint);
+            self.middle(shell, paint);
+        }
         self.corners(shell, paint, w);
-        paint.with_clip([0.0, UNDER - 4.0, w, h - UNDER + 2.0], |paint| {
+        let top = if bare { HEAD + 2.0 } else { UNDER - 4.0 };
+        paint.with_clip([0.0, top, w, h - top - 2.0], |paint| {
             if self.draft.is_some() {
                 self.bench(shell, paint, w, rise);
             } else if self.photo {
@@ -1315,7 +1379,7 @@ impl Face {
             Page::What => self.what(shell, paint, w, top),
             Page::When => self.when(shell, paint, w, top),
             Page::Name => self.name(shell, paint, w, top),
-            Page::More => self.turn_knobs(shell, paint, w, top + 6.0),
+            Page::More => self.more(shell, paint, w, rise),
         }
         self.bar(shell, paint, w, rise);
     }
@@ -1389,6 +1453,71 @@ impl Face {
             let tall = paint.measure("A", Font::mono(LETTERS))[1];
             paint.label(&text, Font::mono(LETTERS), row[0] + 50.0, row[1] + (row[3] - tall) / 2.0, theme.text);
             paint.centered("chevron_right", Font::icons(20.0), [row[0] + wide - 30.0, row[1], 26.0, row[3]], theme.edge());
+        }
+    }
+
+    /// How often it comes, and any number of reminders.
+    fn more(&mut self, shell: &Shell, paint: &mut Paint, w: f32, rise: f32) {
+        let theme = &shell.theme;
+        let Some(draft) = &self.draft else { return };
+        let (kind, repeat, timed) = (draft.plan.kind, draft.plan.repeat, draft.plan.minute.is_some());
+        let bells = draft.plan.remind.clone();
+        let wide = w - 2.0 * SIDE;
+        let tone = agenda::of(theme, kind);
+        let small = Font::mono(SMALL);
+        let mut top = HEAD + 12.0 + rise;
+        // The keys of the last day and of the scissors stand above.
+        if kind == Kind::Shifts && self.month || kind == Kind::Event && repeat != Repeat::Never {
+            top += 48.0;
+        }
+        if kind == Kind::Event {
+            paint.label("Comes again", small, SIDE, top, theme.dull());
+            top += 22.0;
+            let one = (wide + 6.0) / AGAIN.len() as f32 - 6.0;
+            for (i, (each, name)) in AGAIN.iter().enumerate() {
+                let mut button = Button::words(name);
+                (button.active, button.tone) = (*each == repeat, Some(tone));
+                self.hits.button(shell, paint, button, Hit::Again(i), [SIDE + i as f32 * (one + 6.0), top, one, 36.0], true);
+            }
+            top += 50.0;
+        }
+        paint.label("Reminders", small, SIDE, top, theme.dull());
+        top += 22.0;
+        let one = (wide + 6.0) / 4.0 - 6.0;
+        let line = [SIDE, top, one, 36.0];
+        paint.outline(line, theme.field(), if self.wrong { theme.error } else { theme.accent }, 1.0, RADIUS);
+        self.own.draw(paint, theme, [line[0] + 8.0, line[1], line[2] - 16.0, line[3]], 1.0, "", true);
+        self.hits.rects.push((Hit::Own, line));
+        for (i, (unit, name)) in UNITS.iter().enumerate() {
+            let rect = [SIDE + (i + 1) as f32 * (one + 6.0), top, one, 36.0];
+            self.hits.button(shell, paint, Button::words(name), Hit::Unit(*unit), rect, true);
+        }
+        top += 48.0;
+        if bells.is_empty() {
+            paint.label("None yet", small, SIDE, top + 8.0, theme.dull());
+        }
+        // Five lines have room, and more of them stand side by side.
+        let columns = bells.len().div_ceil(5).max(1);
+        let one = (wide + 6.0) / columns as f32 - 6.0;
+        let tall = paint.measure("A", Font::mono(LETTERS))[1];
+        for (i, before) in bells.iter().enumerate() {
+            let row = [SIDE + (i % columns) as f32 * (one + 6.0), top + (i / columns) as f32 * 36.0, one, 34.0];
+            self.hits.rects.push((Hit::Bell(*before), row));
+            let over = self.hits.under() == Some(Hit::Bell(*before));
+            if over {
+                agenda::lit(paint, theme, row);
+            }
+            let mut name = bell_told(*before, timed);
+            if columns == 1 && *before > 0 {
+                name.push_str(" before");
+            }
+            let mut left = row[0] + 4.0;
+            if columns < 3 {
+                paint.centered("notifications", Font::icons(18.0), [left, row[1], 24.0, row[3]], tone);
+                left += 32.0;
+            }
+            paint.label(&name, if columns < 4 { Font::mono(LETTERS) } else { small }, left, row[1] + (row[3] - tall) / 2.0, theme.text);
+            paint.centered("close", Font::icons(if columns < 3 { 18.0 } else { 13.0 }), [row[0] + one - if columns < 3 { 28.0 } else { 14.0 }, row[1], if columns < 3 { 24.0 } else { 14.0 }, row[3]], if over { theme.error } else { theme.dull() });
         }
     }
 
@@ -1625,13 +1754,43 @@ mod tests {
     }
 
     #[test]
+    fn any_reminders_can_be_set() {
+        let mut face = face();
+        face.page = Page::More;
+        let draft = face.draft.as_mut().unwrap();
+        draft.make(Kind::Event, today());
+        draft.plan.minute = Some(900);
+        draft.plan.remind.clear();
+        for (number, unit) in [("7", 1), ("1", DAY), ("18", 1), ("2", 60)] {
+            face.own.set(number);
+            face.ring_before(unit);
+            assert!(!face.wrong && face.own.text.is_empty());
+        }
+        let draft = face.draft.as_mut().unwrap();
+        assert_eq!(draft.plan.remind, [DAY, 120, 18, 7]);
+        assert!(draft.bell(18));
+        assert_eq!(draft.plan.remind, [DAY, 120, 7]);
+        for before in 100..200 {
+            draft.bell(before);
+        }
+        assert_eq!(draft.plan.remind.len(), MOST);
+        draft.plan.remind = vec![DAY];
+        face.own.set("61");
+        face.ring_before(DAY);
+        assert!(face.wrong && face.own.text == "61");
+        face.own.set("0");
+        face.ring_before(1);
+        assert_eq!(face.draft.as_ref().unwrap().plan.remind, [DAY, 0]);
+        assert_eq!([0, 7, 120, DAY, 14 * DAY].map(|b| bell_told(b, true)), ["At start", "7 min", "2 h", "1 day", "2 weeks"]);
+    }
+
+    #[test]
     fn every_knob_goes_where_it_is_turned() {
         let mut face = face();
         let draft = face.draft.as_mut().unwrap();
         for kind in [Kind::Event, Kind::Todo, Kind::Birthday, Kind::Shifts] {
             draft.make(kind, today());
-            let knobs = [draft.turned(Page::When), draft.turned(Page::More)].concat();
-            for knob in knobs {
+            for knob in draft.turned(Page::When) {
                 let [_, count] = draft.stands(knob);
                 for to in (0..count.min(60)).rev() {
                     draft.turn(knob, to);
