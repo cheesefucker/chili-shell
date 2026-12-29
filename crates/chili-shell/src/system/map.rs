@@ -148,7 +148,12 @@ fn coded(text: &str) -> String {
     })
 }
 
-/// What to look for: all of it, and then without the names of the house, which the map may not know.
+/// `O.` or `J.R.`, but not the number of a house.
+fn initial(word: &str) -> bool {
+    word.ends_with('.') && word.split_terminator('.').all(|part| part.chars().count() == 1 && part.chars().all(char::is_alphabetic))
+}
+
+/// What to look for: all of it, then without initials, which the map writes out, and then without the names of the house, which it may not know.
 fn questions(place: &str) -> Vec<String> {
     let clean: String = place.chars().map(|c| if "«»\"“”„()".contains(c) { ' ' } else { c }).collect();
     let parts: Vec<String> = clean.split([',', ';']).map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|p| !p.is_empty()).collect();
@@ -156,6 +161,13 @@ fn questions(place: &str) -> Vec<String> {
     for from in 0..parts.len().min(4) {
         if from == 0 || parts.len() - from >= 2 {
             all.push(parts[from..].join(", "));
+        }
+        if from == 0 {
+            let full = |part: &String| part.split(' ').filter(|word| !initial(word)).collect::<Vec<_>>().join(" ");
+            let full = parts.iter().map(full).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ");
+            if !full.is_empty() && full != all[0] {
+                all.push(full);
+            }
         }
     }
     all
@@ -293,6 +305,14 @@ mod image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn initials_are_left_out_at_the_second_try() {
+        assert_eq!(questions("SANATORIO O. MAGURNO"), ["SANATORIO O. MAGURNO", "SANATORIO MAGURNO"]);
+        assert_eq!(questions("Hall J.R. Smith, Main st. 5"), ["Hall J.R. Smith, Main st. 5", "Hall Smith, Main st. 5"]);
+        assert_eq!(questions("O."), ["O."]);
+        assert_eq!(questions("Main street 5."), ["Main street 5."]);
+    }
 
     #[test]
     fn a_point_has_its_place_on_the_map() {

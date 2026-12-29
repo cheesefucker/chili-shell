@@ -79,7 +79,7 @@ final class Atlas {
         }
     }
 
-    /** What to look for: all of it, and then without the names of the house, which the map may not know. */
+    /** What to look for: all of it, then without initials, which the map writes out, and then without the names of the house, which the map may not know. */
     static List<String> questions(String place) {
         List<String> parts = new ArrayList<>();
         for (String part : place.replaceAll("[«»\"“”„()]", " ").split("[,;]")) {
@@ -92,6 +92,19 @@ final class Atlas {
         for (int from = 0; from < Math.min(4, parts.size()); from++) {
             if (from == 0 || parts.size() - from >= 2) {
                 all.add(String.join(", ", parts.subList(from, parts.size())));
+            }
+            if (from == 0) {
+                List<String> full = new ArrayList<>();
+                for (String part : parts) {
+                    String clean = part.replaceAll("(?<!\\S)(\\p{L}\\.)+(?!\\S)", " ").strip().replaceAll("\\s+", " ");
+                    if (!clean.isEmpty()) {
+                        full.add(clean);
+                    }
+                }
+                String words = String.join(", ", full);
+                if (!words.isEmpty() && !words.equals(all.get(0))) {
+                    all.add(words);
+                }
             }
         }
         return all;
