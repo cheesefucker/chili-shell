@@ -216,14 +216,10 @@ final class Draft {
         if (before == 0) {
             return plan.minute == null ? "On the day" : "At start";
         }
-        int week = 7 * Plan.DAY;
-        if (before % week == 0) {
-            return before / week + (before == week ? " week before" : " weeks before");
-        }
-        if (before % Plan.DAY == 0) {
-            return before / Plan.DAY + (before == Plan.DAY ? " day before" : " days before");
-        }
-        return before % 60 == 0 ? before / 60 + " h before" : before + " min before";
+        int days = before / Plan.DAY;
+        int hours = before % Plan.DAY / 60;
+        int minutes = before % 60;
+        return (days > 0 ? days + (days == 1 ? " day " : " days ") : "") + (hours > 0 ? hours + " h " : "") + (minutes > 0 ? minutes + " min " : "") + "before";
     }
 
     int again() {

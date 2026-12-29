@@ -351,7 +351,11 @@ pub fn before(minutes: i32) -> String {
         m if m > 0 && m % (7 * DAY) == 0 => format!("{}w", m / (7 * DAY)),
         m if m > 0 && m % DAY == 0 => format!("{}d", m / DAY),
         m if m > 0 && m % 60 == 0 => format!("{}h", m / 60),
-        m => format!("{m}m"),
+        m => {
+            let part = |n: i32, unit: &str| if n > 0 { format!("{n}{unit}") } else { String::new() };
+            let told = [part(m / DAY, "d"), part(m % DAY / 60, "h"), part(m % 60, "m")].concat();
+            if told.is_empty() { "0m".into() } else { told }
+        }
     }
 }
 

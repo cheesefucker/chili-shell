@@ -284,6 +284,12 @@ final class Plan {
         if (minutes > 0 && minutes % DAY == 0) {
             return minutes / DAY + "d";
         }
-        return minutes > 0 && minutes % 60 == 0 ? minutes / 60 + "h" : minutes + "m";
+        if (minutes <= 0) {
+            return minutes + "m";
+        }
+        int days = minutes / DAY;
+        int hours = minutes % DAY / 60;
+        int rest = minutes % 60;
+        return (days > 0 ? days + "d" : "") + (hours > 0 ? hours + "h" : "") + (rest > 0 ? rest + "m" : "");
     }
 }

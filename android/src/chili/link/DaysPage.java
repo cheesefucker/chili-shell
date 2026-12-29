@@ -70,7 +70,8 @@ final class DaysPage {
     private final Key[] again = new Key[Draft.AGAIN_TOLD.length];
     private final LinearLayout grid;
     private final List<Integer> laid = new ArrayList<>();
-    private final EditText own;
+    private final Wheels wheels;
+    private final Key set;
     private final Key kind;
     private final EditText name;
     private final TextView when;
@@ -307,7 +308,7 @@ final class DaysPage {
         pages[Draft.Page.NAME.ordinal()] = naming;
         LinearLayout further = look.column();
         often = look.words("Comes again", 14, look.dull);
-        further.addView(often);
+        further.addView(often, look.wide(Look.NEAR));
         agains = look.row();
         for (int i = 0; i < again.length; i++) {
             int to = i;
@@ -321,27 +322,12 @@ final class DaysPage {
         }
         further.addView(agains, look.wide(8));
         further.addView(look.words("Reminders", 14, look.dull), look.wide(Look.GAP));
-        own = look.field("");
-        own.setSingleLine(true);
-        own.setInputType(InputType.TYPE_CLASS_NUMBER);
-        own.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(4)});
-        own.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        own.setSaveEnabled(false);
-        own.setOnEditorActionListener((view, action, event) -> {
-            bell(1);
-            return true;
-        });
-        LinearLayout other = look.row();
-        other.addView(own, new LinearLayout.LayoutParams(0, look.dp(50), 1));
-        String[] units = {"min", "hours", "days"};
-        int[] long1 = {1, 60, Plan.DAY};
-        for (int i = 0; i < units.length; i++) {
-            int unit = long1[i];
-            LinearLayout.LayoutParams part = new LinearLayout.LayoutParams(0, look.dp(50), 1);
-            part.leftMargin = look.dp(6);
-            other.addView(new Key(activity, look, "+ " + units[i], "Remind so many " + units[i] + " before", () -> bell(unit)).letters(), part);
-        }
-        further.addView(other, look.wide(8));
+        wheels = new Wheels(activity, look, this::dialed);
+        further.addView(wheels, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, look.dp(172)));
+        set = new Key(activity, look, "add", "Remind then", this::bell).word("");
+        LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, look.dp(54));
+        under.topMargin = look.dp(8);
+        further.addView(set, under);
         grid = look.column();
         further.addView(grid, look.wide(8));
         pages[Draft.Page.MORE.ordinal()] = further;
@@ -540,25 +526,29 @@ final class DaysPage {
         return draft != null && draft.id == null && page == Draft.Page.WHEN && draft.plan.kind.equals(Plan.BIRTHDAY) && !days.folded();
     }
 
-    /** The written number becomes a reminder. */
-    private void bell(int unit) {
-        String text = own.getText().toString();
-        int before = text.isEmpty() ? -1 : Integer.parseInt(text) * unit;
-        if (before >= 0 && (draft.plan.remind.contains(before) || draft.bell(before))) {
-            own.setText("");
+    /** The time on the wheels becomes a reminder. */
+    private void bell() {
+        int before = wheels.minutes();
+        if (draft != null && !draft.plan.remind.contains(before) && draft.bell(before)) {
+            wheels.agree();
             fill();
-            return;
+        } else {
+            set.performHapticFeedback(HapticFeedbackConstants.REJECT);
         }
-        // Without a number it is asked for one.
-        own.performHapticFeedback(HapticFeedbackConstants.REJECT);
-        own.setTranslationX(look.dp(14));
-        own.animate().translationX(0).setDuration(420).setInterpolator(new android.view.animation.BounceInterpolator()).start();
-        own.requestFocus();
-        activity.getSystemService(InputMethodManager.class).showSoftInput(own, 0);
+    }
+
+    /** The key says what it would set. */
+    private void dialed() {
+        if (draft != null) {
+            int before = wheels.minutes();
+            boolean free = !draft.plan.remind.contains(before) && draft.plan.remind.size() < Plan.MOST && before <= 60 * Plan.DAY;
+            set.word(draft.bellTold(before)).icon(free ? "add" : "check").lit(free, look.tone(draft.plan));
+        }
     }
 
     /** The reminders that are set, each with a cross. */
     private void bells() {
+        dialed();
         int tone = look.tone(draft.plan);
         boolean whole = draft.plan.minute == null;
         if (!laid.equals(draft.plan.remind) || grid.getChildCount() == 0 || !Boolean.valueOf(whole).equals(grid.getTag())) {
@@ -634,8 +624,6 @@ final class DaysPage {
     private void go(Draft.Page to) {
         page = to;
         ending = false;
-        own.setText("");
-        own.clearFocus();
         for (Knob knob : knobs) {
             knob.anew();
         }
@@ -825,6 +813,8 @@ final class DaysPage {
                 each.setVisibility(View.GONE);
             }
             seen(dial, true);
+            seen(days, true);
+            seen(ring, !all);
             return;
         }
         Plan plan = draft.plan;
@@ -859,8 +849,9 @@ final class DaysPage {
             }
         }
         boolean aside = page == Draft.Page.MORE;
-        // The reminders need all of the room.
+        // The reminders need all of the room; the days are only there to choose the last one.
         seen(dial, !aside);
+        seen(days, !aside || ending || !days.folded());
         if (aside) {
             bells();
         }
@@ -868,6 +859,7 @@ final class DaysPage {
         ends.lit(ending || plan.last != null);
         ends.caption(plan.last == null ? "until" : String.format(Locale.ROOT, "%02d.%02d", plan.last.getDayOfMonth(), plan.last.getMonthValue()));
         seen(cut, aside && old && plan.kind.equals(Plan.EVENT) && !plan.repeat.equals("never"));
+        seen(ring, !aside || ends.getVisibility() == View.VISIBLE || cut.getVisibility() == View.VISIBLE);
         boolean main = page == Draft.Page.NAME;
         seen(before, old ? !main : true);
         // Its place is kept, or the steps would jump.

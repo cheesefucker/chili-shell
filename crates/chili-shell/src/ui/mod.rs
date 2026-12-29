@@ -15,5 +15,6 @@ pub mod field;
 pub mod flick;
 pub mod input;
 pub mod knob;
+pub mod wheels;
 pub mod leaf;
 pub mod still;

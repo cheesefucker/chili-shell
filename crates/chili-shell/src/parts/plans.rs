@@ -29,6 +29,7 @@ use crate::{
         field::{Edit, Field},
         input::{FINGER, Input, Key, Keysym, LEFT, inside},
         knob::Knob,
+        wheels::{self, Wheels},
         marks::Marks,
         motion::Spring,
         paint::Paint,
@@ -64,8 +65,6 @@ const KINDS: [(Kind, &str, &str); 4] =
     [(Kind::Event, "alarm", "Event"), (Kind::Todo, "check_box", "To do"), (Kind::Birthday, "cake", "Birthday"), (Kind::Shifts, "work", "Work")];
 /// Where a picture with plans can be.
 const PHOTOS: [(&str, &str); 3] = [("content_paste", "From the clipboard"), ("screenshot_region", "A part of the screen"), ("folder_open", "A file")];
-/// What a written number can be.
-const UNITS: [(i32, &str); 3] = [(1, "+ min"), (60, "+ hours"), (DAY, "+ days")];
 const AGAIN: [(Repeat, &str); 5] = [(Repeat::Never, "Once"), (Repeat::Daily, "Day"), (Repeat::Weekly, "Week"), (Repeat::Monthly, "Month"), (Repeat::Yearly, "Year")];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -93,9 +92,8 @@ enum Hit {
     /// How often it comes, and a reminder.
     Again(usize),
     Bell(i32),
-    /// The number that is written, and what it is.
-    Own,
-    Unit(i32),
+    /// The time on the wheels becomes one.
+    Dial,
     /// The next day that is chosen is its last one.
     End,
     Shift,
@@ -172,9 +170,8 @@ pub struct Face {
     fresh: bool,
     /// The ends of the drawn one run after the hand.
     ends: [Spring; 2],
-    /// The number of a reminder that is written, and whether it was no good.
-    own: Field,
-    wrong: bool,
+    /// The time of the next reminder.
+    wheels: Wheels,
     knobs: [Knob; 3],
     turned: Vec<Turned>,
     toggle: Toggle,
@@ -212,15 +209,21 @@ fn onward(from: i32, to: i32) -> i32 {
 
 /// A reminder in words.
 fn bell_told(before: i32, timed: bool) -> String {
-    let count = |n: i32, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-    match before {
-        0 if timed => "At start".into(),
-        0 => "On the day".into(),
-        m if m % (7 * DAY) == 0 => count(m / (7 * DAY), "week"),
-        m if m % DAY == 0 => count(m / DAY, "day"),
-        m if m % 60 == 0 => format!("{} h", m / 60),
-        m => format!("{m} min"),
+    if before == 0 {
+        return if timed { "At start" } else { "On the day" }.into();
     }
+    let (days, hours, minutes) = (before / DAY, before % DAY / 60, before % 60);
+    let mut all = Vec::new();
+    if days > 0 {
+        all.push(format!("{days} day{}", if days == 1 { "" } else { "s" }));
+    }
+    if hours > 0 {
+        all.push(format!("{hours} h"));
+    }
+    if minutes > 0 {
+        all.push(format!("{minutes} min"));
+    }
+    all.join(" ")
 }
 
 /// How long it still is, in as few letters as say it.
@@ -489,8 +492,7 @@ impl Face {
             drag: None,
             fresh: false,
             ends: [end; 2],
-            own: Field::default(),
-            wrong: false,
+            wheels: Wheels::default(),
             knobs: Default::default(),
             turned: Vec::new(),
             toggle: Toggle::new(),
@@ -573,8 +575,7 @@ impl Face {
     }
 
     fn turn(&mut self, shell: &Shell, page: Page) {
-        self.own.clear();
-        self.wrong = false;
+        self.wheels.taken();
         if page != self.page {
             self.page = page;
             self.appear();
@@ -614,14 +615,13 @@ impl Face {
         self.page == Page::More && self.draft.is_some()
     }
 
-    /// The written number becomes a reminder.
-    fn ring_before(&mut self, unit: i32) {
-        let Some(draft) = &mut self.draft else { return };
-        let before = self.own.text.parse::<i32>().ok().and_then(|n| n.checked_mul(unit));
-        self.wrong = !before.is_some_and(|before| draft.plan.remind.contains(&before) || draft.bell(before));
-        if !self.wrong {
-            self.own.clear();
+    /// The time on the wheels becomes a reminder.
+    fn dial(&mut self) {
+        let before = self.wheels.minutes();
+        if let Some(draft) = self.draft.as_mut().filter(|d| !d.plan.remind.contains(&before)) {
+            draft.bell(before);
         }
+        self.wheels.taken();
     }
 
     /// Shows all that is known of a plan.
@@ -745,8 +745,7 @@ impl Face {
                     draft.plain();
                 }
             }
-            Hit::Own => Self::keyboard(shell, Visibility::Show),
-            Hit::Unit(unit) => self.ring_before(unit),
+            Hit::Dial => self.dial(),
             // It has to be held.
             Hit::Remove => {}
             Hit::Cut => {
@@ -888,7 +887,7 @@ impl Face {
     // How it is told of.
 
     pub fn busy(&self) -> bool {
-        self.drag.is_some() || self.knobs.iter().any(Knob::held)
+        self.drag.is_some() || self.knobs.iter().any(Knob::held) || self.wheels.held()
     }
 
     pub fn typing(&self) -> bool {
@@ -901,6 +900,7 @@ impl Face {
 
     pub fn update(&mut self, shell: &Shell, dt: f32) -> bool {
         let mut moves = self.rise.step(dt) | self.ends[0].step(dt) | self.ends[1].step(dt);
+        moves |= self.wheels.step(dt);
         for knob in &mut self.knobs {
             moves |= knob.step(dt);
         }
@@ -962,27 +962,14 @@ impl Face {
             super::memo::fetch(shell);
             return true;
         }
-        let digit = key.text.as_deref().is_some_and(|text| text.len() == 1 && text.as_bytes()[0].is_ascii_digit());
-        if self.page == Page::More && (digit || !self.own.text.is_empty()) {
-            // `18m`, `2h` and `1d` are understood too.
-            let unit = match key.text.as_deref() {
-                Some("m" | "м") => Some(1),
-                Some("h" | "ч") => Some(60),
-                Some("d" | "д") => Some(DAY),
-                _ => None,
-            };
-            if let Some(unit) = unit {
-                self.ring_before(unit);
-            } else if self.own.key(key) == Edit::Accepted {
-                self.ring_before(1);
-            } else {
-                self.wrong = false;
-                let digits: String = self.own.text.chars().filter(char::is_ascii_digit).take(4).collect();
-                if digits != self.own.text {
-                    self.own.set(&digits);
-                }
+        if self.page == Page::More {
+            if self.wheels.dialed && matches!(key.sym, Keysym::Return | Keysym::KP_Enter) {
+                self.dial();
+                return true;
             }
-            return true;
+            if !key.ctrl && !key.alt && self.wheels.key(key) {
+                return true;
+            }
         }
         let before = draft.field.text.clone();
         if draft.field.key(key) == Edit::Accepted {
@@ -1008,6 +995,9 @@ impl Face {
                 draft.turn(*knob, to);
                 draft.plain();
             }
+        }
+        if self.bare() {
+            self.wheels.input(input);
         }
         let hit = self.hits.feed(input);
         // The choices of a picture stand where the list was.
@@ -1205,6 +1195,7 @@ impl Face {
         Some(match self.hits.under()? {
             Hit::New => "Add a plan",
             Hit::Photo => "From a picture",
+            Hit::Dial => "Remind then",
             Hit::Save => "Save",
             Hit::Leave => "Leave",
             Hit::Remove => "Hold to delete",
@@ -1483,16 +1474,14 @@ impl Face {
         }
         paint.label("Reminders", small, SIDE, top, theme.dull());
         top += 22.0;
-        let one = (wide + 6.0) / 4.0 - 6.0;
-        let line = [SIDE, top, one, 36.0];
-        paint.outline(line, theme.field(), if self.wrong { theme.error } else { theme.accent }, 1.0, RADIUS);
-        self.own.draw(paint, theme, [line[0] + 8.0, line[1], line[2] - 16.0, line[3]], 1.0, "", true);
-        self.hits.rects.push((Hit::Own, line));
-        for (i, (unit, name)) in UNITS.iter().enumerate() {
-            let rect = [SIDE + (i + 1) as f32 * (one + 6.0), top, one, 36.0];
-            self.hits.button(shell, paint, Button::words(name), Hit::Unit(*unit), rect, true);
-        }
-        top += 48.0;
+        let tall = 3.0 * wheels::ROW;
+        self.wheels.draw(paint, theme, [SIDE, top, wide - 60.0, tall], tone);
+        let before = self.wheels.minutes();
+        let mut button = Button::icon("add");
+        (button.active, button.tone) = (true, Some(tone));
+        let free = !bells.contains(&before) && bells.len() < MOST && before <= 60 * DAY;
+        self.hits.button(shell, paint, button, Hit::Dial, [SIDE + wide - 50.0, top + (tall - 50.0) / 2.0, 50.0, 50.0], free);
+        top += tall + 8.0;
         if bells.is_empty() {
             paint.label("None yet", small, SIDE, top + 8.0, theme.dull());
         }
@@ -1501,7 +1490,7 @@ impl Face {
         let one = (wide + 6.0) / columns as f32 - 6.0;
         let tall = paint.measure("A", Font::mono(LETTERS))[1];
         for (i, before) in bells.iter().enumerate() {
-            let row = [SIDE + (i % columns) as f32 * (one + 6.0), top + (i / columns) as f32 * 36.0, one, 34.0];
+            let row = [SIDE + (i % columns) as f32 * (one + 6.0), top + (i / columns) as f32 * 30.0, one, 28.0];
             self.hits.rects.push((Hit::Bell(*before), row));
             let over = self.hits.under() == Some(Hit::Bell(*before));
             if over {
@@ -1761,10 +1750,9 @@ mod tests {
         draft.make(Kind::Event, today());
         draft.plan.minute = Some(900);
         draft.plan.remind.clear();
-        for (number, unit) in [("7", 1), ("1", DAY), ("18", 1), ("2", 60)] {
-            face.own.set(number);
-            face.ring_before(unit);
-            assert!(!face.wrong && face.own.text.is_empty());
+        for before in [7, DAY, 18, 120, 18] {
+            face.draft.as_mut().unwrap().plan.remind.retain(|b| *b != before);
+            face.draft.as_mut().unwrap().bell(before);
         }
         let draft = face.draft.as_mut().unwrap();
         assert_eq!(draft.plan.remind, [DAY, 120, 18, 7]);
@@ -1775,13 +1763,11 @@ mod tests {
         }
         assert_eq!(draft.plan.remind.len(), MOST);
         draft.plan.remind = vec![DAY];
-        face.own.set("61");
-        face.ring_before(DAY);
-        assert!(face.wrong && face.own.text == "61");
-        face.own.set("0");
-        face.ring_before(1);
-        assert_eq!(face.draft.as_ref().unwrap().plan.remind, [DAY, 0]);
-        assert_eq!([0, 7, 120, DAY, 14 * DAY].map(|b| bell_told(b, true)), ["At start", "7 min", "2 h", "1 day", "2 weeks"]);
+        // The wheels stand at a quarter of an hour, and twice is once.
+        face.dial();
+        face.dial();
+        assert_eq!(face.draft.as_ref().unwrap().plan.remind, [DAY, 15]);
+        assert_eq!([0, 7, 120, DAY, 14 * DAY + 90].map(|b| bell_told(b, true)), ["At start", "7 min", "2 h", "1 day", "14 days 1 h 30 min"]);
     }
 
     #[test]
