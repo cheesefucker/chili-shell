@@ -206,18 +206,20 @@ fn question(model: &str, language: &str, data: &str, today: Date) -> Value {
             "title": text, "day": text, "dated": { "type": "boolean" }, "time": text, "end": text,
             "days": { "type": "integer" },
             "repeat": { "type": "string", "enum": ["never", "daily", "weekly", "monthly", "yearly"] },
-            "venue": text, "address": text, "person": text, "link": text, "notes": text,
+            "venue": text, "address": text,
+            "link": text,
+            "notes": { "type": "array", "maxItems": 12, "items": { "type": "object", "properties": { "name": text, "text": text }, "required": ["name", "text"] } },
         },
-        "required": ["kind", "title", "day", "dated", "time", "end", "days", "repeat", "venue", "address", "person", "link", "notes"],
+        "required": ["kind", "title", "day", "dated", "time", "end", "days", "repeat", "venue", "address", "link", "notes"],
     });
     let schema = json!({ "type": "object", "properties": { "events": { "type": "array", "items": one, "maxItems": MOST } }, "required": ["events"] });
     let tongue = if language.is_empty() {
         "Keep the language of the picture.".to_owned()
     } else {
-        format!("Write title and notes in this language: {language}. Translate them if the picture is in another one, with everyday words instead of terms, but leave names, codes and numbers as they are. Do not translate venue, address and person.")
+        format!("Write title and notes in this language: {language}. Translate them if the picture is in another one, with everyday words instead of terms, but leave names of people, codes and numbers as they are. The labels are in that language as well. Do not translate venue and address.")
     };
     let words = format!(
-        "Today is {}, {today}. Find every event, appointment, ticket or thing to do in this picture. {tongue} day is YYYY-MM-DD, time and end are HH:MM; an empty string for what is not there. time is when this person has to be there: if there is both a range of hours in which a doctor or an office receives and an own, exact or estimated time, take the own time, and the range belongs in notes and not in end. In all other cases end is when it is over, such as the arrival of a flight. title is short and in plain words, as a person would write it into an own calendar: what it is, without the names that have a field of their own. Without a year take the next such day from today on. dated is true only if the year itself is written in the picture. days is how many days it lasts. venue is only the name of the building or the organisation where it is, as it is written there; of a journey it is the airport or the station where it begins. address is only its street and house, then the city, with commas, in the basic form of the words; empty if there is none. person is the name of the doctor, teacher or other person whom it is with; always give it if the picture shows such a name, but never as a part of venue or address. notes hold what else is useful, such as the room, the floor and a number. If there is nothing, return no events.",
+        "Today is {}, {today}. Find every event, appointment, ticket or thing to do in this picture. {tongue} day is YYYY-MM-DD, time and end are HH:MM; an empty string for what is not there. time is when this person has to be there: if there is both a range of hours in which a doctor or an office receives and an own, exact or estimated time, take the own time, and the range belongs in notes and not in end. In all other cases end is when it is over, such as the arrival of a flight. title is short and in plain words, as a person would write it into an own calendar: what it is, without the names that have a field of their own. Without a year take the next such day from today on. dated is true only if the year itself is written in the picture. days is how many days it lasts. venue is only the name of the building or the organisation where it is, as it is written there; of a journey it is the airport or the station where it begins. A person is neither venue nor address. address is only its street and house, then the city, with commas, in the basic form of the words; empty if there is none. notes are what else is useful, one fact in each, the most important first: name is a label of one or two words, such as Doctor, Room, Number, Gate or Doors open, and text is only the fact, short and without the label. If the picture names a doctor, a teacher or another person whom it is with, the first note is always that full name, with a label such as Doctor. An advice or a request has an empty name and is a whole sentence. Leave out what the other fields already say, and what is of no use to the visitor, such as buttons and states of the app. If there is nothing, return no events.",
         time::WEEKDAYS[today.weekday().to_monday_zero_offset() as usize],
     );
     json!({
@@ -247,9 +249,16 @@ struct One {
     repeat: String,
     venue: String,
     address: String,
-    person: String,
     link: String,
-    notes: String,
+    notes: Vec<Fact>,
+}
+
+/// A line of the notes: `Room: 12`, or a sentence without a name.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Fact {
+    name: String,
+    text: String,
 }
 
 #[derive(Deserialize)]
@@ -288,6 +297,16 @@ fn ahead(day: Date, last: i64, today: Date) -> Date {
 }
 
 impl One {
+    /// Every fact has a line of its own.
+    fn notes(&self) -> String {
+        let told = |fact: &Fact| {
+            let [name, text] = [line(&fact.name, 60), line(&fact.text, 1000)];
+            let name = name.trim_end_matches(':').trim_end();
+            (!text.is_empty()).then(|| if name.is_empty() { text.clone() } else { format!("{name}: {text}") })
+        };
+        self.notes.iter().filter_map(told).collect::<Vec<_>>().join("\n")
+    }
+
     /// The house first, so that the map can be asked for it alone.
     fn place(&self) -> String {
         let [venue, address] = [line(&self.venue, 150), line(&self.address, 150)];
@@ -316,11 +335,7 @@ impl One {
             let last = i64::from(self.days.clamp(1, 60)) - 1;
             plan.day = day.map(|day| ahead(day, last, today));
         }
-        let mut notes = self.notes.trim().to_owned();
-        let person = line(&self.person, 200);
-        if !person.is_empty() && !notes.contains(&person) && !plan.title.contains(&person) {
-            notes = format!("{person}\n{notes}").trim().to_owned();
-        }
+        let mut notes = self.notes();
         let begin = minute(&self.time).filter(|_| day.is_some() && kind != Kind::Birthday);
         if kind == Kind::Event {
             plan.days = self.days.clamp(1, 60);
@@ -337,7 +352,7 @@ impl One {
         }
         match begin {
             // Whole days have no hour, but it is not to be lost.
-            Some(begin) if plan.days > 1 => notes = format!("{} {notes}", phrase::hour(begin)).trim().to_owned(),
+            Some(begin) if plan.days > 1 => notes = format!("{}\n{notes}", phrase::hour(begin)).trim().to_owned(),
             Some(begin) => {
                 plan.minute = Some(begin);
                 if kind == Kind::Event {
@@ -502,9 +517,9 @@ mod tests {
     #[test]
     fn an_answer_becomes_plans() {
         let events = json!([
-            { "kind": "event", "title": " A \n concert ", "day": "2027-01-16", "time": "19:30", "end": "", "days": 1, "repeat": "never", "venue": "Club", "address": "Main street, 24", "person": "Ann Lee", "link": "example.com/wind", "notes": "Doors at 18:30" },
-            { "kind": "event", "title": "Night", "day": "2027-01-16", "time": "23:00", "end": "02:00", "days": 0, "repeat": "weekly", "link": "file:///etc/passwd", "notes": "" },
-            { "kind": "event", "title": "Fair", "day": "2027-02-01", "time": "10:00", "end": "", "days": 3, "repeat": "never", "link": "", "notes": "Free" },
+            { "kind": "event", "title": " A \n concert ", "day": "2027-01-16", "time": "19:30", "end": "", "days": 1, "repeat": "never", "venue": "Club", "address": "Main street, 24", "link": "example.com/wind", "notes": [{ "name": "Singer", "text": "Ann Lee" }, { "name": "Doors:", "text": "18:30" }, { "name": "", "text": "Take a\ncoat" }, { "name": "Row", "text": " " }] },
+            { "kind": "event", "title": "Night", "day": "2027-01-16", "time": "23:00", "end": "02:00", "days": 0, "repeat": "weekly", "link": "file:///etc/passwd" },
+            { "kind": "event", "title": "Fair", "day": "2027-02-01", "time": "10:00", "end": "", "days": 3, "repeat": "never", "link": "", "notes": [{ "name": "", "text": "Free" }] },
             { "kind": "event", "title": "No day", "day": "2027-02-31", "time": "10:00" },
             { "kind": "birthday", "title": "Ann", "day": "2027-03-04", "time": "18:00" },
             { "kind": "event", "title": "  ", "day": "2027-03-04" },
@@ -512,9 +527,9 @@ mod tests {
         let plans = answered(&answer(events), date("2026-12-29")).unwrap();
         assert_eq!(plans.len(), 5);
         assert_eq!((plans[0].title.as_str(), plans[0].minute, plans[0].long, plans[0].link.as_str()), ("A concert", Some(1170), 60, "https://example.com/wind"));
-        assert_eq!((plans[0].place.as_str(), plans[0].notes.as_str()), ("Club, Main street, 24", "Ann Lee\nDoors at 18:30"));
+        assert_eq!((plans[0].place.as_str(), plans[0].notes.as_str()), ("Club, Main street, 24", "Singer: Ann Lee\nDoors: 18:30\nTake a coat"));
         assert_eq!((plans[1].long, plans[1].days, plans[1].repeat, plans[1].link.as_str()), (180, 1, Repeat::Weekly, ""));
-        assert_eq!((plans[2].minute, plans[2].days, plans[2].notes.as_str()), (None, 3, "10:00 Free"));
+        assert_eq!((plans[2].minute, plans[2].days, plans[2].notes.as_str()), (None, 3, "10:00\nFree"));
         assert_eq!((plans[3].kind, plans[3].day, plans[3].minute), (Kind::Todo, None, None));
         assert!(plans[4].kind == Kind::Birthday && plans[4].yearless && plans[4].minute.is_none());
         assert_eq!(plans[0].remind, plans[0].usual());
