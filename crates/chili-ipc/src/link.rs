@@ -99,6 +99,10 @@ impl Rights {
 pub enum Act {
     Lock,
     Sleep,
+    /// Its server mode begins.
+    Serve,
+    /// Its screens are lit again.
+    Light,
     Play,
     Next,
     Previous,
@@ -227,6 +231,8 @@ pub struct Health {
     /// Seconds since it was turned on.
     pub uptime: u64,
     pub locked: bool,
+    /// It is in the server mode. An older one does not tell, and does not know how to begin it.
+    pub server: bool,
     #[serde(flatten)]
     pub told: Told,
 }

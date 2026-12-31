@@ -130,6 +130,9 @@ mod tests {
         assert!(read::<Word>(&mut &bytes[..bytes.len() - 1], SHORT).await.is_err());
         let typed = br#"{"word":"keys","keys":[{"key":"\u044f","action":"tap"},{"key":"c","action":"tap","mods":["ctrl"]}]}"#;
         assert!(matches!(serde_json::from_slice(typed).unwrap(), Word::Keys { keys } if keys.len() == 2 && keys[0].key == "я"));
+        // As a phone asks for the server mode.
+        assert!(matches!(serde_json::from_slice(br#"{"word":"act","act":"serve"}"#).unwrap(), Word::Act { act: Act::Serve }));
+        assert!(matches!(serde_json::from_slice(br#"{"word":"act","act":"light"}"#).unwrap(), Word::Act { act: Act::Light }));
         assert!(matches!(read::<Word>(&mut &b"\0\0\0\x0e{\"word\":\"run\"}"[..], SHORT).await.unwrap(), Word::Unknown));
     }
 }

@@ -68,9 +68,11 @@ final class Key extends Live {
     }
 
     Key caption(String caption) {
-        this.caption = caption;
-        requestLayout();
-        invalidate();
+        if (!this.caption.equals(caption)) {
+            this.caption = caption;
+            requestLayout();
+            invalidate();
+        }
         return this;
     }
 

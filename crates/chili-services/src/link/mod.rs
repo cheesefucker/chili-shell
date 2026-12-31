@@ -954,6 +954,11 @@ impl Core {
                 });
                 Ok(())
             }
+            Act::Serve | Act::Light => {
+                let server = if act == Act::Serve { chili_ipc::Switch::On } else { chili_ipc::Switch::Off };
+                self.hub.request_server(server);
+                Ok(())
+            }
             Act::Play | Act::Next | Act::Previous => {
                 self.send(LinkEvent::Player { act });
                 Ok(())
@@ -2967,6 +2972,7 @@ impl Core {
             memory: part(stats.memory.used, stats.memory.total),
             uptime: uptime.and_then(|u| u.split('.').next()?.parse().ok()).unwrap_or(0),
             locked: self.locked.get(),
+            server: self.hub.state().server,
             told,
         };
         for id in self.lookers.take() {

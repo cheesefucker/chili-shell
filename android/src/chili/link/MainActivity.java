@@ -38,7 +38,7 @@ public final class MainActivity extends Activity {
     private static final long LOOK = 3_000;
 
     /** What changes in a card without a new one. */
-    private record Card(String address, TextView state, LinearLayout health, Meter[] meters, TextView title, TextView artist, Key play, View player) {}
+    private record Card(String address, TextView state, LinearLayout health, Meter[] meters, TextView title, TextView artist, Key play, View player, Key alerts, Key server) {}
 
     private final Runnable watcher = this::refresh;
     private final Runnable looks = this::look;
@@ -299,7 +299,11 @@ public final class MainActivity extends Activity {
             now.append(pairing.code).append(pairing.agreed);
         }
         for (Lane lane : lanes) {
-            now.append('|').append(lane.friend.address).append(lane.friend.token).append(lane.online).append(lane.friend.rights());
+            now.append('|').append(lane.friend.address).append(lane.friend.token).append(lane.online);
+            // They are seen only there, and a card that stays keeps its keys in motion.
+            if (open.contains(lane.friend.address)) {
+                now.append(lane.friend.rights());
+            }
         }
         if (!shape.contentEquals(now)) {
             shape = now.toString();
@@ -416,9 +420,20 @@ public final class MainActivity extends Activity {
                 new Key(this, look, "upload", "Send a file", () -> pick(friend)).caption("File"),
                 new Key(this, look, "content_paste", "Clipboard to it", () -> startActivity(new Intent(this, SendActivity.class).setAction(SendActivity.CLIPBOARD).putExtra("to", friend.address))).caption("Clipboard"),
                 new Key(this, look, "image", "A picture to its clipboard", () -> pickPicture(friend)).caption("Picture")), look.wide(14));
+        }
+        Key alerts = new Key(this, look, "notifications", "Its notifications", () -> hush(friend));
+        Key server = null;
+        if (lane.online) {
+            server = new Key(this, look, "dns", "Server mode", () -> serve(friend)).caption("Server");
+            // An older shell does not tell of the mode, and can not be asked for it.
+            server.setVisibility(View.GONE);
             plate.addView(look.even(
+                alerts,
+                server,
                 new Key(this, look, "lock", "Lock", () -> act(friend, "lock")).caption("Lock"),
-                new Key(this, look, "bedtime", "Sleep", () -> act(friend, "sleep")).holds().caption("Hold: sleep")), look.wide(8));
+                new Key(this, look, "bedtime", "Sleep", () -> act(friend, "sleep")).holds().caption("Sleep")), look.wide(8));
+        } else {
+            plate.addView(alerts, look.wide(14));
         }
         if (more) {
             for (String[] right : Friend.RIGHTS) {
@@ -438,8 +453,21 @@ public final class MainActivity extends Activity {
             }
             plate.addView(new Key(this, look, "delete", "Forget this computer", () -> core.forget(friend)).holds().caption("Hold: forget this computer"), look.wide(10));
         }
-        cards.add(new Card(friend.address, state, health, meters, title, artist, play, player));
+        cards.add(new Card(friend.address, state, health, meters, title, artist, play, player, alerts, server));
         return plate;
+    }
+
+    /** Its notifications are not seen here any more, or are again. Those of the others stay as they are. */
+    private void hush(Friend friend) {
+        core.allow(friend, "notices", !friend.may("notices"));
+    }
+
+    /** Its screens go out while its programs work on, or are lit again. */
+    private void serve(Friend friend) {
+        Lane lane = core.lane(friend.address);
+        if (lane != null && lane.health != null) {
+            act(friend, lane.health.optBoolean("server") ? "light" : "serve");
+        }
     }
 
     private void act(Friend friend, String act) {
@@ -458,11 +486,20 @@ public final class MainActivity extends Activity {
         if (!core.enabled()) {
             state = "Turned off";
         } else if (lane.online) {
-            state = "Connected" + (lane.ping > 0 ? ", " + lane.ping + " ms" : "") + (health != null && health.optBoolean("locked") ? ", locked" : "");
+            state = "Connected" + (lane.ping > 0 ? ", " + lane.ping + " ms" : "") + (health != null && health.optBoolean("locked") ? ", locked" : "") + (health != null && health.optBoolean("server") ? ", server" : "");
         } else {
             state = lane.trouble.isEmpty() ? "Calling it..." : lane.trouble;
         }
         card.state.setText(state);
+        boolean heard = lane.friend.may("notices");
+        card.alerts.icon(heard ? "notifications" : "notifications_off").caption(heard ? "Alerts" : "Muted").lit(heard);
+        card.alerts.setContentDescription(heard ? "Its notifications come here" : "Its notifications do not come here");
+        if (card.server != null) {
+            boolean serves = health != null && health.optBoolean("server");
+            card.server.setVisibility(health != null && health.has("server") ? View.VISIBLE : View.GONE);
+            card.server.lit(serves);
+            card.server.setContentDescription(serves ? "The server mode is on" : "The server mode is off");
+        }
         card.health.setVisibility(health == null ? View.GONE : View.VISIBLE);
         String title = health == null ? "" : health.optString("title");
         card.player.setVisibility(title.isEmpty() ? View.GONE : View.VISIBLE);
