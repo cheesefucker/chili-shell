@@ -9,7 +9,10 @@ use super::{
 };
 use crate::{
     shell::Shell,
-    system::status::{Action, act},
+    system::{
+        status::{Action, Guard, Network, act},
+        wifi::{Attempt, Joining, Refused, join, plausible},
+    },
     ui::{
         field::{Edit, Field},
         input::{Input, Key},
@@ -26,6 +29,17 @@ pub struct Wifi {
     /// The network that asks for a password.
     asking: Option<String>,
     password: Field,
+    /// The network that is being joined, or was the last one.
+    attempt: Option<Attempt>,
+    /// Its refusal has opened the field already.
+    judged: bool,
+}
+
+const SCAN: Duration = Duration::from_secs(10);
+
+/// It can look around now. While it joins a network a scan would only disturb.
+fn scans(network: &Network) -> bool {
+    network.wifi_enabled && !network.device.is_empty() && !network.around.iter().any(|w| w.connecting)
 }
 
 impl Wifi {
@@ -35,6 +49,8 @@ impl Wifi {
             scanned: None,
             asking: None,
             password: Field::secret(),
+            attempt: None,
+            judged: false,
         }
     }
 
@@ -46,8 +62,9 @@ impl Wifi {
         network
             .around
             .iter()
-            .map(|w| Row {
-                id: w.path.clone(),
+            .map(|w| (w, self.attempt.as_ref().filter(|a| a.ssid == w.ssid).map(Attempt::state)))
+            .map(|(w, attempt)| Row {
+                id: w.ssid.clone(),
                 icon: if w.strength > 66 {
                     "wifi"
                 } else if w.strength > 33 {
@@ -57,39 +74,100 @@ impl Wifi {
                 }
                 .into(),
                 title: w.ssid.clone(),
-                detail: if w.connecting {
-                    "Connecting".into()
+                detail: if w.connecting || attempt == Some(Joining::Going) {
+                    "Connecting"
                 } else if w.active {
-                    "Connected".into()
+                    "Connected"
+                } else if self.asking.as_ref() == Some(&w.ssid) && self.password.failed && !self.password.text.is_empty() {
+                    "At least 8 characters"
                 } else {
-                    String::new()
-                },
+                    match attempt {
+                        Some(Joining::Refused(Refused::Password)) => "Check the password",
+                        Some(Joining::Refused(Refused::Gone)) => "Out of reach",
+                        Some(Joining::Refused(Refused::Address)) => "It gave no address",
+                        Some(Joining::Refused(Refused::Other)) => "Did not connect",
+                        _ if w.guard == Guard::Foreign && !w.known => "Needs more than a password",
+                        _ => "",
+                    }
+                }
+                .into(),
                 active: w.active,
-                busy: w.connecting,
-                extra: if self.asking.as_ref() == Some(&w.path) { 56.0 } else { 0.0 },
+                busy: w.connecting || attempt == Some(Joining::Going),
+                extra: if self.asking.as_ref() == Some(&w.ssid) { 56.0 } else { 0.0 },
             })
             .collect()
     }
 
     /// Joins the network that asked, with what was typed.
     fn join(&mut self, shell: &Shell) {
-        let Some(point) = self.asking.take() else {
+        let Some(ssid) = self.asking.clone() else {
             return;
         };
-        if shell.tablet() {
-            shell.ask(Request::Keyboard { keyboard: Visibility::Hide });
+        let guard = shell.system.network.around.iter().find(|w| w.ssid == ssid).map_or(Guard::Psk, |w| w.guard);
+        if !plausible(guard, &self.password.text) {
+            self.password.failed = true;
+            return;
         }
         let password = std::mem::take(&mut self.password.text);
+        self.ask(shell, None);
+        self.attempt = Some(join(&shell.runtime, ssid, Some(password)));
+    }
+
+    /// Opens the field for the password of a network, or closes it.
+    fn ask(&mut self, shell: &Shell, ssid: Option<String>) {
         self.password.clear();
-        act(
-            &shell.runtime,
-            Action::Connect {
-                device: shell.system.network.device.clone(),
-                point,
-                password: Some(password),
-                known: false,
-            },
-        );
+        self.password.failed = false;
+        self.asking = ssid;
+        // A tablet has nothing else to type with.
+        if shell.tablet() {
+            let keyboard = if self.asking.is_some() { Visibility::Show } else { Visibility::Hide };
+            shell.ask(Request::Keyboard { keyboard });
+        }
+    }
+
+    /// A network that did not like its password asks for another one.
+    fn judge(&mut self, shell: &Shell) {
+        let Some(attempt) = &self.attempt else {
+            return;
+        };
+        match attempt.state() {
+            Joining::Refused(Refused::Password) if !self.judged => {
+                self.judged = true;
+                let ssid = attempt.ssid.clone();
+                // Somebody may be writing the password of another one already.
+                if self.asking.is_none() {
+                    self.ask(shell, Some(ssid));
+                    self.password.failed = true;
+                }
+            }
+            Joining::Going => self.judged = false,
+            _ => {}
+        }
+    }
+
+    fn clicked(&mut self, shell: &Shell, ssid: String) {
+        let network = &shell.system.network;
+        let Some(wifi) = network.around.iter().find(|w| w.ssid == ssid) else {
+            return;
+        };
+        let going = self.attempt.as_ref().is_some_and(|a| a.ssid == ssid && a.state() == Joining::Going);
+        // Another click would only begin it again.
+        if wifi.connecting || going {
+            return;
+        }
+        if wifi.active {
+            self.attempt = None;
+            act(&shell.runtime, Action::Disconnect(network.device.clone()));
+        } else if self.asking.as_ref() == Some(&ssid) {
+            self.ask(shell, None);
+        } else if wifi.known || wifi.guard == Guard::Open {
+            if self.asking.is_some() {
+                self.ask(shell, None);
+            }
+            self.attempt = Some(join(&shell.runtime, ssid, None));
+        } else if wifi.guard != Guard::Foreign {
+            self.ask(shell, Some(ssid));
+        }
     }
 }
 
@@ -108,18 +186,21 @@ impl Part for Wifi {
 
     fn update(&mut self, shell: &Shell, dt: f32) -> bool {
         let network = &shell.system.network;
-        if network.wifi_enabled
-            && !network.device.is_empty()
-            && self.scanned.is_none_or(|at| at.elapsed() > Duration::from_secs(10))
-        {
+        self.judge(shell);
+        let going = self.attempt.as_ref().is_some_and(|a| a.state() == Joining::Going);
+        if self.scanned.is_none_or(|at| at.elapsed() >= SCAN) {
+            // The time goes on even if there is nothing to scan with: one that stays in the past
+            // would draw the panel without a pause.
             self.scanned = Some(Instant::now());
-            act(&shell.runtime, Action::Scan(network.device.clone()));
+            if scans(network) && !going {
+                act(&shell.runtime, Action::Scan(network.device.clone()));
+            }
         }
         self.list.update(network.wifi_enabled, dt)
     }
 
     fn deadline(&self) -> Option<Instant> {
-        let scan = self.scanned.map(|at| at + Duration::from_secs(10));
+        let scan = self.scanned.map(|at| at + SCAN);
         [self.list.deadline(), scan].into_iter().flatten().min()
     }
 
@@ -131,35 +212,7 @@ impl Part for Wifi {
                 act(&shell.runtime, Action::WifiEnabled(!network.wifi_enabled));
             }
             Some(Done::Extra(_)) => self.join(shell),
-            Some(Done::Clicked(path)) => {
-                if let Some(wifi) = network.around.iter().find(|w| w.path == path) {
-                    if wifi.active {
-                        act(&shell.runtime, Action::Disconnect(network.device.clone()));
-                    } else if wifi.known || !wifi.secure {
-                        act(
-                            &shell.runtime,
-                            Action::Connect {
-                                device: network.device.clone(),
-                                point: path,
-                                password: None,
-                                known: wifi.known,
-                            },
-                        );
-                    } else {
-                        self.password.clear();
-                        self.asking = if self.asking.as_ref() == Some(&path) {
-                            None
-                        } else {
-                            Some(path)
-                        };
-                        // A tablet has nothing else to type with.
-                        if shell.tablet() {
-                            let keyboard = if self.asking.is_some() { Visibility::Show } else { Visibility::Hide };
-                            shell.ask(Request::Keyboard { keyboard });
-                        }
-                    }
-                }
-            }
+            Some(Done::Clicked(ssid)) => self.clicked(shell, ssid),
             None => {}
         }
         changed

@@ -64,13 +64,16 @@ pub struct Changes {
 }
 
 impl Changes {
-    pub async fn of(conn: &Connection, sender: &str) -> Result<Self> {
+    /// With a connection of its own: signals that nobody takes yet fill the queue, and then the
+    /// answers on the same connection do not come either.
+    pub async fn of(sender: &str) -> Result<Self> {
+        let conn = Connection::system().await?;
         let rule = MatchRule::builder()
             .msg_type(Type::Signal)
             .sender(sender.to_owned())
             .build()?;
         Ok(Self {
-            stream: MessageStream::for_match_rule(rule, conn, None).await?,
+            stream: MessageStream::for_match_rule(rule, &conn, None).await?,
         })
     }
 
@@ -79,10 +82,13 @@ impl Changes {
             Ok(None) => return false,
             Ok(Some(_)) | Err(_) => {}
         }
-        // Many signals come at once: they are read as one change.
-        while let Ok(Some(_)) =
-            tokio::time::timeout(Duration::from_millis(80), self.stream.next()).await
-        {}
+        // Many signals come at once: they are read as one change, but not forever.
+        let _ = tokio::time::timeout(Duration::from_millis(400), async {
+            while let Ok(Some(_)) =
+                tokio::time::timeout(Duration::from_millis(80), self.stream.next()).await
+            {}
+        })
+        .await;
         true
     }
 }

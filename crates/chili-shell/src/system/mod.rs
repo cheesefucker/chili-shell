@@ -6,6 +6,7 @@ mod ics;
 pub mod timers;
 pub mod host;
 pub mod widgets;
+pub mod wifi;
 pub mod dot;
 pub mod gpu;
 pub mod greetd;

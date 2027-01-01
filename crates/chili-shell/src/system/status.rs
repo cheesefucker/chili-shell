@@ -1,6 +1,7 @@
 use std::{collections::HashMap, future::Future, sync::Arc};
 
 use anyhow::Result;
+use futures_util::future::join_all;
 use zbus::{Connection, OwnedVariant as OwnedValue};
 
 use super::dbus::{Changes, Properties, all, get, path, text};
@@ -19,12 +20,39 @@ pub struct Battery {
     pub capacity: f64,
 }
 
+/// What a network wants from those who join.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Guard {
+    #[default]
+    Open,
+    Psk,
+    /// Only WPA3.
+    Sae,
+    /// A name and a certificate, or something as old as WEP: there is no form for it here.
+    Foreign,
+}
+
+impl Guard {
+    fn of(flags: u32, wpa: u32, rsn: u32) -> Self {
+        let keys = wpa | rsn;
+        if keys & 0x100 != 0 {
+            Self::Psk
+        } else if keys & 0x400 != 0 {
+            Self::Sae
+        } else if keys & 0x200 != 0 || (keys == 0 && flags & 1 != 0) {
+            Self::Foreign
+        } else {
+            Self::Open
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Wifi {
     pub ssid: String,
     /// Percent.
     pub strength: u8,
-    pub secure: bool,
+    pub guard: Guard,
     pub path: String,
     pub active: bool,
     /// A connection for it is saved.
@@ -142,7 +170,8 @@ impl System {
 
 const UPOWER: &str = "org.freedesktop.UPower";
 const PROFILES: &str = "net.hadess.PowerProfiles";
-const NM: &str = "org.freedesktop.NetworkManager";
+pub const NM: &str = "org.freedesktop.NetworkManager";
+pub const NM_ROOT: &str = "/org/freedesktop/NetworkManager";
 const BLUEZ: &str = "org.bluez";
 
 async fn battery(conn: &Connection) -> (Option<Battery>, bool) {
@@ -204,8 +233,11 @@ async fn access_point(conn: &Connection, path: &str, active: Option<&str>) -> Op
     Some(Wifi {
         ssid: String::from_utf8_lossy(&ssid).into_owned(),
         strength: get::<u8>(&p, "Strength").unwrap_or(0),
-        secure: get::<u32>(&p, "WpaFlags").unwrap_or(0) != 0
-            || get::<u32>(&p, "RsnFlags").unwrap_or(0) != 0,
+        guard: Guard::of(
+            get::<u32>(&p, "Flags").unwrap_or(0),
+            get::<u32>(&p, "WpaFlags").unwrap_or(0),
+            get::<u32>(&p, "RsnFlags").unwrap_or(0),
+        ),
         path: path.to_owned(),
         active: active == Some(path),
         known: false,
@@ -255,44 +287,72 @@ async fn network(conn: &Connection) -> Network {
                 network.device = device.to_string();
                 let state = get::<u32>(&d, "State").unwrap_or(0);
                 let connecting = (40..100).contains(&state);
-                let known = known_ssids(conn, &d).await;
+                let known = saved_of(conn, &d).await;
                 let active = path(&w, "ActiveAccessPoint");
                 let points: Vec<zbus::OwnedObjectPath> =
                     get(&w, "AccessPoints").unwrap_or_default();
-                for point in points {
-                    if let Some(mut wifi) =
-                        access_point(conn, point.as_str(), active.as_deref()).await
-                    {
-                        wifi.known = known.contains(&wifi.ssid);
-                        wifi.connecting = wifi.active && connecting;
-                        wifi.active &= up;
-                        if wifi.active && up {
-                            network.wifi = Some(wifi.clone());
-                        }
-                        if !wifi.ssid.is_empty()
-                            && !network.around.iter().any(|w| w.ssid == wifi.ssid)
-                        {
-                            network.around.push(wifi);
-                        }
-                    }
-                }
+                // All at once: in a town there are dozens.
+                let found = join_all(points.iter().map(|p| access_point(conn, p.as_str(), active.as_deref()))).await;
+                let found = found.into_iter().flatten().map(|mut wifi| {
+                    wifi.known = known.iter().any(|(_, ssid)| *ssid == wifi.ssid);
+                    wifi.connecting = wifi.active && connecting;
+                    wifi.active &= up;
+                    wifi
+                });
+                network.around = gather(found);
+                network.wifi = network.around.iter().find(|w| w.active).cloned();
             }
             _ => {}
         }
     }
     network
-        .around
-        .sort_by(|a, b| {
-            b.active
-                .cmp(&a.active)
-                .then(b.known.cmp(&a.known))
-                .then(b.strength.cmp(&a.strength))
-        });
-    network
 }
 
-/// The names of the networks the device has saved connections for.
-async fn known_ssids(conn: &Connection, device: &Properties) -> Vec<String> {
+/// One row for every name: the one in use, or else the strongest. The order only follows the
+/// bars, so that the rows do not jump under the hand with every scan.
+fn gather(points: impl Iterator<Item = Wifi>) -> Vec<Wifi> {
+    let mut around: Vec<Wifi> = Vec::new();
+    let rank = |w: &Wifi| (w.active, w.connecting, w.strength);
+    for wifi in points.filter(|w| !w.ssid.is_empty()) {
+        match around.iter_mut().find(|w| w.ssid == wifi.ssid) {
+            Some(other) if rank(&wifi) > rank(other) => *other = wifi,
+            Some(_) => {}
+            None => around.push(wifi),
+        }
+    }
+    let bars = |w: &Wifi| match w.strength {
+        67.. => 2,
+        34.. => 1,
+        _ => 0,
+    };
+    around.sort_by(|a, b| {
+        (b.active, b.known, bars(b))
+            .cmp(&(a.active, a.known, bars(a)))
+            .then_with(|| a.ssid.cmp(&b.ssid))
+    });
+    around
+}
+
+/// The wireless device and what it sees now.
+pub async fn access_points(conn: &Connection) -> Result<Option<(String, Vec<Wifi>)>> {
+    let Some(device) = super::wifi::device(conn).await? else {
+        return Ok(None);
+    };
+    let w = all(conn, NM, &device, "org.freedesktop.NetworkManager.Device.Wireless").await?;
+    let points: Vec<zbus::OwnedObjectPath> = get(&w, "AccessPoints").unwrap_or_default();
+    let found = join_all(points.iter().map(|p| access_point(conn, p.as_str(), None))).await;
+    Ok(Some((device, found.into_iter().flatten().collect())))
+}
+
+/// The saved connections the device could use now, with the names of their networks.
+pub async fn saved(conn: &Connection, device: &str) -> Vec<(String, String)> {
+    match all(conn, NM, device, "org.freedesktop.NetworkManager.Device").await {
+        Ok(d) => saved_of(conn, &d).await,
+        Err(_) => Vec::new(),
+    }
+}
+
+async fn saved_of(conn: &Connection, device: &Properties) -> Vec<(String, String)> {
     let available: Vec<zbus::OwnedObjectPath> =
         get(device, "AvailableConnections").unwrap_or_default();
     let mut names = Vec::new();
@@ -313,7 +373,7 @@ async fn known_ssids(conn: &Connection, device: &Properties) -> Vec<String> {
             .and_then(|s| s.get("802-11-wireless"))
             .and_then(|w| get::<Vec<u8>>(w, "ssid"))
         {
-            names.push(String::from_utf8_lossy(&ssid).into_owned());
+            names.push((connection.to_string(), String::from_utf8_lossy(&ssid).into_owned()));
         }
     }
     names
@@ -323,13 +383,6 @@ async fn known_ssids(conn: &Connection, device: &Properties) -> Vec<String> {
 #[derive(Clone)]
 pub enum Action {
     WifiEnabled(bool),
-    /// Connects to an access point: a saved connection, an open one, or with a password.
-    Connect {
-        device: String,
-        point: String,
-        password: Option<String>,
-        known: bool,
-    },
     Disconnect(String),
     Scan(String),
     Powered(String, bool),
@@ -338,10 +391,8 @@ pub enum Action {
 }
 
 impl std::fmt::Debug for Action {
-    // The password stays out of the log.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Action::Connect { point, known, .. } => write!(f, "Connect({point}, known: {known})"),
             Action::WifiEnabled(on) => write!(f, "WifiEnabled({on})"),
             Action::Disconnect(d) => write!(f, "Disconnect({d})"),
             Action::Scan(d) => write!(f, "Scan({d})"),
@@ -353,7 +404,7 @@ impl std::fmt::Debug for Action {
 }
 
 pub fn act(runtime: &tokio::runtime::Handle, action: Action) {
-    use zbus::{ObjectPath, Variant as Value};
+    use zbus::Variant as Value;
     log::debug!("{action:?}");
     runtime.spawn(async move {
         let result: Result<()> = async {
@@ -365,44 +416,6 @@ pub fn act(runtime: &tokio::runtime::Handle, action: Action) {
                 Action::WifiEnabled(on) => {
                     super::dbus::set(conn, NM, root, NM, "WirelessEnabled", Value::from(*on))
                         .await?;
-                }
-                Action::Connect {
-                    device,
-                    point,
-                    password,
-                    known,
-                } => {
-                    let device = ObjectPath::try_from(device.as_str())?;
-                    let point = ObjectPath::try_from(point.as_str())?;
-                    if *known && password.is_none() {
-                        conn.call_method(
-                            Some(NM),
-                            root,
-                            Some(NM),
-                            "ActivateConnection",
-                            &(ObjectPath::try_from("/")?, device, point),
-                        )
-                        .await?;
-                    } else {
-                        let mut settings: HashMap<&str, HashMap<&str, Value>> = HashMap::new();
-                        if let Some(password) = password {
-                            settings.insert(
-                                "802-11-wireless-security",
-                                HashMap::from([
-                                    ("key-mgmt", Value::from("wpa-psk")),
-                                    ("psk", Value::from(password.as_str())),
-                                ]),
-                            );
-                        }
-                        conn.call_method(
-                            Some(NM),
-                            root,
-                            Some(NM),
-                            "AddAndActivateConnection",
-                            &(settings, device, point),
-                        )
-                        .await?;
-                    }
                 }
                 Action::Disconnect(device) => {
                     conn.call_method(
@@ -529,7 +542,6 @@ async fn bluetooth(conn: &Connection) -> Option<Bluetooth> {
 
 /// Refreshes one part whenever its service says something; `merge` puts it into the whole.
 async fn follow<T, F, Fut>(
-    conn: &Connection,
     sender: &str,
     read: F,
     merge: impl Fn(T) + Send,
@@ -537,10 +549,12 @@ async fn follow<T, F, Fut>(
     F: Fn() -> Fut,
     Fut: Future<Output = T>,
 {
-    merge(read().await);
-    let Ok(mut changes) = Changes::of(conn, sender).await else {
+    // It listens before it reads, so nothing falls in between.
+    let Ok(mut changes) = Changes::of(sender).await else {
+        merge(read().await);
         return;
     };
+    merge(read().await);
     while changes.next().await {
         merge(read().await);
     }
@@ -580,16 +594,16 @@ pub fn spawn(runtime: &tokio::runtime::Handle, send: impl Fn(System) + Send + Sy
             let p3 = publish.clone();
             let p4 = publish;
             tokio::join!(
-                follow(&conn, UPOWER, || battery(&conn), move |(b, on)| p1(&|s| {
+                follow(UPOWER, || battery(&conn), move |(b, on)| p1(&|s| {
                     s.battery = b.clone();
                     s.on_battery = on;
                 })),
-                follow(&conn, PROFILES, || profiles(&conn), move |(p, all)| p2(&|s| {
+                follow(PROFILES, || profiles(&conn), move |(p, all)| p2(&|s| {
                     s.profile = p.clone();
                     s.profiles = all.clone();
                 })),
-                follow(&conn, NM, || network(&conn), move |n| p3(&|s| s.network = n.clone())),
-                follow(&conn, BLUEZ, || bluetooth(&conn), move |b| p4(&|s| s.bluetooth = b.clone())),
+                follow(NM, || network(&conn), move |n| p3(&|s| s.network = n.clone())),
+                follow(BLUEZ, || bluetooth(&conn), move |b| p4(&|s| s.bluetooth = b.clone())),
             );
         }
     });
@@ -621,6 +635,24 @@ pub fn set_profile(runtime: &tokio::runtime::Handle, profile: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_network_with_many_points_is_one_row_with_the_best_of_them() {
+        let point = |ssid: &str, strength, active| Wifi { ssid: ssid.into(), strength, active, ..Wifi::default() };
+        let around = gather([point("b", 40, false), point("a", 20, false), point("b", 30, true), point("a", 90, false), point("", 99, false)].into_iter());
+        let seen: Vec<_> = around.iter().map(|w| (w.ssid.as_str(), w.strength, w.active)).collect();
+        assert_eq!(seen, [("b", 30, true), ("a", 90, false)]);
+    }
+
+    #[test]
+    fn the_guard_of_a_network_is_read_from_its_flags() {
+        assert_eq!(Guard::of(0, 0, 0), Guard::Open);
+        assert_eq!(Guard::of(1, 0, 392), Guard::Psk);
+        assert_eq!(Guard::of(1, 0, 1416), Guard::Psk);
+        assert_eq!(Guard::of(1, 0, 1160), Guard::Sae);
+        assert_eq!(Guard::of(1, 0, 0x288), Guard::Foreign);
+        assert_eq!(Guard::of(1, 0, 0), Guard::Foreign);
+    }
 
     #[test]
     fn the_alarm_is_only_for_an_empty_battery_without_the_charger() {
