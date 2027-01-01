@@ -367,9 +367,23 @@ pub fn spawn(
     send
 }
 
+/// The window of an application, by the name of its entry. Hyprland compares the whole class, and
+/// some have more around the name, as org.telegram.desktop, where the end is not that of a file.
+fn window_of(entry: &str) -> String {
+    let name = entry.strip_suffix(".desktop").unwrap_or(entry);
+    let name: String = name.chars().map(|c| if c.is_alphanumeric() || "-_ ".contains(c) { c } else { '.' }).collect();
+    format!("class:(?i)(.*[.])?{name}([.]desktop)?")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_class_of_a_window_is_looked_for_whole() {
+        assert_eq!(window_of("org.telegram.desktop"), "class:(?i)(.*[.])?org.telegram([.]desktop)?");
+        assert_eq!(window_of("a\"b(c"), "class:(?i)(.*[.])?a.b.c([.]desktop)?");
+    }
 
     #[test]
     fn strips_markup() {
@@ -707,7 +721,7 @@ impl Notes {
         } else {
             let class = if note.desktop.is_empty() { &note.app } else { &note.desktop };
             if !class.is_empty() {
-                super::hyprland::run(super::hyprland::Do::Focus(format!("class:(?i){}", class.trim_end_matches(".desktop"))));
+                super::hyprland::run(super::hyprland::Do::Focus(window_of(class)));
             }
         }
     }
